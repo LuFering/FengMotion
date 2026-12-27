@@ -407,7 +407,6 @@ html[data-theme='tactile'] .wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'
   .wb-tl-zoom { gap: 0; }
   .wb-tl-zoom .wb-tl-icon:not(.wb-tl-fit) { width: 22px; }
   #pane-flow .wb-a2 .wb-tl-head .fw-transport-render-play { width: 26px; padding: 0; }
-  .wb-tl-head .fw-transport-render-play-text { display: none; }
 }
 @container (width < 540px) {
   .wb-tl-zoom-slider { display: none; }

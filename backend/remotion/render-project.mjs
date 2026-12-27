@@ -18,6 +18,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync, lstatSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { shotAssembly, shotTracks } from './shot-assembly.mjs'
 import { KIT_IMPORT, kitProvenance, projectKitVersion } from './kit/resolve.mjs'
@@ -54,6 +55,16 @@ function checkInside(project, target) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
+  if (args.quality === 'background' && args.out && args.frame === undefined) {
+    // 只调低当前渲染进程，在启动打包器、Chromium 和 FFmpeg 前设置。系统拒绝时仍限制并发。
+    try {
+      // 取低于正常的调度级别。最低优先级在繁忙机器上可能连浏览器心跳都无法及时处理。
+      os.setPriority(Math.max(os.getPriority(), os.constants.priority.PRIORITY_BELOW_NORMAL))
+      process.stderr.write(`stage background priority ${os.getPriority()}\n`)
+    } catch (error) {
+      process.stderr.write(`stage background priority unavailable (${error.code})\n`)
+    }
+  }
   const managed = Boolean(process.env.FENGMOTION_API_URL)
   if (managed) {
     const allowed = ['project', 'entry', 'composition', 'stills', 'out-dir', 'stills-format', 'quality', 'props']

@@ -1,6 +1,8 @@
 import { CLIP_NAME_MAX_LEN, cleanTrackText, qualifiedName } from '../../../../../../backend/remotion/clip-path.mjs'
 import { isLiveShortcut } from '../../../../../live-preview/harness/bridge'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { HybridPlayback } from '../../model/hybridPlayback'
+import { usePlaybackPreference } from '../../model/playbackPreferences'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import { captureWorktreeFrame } from '@/api/sourceRender'
@@ -368,7 +370,7 @@ export function mergeMediaWrappers(sequences: LiveSequence[]) {
 /**
  * 实时数据 → 时间线轨道，规则与出片时的轨道采集一致（backend/remotion/timeline.mjs）：
  * - 片段（Sequence）按嵌套深度分「场景层 1 / 场景层 2 …」，媒体按类型分「视频 / 图片 / 音频」；
- * - 画面元素按真正出现的帧段、按类别（文字 / 图形 / 背景 / 图片与视频）排轨，同时出现的分到同类的不同轨；
+ * - 画面元素按真正出现的帧段、按类别（文字 / 图片与视频 / 图形 / 背景）排轨，同时出现的分到同类的不同轨；
  * - 片段引用身份沿可见祖先链分层生成，父子同名、不同父级下同名或挂载顺序变化均保持稳定且不冲突；
  * - 同组同名重叠场景子片段按最短足以区分所有重叠兄弟的可见祖先路径命名（如「父名 · 片段名」或「左区 · 卡片 · 标签」），保留原始 ID。
  * 同一组内按起点排，放进第一条放得下的轨（同一轨内不重叠）。
@@ -411,7 +413,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     clip: SequenceEntry
   }
   const pending: Pending[] = []
-  const MEDIA = { video: ['视频', 'media', 900], image: ['图片', 'media', 901], audio: ['音频', 'audio', 950] } as const
+  const MEDIA = { video: ['视频', 'media', 550], image: ['图片', 'media', 551], audio: ['音频', 'audio', 950] } as const
 
   // 先整理有效序列，按嵌套深度从浅到深分配祖先链身份，避免子级先挂载时扰乱父级同名序号。
   const prepared = sequences.flatMap((seq, index) => {
@@ -480,7 +482,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
   paths.forEach((path, i) => { pending[i].clip.name = qualifiedName(path, paths) })
   for (const item of layers) {
     const [label, category, order]: [string, TrackCategory, number] = item.kind === 'text' ? ['文字', 'text', 500]
-      : item.kind === 'image' || item.kind === 'video' ? ['画面素材', 'media', 800]
+      : item.kind === 'image' || item.kind === 'video' ? ['画面素材', 'media', 552]
       : item.full ? ['背景', 'background', 700] : ['图形', 'shape', 600]
     for (const [from, to] of item.ranges) {
       if (to <= from) continue
@@ -489,7 +491,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
         group: label, label, category, order, sortKey: clipId, ancestorNames: [],
         clip: {
           id: clipId, name: item.name, kind: item.kind, start: from / fps, duration: (to - from) / fps,
-          src: item.src, ...(item.text ? { text: item.text } : {}),
+          src: item.src, prominence: item.prominence, ...(item.text ? { text: item.text } : {}),
         },
       })
     }
@@ -550,7 +552,7 @@ export function layerClipFor(tracks: SequenceTrack[], chainSrcs: (string | null)
  * <p>只负责连接与状态；画面、小窗怎么画在组件里。</p>
  */
 export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: { projectId: string; enabled: boolean; trackWorktree?: boolean }) {
-  const { state: worktree, failed: worktreeFailed, refresh: refreshWorktree } = useWorktreeState(projectId, trackWorktree)
+  const { state: worktree, failed: worktreeFailed, verified: worktreeVerified, refresh: refreshWorktree } = useWorktreeState(projectId, trackWorktree)
   const devUrl = (import.meta.env.VITE_FENGMOTION_LIVE_PREVIEW_URL as string | undefined)?.trim() || null
 
   /* ── 连接：按项目记账，换项目时旧结果自然作废 ── */
@@ -653,6 +655,12 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [meta, setMeta] = useState<LiveCompositionMeta | null>(null)
   const [frame, setFrame] = useState(0)
   const [clock] = useState(createPlaybackClock)
+  const [hybrid] = useState(() => new HybridPlayback())
+  const proxy = useSyncExternalStore(hybrid.subscribe, hybrid.snapshot, hybrid.snapshot)
+  const [muted, setMuted] = usePlaybackPreference('mute')
+  const [repeat, setRepeat] = usePlaybackPreference('repeat')
+  const [adjusting, setAdjusting] = useState(false)
+  const [loop, setLoopSpan] = useState<{ start: number; end: number } | null>(null)
   const [playing, setPlaying] = useState(false)
   const [samples, setSamples] = useState<Record<string, TrackSample>>({})
   const [sequences, setSequences] = useState<LiveSequence[]>([])
@@ -689,6 +697,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [stateFor, setStateFor] = useState(url)
   if (stateFor !== url) {
     setStateFor(url)
+    setAdjusting(false)
     setPartialLayers(null)
     setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
     setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
@@ -724,8 +733,14 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       const frame = iframeRef.current
       if (!frame?.isConnected || e.source !== frame.contentWindow || e.origin !== origin || !isLiveEvent(e.data)) return
       const ev = e.data
+      if (hybrid.receive(ev) && (ev.type === 'frame' || ev.type === 'playing')) {
+        advancing = false
+        if (ev.type === 'playing') setPlaying(false)
+        return
+      }
       switch (ev.type) {
         case 'ready':
+          setAdjusting(false)
           setPlaying(false)
           /* 原址刷新重连后旧页面不会再发 commit-result：收口挂起的写入锁，避免后续编辑/撤销永久卡死 */
           if (commitInFlight.current) settleCommit()
@@ -844,7 +859,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       settlePendingCaptures(pendingCaptures)
       abortInFlightCaptures(activeAborts)
     }
-  }, [url, origin, clock, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
+  }, [url, origin, clock, hybrid, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
 
   const send = useCallback((cmd: LiveCommand extends infer C ? (C extends { fm: 'live' } ? Omit<C, 'fm'> : never) : never) => {
     if (!origin) return
@@ -861,7 +876,32 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   }, [])
 
   const fps = meta?.fps ?? 30
-  const setLoop = useCallback((span: { start: number; end: number } | null) => send({ type: 'loop', span }), [send])
+  const depthSeq = useRef(0)
+  const inspectFrame = useCallback((sources: string[], receive: (depths: Record<string, number>) => void) => {
+    if (!origin || playing || !sources.length) return
+    const requestId = ++depthSeq.current
+    const listener = (e: MessageEvent) => {
+      const ev = e.data
+      if (e.source !== iframeRef.current?.contentWindow || e.origin !== origin || !isLiveEvent(ev) ||
+          ev.type !== 'frame-depth' || ev.requestId !== requestId || ev.frame !== frame) return
+      window.removeEventListener('message', listener)
+      receive(ev.depths)
+    }
+    window.addEventListener('message', listener)
+    send({ type: 'frame-depth', frame, requestId, sources })
+    return () => window.removeEventListener('message', listener)
+  }, [frame, origin, playing, send])
+  const setLoop = useCallback((span: { start: number; end: number } | null) => {
+    setLoopSpan(span)
+    send({ type: 'loop', span })
+  }, [send])
+  useLayoutEffect(() => {
+    hybrid.update({ send, clock, fps, frames: meta?.durationInFrames ?? 1, setFrame, muted, repeat, loop })
+  }, [hybrid, send, clock, fps, meta, muted, repeat, loop])
+  useEffect(() => {
+    if (meta) send({ type: 'preferences', muted, repeat })
+  }, [send, meta, muted, repeat])
+  const isPlaying = proxy.phase === 'playing' || (proxy.phase === 'live' && playing)
   const tracks = useMemo(() => liveTracks(sequences.map(s => s.sampleKey && samples[s.sampleKey]
     ? { ...s, sample: samples[s.sampleKey] } : s), fps, layers, meta?.durationInFrames),
   [sequences, samples, fps, layers, meta?.durationInFrames])
@@ -878,24 +918,27 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
     bindFrame, meta, frame, clock, disconnect, setLoop,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */
-    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
+    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing: isPlaying, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
     fps, time: frame / fps, duration: meta ? meta.durationInFrames / fps : 0,
-    play: () => send({ type: 'play' }),
-    pause: () => send({ type: 'pause' }),
-    toggle: () => send({ type: 'toggle' }),
-    seekFrame: (f: number) => send({ type: 'seek', frame: f }),
-    seekSeconds: (s: number) => send({ type: 'seek', frame: Math.round(s * fps) }),
+    hybrid, proxy, adjusting, setAdjusting, muted, setMuted, repeat, setRepeat,
+    play: hybrid.play,
+    pause: hybrid.pause,
+    toggle: () => isPlaying ? hybrid.pause() : hybrid.play(),
+    seekFrame: (f: number) => hybrid.seek(f / fps),
+    seekSeconds: hybrid.seek,
+    inspectFrame,
+    selectOverlap: (token: number, index: number) => send({ type: 'select-overlap', token, index }),
     selectLevel: (level: number) => send({ type: 'select-level', level }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),
     clearSelection: () => { setSelection(null); send({ type: 'clear-selection' }) },
-    edits, commit, worktree, worktreeFailed, refreshWorktree,
+    edits, commit, worktree, worktreeFailed, worktreeVerified, refreshWorktree,
     /** 这次打开以来改过的元素（源码位置）：我手改的和 AI 改的都算，清掉之前一直标着 */
     changed: layerState.changed,
     clearChanges: () => setLayerState((prev) => ({ ...prev, changed: new Set() })),
     /** 拖动中：只改画面，不写源码 */
-    previewStyle: (level: number, key: string, value: string | number) => send({ type: 'preview-style', level, key, value }),
-    previewReset: () => send({ type: 'preview-reset' }),
+    previewStyle: (level: number, key: string, value: string | number) => { setAdjusting(true); send({ type: 'preview-style', level, key, value }) },
+    previewReset: () => { setAdjusting(false); send({ type: 'preview-reset' }) },
     /** 写回源码一个值；成功后预览服务重建、预览窗口刷新并选回原元素 */
     commitEdit: (edit: { src: string; path: string[]; value: string | number | boolean; expect: string | number | boolean | null; expectCode?: string | null; fileHash?: string }) => {
       if (commitInFlight.current || !origin || !iframeRef.current?.contentWindow) return false

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import type { PreviewRenderControl } from '../../hooks/stage/usePreviewRender'
+import { useCallback, useEffect, useState } from 'react'
 import type * as React from 'react'
 import type { AnnotationActions } from '../../model/annotation'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -12,15 +13,18 @@ import '@/features/workbench/styles/workbench/live-stage.css'
  * <p>播放控制由时间线上的播放条统一负责，不再在画面里重复一套播放条与撤销键；
  * 源码改了预览窗口会自己刷新并停回原来那一帧、选回原来的元素。</p>
  */
-export function LiveStage({ live, annotation, busy, fallbackRatio, loopSpan }: {
+export function LiveStage({ live, previewRender, annotation, busy, fallbackRatio, loopSpan }: {
   live: LivePreview
+  previewRender?: PreviewRenderControl
   loopSpan: { start: number; end: number } | null
   /** 工程 meta 到达前的画幅（宽 / 高，取当前这一版成片；N-FE-B）：没有才按 16:9 */
   fallbackRatio?: number | null
   annotation: AnnotationActions | null
   busy: boolean
 }) {
-  const { bindFrame, disconnect, setLoop, meta } = live
+  const { bindFrame, disconnect, setLoop, meta, hybrid, proxy } = live
+  const proxyVideo = previewRender?.video
+  const bindVideo = useCallback((node: HTMLVideoElement | null) => hybrid.attach(node), [hybrid])
   const from = loopSpan?.start
   const to = loopSpan?.end
   useEffect(() => {
@@ -52,6 +56,14 @@ export function LiveStage({ live, annotation, busy, fallbackRatio, loopSpan }: {
                   sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" />
         )}
 
+        {proxyVideo && (
+          <video className="fw-live-proxy" key={proxyVideo.url} src={proxyVideo.url} ref={bindVideo}
+                 preload="auto" playsInline aria-hidden="true" tabIndex={-1}
+                 data-phase={proxy.phase} data-visible={proxy.visible || undefined}
+                 onPlaying={hybrid.running} onSeeked={hybrid.present}
+                 onTimeUpdate={hybrid.tick} onEnded={hybrid.ended}
+                 onError={() => { hybrid.mediaError(); previewRender?.mediaError() }} />
+        )}
         {waiting && (
           <div className="fw-live-veil" data-soft={live.reloading || undefined} role="status">
             <UiIcon icon={SemIcons.loading} size="sm" className="fw-live-spin" />

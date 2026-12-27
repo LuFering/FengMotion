@@ -6,9 +6,15 @@
 
 工作台不再只播放渲染好的 MP4，而是在隔离的预览窗口里实时运行项目的 Remotion 源码：画面里的文字、图形是真实页面元素，可以点选、读属性；AI 改了源码，画面热更新，不必等整片渲染。出片仍走现有工程渲染，生成新版本。
 
-播控栏另提供**「渲染播放」快速预渲染缓存**入口（`/api/projects/{projectId}/preview-render`）：
-- `GET` 查询当前工作稿预渲染状态或缓存命中；`POST` 使用 `Quality.PREVIEW` 将当前工作稿快速渲染到 `.fengmotion/preview-renders/<hash16>.mp4`（最多保留 3 份，不登记正式版本、不污染源码指纹与版本历史）；`DELETE` 取消渲染并中断底层进程树；`GET /video/{fileName}` 以 `video/mp4` 返回并支持 HTTP Range 拖动。
-- 前端在无未出片改动且已有正式成片时直接秒切正式成片播放；预渲染完成后自动切入 `<video>` 从 0 播放（暂停实时预览防叠音），同时保留现有多轨时间线展示；源码变动或开始创作/出片时自动退出预渲染播放态。
+### 2026-12-28 自动代理与手动预渲染
+
+工作台默认开启自动代理。用户可在播控栏对当前工作台会话关闭或重启，失败后可重试。接口根路径为 `/api/projects/{projectId}/preview-render`。
+
+- `GET` 查询当前工作稿缓存或在途任务，状态为 `idle / rendering / ready / cancelled / failed`。前端只接受项目和 `sourceHash` 均匹配的结果。`GET /video/{fileName}` 支持 HTTP Range。
+- 原有无参数 `POST` 和 `DELETE` 保留手动启动、取消能力。后台使用 `POST ?background=true&sourceHash=…&requestId=…`。可选的预期指纹必须与提交时相同，过期返回 409 `source_changed`。主任务进行中只有预热请求可能收到 409 `project_busy`。工作台退让后重新核对。
+- `DELETE ?background=true&requestId=…` 只撤销匹配的后台请求。服务端保留最近 512 个取消身份，处理取消先于启动到达的情况。后台在主任务入队或取得写权时收到中断，外部文件变动由间隔一秒的指纹复核及提交前校验兜底。
+- 缓存放在 `.fengmotion/preview-renders/<hash16>.mp4`，最多三份。缓存键包含编码方案版本和源码指纹。预览不创建版本，不计入工作稿指纹。H.264 预览优先半尺寸，约半秒一个关键帧，MP4 索引前置。
+- 已核对当前版本、`dirty=false`、`renderedSourceHash=sourceHash` 且成片未过期时直接使用正式 MP4。其他工作稿在实时画面可用、无错误且空闲 1.7 秒后先查询，再按需提交并每 700 毫秒轮询。切换项目、重载、写回、预览临时编辑、开始主任务或退出时撤销自己提交的在途任务。迟到响应不改变新一轮状态。
 
 默认实时预览用于**当前工作稿**；另提供版本快照的只读实时预览，接口见 [backend-source-tools.md](backend-source-tools.md)。版本对比、时间线缩略图与导出仍使用登记的MP4。普通源码和 `shot-timeline-v1` 均支持，后者的装配入口在内存生成。
 
@@ -22,7 +28,13 @@
 
 ### 2026-12-28 工作台与预览壳
 
-- 预渲染以当前缓存视频的加载状态、时长和帧率驱动时间线。即使没有正式成片也能播放、定位、步进。缓存视频只读，点画面或「返回实时编辑」会暂停视频，核对项目与指纹并将秒数换算到实时合成的有效帧。工作稿引用和修改仍按[跨模块契约](frontend-cross-module.md)校验。
+- `layers.items` 仅描述时间线创作对象。采样按源码位置合并装饰节点，保留标题、字幕、真实媒体和模块。可选 `prominence` 用于折叠类别点选，不代表 CSS 层级。点选仍上报最内层节点及其完整 `chain`。
+- `select.element.overlap` 可选，按点击位置的浏览器命中顺序提供 `items`、选中下标 `index` 和本次点选标识 `token`。`select-overlap` 回传标识和下标，预览壳只在原帧、节点仍存在时重新检查源码并切换目标。`select-level` 只切换组件路径。
+- 暂停时打开列表，工作台发送 `frame-depth`，携带 `requestId`、`frame` 和可见轨道的源码位置 `sources`。同名响应在 `depths` 中返回采样到的前后关系，1 表示采样点处未被遮挡。无交叠的对象可以同级，未命中、同源实例互相交错或旧壳不支持时不标序。结果只用于本次展示，不写入清单。
+
+- `preferences` 同步 `muted` 和 `repeat`。开始代理播放或擦洗时，`proxy {active:true,requestId}` 令 Player 暂停并静音，同时挂起离屏采样。视频收到同一请求的 `proxy-paused` 才能按偏好出声。视频无法播放或握手失败则回到实时播放。当前实时播放途中缓存就绪不会自动抢走播放权。
+- 视频覆盖画面但不拦截指针。探针在按下时发出 `proxy-interact`。工作台先暂停视频，用实时帧率四舍五入时间并限制在有效帧内。发出带 `requestId` 的 `seek` 后保留视频末帧。预览壳跨两次动画帧检查 Player 已停在目标帧，回传 `frame-presented {requestId,frame}`。仅匹配本轮的回执可提前揭开画面，120 毫秒超时也会交还画面。`proxy {active:false,requestId}` 让探针完成待处理的单击或拖框。普通 `seek` 不要求回执。
+- `PlaybackClock` 只由当前播放器推进。代理播放期间仍使用实时采集的多轨和区间，循环右端不含。拖动标尺时定位视频，松手后回切。点击轨道片段或发起批注可直接暂停并定位。
 - `tracks.sequences[].src` 是可选的源码位置。时间线选中元素或可定位序列时发送 `select-src`，包括位置和帧号。响应 `select.fromTimeline` 为真时联动高亮并提供即时调整，焦点留在时间线。没有源码位置的片段仍可定位时间。
 - 点选按画面叠放顺序跳过透明布局和音频容器。单击空白取消选择，拖框才发 `region`。其中 `rect` 相对实际画面归一化，`frame` 是帧号，`client` 是指针位置。可选 `box` 为 iframe 视口内的像素矩形，包含画幅留白偏移，旧壳缺失时按 iframe 尺寸近似还原。播放、换帧会清除选区。
 - `shortcut` 转发非输入态下的剪辑快捷键，包含 `key`、`code`、`ctrlKey`、`metaKey`、`shiftKey` 和 `repeat`。宿主校验消息来源、焦点和允许的键位，再交给页面快捷键处理。撤销命令回到实时编辑栈。

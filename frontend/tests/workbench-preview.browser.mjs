@@ -339,10 +339,10 @@ try {
     await page.mouse.move(1200, 380)
     await shot('13-layers')
     if (output) await page.locator('.wb-tl-workspace').screenshot({ path: resolve(output, '13-track-detail.png') })
-    await button('收起音频').click()
-    const density = rows.locator('.wb-tl-group[data-cat="audio"] .wb-tl-density')
-    await density.waitFor()
-    assert.equal(await density.locator('span').count(), 4)
+    assert.deepEqual(await rows.locator('.wb-tl-group').evaluateAll(groups => groups.map(g => g.dataset.cat)),
+      ['text', 'media', 'shape', 'background', 'audio'])
+    assert.equal(await button('收起音频').count(), 0)
+    assert.equal(await rows.locator('.wb-tl-group[data-cat="audio"] .wb-tl-clip').count(), 4)
     const search = page.getByRole('searchbox', { name: '在轨道上找元素' })
     await page.keyboard.press('/')
     await page.waitForFunction(() => document.activeElement?.type === 'search')
@@ -418,7 +418,7 @@ try {
     await page.close()
   }
   assert.deepEqual(errors, [])
-  console.log('工作台空项目、保存重试、同帧定位、选段回看、批注草稿、参考轨与整片、实时预览指令、八轨折叠与缩放、三主题和窄窗已通过')
+  console.log('工作台空项目、保存重试、同帧定位、选段回看、批注草稿、参考轨与整片、实时预览指令、八轨分组与缩放、三主题和窄窗已通过')
 } finally {
   await browser.close()
 }

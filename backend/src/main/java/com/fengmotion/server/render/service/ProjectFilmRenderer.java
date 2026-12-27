@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -14,6 +15,7 @@ import java.util.function.IntConsumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.util.FileSystemUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -68,10 +70,10 @@ public class ProjectFilmRenderer {
      *
      * <p>不叫 draft：{@code outputMode=draft} 已表示「AI 只改工作稿、不出片」。
      * PREVIEW 输出分辨率减半并放宽编码，回报的 composition 宽高不变，
-     * 只用于不进入成片的预览（如镜头候选稿）。</p>
+     * 只用于不进入成片的预览（如镜头候选稿）。BACKGROUND 使用相同预览编码，降低进程优先级和并发。</p>
      */
     public enum Quality {
-        PREVIEW("preview"), FINAL("final");
+        PREVIEW("preview"), FINAL("final"), BACKGROUND("background");
 
         private final String arg;
 
@@ -230,13 +232,6 @@ public class ProjectFilmRenderer {
         } else if (output == null) {
             command.add(metaOnly ? "--meta-only" : "--timeline-only");
             command.add("true");
-        } else {
-            command.add("--out");
-            command.add(output.toString());
-            if (frame == null && quality != null) {
-                command.add("--quality");
-                command.add(quality.arg());
-            }
         }
         if (browser != null && !browser.isBlank()) {
             command.add("--browser");
@@ -245,9 +240,25 @@ public class ProjectFilmRenderer {
 
         Path stdoutFile = null;
         Path stderrFile = null;
+        Path previewTemp = null;
         Process process = null;
         try {
-            if (output != null) Files.createDirectories(output.getParent());
+            Path renderOutput = output;
+            if (output != null) {
+                Files.createDirectories(output.getParent());
+                if (quality == Quality.PREVIEW || quality == Quality.BACKGROUND) {
+                    // 中断会强杀 Node，JS 的 finally 可能来不及执行。工作副本、编码中间文件和
+                    // Fast Start 写在 MP4 旁的临时文件统一放到本次预览独占的目录。
+                    previewTemp = Files.createTempDirectory("fengmotion-render-");
+                    renderOutput = previewTemp.resolve("preview.mp4");
+                }
+                command.add("--out");
+                command.add(renderOutput.toString());
+                if (frame == null && quality != null) {
+                    command.add("--quality");
+                    command.add(quality.arg());
+                }
+            }
             /* 输出重定向到文件而不是管道：bundle 与 Remotion 的日志很多，
                管道写满会阻塞子进程，表现为「渲染卡住」。 */
             stdoutFile = Files.createTempFile("fm-proj-render-out-", ".log");
@@ -258,6 +269,11 @@ public class ProjectFilmRenderer {
                     .redirectError(stderrFile.toFile());
             if (nodeModules != null && !nodeModules.isBlank()) {
                 builder.environment().put("FENGMOTION_NODE_MODULES", Path.of(nodeModules).toAbsolutePath().normalize().toString());
+            }
+            if (previewTemp != null) {
+                for (String key : List.of("TMPDIR", "TEMP", "TMP")) {
+                    builder.environment().put(key, previewTemp.toString());
+                }
             }
 
             process = builder.start();
@@ -281,7 +297,15 @@ public class ProjectFilmRenderer {
 
             String stdout = com.fengmotion.server.common.ProcessOutput.read(stdoutFile, 2_097_152).trim();
             String stderr = com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384);
-            return parse(stdout, stderr, process.exitValue(), output);
+            Result result = parse(stdout, stderr, process.exitValue(), renderOutput, output);
+            if (previewTemp != null) {
+                try {
+                    Files.move(renderOutput, output, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException failure) {
+                    throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "preview_render_io", "无法保存预览视频");
+                }
+            }
+            return result;
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "renderer_unavailable",
                     "无法启动渲染进程（需要 node）：" + failure.getMessage());
@@ -289,6 +313,10 @@ public class ProjectFilmRenderer {
             killTree(process);
             deleteQuietly(stdoutFile);
             deleteQuietly(stderrFile);
+            if (previewTemp != null) {
+                try { FileSystemUtils.deleteRecursively(previewTemp); }
+                catch (IOException failure) { log.warn("预览渲染临时目录清理失败", failure); }
+            }
         }
     }
 
@@ -399,10 +427,11 @@ public class ProjectFilmRenderer {
      * @param stdout    标准输出
      * @param stderr    标准错误
      * @param exitCode  退出码
-     * @param output    期望的产物
+     * @param renderOutput 脚本实际生成的文件
+     * @param output    交给调用方的产物
      * @return 结果
      */
-    private Result parse(String stdout, String stderr, int exitCode, Path output) {
+    private Result parse(String stdout, String stderr, int exitCode, Path renderOutput, Path output) {
         JsonNode node = null;
         int lastLine = stdout.lastIndexOf('\n');
         String candidate = lastLine >= 0 ? stdout.substring(lastLine + 1) : stdout;
@@ -428,7 +457,7 @@ public class ProjectFilmRenderer {
                     "渲染失败：" + (reason.isBlank() ? "未得到可解析的输出" : reason));
         }
 
-        RenderResultValidation.require(node, output);
+        RenderResultValidation.require(node, renderOutput);
 
         return new Result(
                 output,

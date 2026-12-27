@@ -134,7 +134,8 @@ test('WorkbenchMonitor：成片元素时段标记加 !tl?.meta 守卫', () => {
 
 test('WorkbenchTimeline 只按 projectId 作 key：同项目内实时 / 成片互切与换版不重挂载', () => {
   const src = monitorSrc()
-  assert.match(src, /<WorkbenchTimeline[\s\S]*?key=\{projectId\} videoUrl=\{filmstripAvailable \? effectiveViewedPreview\?\.file \?\? '' : ''\}/)
+  // 片带与画面使用同一预览对象，切换预览时保留项目级的轨道状态。
+  assert.match(src, /<MonitorVisual\b[\s\S]*?viewedPreview=\{(\w+)\}[\s\S]*?<WorkbenchTimeline[\s\S]*?key=\{projectId\} videoUrl=\{filmstripAvailable \? \1\?\.file \?\? '' : ''\}/)
   assert.doesNotMatch(src, /key=\{viewedPreview\?\.id \?\? 'live'\}/, '不再按成片 id 重挂载（会清掉缩放、搜索与选中）')
   assert.match(src, /persistKey=\{projectId \|\| undefined\}/, '抽屉收起状态仍按项目记忆，与 key 同一口径')
 })

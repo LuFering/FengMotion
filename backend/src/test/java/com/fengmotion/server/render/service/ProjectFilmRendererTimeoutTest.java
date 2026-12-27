@@ -36,6 +36,42 @@ class ProjectFilmRendererTimeoutTest {
         assertEquals(java.util.List.of(38), samples);
     }
 
+    @Test void previewPublishesOnlyValidatedVideoAndCleansItsPrivateDirectory() throws Exception {
+        var project = renderer("""
+                if (process.argv[process.argv.indexOf('--quality')+1] !== 'preview') process.exit(2);
+                writeFileSync('scratch', process.env.TMPDIR);
+                done();
+                """, 60, 10, 1);
+        Path output = root.resolve("manual.mp4");
+        var result = project.render(root, new ProjectFilmConfig.FilmConfig("index.tsx", "Main", 640, 360, 30),
+                output, ProjectFilmRenderer.Quality.PREVIEW);
+        assertEquals(output, result.output());
+        assertEquals("fixture", Files.readString(output));
+        assertTrue(Files.notExists(Path.of(Files.readString(root.resolve("scratch")))));
+    }
+
+    @Test void interruptedBackgroundRenderRemovesWorkCopyAndFastStartIntermediate() throws Exception {
+        var project = renderer("""
+                if (process.argv[process.argv.indexOf('--quality')+1] !== 'background') process.exit(2);
+                writeFileSync('scratch', process.env.TMPDIR);
+                writeFileSync(output + '.temp.remotion-in-progress', 'partial');
+                process.stderr.write('stage render 60 frames\\nprogress 38% frames 24/60 encoded 17\\n');
+                await sleep(60_000);
+                """, 60, 10, 1);
+        Path output = root.resolve("background.mp4");
+        try {
+            var error = assertThrows(ApiException.class, () -> project.renderWithProgress(root,
+                    new ProjectFilmConfig.FilmConfig("index.tsx", "Main", 640, 360, 30), output,
+                    ProjectFilmRenderer.Quality.BACKGROUND, ignored -> Thread.currentThread().interrupt()));
+            assertEquals("render_interrupted", error.getCode());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        assertTrue(Files.notExists(output));
+        assertTrue(Files.notExists(Path.of(Files.readString(root.resolve("scratch")))));
+    }
+
     /** 写出产物后按 body 运行；成功时输出一行合法结果。 */
     private ProjectFilmRenderer renderer(String body, long timeout, long stall, double frameBudget) throws Exception {
         String script = "import {writeFileSync} from 'node:fs';"

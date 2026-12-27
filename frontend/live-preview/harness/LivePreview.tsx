@@ -145,6 +145,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   const [failure, setFailure] = useState<{ entry: registry.CompositionEntry; message: string } | null>(null)
   const metaError = failure?.entry === entry ? failure.message : null
   const playerRef = useRef<PlayerRef>(null)
+  const [repeat, setRepeat] = useState(true)
   const [loopFrames, setLoopFrames] = useState<{ inFrame: number; outFrame: number } | null>(null)
   const stageHostRef = useRef<HTMLDivElement>(null)
   const [hasNativeFilm, setHasNativeFilm] = useState(false)
@@ -197,11 +198,28 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     player.addEventListener('play', onPlay)
     player.addEventListener('pause', onPause)
     player.addEventListener('ended', onPause)
+    let muted = false
+    let proxy = false
+    let paint = 0
     const onMessage = (e: MessageEvent) => {
       if (e.source !== window.parent) return
       const cmd = e.data as LiveCommand
       if (!cmd || cmd.fm !== 'live') return
-      if (cmd.type === 'play') player.play()
+      if (cmd.type === 'proxy') {
+        proxy = cmd.active
+        if (proxy) {
+          player.pause()
+          player.mute()
+          post({ type: 'proxy-paused', requestId: cmd.requestId })
+        } else if (!muted) player.unmute()
+      }
+      else if (cmd.type === 'preferences') {
+        muted = cmd.muted
+        if (muted || proxy) player.mute()
+        else player.unmute()
+        setRepeat(cmd.repeat)
+      }
+      else if (cmd.type === 'play' && !proxy) player.play()
       else if (cmd.type === 'pause') player.pause()
       else if (cmd.type === 'toggle') player.toggle()
       else if (cmd.type === 'loop') {
@@ -212,7 +230,22 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
         const outFrame = Math.min(resolved.durationInFrames - 1, Math.ceil(span.end * resolved.fps) - 1)
         setLoopFrames(outFrame > inFrame ? { inFrame, outFrame } : null)
       }
-      else if (cmd.type === 'seek') player.seekTo(Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame))))
+      else if (cmd.type === 'seek') {
+        const frame = Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame)))
+        const requestId = cmd.requestId
+        cancelAnimationFrame(paint)
+        player.seekTo(frame)
+        // seeked 可能先于 React 提交。让画布完成一次绘制，再确认这一帧可揭开。
+        if (requestId !== undefined) {
+          let remaining = 6
+          const confirm = () => {
+            if (player.getCurrentFrame() === frame && !player.isPlaying()) {
+              post({ type: 'frame-presented', requestId, frame })
+            } else if (--remaining) paint = requestAnimationFrame(confirm)
+          }
+          paint = requestAnimationFrame(() => { paint = requestAnimationFrame(confirm) })
+        }
+      }
       else if (cmd.type === 'capture') {
         /* 截帧：先停住（给了帧号就跳过去），等画面画完再截 */
         player.pause()
@@ -235,6 +268,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     post({ type: 'ready', composition: { id: entry.id, width: resolved.width, height: resolved.height, fps: resolved.fps, durationInFrames: resolved.durationInFrames }, frame: player.getCurrentFrame() })
     return () => {
       window.removeEventListener('fm-before-reload', saveFrame)
+      cancelAnimationFrame(paint)
       player.removeEventListener('frameupdate', onFrame)
       player.removeEventListener('seeked', onSeeked)
       player.removeEventListener('play', onPlay)
@@ -279,7 +313,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     compositionHeight: resolved.height,
     style: { width: '100%', height: '100%' },
     controls: false,
-    loop: true,
+    loop: repeat || !!loopFrames,
     ...loopFrames,
     clickToPlay: false,
     doubleClickToFullscreen: false,

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.creation.domain.CreationSessionAccess;
 import com.fengmotion.server.project.domain.Project;
+import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.project.store.LocalStateStore;
 import com.fengmotion.server.project.store.ProjectRepository;
 import java.nio.file.Path;
@@ -51,8 +52,10 @@ class CreationJobsQueueTest {
             gates.get(id).await(5, TimeUnit.SECONDS);
             return new ProjectCreationService.CreateOutcome("edited", "done", 1, null, null, null, List.of());
         });
-        var jobs = new CreationJobs(store, mock(CreationTaskStore.class), creation, projects, mock(CreationSessionAccess.class), json);
-        try {
+        var operations = new ProjectOperationLock();
+        var preempted = new CountDownLatch(1);
+        var jobs = new CreationJobs(store, mock(CreationTaskStore.class), creation, projects, mock(CreationSessionAccess.class), json, operations);
+        try (var background = operations.participateBackground("p-c", preempted::countDown)) {
             for (String id : ids) jobs.submit("p-" + id, draft(id));
             for (String id : running) assertTrue(entered.get(id).await(3, TimeUnit.SECONDS), id);
 
@@ -66,12 +69,16 @@ class CreationJobsQueueTest {
             assertEquals("accepted", c.state(), "state 语义不变，排队走附加字段");
             assertEquals(Boolean.TRUE, c.queued());
             assertEquals(0, c.queueAhead());
+            assertEquals(0, preempted.getCount(), "入队即通知停止后台预览");
+            assertThrows(com.fengmotion.server.common.ApiException.class,
+                    () -> operations.participateBackground("p-c", () -> {}));
             assertNull(c.startedAt());
             assertNull(c.progressFrame());
             assertEquals(1, jobs.get("p-d", "d").queueAhead());
             assertTrue(jobs.progressFrame("p-c", "c").isEmpty(), "排队中没有过程画面");
 
             assertEquals("cancelled", jobs.cancel("p-c", "c").state());
+            try (var next = operations.participateBackground("p-c", () -> {})) { assertNotNull(next); }
             assertNull(jobs.get("p-c", "c").queued(), "结束后不再带排队字段");
             assertEquals(0, jobs.get("p-d", "d").queueAhead(), "前面的取消后递减");
 

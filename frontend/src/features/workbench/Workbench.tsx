@@ -22,7 +22,6 @@ import { useSkillFilms } from '@/features/workbench/hooks/stage/useSkillFilms'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
 import { getSessionDraft } from '@/features/chat/hooks/useDraftStore'
-import { resumeLiveSeconds } from './model/playbackClock'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { sourceRenderProgress, subscribeRenderProgress } from '@/api/sourceRender'
 import { documentsStatus, subscribeDocuments } from '@/shared/local-documents/localDocuments'
@@ -572,54 +571,25 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const draftDirty = live.worktree?.dirty ?? null
   // 改稿、出片及后台轮次结束时立即核对，避免沿用上一次的指纹。
   const operationRunning = realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy
+  const worktree = live.worktree
+  const proxyFilm = viewedPreview?.origin === 'scene' && viewedPreview.media === 'video' &&
+    worktree && viewedPreview.revision === worktree.version && !viewedPreview.stale &&
+    worktree.renderedSourceHash === worktree.sourceHash &&
+    (!sceneFilmMeta?.sourceHash || sceneFilmMeta.sourceHash === worktree.sourceHash)
+    ? viewedPreview.file : null
+  const proxyEligible = hasLiveDraft && liveMode && live.active && !!live.meta &&
+    viewedStanding !== 'historical' && viewedStanding !== 'older_than_known'
   const previewRender = usePreviewRender({
     projectId,
-    enabled: Boolean(filmProject?.ready) && viewingLatestOrEmpty && !comparison && !editMode && viewedStanding !== 'historical' && viewedStanding !== 'older_than_known',
-    currentSourceHash: live.worktree?.sourceHash ?? null,
+    enabled: proxyEligible && live.worktreeVerified && !live.reloading && !live.buildError && !live.runtimeError,
+    currentSourceHash: worktree?.sourceHash ?? null,
+    refreshWorktree,
     draftDirty,
-    hasRenderedFilm: Boolean(viewedPreview?.media === 'video' && viewedPreview.file),
+    filmUrl: proxyFilm ?? null,
     liveMode,
-    onSwitchToFilmAndPlay: () => {
-      setLiveMode(false)
-      window.setTimeout(() => {
-        const media = previewMediaRef.current
-        if (!(media instanceof HTMLVideoElement)) return
-        media.currentTime = 0
-        setPreviewTime(0)
-        void media.play().catch(() => {
-          media.muted = true
-          void media.play().catch(() => setNotice('已切到成片，点播放键查看。'))
-        })
-      }, 120)
-    },
-    onPauseLive: () => {
-      if (live.active && live.meta) live.pause()
-    },
-    onNotice: setNotice,
-    invalidationBusy: operationRunning,
+    invalidationBusy: operationRunning || !!liveTask || !!worktree?.operationBusy || live.commit.pending || live.adjusting,
   })
-  const previewRenderVisual = useMemo<StageVisual | null>(() => {
-    const v = previewRender.video
-    if (!previewRender.active || !v) return null
-    return {
-      id: `preview-render:${v.sourceHash}`,
-      origin: 'workflow',
-      tier: 'animatic',
-      tierLabel: '预渲染预览',
-      name: '预渲染预览',
-      media: 'video',
-      file: v.url,
-      runId: 'preview-render',
-      artifactId: v.sourceHash,
-      workflowId: 'preview-render',
-      revision: 0,
-      createdAt: '',
-      artifactKind: 'animatic',
-      stale: false,
-    }
-  }, [previewRender.active, previewRender.video])
-  // 快速 MP4 只拥有本次播放的身份，不替代成片版本或批注基准。
-  const timelinePreview = previewRenderVisual ?? viewedPreview
+  const timelinePreview = viewedPreview
   const onMediaReady = (ready: boolean) => {
     const element = previewMediaRef.current
     setLoadedMedia(ready && timelinePreview && element ? { visualId: timelinePreview.id, element } : null)
@@ -627,20 +597,11 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   }
   const availableMedia = previewReady && loadedMedia?.visualId === timelinePreview?.id ? loadedMedia?.element ?? null : null
   const mediaReady = Boolean(availableMedia)
-  const resumeLive = useRef<{ projectId: string; seconds: number; hash: string } | null>(null)
-  const exitPreviewRender = () => {
-    const media = previewMediaRef.current
-    if (media instanceof HTMLVideoElement && previewRender.video) {
-      media.pause()
-      resumeLive.current = { projectId, seconds: media.currentTime, hash: previewRender.video.sourceHash }
-    }
-    previewRender.exit()
-    setLiveMode(true)
-  }
   const refreshDraft = useEffectEvent(() => { void refreshWorktree().catch(() => undefined) })
-  useEffect(() => {
-    if (!operationRunning) refreshDraft()
-  }, [operationRunning, runsTick])
+  const writingDraft = operationRunning || !!liveTask
+  useLayoutEffect(() => {
+    if (!writingDraft) refreshDraft()
+  }, [writingDraft, runsTick])
   /* 技能工作流的步骤状态：只有项目确实绑定了可用的技能工作流（固定了接入说明版本）才读，
      普通项目不发这个请求。只读，不会触发步骤运行；随运行记录刷新与每轮制作结束重新读取。 */
   const projectBinding = useProjectWorkflowBinding(projectId)
@@ -693,21 +654,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     return () => { refreshWorktreeAfterRestoreRef.current = null }
   }, [refreshWorktree])
   /* 实时画面跑起来就算「预览就绪」：引用当前帧、框选这类能力不该因为没挂成片视频而被禁用 */
-  const liveFrameReady = !previewRenderVisual && liveMode && liveEligible && live.active && !!live.meta &&
+  const liveFrameReady = liveMode && liveEligible && live.active && !!live.meta &&
     liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file) === 'live'
-
-  useLayoutEffect(() => {
-    const pending = resumeLive.current
-    if (!pending) return
-    if (pending.projectId !== projectId || !liveMode || !liveEligible ||
-        (live.worktree?.sourceHash && live.worktree.sourceHash !== pending.hash)) {
-      resumeLive.current = null
-      return
-    }
-    if (!liveFrameReady || !live.meta) return
-    resumeLive.current = null
-    live.seekSeconds(resumeLiveSeconds(pending.seconds, live.fps, live.meta.durationInFrames))
-  }, [live, projectId, liveFrameReady, liveMode, liveEligible])
 
   const range = useStageTimeRange(liveFrameReady ? live.duration : previewDuration)
   const previousDraftKey = useRef(sessionDraft.key)
@@ -809,7 +757,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const { showPreview, buildRequest, holdQueue, isLiveTask, pendingSubmits, setHoldQueue, setPendingSubmits, cancelQueued } = useSubmitQueue({ chat, currentProjectRef, defaultTarget, progressWorkflow, projectId, references, scope, scopeFromReferences, selectedId, setBottomTab, setComparison, setEditMode, setPreviewLocation, setSelectedStageVisual, stageLead, tasks, busy: realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy, submit: (prompt) => queuedSubmitRef.current(prompt) })
   /* 出了新版本（顶栏「出片」或对话里的出片）：画面区回到「跟随最新」，退出对比，
      监视器据同一条广播从 0 自动播放新版本（R6-G1）。用户此前手选的旧版本不再挡住新片。 */
-  const followLatest = useEffectEvent(() => { setComparison(null); setSelectedStageVisual(null); setLiveMode(false) })
+  const followLatest = useEffectEvent(() => { setComparison(null); setSelectedStageVisual(null) })
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId === projectId && typeof event.version === 'number') followLatest()
   }), [projectId])
@@ -892,7 +840,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   useEffect(() => { if (noteSequence) sendNote() }, [noteSequence])
   const inspector = useElementInspector({
     projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef,
-    mediaElement: liveFrameReady || previewRenderVisual ? null : availableMedia,
+    mediaElement: liveFrameReady ? null : availableMedia,
     fps: timelineFps || DEFAULT_TIMELINE_FPS,
     busy: workbenchBusy,
     worktreeDirty: Boolean(live.worktree?.dirty),
@@ -1031,7 +979,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const [stepBackPending, setStepBackPending] = useState<{ target: number; current: number } | null>(null)
 
   // 回复中的区间只关联已确认的当前成片，切换历史版本时保留行内时间码。
-  const filmReady = !previewRenderVisual && !liveFrameReady && mediaReady && !previewFailed && viewedPreview?.media === 'video'
+  const filmReady = !liveFrameReady && mediaReady && !previewFailed && viewedPreview?.media === 'video'
   const currentFilm = !comparison && !editMode && filmReady && viewedPreview.file && previewDuration > 0
     && viewedStanding === 'current' && projectVersion.authoritative
     ? {
@@ -1325,7 +1273,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
         {/* 中栏：全局固定顶栏 + 下方内容区（监看器 / 创作要求 / 任务详情） */}
         <main className="fw-canvas flex flex-col min-h-0 overflow-hidden" inert={narrow && panelOpen}>
           <WorkbenchTopBar
-            stageTools={!comparison && !previewRenderVisual && (viewedPreview || liveFrameReady) ? (
+            stageTools={!comparison && (viewedPreview || liveFrameReady) ? (
               <TopBarTools
                 capturing={frameCapture.busy}
                 onSaveFrame={saveCurrentFrame}
@@ -1376,7 +1324,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             liveSpec={liveFrameReady && live.meta ? { width: live.meta.width, height: live.meta.height, fps: live.fps } : undefined}
             comparison={activeComparison}
             comparablePair={comparablePair}
-            live={{ on: liveMode && liveEligible, available: liveEligible && !previewRenderVisual, status: live.status, message: live.message, onChange: (enabled) => {
+            live={{ on: liveMode && liveEligible, available: liveEligible, status: live.status, message: live.message, onChange: (enabled) => {
               if (enabled && liveMode && live.status === 'unavailable') live.reconnect()
               setLiveMode(enabled)
             } }}
@@ -1629,7 +1577,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
               submit={submit}
               submitProjectRender={renderWithReview}
               submitRealModify={submitRealModify}
-              timelineFps={previewRenderVisual ? previewRender.video?.fps ?? live.meta?.fps ?? DEFAULT_TIMELINE_FPS : timelineFps}
+              timelineFps={timelineFps}
               timelineManifest={timelineManifest}
               timelineOpsCapability={timelineOpsCapability}
               toggleProblem={toggleProblem}
@@ -1641,21 +1589,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
               isHistoricalVersion={isHistoricalVersion}
               previewFailed={previewFailed}
               renderBlockedReason={renderBlockedReason}
-              previewRender={
-                filmProject?.ready && viewingLatestOrEmpty && !comparison && !editMode && !isHistoricalVersion
-                  ? {
-                      active: previewRender.active,
-                      rendering: previewRender.rendering,
-                      progressPercent: previewRender.progressPercent,
-                      visual: previewRenderVisual,
-                      disabled: operationRunning && !previewRender.rendering,
-                      disabledReason: operationRunning ? '工程正在制作或出片中，完成后可用' : undefined,
-                      onTrigger: previewRenderVisual ? exitPreviewRender : previewRender.trigger,
-                      onExit: exitPreviewRender,
-                      consumeAutoplay: previewRender.consumeAutoplay,
-                    }
-                  : undefined
-              }
+              previewRender={proxyEligible ? previewRender : undefined}
               draftComposeState={{
                 composeMode: selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction),
                 hasLocalTarget: isLocalTargetSnapshot(sessionDraft.draft.targetSnapshot)

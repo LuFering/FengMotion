@@ -11,13 +11,16 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
@@ -37,7 +40,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 视频预览区「渲染后播放」快速预渲染缓存服务。
  *
- * <p>使用 {@link ProjectFilmRenderer.Quality#PREVIEW} 将当前工作稿快速渲染到项目
+ * <p>手动 PREVIEW 与可抢占的 BACKGROUND 共享同一份工作稿缓存，写入项目
  * {@code .fengmotion/preview-renders/<hash16>.mp4}，不创建正式版本、不污染版本历史与源码指纹。</p>
  */
 @Slf4j
@@ -57,12 +60,14 @@ public class PreviewRenderService {
 
     private final Map<String, ActiveTask> active = new ConcurrentHashMap<>();
     private final Map<String, Status> lastOutcomes = new ConcurrentHashMap<>();
-    private final AtomicInteger threadSeq = new AtomicInteger(1);
-    private final ExecutorService executor = Executors.newFixedThreadPool(2, r -> {
-        Thread thread = new Thread(r, "fm-preview-render-" + threadSeq.getAndIncrement());
-        thread.setDaemon(true);
-        return thread;
-    });
+    // DELETE 可能先于对应的 POST 到达，保留最近的取消身份，跨项目互不影响。
+    private record Scope(String projectId, String requestId) {}
+    private final LinkedHashSet<Scope> cancelledRequests = new LinkedHashSet<>();
+    private final Semaphore manualSlots = new Semaphore(2, true);
+    private final Semaphore backgroundSlot = new Semaphore(1, true);
+    private final ScheduledExecutorService monitor = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("fm-preview-source-watch").factory());
+    private boolean closed;
 
     /** 预渲染状态响应体。 */
     public record Status(
@@ -78,19 +83,32 @@ public class PreviewRenderService {
             String error
     ) {}
 
+    private static final class Submission {
+        final boolean background;
+        final Scope scope;
+        volatile boolean cancelled;
+
+        Submission(boolean background, String projectId, String requestId) {
+            this.background = background;
+            this.scope = new Scope(projectId, requestId);
+        }
+    }
+
     private static final class ActiveTask {
+        final Submission submission;
         final String projectId;
         final String sourceHash;
         final String key;
         final Path root;
         final Path tmpFile;
         final ProjectOperationLock.Lease lease;
-        volatile Thread worker;
-        volatile boolean cancelled;
+        Thread worker;
+        boolean committed;
         volatile Integer progressPercent = 0;
 
         ActiveTask(String projectId, String sourceHash, String key, Path root, Path tmpFile,
-                   ProjectOperationLock.Lease lease) {
+                   ProjectOperationLock.Lease lease, Submission submission) {
+            this.submission = submission;
             this.projectId = projectId;
             this.sourceHash = sourceHash;
             this.key = key;
@@ -104,7 +122,7 @@ public class PreviewRenderService {
     public Status inspect(String projectId) {
         Path root = projectRoot(projectId);
         ActiveTask running = active.get(projectId);
-        if (running != null && !running.cancelled) {
+        if (running != null && !running.submission.cancelled) {
             return renderingStatus(running);
         }
         ProjectWorktreeService.State state = worktrees.read(projectId);
@@ -123,7 +141,21 @@ public class PreviewRenderService {
 
     /** 启动或复用当前工作稿的快速预渲染任务；缓存命中时直接返回 ready。 */
     public Status start(String projectId) {
-        ProjectOperationLock.Lease lease = operations.participate(projectId);
+        return start(new Submission(false, projectId, null), null);
+    }
+
+    public Status startBackground(String projectId, String expectedHash, String requestId) {
+        validateRequestId(requestId);
+        if (expectedHash != null && expectedHash.isBlank()) throw invalidRequest();
+        return start(new Submission(true, projectId, requestId), expectedHash);
+    }
+
+    private Status start(Submission submission, String expectedHash) {
+        String projectId = submission.scope.projectId();
+        // 锁顺序固定为项目准入 → 预览状态。租约的获取、释放及工作稿查询均在状态锁外。
+        ProjectOperationLock.Lease lease = submission.background
+                ? operations.participateBackground(projectId, () -> preempt(submission))
+                : operations.participateForeground(projectId);
         boolean handedOff = false;
         try {
             Path root = projectRoot(projectId);
@@ -132,29 +164,36 @@ public class PreviewRenderService {
                 throw new ApiException(HttpStatus.CONFLICT, "project_busy", "项目正在创作、出片或恢复，请完成后再渲染预览");
             }
             String sourceHash = baseline.sourceHash();
+            if (expectedHash != null && !sourceHash.equals(expectedHash)) {
+                throw new ApiException(HttpStatus.CONFLICT, "source_changed", "工作稿已变化，请重新读取后预渲染");
+            }
             ProjectFilmConfig.FilmConfig config = configs.read(root);
             String key = hashKey(sourceHash);
+            Path cacheDir = ensureCacheDir(root);
 
             synchronized (this) {
+                if (closed || submission.cancelled || cancelledRequests.contains(submission.scope)) {
+                    return cancelled(projectId, sourceHash);
+                }
                 if (hasCachedVideo(root, key)) {
                     Status ready = readyStatus(projectId, sourceHash, key, lastOutcomes.get(projectId));
                     lastOutcomes.put(projectId, ready);
                     return ready;
                 }
                 ActiveTask existing = active.get(projectId);
-                if (existing != null && !existing.cancelled) {
-                    if (sourceHash.equals(existing.sourceHash)) {
+                if (existing != null) {
+                    if (sourceHash.equals(existing.sourceHash) && submission.scope.equals(existing.submission.scope)) {
                         return renderingStatus(existing);
                     }
-                    cancelLocked(existing);
+                    preempt(existing.submission);
                 }
 
-                Path cacheDir = ensureCacheDir(root);
                 Path tmpFile = cacheDir.resolve(".tmp-" + key + "-" + UUID.randomUUID() + ".mp4");
-                ActiveTask task = new ActiveTask(projectId, sourceHash, key, root, tmpFile, lease);
+                ActiveTask task = new ActiveTask(projectId, sourceHash, key, root, tmpFile, lease, submission);
                 active.put(projectId, task);
                 lastOutcomes.remove(projectId);
-                executor.execute(() -> runTask(task, config, cacheDir));
+                task.worker = Thread.ofVirtual().name("fm-preview-render-" + projectId)
+                        .start(() -> runTask(task, config, cacheDir));
                 handedOff = true;
                 return renderingStatus(task);
             }
@@ -166,20 +205,52 @@ public class PreviewRenderService {
         }
     }
 
-    /** 取消当前项目的预渲染任务并中断底层渲染进程。 */
     public Status cancel(String projectId) {
+        return cancel(projectId, false, null);
+    }
+
+    public Status cancelBackground(String projectId, String requestId) {
+        validateRequestId(requestId);
+        return cancel(projectId, true, requestId);
+    }
+
+    private static void validateRequestId(String requestId) {
+        if (requestId != null && (requestId.isBlank() || requestId.length() > 128)) throw invalidRequest();
+    }
+
+    private static ApiException invalidRequest() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "invalid_preview_request", "预渲染请求身份或工作稿指纹无效");
+    }
+
+    private Status cancel(String projectId, boolean backgroundOnly, String requestId) {
         synchronized (this) {
+            if (requestId != null) {
+                cancelledRequests.addLast(new Scope(projectId, requestId));
+                if (cancelledRequests.size() > 512) cancelledRequests.removeFirst();
+            }
             ActiveTask task = active.get(projectId);
-            if (task != null) {
-                String hash = task.sourceHash;
-                cancelLocked(task);
-                Status cancelled = new Status(projectId, "cancelled", hash, null, null, null, null, null, null,
-                        "已取消预渲染");
-                lastOutcomes.put(projectId, cancelled);
-                return cancelled;
+            if (task != null && (!backgroundOnly || task.submission.background)
+                    && (requestId == null || requestId.equals(task.submission.scope.requestId()))) {
+                preempt(task.submission);
+                return lastOutcomes.get(projectId);
             }
         }
         return inspect(projectId);
+    }
+
+    private static Status cancelled(String projectId, String hash) {
+        return new Status(projectId, "cancelled", hash, null, null, null, null, null, null, "已取消预渲染");
+    }
+
+    private synchronized void preempt(Submission submission) {
+        String projectId = submission.scope.projectId();
+        ActiveTask task = active.get(projectId);
+        if (task != null && task.submission == submission && task.committed) return;
+        submission.cancelled = true;
+        if (task == null || task.submission != submission) return;
+        lastOutcomes.put(projectId, cancelled(projectId, task.sourceHash));
+        active.remove(projectId);
+        task.worker.interrupt();
     }
 
     /** 解析并安全校验预渲染缓存视频文件路径。 */
@@ -202,39 +273,27 @@ public class PreviewRenderService {
     }
 
     private void runTask(ActiveTask task, ProjectFilmConfig.FilmConfig config, Path cacheDir) {
-        synchronized (this) {
-            if (task.cancelled || active.get(task.projectId) != task) {
-                deleteQuietly(task.tmpFile);
-                task.lease.close();
-                return;
-            }
-            task.worker = Thread.currentThread();
-        }
+        boolean background = task.submission.background;
+        Semaphore slots = background ? backgroundSlot : manualSlots;
+        ScheduledFuture<?> watch = null;
+        boolean acquired = false;
         try {
+            slots.acquire();
+            acquired = true;
+            if (background) {
+                if (!sourceCurrent(task)) return;
+                watch = monitor.scheduleWithFixedDelay(() -> sourceCurrent(task), 1, 1, TimeUnit.SECONDS);
+            }
+            if (task.submission.cancelled) return;
             ProjectFilmRenderer.Result result = renderer.renderWithProgress(
-                    task.root, config, task.tmpFile, ProjectFilmRenderer.Quality.PREVIEW,
+                    task.root, config, task.tmpFile, background ? ProjectFilmRenderer.Quality.BACKGROUND
+                            : ProjectFilmRenderer.Quality.PREVIEW,
                     pct -> task.progressPercent = Math.max(0, Math.min(100, pct)));
-            if (task.cancelled || Thread.currentThread().isInterrupted()) {
-                deleteQuietly(task.tmpFile);
-                recordCancelledIfCurrent(task);
-                return;
-            }
-            String afterHash = ProjectWorktreeService.fingerprint(task.root);
-            if (!task.sourceHash.equals(afterHash)) {
-                deleteQuietly(task.tmpFile);
-                recordOutcomeIfCurrent(task, new Status(task.projectId, "failed", task.sourceHash, null, null,
-                        null, null, null, null, "预渲染期间源码已变化，请重新点击渲染播放"));
-                return;
-            }
+            if (task.submission.cancelled) return;
             if (!Files.isRegularFile(task.tmpFile, LinkOption.NOFOLLOW_LINKS) || Files.size(task.tmpFile) <= 0) {
-                deleteQuietly(task.tmpFile);
-                recordOutcomeIfCurrent(task, new Status(task.projectId, "failed", task.sourceHash, null, null,
-                        null, null, null, null, "预渲染未产出有效视频文件"));
-                return;
+                throw new IOException("预渲染未产出有效视频文件");
             }
             Path target = cacheDir.resolve(task.key + ".mp4");
-            moveAtomically(task.tmpFile, target);
-            pruneOldCaches(cacheDir, target);
             double fps = result.fps() > 0 ? result.fps() : config.fps();
             double durationSeconds = fps > 0 && result.durationInFrames() > 0
                     ? result.durationInFrames() / fps : 0d;
@@ -249,51 +308,52 @@ public class PreviewRenderService {
                     result.height() > 0 ? result.height() : config.height(),
                     fps > 0 ? (int) Math.round(fps) : config.fps(),
                     null);
-            recordOutcomeIfCurrent(task, ready);
+            if (background) {
+                if (!sourceCurrent(task)) return;
+            } else if (!task.sourceHash.equals(ProjectWorktreeService.fingerprint(task.root))) {
+                throw new IOException("预渲染期间源码已变化，请重新点击渲染播放");
+            }
+            // 取消、同源码重试与最终改名串行，旧回调无权覆盖新任务的文件或状态。
+            synchronized (this) {
+                if (task.submission.cancelled || active.get(task.projectId) != task) return;
+                moveAtomically(task.tmpFile, target);
+                task.committed = true;
+                lastOutcomes.put(task.projectId, ready);
+            }
+            pruneOldCaches(cacheDir, target);
             log.info("预渲染完成：project={} key={} duration={}s", task.projectId, task.key,
                     String.format("%.2f", durationSeconds));
+        } catch (InterruptedException stopped) {
+            preempt(task.submission);
         } catch (Exception failure) {
-            Thread.interrupted();
-            deleteQuietly(task.tmpFile);
-            if (task.cancelled) {
-                recordCancelledIfCurrent(task);
-            } else {
-                String message = failure.getMessage();
-                if (message == null || message.isBlank()) message = "快速预渲染失败，请检查工作稿源码或重试";
-                log.warn("预渲染失败：project={} key={} error={}", task.projectId, task.key, message);
-                recordOutcomeIfCurrent(task, new Status(task.projectId, "failed", task.sourceHash, null, null,
+            String message = failure.getMessage();
+            if (message == null || message.isBlank()) message = "快速预渲染失败，请检查工作稿源码或重试";
+            synchronized (this) {
+                if (task.committed || !active.remove(task.projectId, task)) return;
+                lastOutcomes.put(task.projectId, new Status(task.projectId, "failed", task.sourceHash, null, null,
                         null, null, null, null, message));
             }
+            log.warn("预渲染失败：project={} key={} error={}", task.projectId, task.key, message);
         } finally {
-            synchronized (this) {
-                task.worker = null;
-                active.remove(task.projectId, task);
-            }
-            task.lease.close();
+            active.remove(task.projectId, task);
+            if (watch != null) watch.cancel(false);
             Thread.interrupted();
+            deleteQuietly(task.tmpFile);
+            if (acquired) slots.release();
+            task.lease.close();
         }
     }
 
-    private void cancelLocked(ActiveTask task) {
-        task.cancelled = true;
-        active.remove(task.projectId, task);
-        Thread worker = task.worker;
-        if (worker != null) worker.interrupt();
-        deleteQuietly(task.tmpFile);
-    }
-
-    private synchronized void recordCancelledIfCurrent(ActiveTask task) {
-        Status prev = lastOutcomes.get(task.projectId);
-        if (prev == null || task.sourceHash.equals(prev.sourceHash())) {
-            lastOutcomes.put(task.projectId, new Status(task.projectId, "cancelled", task.sourceHash, null, null,
-                    null, null, null, null, "已取消预渲染"));
+    /** 不依赖渲染进度或前端轮询，排队后、渲染期间以及提交前均核对外部编辑。 */
+    private boolean sourceCurrent(ActiveTask task) {
+        if (task.submission.cancelled) return false;
+        try {
+            if (task.sourceHash.equals(ProjectWorktreeService.fingerprint(task.root))) return true;
+        } catch (ApiException unreadable) {
+            // 编辑器替换源码的间隙可能暂时不可读，按指纹失效处理。
         }
-    }
-
-    private synchronized void recordOutcomeIfCurrent(ActiveTask task, Status status) {
-        if (!task.cancelled && active.get(task.projectId) == task) {
-            lastOutcomes.put(task.projectId, status);
-        }
+        preempt(task.submission);
+        return false;
     }
 
     private Path projectRoot(String projectId) {
@@ -401,6 +461,7 @@ public class PreviewRenderService {
     static String hashKey(String sourceHash) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update("seek-v2:".getBytes(StandardCharsets.UTF_8));
             byte[] bytes = digest.digest((sourceHash == null ? "" : sourceHash).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(bytes).substring(0, 16);
         } catch (NoSuchAlgorithmException impossible) {
@@ -415,10 +476,11 @@ public class PreviewRenderService {
     @PreDestroy
     void shutdown() {
         synchronized (this) {
+            closed = true;
             for (ActiveTask task : List.copyOf(active.values())) {
-                cancelLocked(task);
+                preempt(task.submission);
             }
         }
-        executor.shutdownNow();
+        monitor.shutdownNow();
     }
 }

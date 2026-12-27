@@ -1,10 +1,12 @@
+import type { PreviewRenderControl } from '../../hooks/stage/usePreviewRender'
 import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
 import type * as React from 'react'
 import type { PlaybackClock } from '../../model/playbackClock'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import { Input } from '@/shared/ui/input'
 import { parsePlaybackTime } from '@/features/workbench/model/timeRange'
-import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { adjacentCut } from '@/features/workbench/model/timelineGroups'
 import { adjacentFrame, playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
@@ -30,15 +32,9 @@ export interface MonitorTransportProps {
   fps?: number
   disabled?: boolean
   onSeek: (seconds: number) => void
-  /** 视频预览区「渲染后播放」快速预渲染按钮状态与回调 */
-  renderPlay?: {
-    active: boolean
-    rendering: boolean
-    progressPercent: number | null
-    disabled?: boolean
-    disabledReason?: string
-    onClick: () => void
-  }
+  onScrub?: (seconds: number) => void
+  onScrubEnd?: () => void
+  renderPlay?: PreviewRenderControl
 }
 
 const noClock = () => () => {}
@@ -48,8 +44,8 @@ const PREVIOUS_CUT = 4
 const NEXT_CUT = 8
 
 /** 高频时码和收起后的进度条独立订阅。工具菜单与音量等静态按钮不随播放刷新。 */
-function TransportReadout({ clock: source, currentTime: snapshot, duration, fps, playing, onToggle, onSeek, disabled: off }:
-  Pick<MonitorTransportProps, 'clock' | 'currentTime' | 'duration' | 'fps' | 'playing' | 'onToggle' | 'onSeek' | 'disabled'>) {
+function TransportReadout({ clock: source, currentTime: snapshot, duration, fps, playing, onToggle, onSeek, onScrub, onScrubEnd, disabled: off }:
+  Pick<MonitorTransportProps, 'clock' | 'currentTime' | 'duration' | 'fps' | 'playing' | 'onToggle' | 'onSeek' | 'onScrub' | 'onScrubEnd' | 'disabled'>) {
   const currentTime = useSyncExternalStore(source?.subscribe ?? noClock, source?.getTime ?? (() => snapshot), () => snapshot)
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const clockButton = useRef<HTMLButtonElement>(null)
@@ -68,7 +64,8 @@ function TransportReadout({ clock: source, currentTime: snapshot, duration, fps,
   const seekFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     if (off || rect.width === 0) return
-    onSeek(clamp(((event.clientX - rect.left) / rect.width) * duration))
+    const seek = onScrub ?? onSeek
+    seek(clamp(((event.clientX - rect.left) / rect.width) * duration))
   }
   const onScrubKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (off) return
@@ -99,6 +96,7 @@ function TransportReadout({ clock: source, currentTime: snapshot, duration, fps,
           if (event.currentTarget.hasPointerCapture(event.pointerId)) seekFromPointer(event)
         }}
         onPointerLeave={() => setHoverTime(null)}
+        onLostPointerCapture={onScrubEnd}
         onPointerCancel={() => setHoverTime(null)}
         onKeyDown={onScrubKey}
       >
@@ -147,7 +145,7 @@ function TransportReadout({ clock: source, currentTime: snapshot, duration, fps,
   )
 }
 
-export function MonitorTransport({ tools, clock, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek, renderPlay }: MonitorTransportProps) {
+export function MonitorTransport({ tools, clock, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek, onScrub, onScrubEnd, renderPlay }: MonitorTransportProps) {
   const off = disabled || !Number.isFinite(duration) || duration <= 0
   const frameRate = fps && fps > 0 && Number.isFinite(fps) ? fps : 0
   const now = () => clock?.getTime() ?? currentTime
@@ -176,7 +174,7 @@ export function MonitorTransport({ tools, clock, immersive, onToggleImmersive, t
         )}
         {tools?.start}
         <TransportReadout clock={clock} currentTime={currentTime} duration={duration} fps={fps}
-          playing={playing} onToggle={onToggle} onSeek={onSeek} disabled={off} />
+          playing={playing} onToggle={onToggle} onSeek={onSeek} onScrub={onScrub} onScrubEnd={onScrubEnd} disabled={off} />
         <span className="fw-transport-audio" role="group" aria-label="播放选项">
           <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn"
                   disabled={off || !onToggleRepeat} aria-pressed={onToggleRepeat ? repeat : false}
@@ -216,44 +214,7 @@ export function MonitorTransport({ tools, clock, immersive, onToggleImmersive, t
                 aria-label="下一个切点" title="下一个切点" onClick={() => goCut(1)}>
           <UiIcon icon={SemIcons.skipForward} size="sm" />
         </Button>
-        {renderPlay && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="fw-transport-render-play"
-            disabled={Boolean(renderPlay.disabled)}
-            aria-pressed={renderPlay.active || renderPlay.rendering}
-            data-active={renderPlay.active || undefined}
-            data-rendering={renderPlay.rendering || undefined}
-            aria-label={
-              renderPlay.rendering
-                ? `正在快速预渲染 ${renderPlay.progressPercent ?? 0}%，点击取消`
-                : renderPlay.active
-                  ? '返回实时预览'
-                  : '渲染后播放'
-            }
-            title={
-              renderPlay.disabled && renderPlay.disabledReason
-                ? renderPlay.disabledReason
-                : renderPlay.rendering
-                  ? '正在快速预渲染当前工作稿，点击取消'
-                  : renderPlay.active
-                    ? '正在播放预渲染缓存，点击返回实时预览'
-                    : '快速预渲染当前工作稿并流畅播放（不生成正式版本）'
-            }
-            onClick={renderPlay.onClick}
-          >
-            <UiIcon icon={renderPlay.rendering ? STATUS_ICONS.running : renderPlay.active ? SemIcons.refresh : SemIcons.sparkles} size="xs" />
-            <span className="fw-transport-render-play-text">
-              {renderPlay.rendering
-                ? `渲染 ${renderPlay.progressPercent ?? 0}%`
-                : renderPlay.active
-                  ? '返回实时'
-                  : '渲染播放'}
-            </span>
-          </Button>
-        )}
+        {renderPlay && <ProxyStatus control={renderPlay} />}
       </div>
       <div className="fw-transport-side">
         {tools?.end}
@@ -263,5 +224,27 @@ export function MonitorTransport({ tools, clock, immersive, onToggleImmersive, t
         </Button>
       </div>
     </div>
+  )
+}
+
+function ProxyStatus({ control }: { control: PreviewRenderControl }) {
+  const { rendering, video, disabled, failed, progressPercent, trigger } = control
+  const progress = Math.min(100, Math.max(0, progressPercent ?? 0))
+  const label = disabled ? '开启自动流畅预览' : failed ? '代理缓存失败，点击重试'
+    : rendering ? `流畅代理缓存中 ${progress}%，点击取消` : video ? '流畅代理已就绪，点击关闭' : '自动流畅预览已开启，点击关闭'
+  return (
+    <HintTooltip label={label} side="top">
+      <Button type="button" variant="ghost" size="icon-xs" className="fw-transport-render-play"
+              aria-label={label} aria-pressed={!disabled} onClick={trigger}
+              data-active={!!video || undefined} data-rendering={rendering || undefined}>
+        {rendering ? (
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="10" cy="10" r="8" opacity=".22" />
+            <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${progress} 100`} transform="rotate(-90 10 10)" />
+            <path d="M7 7l6 6m0-6-6 6" />
+          </svg>
+        ) : <UiIcon icon={failed ? SemIcons.refresh : video ? SemIcons.check : SemIcons.sparkles} size="xs" />}
+      </Button>
+    </HintTooltip>
   )
 }

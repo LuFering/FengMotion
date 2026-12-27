@@ -106,7 +106,7 @@ test('native authored ranges keep separate track identities and subtitle semanti
   assert.deepEqual([tracks[1].clips[0].start, tracks[1].clips[0].duration], [1, 1])
 })
 
-test('tracks group into category drawers; busy categories start collapsed, scenes stay open', () => {
+test('tracks group into category drawers; three or more rows start collapsed', () => {
   const tracks = [
     { id: 's1', name: '场景层 1', category: 'scene', clips: [clip('Hook', 0, 3)] },
     { id: 's2', name: '场景层 2', category: 'scene', clips: [clip('In', 0, 1)] },
@@ -118,7 +118,7 @@ test('tracks group into category drawers; busy categories start collapsed, scene
   ]
   const g = groups.groupTracks(tracks)
   assert.deepEqual(g.map((x) => [x.category, x.tracks.length, x.count]), [['scene', 3, 3], ['text', 3, 3], ['audio', 1, 1]])
-  assert.equal(groups.defaultCollapsed(g[0]), false)
+  assert.equal(groups.defaultCollapsed(g[0]), true)
   assert.equal(groups.defaultCollapsed(g[1]), true)
   assert.equal(groups.categoryOf({ id: 'x', name: '成片', clips: [] }), 'scene')
   const bins = groups.densityBins(g[1], 0, 4, 4)

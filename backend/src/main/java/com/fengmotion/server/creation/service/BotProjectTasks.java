@@ -519,7 +519,7 @@ public class BotProjectTasks {
         @Override public void run() {
             String candidate = null;
             boolean acquired = false;
-            try (var lease = operations.participate(projectId); var watch = CreationCancellation.watch(() -> stopped)) {
+            try (var lease = operations.participateForeground(projectId); var watch = CreationCancellation.watch(() -> stopped)) {
                 capacity.acquire();
                 acquired = true;
                 CreationCancellation.requireRunning();
