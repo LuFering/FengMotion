@@ -1,3 +1,4 @@
+import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AnnotationActions } from '../../../model/annotation'
@@ -112,6 +113,8 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
       stage={stage} disabled={disabled} close={() => { live.previewReset(); live.clearSelection() }}
       expanded={Boolean(drawer)} collapse={() => { live.previewReset(); setDrawer(null) }} tools={<>
         {el && <span className="wb-annotation-mode">即时调整</span>}
+        <TrackCrew name={label} role={hasText ? 'polish' : 'review'} text={el?.text} disabled={disabled}
+          selection={{ frame, atSeconds: frame / live.fps, rect, src, sourceHash: state?.sourceHash }} />
         {!el && <span className="wb-annotation-label"><UiIcon icon={SemIcons.scan} size="xs" />{name}</span>}
         {el && (
           <Tip text="选择层级">

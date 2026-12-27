@@ -1,3 +1,6 @@
+import { CrewContext } from './components/crewContext'
+import { TrackCrew } from './components/TrackCrew'
+import { CrewWorkshop } from './components/CrewCards'
 import { useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { BotWorkspace } from './components/BotWorkspace'
@@ -9,7 +12,7 @@ import { resolveBotLaunch } from './model/workbench'
 import { MemberFace } from './components/BotParts'
 import { FollowupAssignment } from './components/Assignment'
 import { useProjectTasks } from './components/useProjectTasks'
-import { featuredTask, projectTaskActive, tasksByMember, type ProjectBotTask } from './model/projectTasks'
+import { featuredTask, latestTask, projectTaskActive, projectTaskAbility, tasksByMember, type CrewRole, type ProjectBotTask } from './model/projectTasks'
 import { ProjectTaskDetails, ProjectTaskLink } from './components/ProjectTask'
 import { creationPhaseLabel, creationRunLabel } from '@/features/chat/model/creationTurn'
 import { handoffDraft, handoffRun, identity, nextMember, type ComposerDraft } from './model/team'
@@ -283,6 +286,7 @@ export function Bots(props: BotsPageProps) {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" sideOffset={12} collisionPadding={12} className="bt bt-members" aria-label="项目成员">
+          <CrewWorkshop crew={dispatch} />
           <BotTaskList items={items} selectedId={member.id} onSelect={(id, assign) => {
             const shouldAssign = assign ?? assignOnFirstSelect.current
             assignOnFirstSelect.current = false
@@ -609,7 +613,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
     : isActiveRun(latest) && latest?.phase ? creationPhaseLabel(latest.phase) : '正在响应'
   const state = running ? 'running' : viewStatus.s
   const highlighted = featuredTask(delegated)
-  const currentTask = panel?.view === 'dispatch' ? delegated.find((item) => item.taskId === panel.taskId) : undefined
+  const currentTask = panel?.view === 'dispatch' ? latestTask(delegated, panel.taskId) : undefined
   const showTask = (task: ProjectBotTask) => onPanel({ view: 'dispatch', taskId: task.taskId })
   const view = (panel?.view === 'flow' && (!flowAvailable || panel.sessionId !== sessionId))
     || (panel?.view === 'handoff' && !handoff) ? null : panel?.view === 'dispatch' && !currentTask ? 'overview' : panel?.view
@@ -684,6 +688,9 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
           {tools}
           {mode !== 'brief' && role}
           <div className="bt-convo-actions">
+            {projectTaskAbility(bot) && <CrewContext value={dispatch}>
+              <TrackCrew name="项目委托" role={bot.templateId as CrewRole} label="委托" />
+            </CrewContext>}
             {manuscript && (
               <Button type="button" variant="ghost" size="sm" className="bt-paper-toggle" onClick={() => setPaperFor(showPaper ? null : manuscript.id)}>
                 <UiIcon icon={showPaper ? SemIcons.chevronLeft : SemIcons.fileText} size="xs" />{showPaper ? '回到对话' : '稿件'}
@@ -785,7 +792,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
                         onPrepare={(ids) => onPrepare(handoff.id, ids)} onClose={closePanel} />
           )}
           {currentTask && <ProjectTaskDetails key={currentTask.taskId} bot={bot} task={currentTask} projectName={projectName}
-            onChange={dispatch.change} stale={!!dispatch.error} onOpen={() => props.onOpenRun(projectId, currentTask.sessionId)}
+            crew={dispatch} onChange={dispatch.change} stale={!!dispatch.error} onOpen={() => props.onOpenRun(projectId, currentTask.sessionId)}
             onBack={showOverview} onClose={closePanel} />}
           {view === 'overview' && (
             <BotOverview delegated={delegated} dispatchError={dispatch.error} reload={dispatch.reload} onTask={showTask}

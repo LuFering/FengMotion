@@ -1,7 +1,7 @@
 import { studioHttpApi } from '@/api'
 import { canApplyTask, canCancelTask, knownProjectTask, markAnsweredTasks, type ProjectBotTask } from '../model/projectTasks'
 
-const projectPath = (projectId: string) => '/projects/' + encodeURIComponent(projectId) + '/bot-tasks'
+export const projectPath = (projectId: string) => '/projects/' + encodeURIComponent(projectId) + '/bot-tasks'
 
 export async function readProjectTasks(projectId: string, signal: AbortSignal) {
   const data = await studioHttpApi().http.get<{ items: ProjectBotTask[] }>(projectPath(projectId), { signal })

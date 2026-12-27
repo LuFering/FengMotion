@@ -1,7 +1,7 @@
 # Skill 通用接入说明（`/api/skills/{id}/integration`）
 
 状态：**已实现并对接隔离后端验证（2026-11-28）；尚未声明任意技能完整兼容或视频质量通过**。
-前端类型：`src/api/skillIntegrations.ts`；界面：`features/workflow/components/import/SkillIntegrationPanel.tsx`。
+前端类型：`src/api/skillIntegrations.ts`；界面：`features/workflow/components/import/SkillArchitectureReview.tsx`。
 适用范围：任何已进入可用清单的技能，不论它是完整工作流、组件、动画手法、风格、声音还是分析工具。
 
 ## 1. 边界
@@ -10,7 +10,7 @@
 - **检查 ≠ 试运行**：`POST .../check` 只做静态 / 环境核对（原文可读、依赖是否存在、路径是否合理等），**不启动模型、脚本或渲染**。「文件已导入」「检查通过」都不等于可执行。
 - **事实只有一个来源**：`status`、`checks`、`executionReady`、`checkedAt`、`revision` 均以服务端返回为准，前端不推断。
 - **未知技能可取用**：没有成片、没有预设、`purpose=unknown` 的技能同样可以保存 draft；`purpose=helper` 表示辅助用途，**不代表不可用**，可作为制作的辅助能力被检索与取用。
-- 触发写入（`PUT` 或 `POST check/prepare/generate`）必须由用户点按钮；打开面板与编辑不发任何写请求。
+- 目录浏览不写入。进入技能解读会先读取接入说明，修订为 0 时自动调用 generate。已存在的说明保留，反馈、手动保存与复查由用户发起。
 
 ## 2. 端点
 
@@ -19,16 +19,19 @@
 | `GET` | `/api/skills/{id}/integration` | 读取当前接入说明 |
 | `PUT` | `/api/skills/{id}/integration` | 保存草稿，body `{expectedRevision, spec}` |
 | `POST` | `/api/skills/{id}/integration/check` | 静态 / 环境检查，body `{expectedRevision}` |
-| `POST` | `/api/skills/{id}/integration/generate` | 生成或复用并检查，body `{expectedRevision}`，返回 `SkillIntegration` |
+| `POST` | `/api/skills/{id}/integration/generate` | 生成或复用并检查，body `{expectedRevision, engine?}`，返回 `SkillIntegration` |
+| `POST` | `/api/skills/{id}/integration/prepare` | 根据 `{expectedRevision, engine?, feedback?}` 修订草稿，随后独立检查 |
 
 `{id}` 为技能 id（含包前缀时按路径段编码）。`expectedRevision` 与当前 `revision` 不符时返回 `409 integration_revision_conflict`，调用方应重新 `GET` 后再决定是否保留本地改动。`GET` 在技能不存在时返回404；尚无接入说明时返回revision=0的原文分节草稿，不写文件、不要求已有页面。
 
 ### 2.1 从导入清单生成工作流（2026-12-26）
 
-1. 显式点击后 GET 当前版本，再 POST `generate`。已保存的草稿原样检查，已就绪的版本重新核验原包与必要依赖后复用。修订冲突返回 409，前端不自动重试。
+1. 进入解读后 GET 当前版本。修订 0 自动发起生成，也可手动发起。engine 包含 harness 和可选 model、reasoningEffort。已保存的草稿原样检查，已就绪的版本重新核验原包与必要依赖后复用。修订冲突返回 409，前端不自动重试。
 2. 修订 0 优先使用同目录 `fengmotion.integration.json`。声明无效时提示核对，不覆盖。没有声明才读取入口和包内清单中的相对 Markdown 链接，最多 16 个文件、合计 120000 字节。入口有 Remotion 创作依据，且有合成与逐帧插值证据时可在本地整理两步。明确编号的步骤标题交由文本模型处理。
 3. 需要模型时仅发送带行号的文档与文件清单，不给工具权限。模型引用的文件必须属于此次读取的文档。无效结构或出处返回 400，模型不可用返回 503 `integration_model_unavailable`，保留原说明。原包变化返回 409 `integration_source_changed`。
 4. 新说明先保存再检查，通常得到修订 2。HTTP 200 仍可能包含缺项。前端只对 `checked`、`executionReady=true`、用途为 video、执行方式为 remotion 或 native-page 且步骤非空的结果创建工作流。辅助技能和缺项保留在清单，可打开接入说明。生成本身不绑定项目、运行技能脚本、启动制作或渲染。
+
+步骤可携带 `recommendedBot`。可选的 `spec.questions` 各项包含 id、label、options、sourceRef。存在待答问题时禁止启用，选择结果随反馈提交。通过检查且无需追问的视频技能按技能编号和修订去重加入工作流库。
 
 ## 3. 实体
 

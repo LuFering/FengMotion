@@ -68,6 +68,7 @@ export interface UseSourceSkillWorkflowInput {
   ready: boolean
   /** 当前查看的步骤；未指定时取第一步。草稿与附件按它切换，不跨步骤共用 */
   activeStepId?: string | null
+  members?: Record<string, import('../model/workflowTypes').ProductionMember>
 }
 
 export interface SourceWorkflowApi {
@@ -78,6 +79,7 @@ export interface SourceWorkflowApi {
   /** 本轮意见（brief / 短意见）：按项目+定义+技能+接入修订+步骤存，切步骤不串味，409 时保留 */
   draft: string
   setDraft: (text: string) => void
+  appendDraft: (stepId: string, text: string) => void
   /** 本轮附带的上传素材、字幕或参考资料 */
   references: AgentReference[]
   /** 新附件默认落到当前步骤；传入 targetStepId 时只回填该步骤（迟到上传） */
@@ -211,6 +213,17 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     setDraftState(text)
     writeSourceDraft(draftKey, text)
   }, [draftKey])
+
+  const appendDraft = (stepId: string, text: string) => {
+    const target = storageForStep(stepId)
+    if (!target || !text.trim()) return
+    const active = activeStepKeyRef.current === target.identity
+    const current = active ? draftRef.current : readSourceDraft(target.draftKey)
+    if (current.includes(text)) return
+    const next = [current, text].filter(Boolean).join('\n')
+    if (active) setDraft(next)
+    else writeSourceDraft(target.draftKey, next)
+  }
 
   const clearSentDraft = useCallback((stepId: string, sentText: string) => {
     const target = storageForStep(stepId)
@@ -362,7 +375,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       expectedRevision: record.expectedRevision,
       integrationRevision: record.integrationRevision,
       stepId: record.stepId,
-      instruction: submitText ?? record.instruction,
+      instruction: submitText ?? record.submittedInstruction ?? record.instruction,
       ...(record.references?.length ? { references: record.references } : {}),
       ...record.engine,
     }), key)
@@ -412,7 +425,8 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       }
     }
 
-    const currentSelection = { ...readHarnessSelection() }
+    const member = input.members?.['skill-step:' + stepId]
+    const currentSelection = { ...(member?.engine ?? readHarnessSelection()) }
     const resolvedEngine = await prepareEngineSelection(currentSelection)
     if (!live(at)) return null
     if (!resolvedEngine || resolvedEngine.blockReason) {
@@ -423,6 +437,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       requestId: newRequestId(),
       ...scope,
       instruction: text,
+      ...(member && member.role !== 'director' ? { submittedInstruction: text + '\n执行成员分工 ' + member.role + '。遵守本步原始目标和写入范围。' } : {}),
       expectedRevision: view.revision,
       engine: resolvedEngine.submission,
       ...(refs?.length ? { references: refs } : {}),
@@ -451,7 +466,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       else setNotice({ kind: 'error', text: '暂时读不到这一步的状态。请求已保留，稍后点刷新即可接回，不要重新开始。' })
       return null
     }
-  }, [integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId, skillId, live, clearSentDraft, clearSentReferences])
+  }, [input.members, integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId, skillId, live, clearSentDraft, clearSentReferences])
 
   const act = useCallback(async (
     kind: SourceWorkflowActionKind,
@@ -662,6 +677,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     notice,
     draft,
     setDraft,
+    appendDraft,
     references,
     addReferences,
     updateReferencePurpose,

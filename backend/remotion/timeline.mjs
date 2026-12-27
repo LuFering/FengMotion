@@ -3,7 +3,42 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 
-export async function timelineAdapter(workDir, nodeModules, prefix) {
+// 仅在出片前检查时注入。按真实浏览器排版测量字幕，跨嵌套 span 的字也可合并。
+function measureCaptions(cues, frame, fps, width, height) {
+  const clean = text => text.replace(/\s/g, '')
+  const active = new Map()
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i]
+    if (frame * 1000 >= cue.startMs * fps && frame * 1000 < cue.endMs * fps) {
+      const key = clean(cue.text)
+      if (key) active.set(key, active.has(key) ? -1 : i)
+    }
+  }
+  const matched = new Set(), outside = new Set()
+  if (active.size) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!clean(text.data)) continue
+      for (let el = text.parentElement; el && el !== document.body; el = el.parentElement) {
+        const id = active.get(clean(el.textContent))
+        if (id === undefined || id < 0) continue
+        if (matched.has(id)) break
+        if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) break
+        range.selectNodeContents(el)
+        for (const box of range.getClientRects()) {
+          if (!box.width || !box.height) continue
+          matched.add(id)
+          if (box.left < -0.5 || box.top < -0.5 || box.right > width + 0.5 || box.bottom > height + 0.5) outside.add(id)
+        }
+        break
+      }
+    }
+  }
+  return { matched: [...matched], outside: [...outside], expected: active.size }
+}
+
+export async function timelineAdapter(workDir, nodeModules, prefix, captions) {
   const real = path.join(nodeModules, 'remotion/dist/esm/index.mjs')
   const file = path.join(workDir, '.fengmotion-timeline.mjs')
   await writeFile(file, `
@@ -14,6 +49,7 @@ const {Internals, useCurrentFrame} = Real;
 if (!Internals.SequenceRegistrationContext || !Internals.SequenceManager || !Internals.RenderAssetManager) {
   throw new Error('当前 Remotion 运行时不支持轨道采集，请更新桌面渲染运行时');
 }
+${captions ? 'const measureCaptions = ' + measureCaptions.toString() + '; const captionRows = ' + JSON.stringify(captions) + ';' : ''}
 const wrappers = new WeakMap();
 function mediaName(src) {
   try {
@@ -105,6 +141,32 @@ function wrap(Component) {
         frame, content: JSON.stringify(rows), downloadBehavior: null});
       return () => unregisterRenderAsset(filename);
     }, [frame, revision, durationInFrames, registerRenderAsset, unregisterRenderAsset]);
+    ${captions ? `
+    const {width, height, fps} = Real.useVideoConfig();
+    React.useLayoutEffect(() => {
+      const handle = Real.delayRender('审片字幕边界');
+      const filename = 'fm-caption-' + frame + '.json';
+      let alive = true;
+      const capture = () => {
+        if (!alive) return;
+        const data = measureCaptions(captionRows, frame, fps, width, height);
+        registerRenderAsset({type: 'artifact', contentType: 'text', id: filename, filename,
+          frame, content: JSON.stringify(data), downloadBehavior: null});
+      };
+      const observer = new MutationObserver(capture);
+      observer.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true});
+      document.fonts.ready.then(() => {
+        if (!alive) return;
+        try { capture(); } finally { Real.continueRender(handle); }
+      });
+      return () => {
+        alive = false;
+        observer.disconnect();
+        unregisterRenderAsset(filename);
+        Real.continueRender(handle);
+      };
+    }, [frame, registerRenderAsset, unregisterRenderAsset]);
+    ` : ''}
     return React.createElement(Internals.SequenceRegistrationContext.Provider, {value: true},
       React.createElement(Internals.SequenceManager.Provider, {value: manager},
         React.createElement(Internals.RenderAssetManager.Provider, {value: captureRenderAssets}, React.createElement(Component, props))));
@@ -127,6 +189,7 @@ export function Composition(props) {
 
 export function createTimelineCollector() {
   const frames = new Map()
+  const measurements = new Map()
   /* 固定前缀：前缀会写进打包产物，随机值会让每次打包内容都不同，打包缓存无法命中。
      前缀只用于把轨道数据和工程自己的 artifact 分开；工程伪造同名 artifact
      只影响它自己的轨道清单，且仍要通过 manifestFromFrames 的校验。 */
@@ -134,6 +197,9 @@ export function createTimelineCollector() {
   return {
     prefix,
     onArtifact({ filename, frame, content }) {
+      if (filename === `fm-caption-${frame}.json` && Number.isInteger(frame) && typeof content === 'string') {
+        try { measurements.set(frame, JSON.parse(content)) } catch { /* 未采集的帧记入覆盖缺口 */ }
+      }
       if (!filename.startsWith(prefix)) return
       if (!Number.isInteger(frame) || filename !== `${prefix}${frame}.json` || typeof content !== 'string') return
       try {
@@ -141,6 +207,27 @@ export function createTimelineCollector() {
         if (Array.isArray(rows)) frames.set(frame, rows)
       } catch {
       }
+    },
+    bounds({durationInFrames}, count) {
+      const spans = [], last = new Map()
+      let measured = 0, incomplete = 0
+      for (let frame = 0; frame < durationInFrames; frame++) {
+        const row = measurements.get(frame)
+        if (!Array.isArray(row?.matched) || !Array.isArray(row.outside)) continue
+        measured++
+        if (row.expected > row.matched.length) incomplete++
+        for (const id of new Set(row.outside)) {
+          if (!Number.isInteger(id) || id < 0 || id >= count || !row.matched.includes(id)) continue
+          const previous = last.get(id)
+          if (previous?.end === frame) previous.end++
+          else if (spans.length < 20) {
+            const span = {id, start: frame, end: frame + 1}
+            spans.push(span)
+            last.set(id, span)
+          }
+        }
+      }
+      return { measured, incomplete, spans }
     },
     manifest(composition) {
       try {

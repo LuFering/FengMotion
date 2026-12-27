@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+- 出片前的字幕边界检查由 `BotCaptionReflow` 整理引用轨与句子，`ProjectFilmRenderer.inspectCaptionBounds` 在隔离目录中调用 Remotion。`remotion/timeline.mjs` 在 Chromium 每帧测量匹配的文字范围，返回句子序号与越界帧区间。
+
+- 工作流的项目摘要和模板提炼由 `creation/api/ProductionController` 路由到 `creation/service/ProductionService`。服务读取既有任务与版本记录。辅助技能由 `BotRegistry` 记录成员挂载，`BotHelpers` 在派单前复核版本和来源。
+
 本文件描述当前代码组织，更新于 2026-11-20。整体进度和验证范围见 [PROGRESS.md](../PROGRESS.md)，专题与历史记录见 [docs/README.md](docs/README.md)。
 
 完整的运行链路、接口/数据地图、并发边界与缺口见 [SYSTEM_MAP.md](SYSTEM_MAP.md)；后续功能、优化、文档和测试的开发方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。本页继续维护目录和职责约定，避免重复充当接口规范。
@@ -90,9 +94,10 @@ backend/
 
 - `BotAssetRepair` 只扫描副本里的工程脚本与 public 图片，按本轮画面附件、用户指定路径或原件指纹核对输入。校验解码、大小与指纹后补回缺失位置。
 
-- 工程委托由 `BotTurn` 绑定已校验的工作台会话和基线，`BotProjectTasks` 管理候选、持久状态与试渲。小字由 `BotCaptionReflow` 校验字幕与断点。小帧由 `BotAssetRepair` 核对素材授权与原图。白白经 `BotRenderRepair` 调用 `remotion/inspect-bot-compositions.mjs` 静态分析注册入口和合成，试渲使用既有工程渲染器。`BotTaskController` 只提供项目范围内的读取、停止与手动采用。自动应用共享父回合检查点，手动应用单独建立检查点。
+- 工程委托由 `BotTurn` 绑定已校验的工作台会话，按每次派单捕获基线，`BotProjectTasks` 管理候选、持久状态与试渲。小字由 `BotCaptionReflow` 校验字幕与断点。小帧由 `BotAssetRepair` 核对素材授权与原图。白白经 `BotRenderRepair` 调用 `remotion/inspect-bot-compositions.mjs` 静态分析注册入口和合成，试渲使用既有工程渲染器。`BotTaskController` 提供项目派单、查询、停止、采用、缩略图与成员规则接口。父作业内采用共享父回合检查点，独立采用单独建立检查点。
+- `BotRegistry` 负责成员、轨道与授权模式，`BotEvents` 合并变更并发送 SSE 快照。`BotTextEditor` 提供独立文本调用，`BotReview` 生成缩略图，`BotPatch` 核验文件范围并在新工作稿副本上合入。`LocalStateStore` 管理项目专表，项目清理同步删除三类记录。
 
-- 工作台派遣的入口在 `creation.service.SourceDraftService`。每个允许派遣的父作业拥有一个 `BotTurn`，负责能力发现、任务键、状态和结果。内置 `SubtitleLineReport` 在独立虚拟线程执行字数核查。报告写在项目 `.fengmotion/bot-reports/`，与工作稿和渲染产物隔离。
+- 工作台派遣的入口在 `creation.service.SourceDraftService` 和 `SourceTargetService`，`BotToolAdapter` 将受限 JSON 调用交给同一回合。每个允许派遣的父作业拥有一个 `BotTurn`，负责能力发现、任务键、状态和结果。内置 `SubtitleLineReport` 在独立虚拟线程执行字数核查。报告写在项目 `.fengmotion/bot-reports/`，与工作稿和渲染产物隔离。
 - `harness.client.CodexTurnTools` 隔离原生工具协议。`NativeHarnesses` 只在本轮持有回调时处理调用，按线程和回合校验并沿用父作业的取消与活动流。热进程不保存任务权限。
 
 1. `workflow` 只保留需求与工作稿，不拥有执行队列、渲染器或版本恢复。

@@ -12,7 +12,32 @@ export interface SourceSkillMeta {
   packageId: string
 }
 
+export type ProductionRole = 'director' | import('@/features/bots/model/projectTasks').CrewRole
+export interface ProductionMember {
+  botId: string
+  role: ProductionRole
+  name?: string
+  engine?: import('@/features/harness/hooks/useHarnessSelection').HarnessSelection
+}
+export interface ProductionStation {
+  id: string
+  side: 'before' | 'after'
+  member?: ProductionMember
+  position?: { x: number; y: number }
+  maxChars?: number
+  confirmation?: { projectId: string; sourceHash: string; version: number }
+}
+export interface ProductionPlan {
+  stations: ProductionStation[]
+  members: Record<string, ProductionMember>
+  extracted?: boolean
+  templateId?: string
+  brief?: string
+  slots?: string[]
+}
+
 export interface WorkflowDef {
+  production?: ProductionPlan
   /** 仅保留在这次运行快照，不能写入项目默认。 */
   omitDefaultSkill?: boolean
   definitionKind?: 'skill-reference'

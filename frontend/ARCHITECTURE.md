@@ -56,6 +56,9 @@
 - **对话与模型状态**　`harness/hooks/useHarnesses` 维护各引擎目录、单项重测和 ACP 模型选项。`harness/model/selection` 解析当前选择，`harness/hooks/useHarnessSelection` 保存全局模型。`chat/services/creationTurnsStore` 按项目与请求合并取消操作，`chat/model/speechSummary` 只将上传解析结果转为简短提示。
 - **模型查找与切换**　`harness/hooks/useModelSearch` 为 `SearchField` 提供菜单内的键盘操作，`harness/model/harnesses` 的 `filterHarnessModels` 组合匹配目录字段。`harness/components/ModelCapsule` 和 `ReasoningSlider` 承载首页、工作台与 Bot 的两级菜单及强度滑轨。Bot 首轮、追问和资料卡由 `bots/Bots` 传入同一成员的选择与恢复回调。工作流保留紧凑的 `HarnessModelPicker`，与设置页共用 `HarnessEffort`。
 - **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
+- **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
+- **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。工作流首页由 Workflow 管理目录和选择，components/WorkflowOverview 使用 model/graphLayout 绘制只读预览。components/import/SkillImportCenter 展示导入入口与包列表，components/editor/ProductionCanvas 与 components/ProductionStrip 共享 model/production 和 hooks/useProduction 的制片状态。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
+- **项目 Bot 协作**　`features/bots/components/useProjectTasks` 订阅项目任务与班底，`crewContext` 在工作台共享连接及定位、草稿和采用操作。`ProjectBotMenu` 聚合项目委托与本机创作记录。`TrackCrew` 处理轨头和画布的成员选择、模板与规则，`CrewCards` 处理协作卡、追问、成员和点名。`useProjectTasks` 收到新任务时优先提交协作卡，历史快照和进度更新继续批处理。`live-preview/harness/audioPeaks` 每 100 毫秒汇总全部声道的均方根和接近满幅的采样比例，`workbench/model/crewReview` 按持续时间生成试听提示。原有 `model/workbench` 继续校验本机配方、会话和运行来源。
 - **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单，失效提示可直接打开当前引擎目录。`ModelCapsule` 通过共享 `Popover` 处理避让、关闭和焦点归还，选择模型或强度时调用 `setHarnessSelection`。
 - **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。shared/lib/tabNavigation 处理工作流和参考片库的页签组焦点，WorkflowEditor 仅在进入画布时加载。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
 - **工作台 Bot 入口**　features/bots/components/ProjectBotMenu 只读取当前项目的本机任务与采用快照，任务行通过 model/workbench 的精确项目、Bot、会话和运行校验返回 Bot 对话、并肩镜头或执行流。采用稿通过 adoptedReference 取出全文或标准分镜口播，手动追加到当前工作台会话草稿；已包含相同引用时不重复添加。model/botDrafts 的确认草稿只存在当前窗口内存，页面切换保留，刷新不持久化。
@@ -93,7 +96,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 |---|---|
 | `main.tsx`、`index.css` | 入口与全局样式（**token 的唯一事实来源是 `src/index.css`**） |
 | `app/` | 入口组装（`App.tsx`）与应用壳：侧栏导航、资源库浮层、返回创作位置、跨库资源整批投递（`pendingDelivery.ts`）、全站统一悬浮注释桥接（`GlobalTooltipBridge.tsx` / `globalTooltipModel.ts`）与全局通知（`AppToast.tsx`）；Ctrl K 检索的界面与纯逻辑在 `QuickSearch.tsx`、`quickSearchModel.ts`，项目封面与回退在 `ProjectThumb.tsx` |
-| `features/<模块>/` | 业务模块：`chat` 对话、`workbench` 工作台、`scene-editor` 场景编辑器、`workflow` 工作流、`bots` 自动化 Bot（本机创作配方，复用会话与创作作业运行）、`assets` 素材、`fx` 特效库、`reference` 参考片库、`project` 项目、`creation` 创作任务、`home` 首页、`settings` 设置、`harness` 引擎。模块根目录放页面组件，内部按 `components/`、`hooks/`、`model/`（纯逻辑与类型）、`services/`、`styles/` 分。子目录按职责命名，不按「从哪个页面拆出来」命名（例如工作台 hooks 分 `session/`、`submit/`、`stage/`、`modify-target/`、`review/`）；不是 hook 的普通函数放 `services/` 或 `model/`，样式统一放 `styles/` |
+| `features/<模块>/` | 业务模块：`chat` 对话、`workbench` 工作台、`scene-editor` 场景编辑器、`workflow` 工作流、`bots` 项目委托、成员和本机创作配方、`assets` 素材、`fx` 特效库、`reference` 参考片库、`project` 项目、`creation` 创作任务、`home` 首页、`settings` 设置、`harness` 引擎。模块根目录放页面组件，内部按 `components/`、`hooks/`、`model/`（纯逻辑与类型）、`services/`、`styles/` 分。子目录按职责命名，不按「从哪个页面拆出来」命名（例如工作台 hooks 分 `session/`、`submit/`、`stage/`、`modify-target/`、`review/`）；不是 hook 的普通函数放 `services/` 或 `model/`，样式统一放 `styles/` |
 | `api/` | 后端接口客户端，一个文件对应后端一个模块；`contracts.ts` 是契约类型的统一入口，内容按领域拆在 `api/types/` |
 | `shared/` | 跨模块复用：`ui/`（shadcn）、`icons/`、`components/`、`navigation/`、`local-documents/`、`pick-mode/`、`lib/`、`vendor/` |
 | `demo/` | 占位演示数据，见 `CLAUDE.md`「动手前必读」第 1 条 |

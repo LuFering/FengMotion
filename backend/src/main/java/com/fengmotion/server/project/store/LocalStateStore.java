@@ -20,11 +20,31 @@ public class LocalStateStore {
     private final ObjectMapper mapper;
     @org.springframework.beans.factory.annotation.Value("${fengmotion.local-documents.max-bytes:16000000}")
     private int maxBytes;
-    private static final Set<String> NAMES = Set.of("bot-task", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
+    private static final Set<String> NAMES = Set.of("bot-task", "bot-definition", "bot-binding", "bot-helper", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
+
+    // 内部委托沿用修订号协议，物理表名仅由固定映射决定，不向通用文档接口授权。
+    private static String table(String namespace) {
+        return switch (namespace) {
+            case "bot-task" -> "bot_tasks";
+            case "bot-definition" -> "bot_definitions";
+            case "bot-binding", "bot-helper" -> "project_bot_bindings";
+            default -> "local_documents";
+        };
+    }
+
+    public java.util.Map<String, Integer> mountedMembersByPackage() {
+        var result = new java.util.HashMap<String, Integer>();
+        jdbc.query("""
+                SELECT json_extract(data, '$.packageId') AS pkg,
+                       count(DISTINCT project_id || ':' || json_extract(data, '$.botId')) AS members
+                FROM project_bot_bindings WHERE namespace='bot-helper' AND deleted=0 GROUP BY pkg
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> result.put(row.getString("pkg"), row.getInt("members")));
+        return result;
+    }
 
     public List<Document> list(String namespace,String projectId,int limit) {
         if(!NAMES.contains(namespace) || limit<1 || limit>200) throw new ApiException(HttpStatus.BAD_REQUEST,"validation_error","文档查询参数无效");
-        return jdbc.query("SELECT * FROM local_documents WHERE namespace=? AND project_id=? AND deleted=0 ORDER BY updated_at DESC, document_id LIMIT ?",(rs,row)->{
+        return jdbc.query("SELECT * FROM " + table(namespace) + " WHERE namespace=? AND project_id=? AND deleted=0 ORDER BY updated_at DESC, document_id LIMIT ?",(rs,row)->{
             try { return new Document(rs.getString("namespace"),rs.getString("document_id"),rs.getString("project_id"),rs.getLong("revision"),mapper.readTree(rs.getString("data")),false,rs.getString("updated_at")); }
             catch(Exception failure) { throw new IllegalStateException("本机文档无法读取",failure); }
         },namespace,projectId,limit);
@@ -74,6 +94,15 @@ public class LocalStateStore {
             )
             """);
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_local_documents_project_kind ON local_documents(project_id,namespace,updated_at DESC)");
+        for (var name : List.of("bot-task", "bot-definition", "bot-binding")) {
+            String table = table(name);
+            jdbc.execute("CREATE TABLE IF NOT EXISTS " + table + " (namespace TEXT NOT NULL, document_id TEXT NOT NULL, "
+                    + "project_id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, "
+                    + "updated_at TEXT NOT NULL, PRIMARY KEY(namespace, document_id))");
+            jdbc.execute("CREATE INDEX IF NOT EXISTS idx_" + table + "_project ON " + table + "(project_id,updated_at DESC)");
+        }
+        jdbc.update("INSERT OR IGNORE INTO bot_tasks SELECT * FROM local_documents WHERE namespace='bot-task'");
+        jdbc.update("DELETE FROM local_documents WHERE namespace='bot-task' AND EXISTS (SELECT 1 FROM bot_tasks WHERE document_id=local_documents.document_id)");
         recoverOrphanedRunningJobs();
     }
 
@@ -82,7 +111,8 @@ public class LocalStateStore {
         String now = Instant.now().toString();
         var candidates = jdbc.query(
                 "SELECT namespace, document_id, revision, data FROM local_documents "
-                        + "WHERE deleted = 0 AND namespace IN ('creation-request','source-render-request','workbench-job','bot-task')",
+                        + "WHERE deleted = 0 AND namespace IN ('creation-request','source-render-request','workbench-job') "
+                        + "UNION ALL SELECT namespace, document_id, revision, data FROM bot_tasks WHERE deleted=0",
                 (rs, row) -> new Object[]{rs.getString("namespace"), rs.getString("document_id"), rs.getLong("revision"), rs.getString("data")});
         for (Object[] item : candidates) {
             try {
@@ -95,7 +125,7 @@ public class LocalStateStore {
                     if (!obj.hasNonNull("error") || obj.path("error").asText("").isBlank()) {
                         obj.put("error", "应用在制作过程中重启，未完成的改动未生效，可以重新发送");
                     }
-                    jdbc.update("UPDATE local_documents SET revision=revision+1, data=?, updated_at=? WHERE namespace=? AND document_id=? AND revision=?",
+                    jdbc.update("UPDATE " + table((String)item[0]) + " SET revision=revision+1, data=?, updated_at=? WHERE namespace=? AND document_id=? AND revision=?",
                             obj.toString(), now, item[0], item[1], item[2]);
                 }
             } catch (Exception ignored) { }
@@ -180,7 +210,7 @@ public class LocalStateStore {
         },ordered.toArray());
     }
     public java.util.Optional<Document> find(String namespace,String id) {
-        return jdbc.query("SELECT * FROM local_documents WHERE namespace=? AND document_id=?", (rs,row)->{
+        return jdbc.query("SELECT * FROM " + table(namespace) + " WHERE namespace=? AND document_id=?", (rs,row)->{
             try{return new Document(rs.getString("namespace"),rs.getString("document_id"),rs.getString("project_id"),rs.getLong("revision"),mapper.readTree(rs.getString("data")),rs.getInt("deleted")!=0,rs.getString("updated_at"));}
             catch(Exception e){throw new IllegalStateException("本机文档无法读取",e);}
         },namespace,id).stream().findFirst();
@@ -190,19 +220,27 @@ public class LocalStateStore {
                 || data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > (maxBytes > 0 ? maxBytes : 16000000)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "文档类型、身份或大小无效");
         }
-        var old = jdbc.query("SELECT revision, data, project_id, deleted FROM local_documents WHERE namespace=? AND document_id=?", (rs, row) -> new Object[]{rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)}, namespace, id);
+        var old = jdbc.query("SELECT revision, data, project_id, deleted FROM " + table(namespace) + " WHERE namespace=? AND document_id=?", (rs, row) -> new Object[]{rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)}, namespace, id);
         long version = old.isEmpty() ? 0 : (Long)old.getFirst()[0];
         // Equal retries are successful even after a lost response.
         if (!old.isEmpty() && data.toString().equals(old.getFirst()[1]) && java.util.Objects.equals(projectId, old.getFirst()[2]) && (deleted ? 1 : 0) == (Integer)old.getFirst()[3]) {
-            return new Document(namespace, id, projectId, version, data, deleted, jdbc.queryForObject("SELECT updated_at FROM local_documents WHERE namespace=? AND document_id=?", String.class, namespace, id));
+            return new Document(namespace, id, projectId, version, data, deleted, jdbc.queryForObject("SELECT updated_at FROM " + table(namespace) + " WHERE namespace=? AND document_id=?", String.class, namespace, id));
         }
         if(!old.isEmpty() && namespace.equals("workflow-version"))throw new ApiException(HttpStatus.CONFLICT,"document_conflict","已保存的工作流版本快照不能覆盖");
         if (version != expectedRevision) throw new ApiException(HttpStatus.CONFLICT, "document_conflict", "这份记录已在其他页面更新。本次更改已保留在浏览器备份，请重新读取后核对。");
         String at = Instant.now().toString();
         if (version == 0) {
-            int inserted = jdbc.update("INSERT INTO local_documents VALUES(?,?,?,?,?,?,?) ON CONFLICT(namespace,document_id) DO NOTHING", namespace,id,projectId,1,data.toString(),deleted ? 1 : 0,at);
+            // 顶栏、对话卡与父回合可能同时答复同一个问题。创建设在同一把存储锁内，重启后仍能判重。
+            if ("bot-task".equals(namespace) && data.hasNonNull("previousTaskId")
+                    && Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM bot_tasks WHERE project_id=? AND deleted=0
+                    AND json_extract(data,'$.previousTaskId')=?)
+                    """, Boolean.class, projectId, data.get("previousTaskId").asText()))) {
+                throw new ApiException(HttpStatus.CONFLICT, "task_already_answered", "这条追问已经答复，请查看后续任务。");
+            }
+            int inserted = jdbc.update("INSERT INTO " + table(namespace) + " VALUES(?,?,?,?,?,?,?) ON CONFLICT(namespace,document_id) DO NOTHING", namespace,id,projectId,1,data.toString(),deleted ? 1 : 0,at);
             if (inserted != 1) throw new ApiException(HttpStatus.CONFLICT,"document_conflict","记录已由其他页面创建，请重新读取");
-        } else if (jdbc.update("UPDATE local_documents SET project_id=?, revision=revision+1, data=?, deleted=?, updated_at=? WHERE namespace=? AND document_id=? AND revision=?", projectId,data.toString(),deleted ? 1 : 0,at,namespace,id,version) != 1) {
+        } else if (jdbc.update("UPDATE " + table(namespace) + " SET project_id=?, revision=revision+1, data=?, deleted=?, updated_at=? WHERE namespace=? AND document_id=? AND revision=?", projectId,data.toString(),deleted ? 1 : 0,at,namespace,id,version) != 1) {
             throw new ApiException(HttpStatus.CONFLICT,"document_conflict","记录已更新，请重新读取");
         }
         return new Document(namespace,id,projectId,version+1,data,deleted,at);

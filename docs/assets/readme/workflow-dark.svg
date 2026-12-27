@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="206" viewBox="0 0 890 206" fill="none" role="img" aria-label="FengMotion 创作信号链路：01 想法与素材 → 02 视频工程 → 03 多轨预览 → 04 版本出片，支持指哪改哪局部精修闭环">
+  <defs>
+    <linearGradient id="railFade-dark" x1="24" y1="104" x2="866" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.16)" stop-opacity="0"/>
+      <stop offset="10%" stop-color="rgba(255,255,255,0.16)" stop-opacity="1"/>
+      <stop offset="90%" stop-color="rgba(255,255,255,0.16)" stop-opacity="1"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0.16)" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="arcGrad-dark" x1="556" y1="120" x2="334" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle corner viewfinder registration marks -->
+  <path d="M 14 26 L 14 14 L 26 14" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <path d="M 864 14 L 876 14 L 876 26" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <path d="M 14 180 L 14 192 L 26 192" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <path d="M 864 192 L 876 192 L 876 180" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+
+  <!-- Precision ruler ticks & main horizontal optical rail -->
+  <line x1="60" y1="100.5" x2="60" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="74" y1="100.5" x2="74" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="88" y1="100.5" x2="88" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="102" y1="100.5" x2="102" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="116" y1="100.5" x2="116" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="130" y1="100.5" x2="130" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="144" y1="100.5" x2="144" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="158" y1="100.5" x2="158" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="172" y1="100.5" x2="172" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="186" y1="100.5" x2="186" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="200" y1="100.5" x2="200" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="214" y1="100.5" x2="214" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="228" y1="100.5" x2="228" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="242" y1="100.5" x2="242" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="256" y1="100.5" x2="256" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="270" y1="100.5" x2="270" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="284" y1="100.5" x2="284" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="298" y1="100.5" x2="298" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="312" y1="100.5" x2="312" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="326" y1="100.5" x2="326" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="340" y1="100.5" x2="340" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="354" y1="100.5" x2="354" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="368" y1="100.5" x2="368" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="382" y1="100.5" x2="382" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="396" y1="100.5" x2="396" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="410" y1="100.5" x2="410" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="424" y1="100.5" x2="424" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="438" y1="100.5" x2="438" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="452" y1="100.5" x2="452" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="466" y1="100.5" x2="466" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="480" y1="100.5" x2="480" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="494" y1="100.5" x2="494" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="508" y1="100.5" x2="508" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="522" y1="100.5" x2="522" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="536" y1="100.5" x2="536" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="550" y1="100.5" x2="550" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="564" y1="100.5" x2="564" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="578" y1="100.5" x2="578" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="592" y1="100.5" x2="592" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="606" y1="100.5" x2="606" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="620" y1="100.5" x2="620" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="634" y1="100.5" x2="634" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="648" y1="100.5" x2="648" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="662" y1="100.5" x2="662" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="676" y1="100.5" x2="676" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="690" y1="100.5" x2="690" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="704" y1="100.5" x2="704" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="718" y1="100.5" x2="718" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="732" y1="100.5" x2="732" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="746" y1="100.5" x2="746" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="760" y1="100.5" x2="760" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="774" y1="100.5" x2="774" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="788" y1="100.5" x2="788" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="802" y1="100.5" x2="802" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="816" y1="100.5" x2="816" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/><line x1="830" y1="100.5" x2="830" y2="107.5" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+  <line x1="24" y1="104" x2="866" y2="104" stroke="url(#railFade-dark)" stroke-width="1.25"/>
+  <!-- Active live-edit segment between 02 and 03 -->
+  <line x1="341" y1="104" x2="549" y2="104" stroke="#60A5FA" stroke-width="1.75" opacity="0.85"/>
+
+  <!-- Directional micro-chevrons along rail -->
+  <path d="M 220 100.5 L 225 104 L 220 107.5" stroke="rgba(255,255,255,0.16)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 443 100.5 L 448 104 L 443 107.5" stroke="#60A5FA" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 665 100.5 L 670 104 L 665 107.5" stroke="rgba(255,255,255,0.16)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  
+  <g>
+    <!-- Upper index & title -->
+    <text x="112" y="38" text-anchor="middle" fill="#64748B" font-family="'Geist Mono', 'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.14em">01</text>
+    <text x="112" y="60" text-anchor="middle" fill="#F8FAFC" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="14.5" font-weight="600">想法与素材</text>
+    <text x="112" y="79" text-anchor="middle" fill="#8B949E" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="11" font-weight="400">一句话 · 图片 · 参考片</text>
+    <!-- Calibrated stem to optical rail -->
+    <line x1="112" y1="86" x2="112" y2="96" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+    <!-- Precision node -->
+    
+    <circle cx="112" cy="104" r="6.5" fill="#0D1117" stroke="rgba(255,255,255,0.28)" stroke-width="1.6"/>
+    <circle cx="112" cy="104" r="2.2" fill="rgba(255,255,255,0.28)"/>
+  </g>
+  <g>
+    <!-- Upper index & title -->
+    <text x="334" y="38" text-anchor="middle" fill="#60A5FA" font-family="'Geist Mono', 'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.14em">02</text>
+    <text x="334" y="60" text-anchor="middle" fill="#F8FAFC" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="14.5" font-weight="600">视频工程</text>
+    <text x="334" y="79" text-anchor="middle" fill="#8B949E" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="11" font-weight="400">AI 编写 Remotion 源码</text>
+    <!-- Calibrated stem to optical rail -->
+    <line x1="334" y1="86" x2="334" y2="96" stroke="#60A5FA" stroke-width="1"/>
+    <!-- Precision node -->
+    <circle cx="334" cy="104" r="13" fill="rgba(96,165,250,0.18)"/>
+    <circle cx="334" cy="104" r="6.5" fill="#0D1117" stroke="#60A5FA" stroke-width="1.6"/>
+    <circle cx="334" cy="104" r="2.2" fill="#60A5FA"/>
+  </g>
+  <g>
+    <!-- Upper index & title -->
+    <text x="556" y="38" text-anchor="middle" fill="#60A5FA" font-family="'Geist Mono', 'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.14em">03</text>
+    <text x="556" y="60" text-anchor="middle" fill="#F8FAFC" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="14.5" font-weight="600">多轨预览</text>
+    <text x="556" y="79" text-anchor="middle" fill="#8B949E" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="11" font-weight="400">实时画布 · 逐帧定位</text>
+    <!-- Calibrated stem to optical rail -->
+    <line x1="556" y1="86" x2="556" y2="96" stroke="#60A5FA" stroke-width="1"/>
+    <!-- Precision node -->
+    <circle cx="556" cy="104" r="13" fill="rgba(96,165,250,0.18)"/>
+    <circle cx="556" cy="104" r="6.5" fill="#0D1117" stroke="#60A5FA" stroke-width="1.6"/>
+    <circle cx="556" cy="104" r="2.2" fill="#60A5FA"/>
+  </g>
+  <g>
+    <!-- Upper index & title -->
+    <text x="778" y="38" text-anchor="middle" fill="#64748B" font-family="'Geist Mono', 'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.14em">04</text>
+    <text x="778" y="60" text-anchor="middle" fill="#F8FAFC" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="14.5" font-weight="600">版本出片</text>
+    <text x="778" y="79" text-anchor="middle" fill="#8B949E" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="11" font-weight="400">独立成片与源码快照</text>
+    <!-- Calibrated stem to optical rail -->
+    <line x1="778" y1="86" x2="778" y2="96" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+    <!-- Precision node -->
+    
+    <circle cx="778" cy="104" r="6.5" fill="#0D1117" stroke="rgba(255,255,255,0.28)" stroke-width="1.6"/>
+    <circle cx="778" cy="104" r="2.2" fill="rgba(255,255,255,0.28)"/>
+  </g>
+
+  <!-- Graceful orbital refinement loop: 03 多轨预览 → 02 视频工程 -->
+  <path d="M 556 116 C 556 164 510 172 445 172 C 380 172 334 164 334 119"
+        stroke="url(#arcGrad-dark)" stroke-width="1.4" stroke-dasharray="3.5 3" stroke-linecap="round"/>
+  <path d="M 329.5 125 L 334 117.5 L 338.5 125"
+        stroke="#60A5FA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Floating editorial capsule on the refinement loop -->
+  <g transform="translate(364, 157)">
+    <rect x="0" y="0" width="162" height="28" rx="14" fill="#111A2B" stroke="rgba(96,165,250,0.40)" stroke-width="1"/>
+    <circle cx="15" cy="14" r="2.8" fill="#60A5FA"/>
+    <text x="88" y="18" text-anchor="middle" fill="#93C5FD" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="500">指哪改哪 · 逐帧局部精修</text>
+  </g>
+</svg>

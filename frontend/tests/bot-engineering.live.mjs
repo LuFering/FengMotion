@@ -14,11 +14,13 @@ import { fileURLToPath } from 'node:url'
 const [, , mode, jar, kind, flag, selected, ...rest] = process.argv
 const offline = mode === '--protocol'
 const cases = ['success', 'failure', 'recovery', 'cancel', 'question', 'apply', 'stale', 'restart']
-if (offline && kind === 'subtitle') cases.push('distinct')
+if (offline && kind === 'subtitle') cases.push('distinct', 'crew', 'parallel', 'bounds')
+// 量化验收会额外调用四轮真实模型，仅在单独点名时执行。
+if (flag === '--case' && !offline && kind === 'render') cases.push('first', 'interrupt')
 assert((offline || mode === '--live') && jar && existsSync(jar), '需显式指定 --protocol 或 --live 及后端 JAR')
 assert(['subtitle', 'asset', 'render'].includes(kind), '请指定 subtitle、asset 或 render')
-assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && (cases.includes(selected) || selected === 'browser')),
-  '可选 --extended 或 --case ' + [...cases, 'browser'].join('|'))
+assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && (cases.includes(selected) || selected === 'browser' || (offline && kind === 'subtitle' && selected === 'latency'))),
+  '可选 --extended 或 --case ' + [...cases, 'browser', 'latency'].join('|'))
 const kinds = {
   subtitle: ['subtitle', 'subtitle.reflow.v1', '字幕太挤，请按语义分成两行，每行最多 10 个字，不改原文和时间。'],
   asset: ['visual', 'asset.repair.v1', '片头的图片缺了，请帮我恢复。'],
@@ -123,6 +125,12 @@ async function fixture(scenario) {
   if (kind === 'subtitle') {
     const row = scenario === 'failure' ? { ...cue, endMs: -1 } : cue
     writeFileSync(join(tracks, 'main.json'), JSON.stringify([row]))
+    if (scenario === 'parallel') {
+      layout.entry = 'src/missing.tsx'
+      layout.compositionId = 'Missing'
+      mkdirSync(join(root, 'public/uploads'), { recursive: true })
+      writeFileSync(join(root, 'public/uploads/hero.png'), png('0x2388e0'))
+    }
     if (ask) writeFileSync(join(tracks, 'other.json'), JSON.stringify([{ ...cue, text: '薄雾从山间升起，露珠还挂在叶尖' }]))
     scene = `function Scene() {
   const [handle] = React.useState(() => delayRender('字幕'))
@@ -137,7 +145,8 @@ async function fixture(scenario) {
   }, [handle])
   const current = items.find(row => row.startMs <= frame * 100 && frame * 100 < row.endMs)
   return <AbsoluteFill style={{backgroundColor:'#142c29',justifyContent:'center',alignItems:'center'}}>
-    <div style={{color:'#ffffff',fontFamily:'sans-serif',fontSize:28,lineHeight:'42px',textAlign:'center',whiteSpace:'pre-line'}}>{current?.text}</div>
+    ${scenario === 'parallel' ? `<div style={{position:'absolute',top:0,left:0,width:160,height:90,backgroundImage:'url(' + staticFile('images/hero.png') + ')'}}/>` : ''}
+    <div style={{${scenario === 'bounds' ? "transform: frame >= 6 && frame < 9 ? 'translateX(320px)' : 'none'," : ''}color:'#ffffff',fontFamily:'sans-serif',fontSize:28,lineHeight:'42px',textAlign:'center',whiteSpace:'pre-line'}}>{current?.text}</div>
   </AbsoluteFill>
 }`
   } else if (kind === 'asset') {
@@ -179,6 +188,9 @@ ${kind === 'render' && scenario === 'failure' ? '' : 'registerRoot(Root)'}
 }
 
 function intentFor(scenario, previous) {
+  if (scenario === 'first') return '请先在 src/index.tsx 文件末尾追加一行注释 // 同回合主创先编辑。写完后在这个回合使用 fm_bot_list 找到白白，用 fm_bot_dispatch 委托 render.repair.v1 修复入口和 Main 合成，轮询 fm_bot_status 到结束，再 fm_bot_result 和 fm_bot_apply 采用到工作稿。不要自己修配置，不用出片。'
+  if (scenario === 'interrupt') return '请用 fm_bot_list 和 fm_bot_dispatch 委托白白试渲检查 Main 合成和入口，持续查询 fm_bot_status 到结束。只检查，不采用。'
+  if (scenario === 'parallel') return '【工程核验 subtitle parallel】请白白试渲、小字将 captions/main.json 按每行 10 字断行、小帧用 uploads/hero.png 补回 images/hero.png，并行核对后采用。'
   if (scenario === 'distinct') return '【工程核验 subtitle distinct】请分别按每行 10 字和默认 16 字准备两种断行方案，多轨先问我。'
   const detail = scenario === 'question' ? '如有多个选项，请等我确认。' : {
     subtitle: '选择 captions/main.json。', asset: '请用 uploads/hero.png 补回 images/hero.png。', render: '选择 Main 合成。',
@@ -204,6 +216,24 @@ async function dispatch(project, previous, label = '') {
   assert.equal((await api(url, body)).requestId, requestId)
   assert.equal((await api(url, body)).requestId, requestId)
   const mine = async () => (await tasks(project)).filter(t => t.requestId === requestId)
+  if (scenario === 'interrupt') {
+    const task = await until(async () => (await mine())[0], t => t && t.state !== 'queued', 120000, 40)
+    assert.equal(task.state, 'running')
+    const jobPath = url + '/' + requestId
+    const start = performance.now()
+    await api(jobPath + '/cancel', {})
+    const [job, stopped] = await Promise.all([
+      until(() => api(jobPath), j => !busy(j), 30000, 15),
+      until(async () => (await mine())[0], t => !busy(t), 30000, 15),
+    ])
+    const ms = Math.round(performance.now() - start)
+    console.log('取消至父子终态', job.state, stopped.state, ms, 'ms')
+    assert.equal(job.state, 'cancelled')
+    assert.equal(stopped.state, 'cancelled')
+    await checkUnchanged(project)
+    assert(ms < 1000)
+    return
+  }
   if (scenario === 'cancel') {
     const running = await until(async () => (await mine())[0], t => t && t.state !== 'queued', 180_000, 100)
     assert.equal(running.state, 'running', JSON.stringify(running))
@@ -225,6 +255,26 @@ async function dispatch(project, previous, label = '') {
   const tools = answer?.toolCalls || []
   save(label + scenario + '-job', { job, rows, tools })
   console.log(scenario, job.state, rows.map(t => t.state), [...new Set(tools.map(t => t.name))], job.error || answer?.text)
+  if (scenario === 'parallel') {
+    assert.equal(job.state, 'edited')
+    assert.equal(rows.length, 3)
+    for (const role of ['visual', 'review', 'subtitle']) {
+      const row = rows.find(t => t.botId === role)
+      assert.equal(row.sourceHash, before.sourceHash)
+      assert.equal(row.state, 'applied', row.summary)
+      assert(row.previewCount && row.frames.includes(10))
+      assert(tools.some(t => t.name === 'fm_bot_result' && JSON.parse(t.arguments).taskId === row.taskId))
+    }
+    assert.equal(readJson(project.config).entry, 'src/index.tsx')
+    assert.deepEqual(rows.find(t => t.botId === 'review').changedFiles, ['film.config.json'])
+    assert.equal(new Set(rows.map(t => t.afterHash)).size, 3)
+    assert.deepEqual(readFileSync(join(project.root, 'public/images/hero.png')), readFileSync(join(project.root, 'public/uploads/hero.png')))
+    assert(readFileSync(project.source, 'utf8').includes(rows.find(t => t.role === 'subtitle').outputTrack))
+    const final = await project.state()
+    assert(rows.some(row => row.afterHash === final.sourceHash))
+    assert((await frame(project, final, 'parallel-final')).textHeight > 42)
+    return rows
+  }
   if (scenario === 'distinct') {
     assert.equal(job.state, 'awaiting_info')
     assert.equal(rows.length, 2, '相同行宽只派遣一次，不同行宽须独立派遣')
@@ -242,7 +292,10 @@ async function dispatch(project, previous, label = '') {
   assert.equal(task.sessionId, sessionId)
   assert.equal(task.botId, botId)
   assert.equal(task.capability, capability)
-  assert.equal(task.sourceHash, before.sourceHash)
+  if (scenario === 'first' || offline && scenario === 'success' && kind === 'render') {
+    assert.notEqual(task.sourceHash, before.sourceHash)
+    assert(readFileSync(project.source, 'utf8').includes('同回合主创先编辑'))
+  } else assert.equal(task.sourceHash, before.sourceHash)
   assert.equal(task.baseVersion, before.version)
   assert(!('snapshot' in task || 'input' in task), '任务读取接口不得公开内部快照或输入')
   if (previous) assert.equal(task.previousTaskId, previous.taskId)
@@ -250,7 +303,7 @@ async function dispatch(project, previous, label = '') {
   for (const value of [cue.text, 'uploads/hero.png', 'captions/main.json', project.root]) assert(!trace.includes(value))
   assert.deepEqual(job.selection, engine)
   assert.equal(history.find(m => m.id === requestId)?.text, intent)
-  const expected = { success: 'applied', failure: 'failed', recovery: 'applied', cancel: 'cancelled', question: 'awaiting_info',
+  const expected = { first: 'applied', success: 'applied', failure: 'failed', recovery: 'applied', cancel: 'cancelled', question: 'awaiting_info',
     answer: 'applied', apply: 'delivered', stale: 'delivered' }[scenario]
   assert.equal(task.state, expected, JSON.stringify(task))
   if (expected === 'applied' || expected === 'delivered') {
@@ -262,6 +315,9 @@ async function dispatch(project, previous, label = '') {
         '缺少本次任务对应的 fm_bot_' + action)
     }
     assert(task.changedFiles.length > 0)
+    const images = await api(path + '/bot-tasks/' + task.taskId + '/previews')
+    assert.equal(images.length, 3)
+    for (const image of images) assert.equal(Buffer.from(image.jpeg, 'base64').readUInt16BE(0), 0xffd8)
     for (const frame of [0, 10, 19]) assert(task.frames?.includes(frame), '未取回完整的工程试渲帧号')
   }
   return task
@@ -365,11 +421,13 @@ async function manualApply(project, task) {
   const action = '/bot-tasks/' + task.taskId + '/apply'
   const body = { sourceHash: task.sourceHash }
   if (project.scenario === 'stale') {
-    writeFileSync(project.source, '\n// 用户已继续修改工作稿\n', { flag: 'a' })
+    const conflict = join(project.root, task.changedFiles.at(-1))
+    mkdirSync(resolve(conflict, '..'), { recursive: true })
+    writeFileSync(conflict, '\n// 用户已继续修改工作稿\n', { flag: 'a' })
     const changed = await project.state()
     assert.notEqual(changed.sourceHash, task.sourceHash)
     const refused = await api(project.path + action, body, 409)
-    assert.equal(refused.error.code, 'source_changed')
+    assert.equal(refused.error.code, 'merge_conflict')
     await checkUnchanged(project, changed.sourceHash)
     save('stale-rejection', { task, changed, refused })
     return
@@ -465,7 +523,154 @@ async function parallelRestart() {
   console.log('已核对双项目并发派遣、重启后恢复、互相拒绝采用和分项目写回', kind)
 }
 
+async function timeCard(page, path, body, name) {
+  return page.evaluate(async ({ path, body, name }) => {
+    const start = performance.now()
+    const submitted = fetch('/api' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(response => ({ response, ms: performance.now() - start }))
+    // SSE 可能先于派单响应到达，独立测量下一帧中可见的任务卡。
+    let visible
+    do {
+      await new Promise(requestAnimationFrame)
+      const card = document.querySelector('.bt-project-menu .bt-crew-card')
+      if (card?.getBoundingClientRect().height && card.innerText.includes(name)) visible = performance.now() - start
+    } while (visible == null && performance.now() - start < 10000)
+    const { response, ms } = await submitted
+    if (!response.ok) throw new Error(await response.text())
+    if (visible == null) throw new Error('工作台没有显示刚派出的委托')
+    return { responseMs: Math.round(ms), cardMs: Math.round(visible) }
+  }, { path, body, name })
+}
+
+// 只测项目委托出现时间。双字幕触发真实追问，无需模型或试渲。
+async function checkLatency() {
+  const project = await fixture('question')
+  const path = project.path + '/bot-tasks'
+  const origin = new URL(base).origin
+  const members = []
+  for (let i = 0; i < 5; i++) {
+    const name = '校对员' + i
+    const roster = await api(path + '/members', { name, role: 'subtitle', instruction: '' })
+    members.push(roster.members.find(m => m.name === name))
+  }
+  const { openBotPage } = await import('./support/bot-browser.mjs')
+  const { browser, page } = await openBotPage(origin, engine)
+  try {
+    await page.goto(origin + '/?view=production&project=' + project.id)
+    await page.locator('.bt-project-trigger').click()
+    const panel = page.locator('.bt-project-menu')
+    await panel.getByText('审片与委托').waitFor()
+    const timings = []
+    for (const { name, botId } of members) {
+      const timing = await timeCard(page, path, { key: botId, botId }, name)
+      console.log(name, timing)
+      timings.push(timing.cardMs)
+      await panel.locator('.bt-crew-card').filter({ hasText: name }).getByText('captions/other.json').waitFor()
+    }
+    assert.equal((await tasks(project)).length, members.length)
+    assert(Math.max(...timings) < 500, '派单至卡片超出 500ms ' + timings.join(', '))
+  } finally { await browser.close() }
+}
+
+async function checkCrew() {
+  const project = await fixture('crew')
+  const path = project.path + '/bot-tasks'
+  let client, cardMs
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 300_000)
+  try {
+    const response = await fetch(base + path + '/stream', { signal: controller.signal })
+    assert.match(response.headers.get('content-type'), /text\/event-stream/)
+    const lines = createInterface({ input: (await import('node:stream')).Readable.fromWeb(response.body) })[Symbol.asyncIterator]()
+    const snapshot = async predicate => {
+      for (;;) {
+        const { done, value } = await lines.next()
+        assert(!done, '任务快照流提前结束')
+        if (!value.startsWith('data:')) continue
+        const data = JSON.parse(value.slice(5))
+        if (predicate(data)) return data
+      }
+    }
+    const initial = await snapshot(() => true)
+    assert.equal(initial.items.length, 0)
+    assert.equal(initial.roster.members.length, 5)
+    const roster = await api(path + '/members', { name: '字幕校对', role: 'subtitle', instruction: '', harness: engine.harness, model: engine.model })
+    const botId = roster.members.find(m => m.name === '字幕校对').botId
+    const trackId = 'caption-test'
+    await api(path + '/bindings', { trackId, botId, mode: 'auto', track: 'captions/main.json', maxChars: 10 })
+    await snapshot(s => s.roster.bindings.some(b => b.botId === botId))
+    const body = { key: 'crew-test', trackId, botId, selection: { atSeconds: 0.5 } }
+    if (process.env.FENGMOTION_CREW_BROWSER === '1') {
+      const { openBotPage } = await import('./support/bot-browser.mjs')
+      const origin = new URL(base).origin
+      client = await openBotPage(origin, engine)
+      const { page } = client
+      await page.goto(origin + '/?view=production&project=' + project.id)
+      await page.locator('.bt-project-trigger').click()
+      await page.locator('.bt-project-menu').getByText('审片与委托').waitFor()
+      const timing = await timeCard(page, path, body, '字幕校对')
+      cardMs = timing.cardMs
+      console.log('浏览器派单到响应及工作台出现协作卡', timing)
+      await page.screenshot({ path: join(output, 'crew-running.png') })
+    }
+    const started = performance.now()
+    const task = await api(path, body)
+    await snapshot(s => s.items.some(t => t.taskId === task.taskId))
+    if (!client) console.log('本次派单到 SSE 快照耗时', Math.round(performance.now() - started), 'ms')
+    assert.equal((await api(path, body)).taskId, task.taskId)
+    const end = await snapshot(s => s.items.some(t => ['applied', 'failed', 'awaiting_info', 'interrupted'].includes(t.state)))
+    const applied = end.items.find(t => t.taskId === task.taskId)
+    assert.equal(applied.state, 'applied', applied.summary)
+    assert(applied.checkpointId && applied.diff?.length && applied.previewCount)
+    assert(!applied.snapshot && !applied.input && !applied.patch && !applied.previews)
+    const follows = s => s.roster.bindings.some(b => b.track === applied.outputTrack)
+    const updated = follows(end) ? end : await snapshot(follows)
+    assert.equal(updated.items.length, 1)
+    assert.equal((await api(path + '/crew')).bindings[0].track, applied.outputTrack)
+    assert.equal((await project.state()).sourceHash, applied.afterHash)
+    assert(readFileSync(project.source, 'utf8').includes(applied.outputTrack))
+    if (client) {
+      await client.page.locator('.bt-project-menu .bt-crew-card').getByText('已应用到工作稿').waitFor()
+      await client.page.screenshot({ path: join(output, 'crew-applied.png') })
+      assert(cardMs < 500, '自动采用派单至卡片超出 500ms ' + cardMs)
+    }
+    console.log('已核对 SSE 快照、项目成员、幂等委托、字幕自动采用和绑定跟随')
+  } finally {
+    clearTimeout(timeout)
+    controller.abort()
+    await client?.browser.close()
+  }
+}
+
+async function checkBounds() {
+  const project = await fixture('bounds')
+  const task = await api(project.path + '/bot-tasks', { key: 'preflight', botId: 'review', selection: { beforeRender: true } })
+  const review = await until(async () => (await tasks(project)).find(t => t.taskId === task.taskId), t => !busy(t))
+  save('bounds', review)
+  assert.equal(review.state, 'unchanged', review.summary)
+  assert.equal(review.captionFrames, film.durationInFrames, review.captionWarning)
+  const pin = review.pins?.find(p => p.label === '字幕越出画布')
+  assert.deepEqual(pin, { kind: 'subtitle', time: 0.6, end: 0.9, label: '字幕越出画布', track: 'captions/main.json' })
+  console.log('已逐帧核对', review.captionFrames, '帧', pin)
+  await checkUnchanged(project)
+}
+
 async function run(scenario) {
+  if (scenario === 'bounds') return checkBounds()
+  if (scenario === 'interrupt') return dispatch(await fixture(scenario))
+  if (scenario === 'first') {
+    for (let n = 1; n <= 3; n++) {
+      const project = await fixture(scenario)
+      const task = await dispatch(project, null, 'run-' + n + '-')
+      await verifyApplied(project, task)
+      console.log('同回合写入后派单', n, '/ 3')
+    }
+    return
+  }
+  if (scenario === 'latency') return checkLatency()
+  if (scenario === 'crew') return checkCrew()
+  if (scenario === 'parallel') return dispatch(await fixture('parallel'))
   if (scenario === 'restart') return parallelRestart()
   if (scenario === 'distinct') {
     const a = await fixture(scenario)

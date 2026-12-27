@@ -18,7 +18,7 @@
 | [workbench-source.md](workbench-source.md) | 工作稿状态、AI 只改稿、源码目标校验和幂等确认出片 | `SourceState`、`SourceTarget`、`SourceRenderJob` |
 | [backend-source-tools.md](backend-source-tools.md) | 单帧、恢复日志、历史只读预览、只读审阅记录（后台工作台作业已移除） | `SourceFrame`、`SourceRecovery` |
 | [shot-candidates.md](shot-candidates.md) | 已移除（2026-12-24）：镜头候选稿隔离预览、显式确认提交与放弃，仅作历史记录 | — |
-| [bots-ui.md](bots-ui.md) | Bot 页与工作台入口：本机配方、运行记录、一次性会话/镜头导航、采用稿引用与状态映射（后端无 Bot 域） | `Bot`、`BotRun`、`BotLaunch` |
+| [bots-ui.md](bots-ui.md) | Bot 页、项目派单与协作卡、SSE、轨道绑定、候选采用和本机配方 | `Bot`、`BotRun`、`BotLaunch`、`ProjectBotTask`、`Roster` |
 | `task.md` | 任务请求、任务实体、事件流、取消（重试、变更集、事件历史已移除） | `TaskRequest`、`AgentTask`、`TaskEvent` |
 | `workflow.md` | 已移除（2026-12-24）：工作流定义与版本、运行、模板，仅作历史记录 | — |
 | `workflow-project.md` | 项目创作上下文：工作稿文件读写、原文完整性 | `Draft` |

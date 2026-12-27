@@ -280,7 +280,18 @@ public class CreateAgentRunner {
         // 续轮只发干净的用户原话与本轮新增/变更资源，未变化的续带资源只给一行索引，不再每轮重倒数千字
         String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
         Instant startedAt = Instant.now();
-        String reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
+        var session = persistentSession.get();
+        String reply;
+        if (session == null || session.tools() == null) {
+            reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
+        } else {
+            boolean codex = "codex".equals(selection.get() == null ? null : selection.get().harness());
+            reply = BotToolAdapter.run(json, session.tools(), codex, (instructions, feedback) ->
+                    ask(projectRoot, () -> fullInstructionSupplier.get() + instructions + feedback,
+                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + instructions
+                                    : feedback + instructions,
+                            feedback.isEmpty() ? images : java.util.List.of(), onProgress), activitySink.get());
+        }
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
 
         /* 判断 agent 到底动没动工程：没改动就如实说，不要假装完成。

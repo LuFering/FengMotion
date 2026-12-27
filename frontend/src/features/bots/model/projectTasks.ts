@@ -2,14 +2,44 @@ import type { StatusStyle } from '@/shared/lib/status'
 import type { Bot } from './types'
 
 /** 工作台派遣由后端持有，不能拿本机稿件的采用状态替代。 */
+export type CrewRole = 'subtitle' | 'visual' | 'review' | 'script' | 'polish'
+export type CrewMember = { botId: string; role: CrewRole; name: string; capability: string; description?: string; instruction?: string; harness?: string; model?: string }
+export type TrackBinding = { trackId: string; botId: string; mode: 'advisory' | 'review' | 'auto'; maxChars: number; track?: string }
+export type HelperMount = { botId: string; skillId: string; revision: number; name: string; packageId: string }
+export type Roster = { helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
+export type CrewDispatch = { botId: string; trackId?: string; maxChars?: number; text?: string; harness?: string; model?: string
+  answer?: string; previousTaskId?: string; selection?: object }
+
 export interface ProjectBotTask {
+  selection?: { workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number }
+  helper?: HelperMount
+  helperAdvice?: string
   taskId: string
   projectId: string
   sessionId: string
   requestId: string
-  botId: 'subtitle' | 'visual' | 'review'
+  botId: string
+  role?: CrewRole
+  botName?: string
+  trackId?: string
+  manual?: boolean
+  mode?: TrackBinding['mode']
+  advisory?: boolean
+  targetFile?: string
+  targetFiles?: string[]
+  baseVersion?: number
+  userMessageId?: string
+  previewCount?: number
+  captionWarning?: string
+  captionFrames?: number
+  entryTaskId?: string
+  beforeRender?: boolean
+  field?: string
+  copy?: string
+  diff?: { time: number; before: string; after: string }[]
+  pins?: { time: number; end: number; label: string; kind: string; track?: string }[]
   capability: string
-  state: 'queued' | 'running' | 'cancelling' | 'cancelled' | 'failed' | 'interrupted' | 'awaiting_info' | 'delivered' | 'applied' | 'unchanged'
+  state: 'queued' | 'running' | 'cancelling' | 'cancelled' | 'failed' | 'interrupted' | 'awaiting_info' | 'delivered' | 'applied' | 'unchanged' | 'reviewed'
   summary: string
   updatedAt: string
   changedFiles?: string[] | null
@@ -25,6 +55,7 @@ export interface ProjectBotTask {
   sourceHash?: string | null
   candidateHash?: string | null
   afterHash?: string | null
+  appliedFromHash?: string | null
   previousTaskId?: string | null
   /** 当前项目的同源后续任务已经带回答案，由列表关系推导，服务端原状态不变。 */
   answered?: boolean
@@ -40,6 +71,7 @@ const states: Record<ProjectBotTask['state'], StatusStyle> = {
   awaiting_info: { s: 'waiting', label: '等你确认' },
   delivered: { s: 'waiting', label: '已交付 · 待应用' },
   applied: { s: 'done', label: '已应用到工作稿' },
+  reviewed: { s: 'done', label: '已交付建议' },
   unchanged: { s: 'done', label: '已检查 · 无改动' },
 }
 
@@ -49,19 +81,23 @@ export const projectTaskActive = (task: ProjectBotTask) => projectTaskState(task
 export const canCancelTask = (task: ProjectBotTask) => task.state === 'queued' || task.state === 'running'
 export const canApplyTask = (task: ProjectBotTask) => task.state === 'delivered' && !!task.sourceHash?.trim()
 const capabilities = {
+  script: { id: 'script.outline.v1', title: '分镜编排', description: '按要求整理镜头与口播提纲。' },
+  polish: { id: 'copy.polish.v1', title: '口播润色', description: '在保留原意的基础上润色文案。' },
   subtitle: { id: 'subtitle.reflow.v1', title: '字幕语义断行', description: '调整视频中带时间码的字幕断点，保留原文和时间。' },
   visual: { id: 'asset.repair.v1', title: '素材缺件修复', description: '查找缺失的图片。找不到原件时，先和你确认替代素材。' },
   review: { id: 'render.repair.v1', title: '试渲与入口修复', description: '试渲工程并修复失效的入口或合成。多个合成可用时，先和你确认。' },
 } as const
 export const projectTaskAbility = (bot: Bot) => bot.templateId && Object.hasOwn(capabilities, bot.templateId)
   ? capabilities[bot.templateId as keyof typeof capabilities] : null
-export const knownProjectTask = (task: ProjectBotTask) => Object.hasOwn(capabilities, task.botId)
-  && capabilities[task.botId].id === task.capability
-export const projectTaskTitle = (task: ProjectBotTask) => capabilities[task.botId]?.title || '工作台任务'
+export const roleFor = (task: ProjectBotTask) => (task.botId?.startsWith('member-') ? task.role : task.botId) as CrewRole
+export const knownProjectTask = (task: ProjectBotTask) => !!task.botId && Object.hasOwn(capabilities, roleFor(task))
+  && capabilities[roleFor(task)].id === task.capability
+export const roleTitle = (role: CrewRole) => capabilities[role]?.title
+export const projectTaskTitle = (task: ProjectBotTask) => roleTitle(roleFor(task)) || '工作台任务'
 
 /** 仅缩写后端为本任务生成的字幕副本。原始相对路径保留在文件详情。 */
 export function projectFileLabel(task: ProjectBotTask, file: string) {
-  if (task.botId === 'subtitle') {
+  if (roleFor(task) === 'subtitle') {
     const name = 'public/captions/reflow-' + task.taskId
     if (file === name + '.json') return '新版字幕轨 · JSON'
     if (file === name + '.srt') return '外挂字幕 · SRT'
@@ -74,7 +110,7 @@ export function markAnsweredTasks(items: ProjectBotTask[]) {
   const answered = new Set<string>()
   for (const item of items) {
     const prior = item.previousTaskId && byId.get(item.previousTaskId)
-    if (prior && prior.state === 'awaiting_info' && prior.sessionId === item.sessionId && prior.capability === item.capability
+    if (prior && prior.state === 'awaiting_info' && prior.sessionId === item.sessionId && prior.botId === item.botId && prior.capability === item.capability
         && prior.projectId === item.projectId && prior.taskId !== item.taskId) answered.add(prior.taskId)
   }
   return items.map((item) => answered.has(item.taskId) ? { ...item, answered: true } : item)
@@ -94,11 +130,26 @@ export function tasksByMember(projectId: string | null, members: Bot[], tasks: P
   }
   const results = new Map<string, ProjectBotTask[]>()
   for (const task of tasks) {
-    const member = owners.get(task.botId)
+    const member = owners.get(roleFor(task))
     if (task.projectId !== projectId || !member || !knownProjectTask(task)) continue
     const group = results.get(member.id) ?? []
     group.push(task)
     results.set(member.id, group)
   }
   return results
+}
+
+/** 追问产生新的任务。只跟随同一成员、项目和会话中最新的一条续答。 */
+export function latestTask(items: ProjectBotTask[], taskId: string) {
+  let current = items.find(t => t.taskId === taskId)
+  const seen = new Set<string>()
+  while (current && current.state === 'awaiting_info' && !seen.has(current.taskId)) {
+    const prior = current
+    seen.add(prior.taskId)
+    const next = items.find(t => t.previousTaskId === prior.taskId && t.botId === prior.botId
+      && t.projectId === prior.projectId && t.sessionId === prior.sessionId && t.capability === prior.capability)
+    if (!next) break
+    current = next
+  }
+  return current
 }

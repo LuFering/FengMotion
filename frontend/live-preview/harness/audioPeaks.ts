@@ -5,6 +5,8 @@ export interface AudioPeaksResult {
   /** 归一化后的 RMS 能量包络（0..1），用于双层声波质感 */
   rms: Float32Array | null
   duration: number
+  /** 100 毫秒连续窗口，保留原始幅度，末窗可不足 100 毫秒。 */
+  levels?: { rms: Float32Array; nearFullScale: Float32Array }
 }
 
 const maxAudioBytes = 96 * 1024 * 1024
@@ -69,10 +71,9 @@ export async function decodeAudioPeaks(src: string, signal?: AbortSignal): Promi
 
     const peaks = new Float32Array(bins)
     const rms = new Float32Array(bins)
+    const chData = Array.from({ length: channels }, (_, c) => audio.getChannelData(c))
+    const levels = await measureLevels(chData, audio.sampleRate)
     let maxPeak = 0
-    const chData: Float32Array[] = []
-    for (let c = 0; c < channels; c++) chData.push(audio.getChannelData(c))
-
     let sliceStart = performance.now()
     for (let i = 0; i < bins; i++) {
       if (signal && i % 32 === 0 && performance.now() - sliceStart >= 5) {
@@ -98,15 +99,44 @@ export async function decodeAudioPeaks(src: string, signal?: AbortSignal): Promi
       rms[i] = count > 0 ? Math.sqrt(sumSq / count) : 0
       if (peak > maxPeak) maxPeak = peak
     }
-    if (maxPeak < 1e-4) return { status: 'silent', peaks: null, rms: null, duration: audio.duration }
+    if (maxPeak < 1e-4) return { status: 'silent', peaks: null, rms: null, duration: audio.duration, levels }
     for (let i = 0; i < bins; i++) {
       peaks[i] = Math.min(1, peaks[i] / maxPeak)
       rms[i] = Math.min(peaks[i], rms[i] / maxPeak)
     }
-    return { status: 'ready', peaks, rms, duration: audio.duration }
+    return { status: 'ready', peaks, rms, duration: audio.duration, levels }
   } catch {
     return { status: 'silent', peaks: null, rms: null, duration: 0 }
   } finally {
     if (ctx) void ctx.close().catch(() => undefined)
   }
+}
+
+/** 审片使用各声道的全部采样，避免波形缩放或抽点漏掉短音。 */
+export async function measureLevels(channels: Float32Array[], rate: number) {
+  const length = channels[0].length
+  const windows = Math.ceil(length * 10 / rate)
+  const rms = new Float32Array(windows)
+  const nearFullScale = new Float32Array(windows)
+  let last = performance.now()
+  for (let i = 0; i < windows; i++) {
+    const from = Math.floor(i * rate / 10)
+    const to = Math.min(length, Math.floor((i + 1) * rate / 10))
+    let power = 0
+    for (const channel of channels) {
+      let high = 0
+      for (let j = from; j < to; j++) {
+        const v = channel[j]
+        power += v * v
+        if (Math.abs(v) >= 0.99) high++
+      }
+      nearFullScale[i] = Math.max(nearFullScale[i], high / (to - from))
+    }
+    rms[i] = Math.sqrt(power / ((to - from) * channels.length))
+    if (performance.now() - last > 16) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      last = performance.now()
+    }
+  }
+  return { rms, nearFullScale }
 }

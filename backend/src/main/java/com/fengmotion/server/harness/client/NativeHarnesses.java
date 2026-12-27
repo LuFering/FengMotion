@@ -373,11 +373,27 @@ public class NativeHarnesses {
         return runDetailed(s, cwd, prompt, (java.util.function.Supplier<String>) null, images, listener, budget, registered, creationNetwork, false, resumeSessionId, null);
     }
 
+    private static final class TextListener extends NoopListener { }
+
+    /** Untrusted input is delivered over the protocol only. Never resume or pool this session. */
+    public String readText(Selection selection, String prompt, Duration budget, String cancelKey) throws IOException {
+        Path scratch = Files.createTempDirectory("fm-analysis-");
+        try {
+            return runDetailed(selection, scratch, prompt, null, List.of(), new TextListener(), budget,
+                    ignored -> {}, false, true, null, cancelKey).answer();
+        } finally {
+            org.springframework.util.FileSystemUtils.deleteRecursively(scratch);
+        }
+    }
+
     private RunResult runDetailed(Selection s, Path cwd, String prompt, java.util.function.Supplier<String> fallbackPromptSupplier,
                                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                   Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, boolean readOnlyPlan, String resumeSessionId, String cancelKey) throws IOException {
         validate(s);
+        boolean textOnly = listener instanceof TextListener;
+        if (textOnly && HarnessEngine.selected(s.harness()).acp())
+            return acp.readText(s, cwd, prompt, listener, budget, cancelKey);
         if (HarnessEngine.selected(s.harness()).acp()) {
             return acp.run(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered,
                     resumeSessionId, cancelKey, creationNetwork, readOnlyPlan);
@@ -409,7 +425,7 @@ public class NativeHarnesses {
             }
         }
         if (ch == null) {
-            ch = open(s.harness(), cwd, s, resumeSessionId, creationNetwork, readOnlyPlan);
+            ch = open(s.harness(), cwd, s, resumeSessionId, creationNetwork, readOnlyPlan, textOnly);
         } else {
             // 重新激活热进程接收新一轮事件并清掉空闲态残帧
             ch.markIdle(false);
@@ -447,6 +463,7 @@ public class NativeHarnesses {
                                 .put("sandbox", codexSandbox);
                         if (s.model() != null) resumeParams.put("model", s.model());
                         resumeParams.put("excludeTurns", true);
+                        if (tools != null) resumeParams.set("dynamicTools", tools.definitions());
                         String resumedId = resumeCodexThread(activeChannel, resumeSessionId, resumeParams, initUntil, listener);
                         if (resumedId != null && !resumedId.isBlank()) {
                             thread = resumedId;
@@ -457,6 +474,7 @@ public class NativeHarnesses {
                         ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", codexSandbox);
                         if (s.model() != null) params.put("model", s.model());
                         if (tools != null) params.set("dynamicTools", tools.definitions());
+                        if (textOnly) params.put("ephemeral", true);
                         thread = activeChannel.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
                         if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                     }
@@ -467,17 +485,18 @@ public class NativeHarnesses {
                 final java.util.concurrent.atomic.AtomicReference<String> activeTurnId = new java.util.concurrent.atomic.AtomicReference<>();
                 cancelReg = ActiveProcessRegistry.register(cancelKey, () -> {
                     cancelledByRegistry.set(true);
-                    if (tools != null) tools.close();
+                    // 先送达中断，避免等待项目任务取消和 SQLite 落盘后才通知引擎。
                     try {
                         ObjectNode params = json.createObjectNode().put("threadId", activeThreadId);
                         String tid = activeTurnId.get();
                         if (tid != null && !tid.isBlank()) params.put("turnId", tid);
                         activeChannel.send(json.createObjectNode().put("id", activeChannel.seq.incrementAndGet()).put("method", "turn/interrupt").set("params", params));
                     } catch (IOException ignored) { }
+                    finally { if (tools != null) tools.close(); }
                 }, () -> {
                     cancelledByRegistry.set(true);
-                    if (tools != null) tools.close();
                     activeChannel.close();
+                    if (tools != null) tools.close();
                 });
                 // 对齐 T3 Code CodexAdapterV2.steerTurn：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
                 if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
@@ -507,7 +526,7 @@ public class NativeHarnesses {
                 }
                 // 对齐 T3 Code buildCodexTurnStartParams：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
                 // collaborationMode.settings.model 为必填，未选模型时不下发，沿用线程默认。
-                if (s.model() != null) turn.set("collaborationMode", collaborationMode(readOnlyPlan, s.model(), selectedEffort));
+                if (!textOnly && s.model() != null) turn.set("collaborationMode", collaborationMode(readOnlyPlan, s.model(), selectedEffort));
                 var input = turn.putArray("input");
                 input.addObject().put("type", "text").put("text", effectivePrompt);
                 for (var image : images) input.addObject().put("type", "image").put("url", "data:" + image.mimeType() + ";base64," + image.base64());
@@ -839,9 +858,9 @@ public class NativeHarnesses {
         } finally {
             try { steerReg.close(); } catch (Exception ignored) { }
             try { cancelReg.close(); } catch (Exception ignored) { }
-            if (keepCodexWarm && finalCodexKey != null) {
+            if (!textOnly && keepCodexWarm && finalCodexKey != null) {
                 releaseChannel(codexPool, finalCodexKey, activeChannel);
-            } else if (keepClaudeWarm && finalClaudeKey != null) {
+            } else if (!textOnly && keepClaudeWarm && finalClaudeKey != null) {
                 releaseChannel(claudePool, finalClaudeKey, activeChannel);
             } else {
                 activeChannel.close();
@@ -920,11 +939,20 @@ public class NativeHarnesses {
 
     private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null, false, false); }
     private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork, boolean readOnlyPlan) throws IOException {
+        return open(id, cwd, selection, resumeSessionId, creationNetwork, readOnlyPlan, false);
+    }
+    private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork,
+                         boolean readOnlyPlan, boolean textOnly) throws IOException {
         List<String> command = new ArrayList<>(command(id));
         String claudePermissionMode = readOnlyPlan ? "plan" : (creationNetwork ? "manual" : "acceptEdits");
         if (id.equals("codex")) command.addAll(CODEX_APP_SERVER_ARGS);
         else Collections.addAll(command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", claudePermissionMode);
+        if (textOnly && id.equals("codex")) Collections.addAll(command,
+                "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.js_repl=false",
+                "-c", "mcp_servers={}", "-c", "web_search=\"disabled\"", "-c", "features.hooks=false");
         if (id.equals("claude")) {
+            if (textOnly) Collections.addAll(command, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+                    "--settings", "{\"disableAllHooks\":true}");
             ObjectNode settings = json.createObjectNode();
             if (creationNetwork || readOnlyPlan) {
                 Collections.addAll(command, "--restricted", "--strict-mcp-config", "--permission-prompt-tool", "stdio",

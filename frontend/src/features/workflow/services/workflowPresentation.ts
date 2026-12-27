@@ -29,7 +29,7 @@ export function workflowRunLabel(run: WorkflowRun) {
 }
 
 export function workflowProjectLabel(projectId: string | null, projects: Array<{ id: string; name: string }>, loading = false, failed = false) {
-  if (!projectId) return '未关联项目 · 可编辑与演示'
+  if (!projectId) return '未关联项目'
   const project = projects.find((p) => p.id === projectId)
   if (project) return project.name
   return loading ? '正在读取关联项目…' : failed ? '关联项目读取失败' : '关联项目不在当前列表'

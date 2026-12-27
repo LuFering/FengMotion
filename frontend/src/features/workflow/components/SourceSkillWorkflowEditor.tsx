@@ -12,9 +12,6 @@ import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  Background,
-  BackgroundVariant,
-  ReactFlow,
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
@@ -54,7 +51,8 @@ import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { canvasDuration } from '../hooks/editor/canvasFrame'
-import { SourceStepCard } from './SourceStepCard'
+import { ProductionCanvas } from './editor/ProductionCanvas'
+import { useProduction } from '../hooks/useProduction'
 import { sourceStepTitle, sourceOutputLabel, stepFileExtension, purposeTagText, stepSaveStatus } from '../model/sourceStepPresentation'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/shared/ui/tabs'
@@ -70,6 +68,7 @@ import {
 
 export interface SourceSkillWorkflowEditorProps {
   workflowId: string
+  initialNodeId?: string
   initialStep?: WorkflowLaunch['step']
   onBack: () => void
   /** 去创作：只在「应用 / 去创作」这类入口使用 */
@@ -78,7 +77,7 @@ export interface SourceSkillWorkflowEditorProps {
   onOpenWorkbench?: (projectId: string) => void
 }
 
-const nodeTypes = { 'skill-step': SourceStepCard }
+
 const MAX_STEP_UPLOADS = 6
 const DOC_EXTENSIONS = new Set(['srt', 'lrc', 'md', 'txt'])
 
@@ -94,7 +93,7 @@ export function SourceSkillWorkflowEditor(props: SourceSkillWorkflowEditorProps)
   )
 }
 
-function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProject, onOpenWorkbench }: SourceSkillWorkflowEditorProps) {
+function SourceSkillWorkflowInner({ workflowId, initialNodeId, initialStep, onBack, onOpenProject, onOpenWorkbench }: SourceSkillWorkflowEditorProps) {
   const navigation = useNavigationGuard()
   const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const projects = useProjects()
@@ -156,7 +155,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
   const revisionMatches = typeof binding?.integrationRevision !== 'number' || binding.integrationRevision === revision
   const bindingHealthy = projectMatches && revisionMatches && !projectBinding.error && binding?.available !== false
 
-  const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration && bindingHealthy, activeStepId: selectedStepId })
+  const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration && bindingHealthy, activeStepId: selectedStepId, members: workflow?.production?.members })
   const { view, draft, setDraft, busy, notice: stateNotice, references, addReferences, updateReferencePurpose, removeReference } = api
   const [uploadPendingByStep, setUploadPendingByStep] = useState<Record<string, number>>({})
   const uploadScopeKey = JSON.stringify([projectId, workflowId, skillId, revision])
@@ -339,6 +338,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
   useEffect(() => {
     if (!nodesInitialized || framed.current || !steps.length) return
     framed.current = true
+    if (initial?.production?.stations.length) { fitAll(); return }
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
     const gridW = (Math.min(columns, steps.length) - 1) * SOURCE_STEP_COL_GAP + 272
@@ -349,7 +349,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
       y: Math.max(68, (rect.height - gridH * z) / 2 - 12),
       zoom: z,
     }, { duration: 0 })
-  }, [nodesInitialized, steps, columns, flow])
+  }, [nodesInitialized, steps, columns, flow, initial, fitAll])
 
   const currentStepId = view.runningStepId ?? view.steps.find((step) => step.status !== 'completed')?.id ?? view.steps[0]?.id
   const currentStepIdx = view.steps.findIndex((step) => step.id === currentStepId)
@@ -481,6 +481,18 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
       .finally(() => setSaveBusy(false))
   }
 
+  const production = useProduction(workflow, plan => {
+    const latest = workflowService.getWorkflow(workflowId)
+    if (!latest) { setSaveFailure('工作流不存在或已被删除'); return }
+    try {
+      const saved = workflowService.saveWorkflow(workflowId, { nodes: latest.nodes, edges: latest.edges, production: plan })
+      if (saved) setWorkflow(saved)
+      void flushLocalDocuments().catch(e => setSaveFailure(errorMessage(e, '制片节点未保存')))
+    } catch (e) { setSaveFailure(errorMessage(e, '制片节点未保存')) }
+  }, !!busy || !!view.runningStepId, initialNodeId?.startsWith('station-') ? initialNodeId : undefined)
+  const appliedTask = production.crew.items.find(t => t.state === 'applied')?.taskId
+  const reloadLedger = api.refresh
+  useEffect(() => { if (appliedTask && bindingHealthy) void reloadLedger() }, [appliedTask, bindingHealthy, reloadLedger])
   const saving = saveBusy || savingState.pending > 0
   const saveError = saveFailure || savingState.error
   const saveFeedback = stepSaveStatus(saving, saveError)
@@ -499,7 +511,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
               ? '正在核对项目绑定…'
               : projectBinding.error
                 ? `无法确认项目绑定：${projectBinding.error}`
-                : api.loading ? '正在读取步骤状态…' : view.error || (!view.connected ? '步骤状态尚未就绪，请刷新后继续。' : '')
+                : production.beforeBlocked && selected?.index === 0 ? '请先完成前置制片节点。' : api.loading ? '正在读取步骤状态…' : view.error || (!view.connected ? '步骤状态尚未就绪，请刷新后继续。' : '')
 
   if (!workflow) {
     return (
@@ -626,7 +638,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
           </Button>
         )}
         {view.canRender && view.runningStepId === null && projectId && onOpenWorkbench && (
-          <Button size="sm" className="ssw-primary" onClick={() => onOpenWorkbench(projectId)}>去工作台出片</Button>
+          <Button size="sm" className="ssw-primary" disabled={production.afterBlocked || !!production.pins.length} title={production.afterBlocked || production.pins.length ? '请先核对后置节点和返工清单' : undefined} onClick={() => onOpenWorkbench(projectId)}>去工作台出片</Button>
         )}
       </div>
 
@@ -687,10 +699,16 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
           {steps.length === 0 && !sourceError
             ? <div className="ssw-empty"><EmptyState icon="workflow" title={integration ? '这份技能还没有制作步骤' : '正在读取制作步骤…'} body={integration ? '在接入说明中补充步骤后，重新应用到项目。' : undefined} /></div>
             : (
-              <ReactFlow
+              <ProductionCanvas production={production} readyForAfter={view.connected && view.completedCount === steps.length}
+                onRework={text => {
+                  const step = view.steps.at(-1)
+                  if (step) { api.appendDraft(step.id, text); onSelect(step.id) }
+                }}
+                onCopy={text => {
+                  if (selectedStepId) { api.appendDraft(selectedStepId, text); onSelect(selectedStepId); production.select(undefined) }
+                }}
                 nodes={nodes}
                 edges={edges}
-                nodeTypes={nodeTypes}
                 onNodesChange={onNodesChange}
                 onNodeDragStop={onNodeDragStop}
                 onMove={(_e, viewport) => setZoom(viewport.zoom)}
@@ -705,9 +723,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
                 maxZoom={1.4}
                 proOptions={{ hideAttribution: true }}
                 aria-label="制作步骤，按原顺序排列；可拖动卡片调整位置"
-              >
-                <Background variant={BackgroundVariant.Dots} gap={22} size={1} />
-              </ReactFlow>
+              />
             )}
           {steps.length > 0 && (
             <div className="ssw-canvas-tools wfe-dock" role="group" aria-label="画布缩放">
@@ -895,7 +911,7 @@ function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProje
                 {action && canUploadInAction && (
                   <label className="ssw-draft">
                     <span>{firstRun && action.kind !== 'continue' ? '你的想法 / 需求说明' : action.kind === 'continue' ? '补充回答或修改说明' : '补充要求（选填）'}</span>
-                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={firstRun && action.kind !== 'continue' ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续'} />
+                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={workflow.production?.brief || (firstRun && action.kind !== 'continue' ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续')} />
                   </label>
                 )}
                 {canUploadInAction && (

@@ -13,6 +13,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class LocalStateStoreTest {
  @TempDir Path dir;
  LocalStateStore store(){var store=new LocalStateStore(new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("records.db"))),new ObjectMapper());store.init();return store;}
+ @Test void oldDelegationsMigrateOnceBeforeRecovery(){
+  store();
+  var jdbc=new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("records.db")));
+  jdbc.update("INSERT INTO local_documents VALUES('bot-task','legacy','p',7,?,0,'now')", "{\"state\":\"running\"}");
+  var migrated=store().find("bot-task","legacy").orElseThrow();
+  assertEquals("interrupted",migrated.data().path("state").asText());
+  assertEquals(8,migrated.revision());
+  assertEquals(8,store().find("bot-task","legacy").orElseThrow().revision());
+  assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM local_documents WHERE namespace='bot-task'",Integer.class));
+ }
  @Test void filteredJobListsDoNotReadOtherNamespacesOrDeletedDocuments(){
   var store=store();var data=new ObjectMapper().createObjectNode();
   store.put("workbench-job","first","project",0,data,false);

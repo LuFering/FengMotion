@@ -1,3 +1,4 @@
+import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
 import { preferredClipForTrack } from './multitrackUpgrade'
@@ -331,8 +332,8 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
             <span><UiIcon icon={SemIcons.chat} size="sm" />对话定位</span>
             <div>
               {comments.map(cue => (
-                <Button key={cue.time} className="wb-tl-comment" variant="ghost" size="sm" type="button"
-                  title={cue.text} aria-label={`查看第 ${cue.round} 轮对话，${cue.text}`}
+                <Button key={cue.messageId + cue.time} className="wb-tl-comment" variant="ghost" size="sm" type="button"
+                  title={cue.text} aria-label={cue.round ? `查看第 ${cue.round} 轮对话，${cue.text}` : `定位并放入草稿，${cue.text}`}
                   onClick={() => { onSeek(Math.max(cue.time, viewStart)); review.onReveal(cue.messageId) }}>
                   <b>{cue.end != null ? formatTenthsRange(cue.time, cue.end) : formatTenths(cue.time)}</b>
                   <span>{cue.text || `第 ${cue.round} 轮`}</span>
@@ -372,9 +373,13 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                 data-off={(!collapsed || single) && firstTrack.hidden || undefined}>
                 <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed ? `${group.label} · ${countText}` : firstTrack.name}>
                   <TrackPick track={firstTrack} clock={clock} time={currentTime} disabled={unavailable} onPick={onClipActivate} />
-                  <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
+                  <TrackCrew id={firstTrack.id} name={firstTrack.name} disabled={unavailable}
+                      text={firstTrack.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
+                      role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
+                      selection={{ atSeconds: currentTime, clipId: firstTrack.clips.find(c => clipKey(firstTrack.id, c.id) === pickedId)?.id }}
+                      fallback={<span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
-                  </span>
+                  </span>} />
                   <span className="wb-tl-head-text">
                     <span className="wb-tl-group-name">{firstTitle}</span>
                     {!single && collapsed
@@ -416,9 +421,13 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                   data-selected={selected(track) || undefined} data-off={track.hidden || undefined}>
                   <div className="wb-tl-lane-label" title={track.name}>
                     <TrackPick track={track} clock={clock} time={currentTime} disabled={unavailable} onPick={onClipActivate} />
-                    <span className="wb-tl-gutter-icon is-sub" aria-hidden="true">
+                    <TrackCrew id={track.id} name={track.name} disabled={unavailable}
+                      text={track.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
+                      role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
+                      selection={{ atSeconds: currentTime, clipId: track.clips.find(c => clipKey(track.id, c.id) === pickedId)?.id }}
+                      fallback={<span className="wb-tl-gutter-icon is-sub" aria-hidden="true">
                       <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
-                    </span>
+                    </span>} />
                     <span className="wb-tl-head-text">
                       <span className="wb-tl-lane-name">{cleanTrackName(track.name, group.label)}</span>
                       <CountBadge count={track.clips.length} title={`${track.clips.length} 段`} />

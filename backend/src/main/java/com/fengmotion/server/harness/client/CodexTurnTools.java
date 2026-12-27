@@ -13,6 +13,16 @@ public interface CodexTurnTools extends AutoCloseable {
     ObjectNode invoke(String tool, JsonNode arguments);
     @Override void close();
 
+    static ObjectNode trace(ObjectNode result) {
+        // Record only trusted identifiers and status, never the supplied subtitle text.
+        ObjectNode trace = JsonNodeFactory.instance.objectNode();
+        for (String field : new String[]{"taskId", "state", "capability", "botId"}) {
+            if (result.has(field)) trace.set(field, result.get(field));
+        }
+        if (result.has("error")) trace.put("error", result.has("capability") ? "task_failed" : result.path("error").asText());
+        return trace;
+    }
+
     static ObjectNode respond(CodexTurnTools tools, String threadId, String turnId,
                               JsonNode params, DshSdkSession.Listener listener) {
         var json = JsonNodeFactory.instance;
@@ -25,12 +35,7 @@ public interface CodexTurnTools extends AutoCloseable {
             result = json.objectNode().put("error", "capability_unavailable");
         } else {
             result = tools.invoke(name, params.path("arguments"));
-            // Record only trusted identifiers and status, never the supplied subtitle text.
-            ObjectNode trace = json.objectNode();
-            for (String field : new String[]{"taskId", "state", "capability", "botId"}) {
-                if (result.has(field)) trace.set(field, result.get(field));
-            }
-            if (result.has("error")) trace.put("error", result.has("capability") ? "task_failed" : result.path("error").asText());
+            var trace = trace(result);
             listener.onToolCall(callId, name, trace.toString());
             listener.onToolResult(callId, trace.toString(), result.has("error"));
         }

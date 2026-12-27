@@ -138,7 +138,7 @@ export const workflowService = {
     path: WfPath,
     presetId: string,
     name?: string,
-    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[] },
+    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[]; production?: Omit<NonNullable<WorkflowDef['production']>, 'members'> },
   ): WorkflowDef {
     const graph = path === 'prompt-first' ? promptFirstGraph(presetId) : structuredGraph()
     /* 创作启动层带入的用户需求：PF 写进提示词节点的 text（主干第一节点），
@@ -152,6 +152,7 @@ export const workflowService = {
     const wf: WorkflowDef = {
       id: uid('wf'),
       name: name ?? (path === 'prompt-first' ? '未命名创作' : '未命名结构化制作'),
+      ...(opts?.production ? { production: { ...opts.production, members: {} } } : {}),
       description: seed ?? '',
       resourceReferences: opts?.resourceReferences ? structuredClone(opts.resourceReferences) : undefined,
       path,
@@ -173,7 +174,7 @@ export const workflowService = {
   createFromSourceSkill(
     skill: AvailableSkill,
     name?: string,
-    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[]; integrationRevision?: number; integration?: SkillIntegration },
+    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[]; integrationRevision?: number; integration?: SkillIntegration; production?: Omit<NonNullable<WorkflowDef['production']>, 'members'> },
   ): WorkflowDef {
     if (!skill.enabled) throw new Error('这个技能已停用，请先启用后再创建工作流。')
     const integration = opts?.integration
@@ -186,11 +187,15 @@ export const workflowService = {
     const now = new Date().toISOString()
     const wf: WorkflowDef = {
       id: uid('wf'), name: name?.trim() || `${skill.name}工作流`,
-      description: seed || skill.description || '', path: 'prompt-first', presetId: 'general',
+      description: seed || integration?.spec.overview || skill.description || '', path: 'prompt-first', presetId: 'general',
       projectId: opts?.projectId ?? null, sourceSkillId: skill.id,
       sourceSkillMeta: { ...(skill.builtin ? { builtin: true } : {}), name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId },
+      ...(opts?.production ? { production: { ...opts.production, members: {} } } : {}),
       ...(opts?.integrationRevision ? {sourceIntegrationRevision:opts.integrationRevision} : {}),
-      ...(integration ? { sourceIntegrationRevision: integration.revision, sourceGraphMode: 'steps-v1' as const } : {}),
+      ...(integration ? { sourceIntegrationRevision: integration.revision, sourceGraphMode: 'steps-v1' as const,
+        production: { stations: [], ...opts?.production, members: Object.fromEntries(integration.spec.steps.flatMap(step => step.recommendedBot
+          ? [['skill-step:' + step.id, { botId: step.recommendedBot, role: step.recommendedBot }]] : [])) },
+      } : {}),
       resourceReferences: opts?.resourceReferences ? structuredClone(opts.resourceReferences) : undefined,
       revision: 1, schemaVersion: WORKFLOW_SCHEMA_VERSION, createdAt: now, updatedAt: now,
       nodes: graph.nodes, edges: graph.edges,
@@ -242,6 +247,7 @@ export const workflowService = {
     id: string,
     patch: {
       name?: string
+      production?: WorkflowDef['production']
       description?: string
       projectId?: string | null
       nodes: WfNodeInstance[]
@@ -261,6 +267,7 @@ export const workflowService = {
     const nextLegacy = patch.legacyDrafts === undefined ? list[at].legacyDrafts : patch.legacyDrafts
     const next: WorkflowDef = {
       ...list[at],
+      ...(patch.production ? { production: structuredClone(patch.production) } : {}),
       name: patch.name ?? list[at].name,
       description: patch.description ?? list[at].description,
       projectId: patch.projectId === undefined ? list[at].projectId : patch.projectId,
@@ -269,6 +276,12 @@ export const workflowService = {
       schemaVersion: WORKFLOW_SCHEMA_VERSION,
       revision: (list[at].revision || 0) + 1,
       updatedAt: new Date().toISOString(),
+    }
+    // 旧的技能引用只有身份。首次明确保存画布后才为它建立版本快照。
+    if (next.definitionKind === 'skill-reference' && !next.sourceIntegrationRevision && next.nodes.length) {
+      delete next.definitionKind
+      next.path = 'prompt-first'
+      next.presetId = 'general'
     }
     if (patch.sourceSkillId !== undefined) {
       if (patch.sourceSkillId === null) delete next.sourceSkillId
@@ -298,6 +311,10 @@ export const workflowService = {
     const now = new Date().toISOString()
     const copy: WorkflowDef = {
       ...structuredClone(src),
+      production: {
+        ...structuredClone(src.production ?? { members: {} }), templateId: src.production?.templateId ?? src.id,
+        stations: (src.production?.stations ?? []).map(item => ({ ...structuredClone(item), confirmation: undefined })),
+      },
       projectId: null,
       id: uid('wf'),
       name: `${src.name} · 副本`,

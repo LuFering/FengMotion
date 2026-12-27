@@ -1,3 +1,4 @@
+import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { errorMessage } from '@/shared/lib/errorMessage'
 /**
  * 「接入说明」面板：让用户把技能原文里的做法写成一份草稿。
@@ -153,7 +154,7 @@ function SkillIntegrationEditor(props: PanelProps) {
   const prepare = async () => {
     if(load.phase!=='ready'||busy||dirty)return
     setBusy('preparing');setActionError(null)
-    try {const fact=await prepareSkillIntegration(skillId,{expectedRevision:load.fact.revision});if(alive.current){adopt(fact);setNotice('已按原文整理为草稿，请核对。没有启动制作或执行技能脚本。')}}
+    try {const fact=await prepareSkillIntegration(skillId,{expectedRevision:load.fact.revision,engine:readHarnessSelection()});if(alive.current){adopt(fact);setNotice('已按原文整理为草稿，请核对。没有启动制作或执行技能脚本。')}}
     catch(error){if(alive.current)setActionError(describeError(error))}
     finally{if(alive.current)setBusy(null)}
   }

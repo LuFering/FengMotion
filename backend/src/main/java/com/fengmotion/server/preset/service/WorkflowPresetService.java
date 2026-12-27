@@ -1,5 +1,7 @@
 package com.fengmotion.server.preset.service;
 
+import com.fengmotion.server.harness.client.NativeHarnesses.Selection;
+
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
@@ -62,6 +64,9 @@ public class WorkflowPresetService {
     }
 
     public WorkflowPreset generate(String skillPackageId, String skillPath, GenerationProgress progress) {
+        return generate(skillPackageId, skillPath, progress, null);
+    }
+    public WorkflowPreset generate(String skillPackageId, String skillPath, GenerationProgress progress, Selection engine) {
         SkillPackage pkg = requireSkill(skillPackageId, skillPath);
         progress.stage("collecting");
 
@@ -73,7 +78,7 @@ public class WorkflowPresetService {
         }
         progress.collected(built);
         progress.stage("calling_model");
-        String output = model.generate(built.system(), built.prompt());
+        String output = engine == null ? model.generate(built.system(), built.prompt()) : model.generate(built.system(), built.prompt(), engine);
         progress.stage("validating");
         PresetMapping parsed = PresetMappingPrompt.parse(output);
         // truncatedSources 由后端填写，模型给的值一律不采信

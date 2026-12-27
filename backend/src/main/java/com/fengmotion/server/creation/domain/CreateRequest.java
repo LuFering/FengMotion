@@ -135,10 +135,8 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
             }
         }
         if (Boolean.TRUE.equals(botDispatch)) {
-            if (!"codex".equals(harness)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+            if (harness != null && com.fengmotion.server.harness.domain.HarnessEngine.find(harness).isEmpty()) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "capability_unavailable", "当前引擎尚未接入 Bot 派遣");
-            if (target != null || sourceTargets != null) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "capability_unavailable", "精确源码修改使用独立副本，无法在此回合派遣 Bot");
             if (!draftOnly() || skillStepRun() || workflow != null || sessionId == null || sessionId.isBlank()
                     || userMessageId == null || userMessageId.isBlank() || requestId == null || requestId.isBlank()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "Bot 派遣需要工作台改稿会话和消息身份");

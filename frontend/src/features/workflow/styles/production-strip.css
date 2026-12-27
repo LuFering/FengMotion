@@ -1,0 +1,11 @@
+.production-strip,.production-strip-steps { display:flex; align-items:center; min-width:0; gap:6px; }
+.production-strip { flex:none; padding:4px 12px; border-bottom:1px solid var(--line); background:var(--panel); color:var(--tx2); font-size:11px; }
+.production-strip-steps { flex:1; overflow:auto; scrollbar-width:thin; }
+.production-strip-steps button { border-radius:16px; background:var(--panel2); font-size:11px; font-weight:450; gap:4px; padding-inline:8px; }
+.production-strip-steps button[data-s=running] { border-color:var(--acc); color:var(--acc-fg,var(--acc)); }
+.production-strip-steps button > span:not(.production-face) { max-width:98px; overflow:hidden; text-overflow:ellipsis; }
+.production-strip .production-face { width:18px; height:18px; display:grid; place-items:center; flex:none; overflow:hidden; border-radius:50%; }
+.production-strip .production-face > * { width:18px !important; height:18px !important; }
+.production-strip > :first-child:not(.production-strip-steps) { max-width:min(23%,160px); }
+
+.production-strip-steps > span { display:inline-flex; gap:4px; align-items:center; font-size:11px; white-space:nowrap; color:var(--tx2); }

@@ -342,8 +342,7 @@ export async function submitFilmCorrection(
         correction:targetedCorrection ? correctionText : undefined,
         requestId:currentTaskId!, sessionId:effectiveSid, userMessageId,
         selection:submissionEngine,
-        // 精确 JSX 修改在独立工作副本运行，不进入可派遣的工作台会话。
-        ...(!target && submissionEngine?.harness === 'codex' ? { botDispatch: true } : {}),
+        ...(draftOnly ? { botDispatch: true } : {}),
         ...(draftOnly ? { outputMode: 'draft' as const } : {}),
         ...(draftBaseline ? { sourceHash:draftBaseline.sourceHash } : {}),
         ...(target?.sourceTargets ? { sourceTargets:target.sourceTargets } : target ? { target:target.target } : {}),

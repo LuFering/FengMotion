@@ -261,7 +261,7 @@ public class SourceDraftService {
             boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
             try (var budget = StillsBudget.open(workspace.path(), edit)) {
                 if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
-                    try (var bots = new BotTurn(root, projectId, request, botTasks, startHash, effectiveResources)) {
+                    try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
                         outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
                     }
                 } else {

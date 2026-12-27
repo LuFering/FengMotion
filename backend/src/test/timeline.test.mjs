@@ -152,3 +152,15 @@ test('overlapping same-basename audio assets keep their own periods', () => {
     .map(clip => [clip.start, clip.duration]).sort((a, b) => a[0] - b[0])
   assert.deepEqual(clips, [[0, 1], [0.5, 1]])
 })
+
+test('字幕边界按帧顺序归并，缺失帧与未匹配正文分别统计', () => {
+  const collector = createTimelineCollector()
+  for (const frame of [5, 1, 0, 2, 4]) {
+    const content = JSON.stringify({ expected: 1, matched: frame === 4 ? [] : [0],
+      outside: [1, 2, 5].includes(frame) ? [0, 0, -1, 99] : [] })
+    collector.onArtifact({ frame, filename: 'fm-caption-' + frame + '.json', content })
+  }
+  assert.deepEqual(collector.bounds({ durationInFrames: 6 }, 1), {
+    measured: 5, incomplete: 1, spans: [{ id: 0, start: 1, end: 3 }, { id: 0, start: 5, end: 6 }],
+  })
+})

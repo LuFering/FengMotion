@@ -1,70 +1,32 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useLayoutEffect, useRef, useState } from 'react'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import type { SkillPackage, WorkflowPreset } from '@/api/skillPresets'
+import { useCallback, useState } from 'react'
+import type { SkillPackage } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
-import type { GenerationFailure, GenerationState } from './useMappingGeneration'
-import { STAGE_LABEL, STATUS_LABEL, formatBytes, formatElapsed, groupProblems, packageLabel, problemLabel, shortSha } from './importDisplay'
-import { generateSkillIntegration, getSkillIntegration, type SkillIntegration } from '@/api/skillIntegrations'
-import { errorMessage } from '@/shared/lib/errorMessage'
+import type { SkillIntegration } from '@/api/skillIntegrations'
 import { Button } from '@/shared/ui/button'
-import { workflowGenerationIssue } from './skillIntegrationDraft'
-import { SkillIntegrationPanel } from './SkillIntegrationPanel'
+import { formatBytes, packageLabel, shortSha } from './importDisplay'
+import { SkillArchitectureReview } from './SkillArchitectureReview'
+import { SourceEnginePicker } from '../SourceEnginePicker'
 
-/**
- * 清点导入内容，生成步骤工作流或选做预设。
- * 脚本、命令和依赖的明细收在下面，需要时再展开。
- */
-export function PackageInventoryStep(props: {
+export function PackageInventoryStep({ pkg, availableSkills, skillListError, onRetrySkills, onCreateWorkflow, projects, onReviewState, onSkillsChanged }: {
   pkg: SkillPackage
-  presets: WorkflowPreset[]
   availableSkills: AvailableSkill[] | null
   skillListError: string
   onRetrySkills: () => void
-  generating: GenerationState | null
-  elapsedMs: number
-  failure: GenerationFailure | null
-  onGenerate: (skillPath: string) => void
-  onCancel: () => void
-  onOpenPreset: (preset: WorkflowPreset) => void
-  onCreateWorkflow: (skill: AvailableSkill, integration: SkillIntegration) => void
+  onCreateWorkflow: (skill: AvailableSkill, integration: SkillIntegration, enter?: boolean) => Promise<void>
+  projects: { id: string; name: string }[]
+  onReviewState: (state: { dirty: boolean; busy: boolean }) => void
+  onSkillsChanged?: () => void
 }) {
-  const { pkg, presets, availableSkills, skillListError, onRetrySkills, generating, elapsedMs, failure, onGenerate, onCancel, onOpenPreset, onCreateWorkflow } = props
-  // 接入说明面板：每个技能行一个，展开时读取服务端事实；开在 report 判空之前，避免条件 Hook。
-  const [integrationFor, setIntegrationFor] = useState<string | null>(null)
-  const [building, setBuilding] = useState<string | null>(null)
-  const [issue, setIssue] = useState<{ id: string; text: string } | null>(null)
-  const request = useRef<symbol | null>(null)
-  useLayoutEffect(() => () => { request.current = null }, [])
-
-  async function generate(skill: AvailableSkill) {
-    if (request.current) return
-    const token = Symbol()
-    request.current = token
-    setBuilding(skill.id)
-    setIssue(null)
-    try {
-      const current = await getSkillIntegration(skill.id)
-      if (request.current !== token) return
-      const result = await generateSkillIntegration(skill.id, current.revision)
-      if (request.current !== token) return
-      const reason = workflowGenerationIssue(result)
-      if (reason) setIssue({ id: skill.id, text: reason })
-      else onCreateWorkflow(skill, result)
-    } catch (error) {
-      if (request.current === token) setIssue({ id: skill.id, text: errorMessage(error, '生成失败，请重试或编辑接入说明。') })
-    } finally {
-      if (request.current === token) {
-        request.current = null
-        setBuilding(null)
-      }
-    }
-  }
+  const [selected, setSelected] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
+  const reportState = useCallback((state: { dirty: boolean; busy: boolean }) => {
+    setLocked(state.dirty || state.busy)
+    onReviewState(state)
+  }, [onReviewState])
   const report = pkg.report
   if (!report) return <p className="gi-muted">正在读取清点结果…</p>
 
-  const single = report.skills.length === 1
-  const busyHere = generating?.packageId === pkg.id
   const commands = report.instructedCommands.length
   const license = report.license.spdx || 'unknown'
 
@@ -95,93 +57,28 @@ export function PackageInventoryStep(props: {
       )}
 
       <section className="gi-section">
-        <h4>{single ? '从 Skill 创建工作流' : '选择 Skill 创建工作流'}</h4>
-        {report.skills.length > 0 && <p className="gi-muted">优先读取已有说明和包内规则。必要时会把技能文档交给文本模型整理。生成后不会自动开始制作。</p>}
-        {report.skills.length === 0 && <p className="gi-muted">这个包里没有 SKILL.md，不能创建工作流。</p>}
-        {skillListError && <NoticeBanner tone="error" title="技能清单暂时读不到，不能创建工作流。"
+        <div className="gi-review-heading"><h4>析木 · 技能架构师</h4><SourceEnginePicker disabled={locked} /></div>
+        <p className="gi-muted">析木会先读包内说明，必要时把技能文档交给所选引擎整理。审阅期间不会执行包内脚本。</p>
+        {report.skills.length === 0 && <p className="gi-muted">这个包里没有技能说明。</p>}
+        {skillListError && <NoticeBanner tone="error" title="技能清单暂时读不到"
           action={{ label: '重试读取', onClick: onRetrySkills }} />}
         <ul className="gi-skills">
-          {report.skills.map((s) => {
-            const existing = presets.filter((p) => p.skillPath === s.path)
-            const running = busyHere && generating?.skillPath === s.path
-            const failed = failure?.skillPath === s.path && !running ? failure : null
-            const blocked = !!building || (!!generating && !running)
-            const sourceSkill = availableSkills?.find((skill) => skill.packageId === pkg.id && skill.skillPath === s.path)
-            return (
-              <li key={s.path} className="gi-skill" data-running={running || undefined}>
-                <div className="gi-skill-main">
-                  <div className="gi-skill-copy">
-                    <b>{s.name || s.directory || s.path}</b>
-                    <code>{s.path}</code>
-                    {s.description && <SkillDescription text={s.description} />}
-                    {s.frontmatterError && <p className="gi-bad-text">frontmatter 解析失败：{s.frontmatterError}</p>}
-                  </div>
-                  <div className="gi-skill-actions">
-                    {sourceSkill?.enabled && <Button className="wf-primary sm" size="sm" disabled={!!building || !!generating} onClick={() => void generate(sourceSkill)}>
-                      {building === sourceSkill.id ? '正在解析与检查…' : '生成工作流'}
-                    </Button>}
-                    {sourceSkill && !sourceSkill.enabled && <span className="gi-muted">技能已停用</span>}
-                    {availableSkills && !sourceSkill && !skillListError && <span className="gi-muted">技能尚未进入可用清单</span>}
-                    <button
-                      type="button"
-                      className="wf-secondary sm"
-                      disabled={!!building}
-                      aria-expanded={integrationFor === s.path}
-                      onClick={() => setIntegrationFor((prev) => (prev === s.path ? null : s.path))}
-                    >
-                      接入说明
-                    </button>
-                    {existing.map((p) => (
-                      <button key={p.id} type="button" className="gi-chip" data-status={p.status} onClick={() => onOpenPreset(p)} title={`打开${STATUS_LABEL[p.status]}「${p.name || p.mapping.name}」`}>
-                        {STATUS_LABEL[p.status]}<UiIcon icon={SemIcons.forward} size="xs" />
-                      </button>
-                    ))}
-                    {!running && (
-                      <button type="button" className="wf-secondary sm" disabled={blocked} onClick={() => onGenerate(s.path)}
-                        title={blocked ? '另一个预设正在生成，完成后再试' : undefined}>
-                        {existing.length ? '重新生成预设' : '选做技能预设'}
-                      </button>
-                    )}
-                  </div>
+          {report.skills.map(s => {
+            const skill = availableSkills?.find(item => item.packageId === pkg.id && item.skillPath === s.path)
+            const open = selected === skill?.id
+            return <li key={s.path} className="gi-skill">
+              <div className="gi-skill-main">
+                <div className="gi-skill-copy"><b>{s.name || s.directory || s.path}</b><code>{s.path}</code>
+                  {s.description && <SkillDescription text={s.description} />}
+                  {s.frontmatterError && <p className="gi-bad-text">技能说明开头有格式问题。</p>}
                 </div>
-
-                {sourceSkill && issue?.id === sourceSkill.id && (
-                  <NoticeBanner tone="warn" title={issue.text}
-                    action={{ label: '查看接入说明', onClick: () => setIntegrationFor(s.path) }} />
-                )}
-                {integrationFor === s.path && sourceSkill && (
-                  <SkillIntegrationPanel
-                    key={sourceSkill.id}
-                    skillId={sourceSkill.id}
-                    skillName={sourceSkill.name || s.name || s.directory || s.path}
-                    skillPath={s.path}
-                    mode="dialog"
-                    onClose={() => setIntegrationFor(null)}
-                  />
-                )}
-                {integrationFor === s.path && !sourceSkill && (
-                  <p className="gi-muted">技能进入可用清单后才能整理接入说明。</p>
-                )}
-
-                {running && generating && (
-                  <div className="gi-progress" role="status" aria-live="polite">
-                    <UiIcon icon={SemIcons.loading} size="sm" className="gi-spin" />
-                    <span className="gi-progress-stage">{generating.stage ? STAGE_LABEL[generating.stage] : '正在生成预设草稿'}</span>
-                    <span className="gi-progress-time">已用 {formatElapsed(elapsedMs)}</span>
-                    {generating.mode === 'job'
-                      ? <button type="button" className="wf-secondary sm" disabled={generating.cancelling} onClick={onCancel}>{generating.cancelling ? '正在取消…' : '取消'}</button>
-                      : <span className="gi-muted">通常 30–120 秒，生成中不能取消</span>}
-                  </div>
-                )}
-
-                {failed && (
-                  <NoticeBanner tone="error" title={failed.problems.length ? '模型给出的预设没有通过校验，没有保存' : failed.message}
-                    body={failed.problems.length > 0 && (
-                      <ul>{groupProblems(failed.problems).map((p, i) => <li key={i}>{problemLabel(p) && <em>{problemLabel(p)}：</em>}{p.message}</li>)}</ul>
-                    )} />
-                )}
-              </li>
-            )
+                {skill?.enabled ? <Button size="sm" variant={open ? 'outline' : 'default'} disabled={locked} aria-expanded={open}
+                  onClick={() => setSelected(open ? null : skill.id)}>{open ? '收起解读' : '请析木解读'}</Button>
+                  : <span className="gi-muted">{skill ? '技能已停用' : '正在核对技能清单'}</span>}
+              </div>
+              {open && skill && <SkillArchitectureReview key={skill.id} skill={skill} onCreateWorkflow={onCreateWorkflow} projects={projects}
+                onState={reportState} onSkillsChanged={onSkillsChanged} />}
+            </li>
           })}
         </ul>
       </section>

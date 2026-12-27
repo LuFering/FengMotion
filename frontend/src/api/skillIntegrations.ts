@@ -9,6 +9,8 @@
 import { studioHttpApi, type StudioApiClient } from '@/api'
 import type { HttpClient } from './http'
 
+export interface TextEngineSelection { harness: string; model?: string; reasoningEffort?: string }
+
 export type SkillIntegrationStatus = 'draft' | 'checked'
 export type SkillIntegrationPurpose = 'video' | 'helper' | 'unknown'
 export type SkillIntegrationExecution = 'native-page' | 'remotion' | 'tool' | 'unknown'
@@ -52,6 +54,7 @@ export interface SkillIntegrationStep {
   outputs: string[]
   /** Exact project paths, directory prefixes ending in /, or explicit * for full production. */
   allowedWrites?: string[]
+  recommendedBot?: 'director' | 'script' | 'polish' | 'visual' | 'subtitle' | 'review'
 }
 
 export interface SkillIntegrationRequirement {
@@ -75,6 +78,8 @@ export interface SkillIntegrationOutput {
 
 export interface SkillIntegrationSpec {
   schemaVersion: 1
+  overview?: string
+  questions?: { id: string; label: string; options: string[]; sourceRef: string }[]
   purpose: SkillIntegrationPurpose
   execution: SkillIntegrationExecution
   driver?: SkillIntegrationDriver
@@ -125,10 +130,10 @@ export function createSkillIntegrationsResource(http: HttpClient) {
     /** 静态 / 环境检查；不运行任何脚本，也不代表已试运行 */
     check: (skillId: string, input: { expectedRevision: number }) =>
       http.post<SkillIntegration>(`${path(skillId)}/check`, input),
-    generate: (skillId: string, expectedRevision: number) =>
-      http.post<SkillIntegration>(`${path(skillId)}/generate`, { expectedRevision }, { timeoutMs: 160000 }),
-    prepare: (skillId: string, input: { expectedRevision: number }) =>
-      http.post<SkillIntegration>(`${path(skillId)}/prepare`,input,{timeoutMs:150000}),
+    generate: (skillId: string, expectedRevision: number, engine?: TextEngineSelection) =>
+      http.post<SkillIntegration>(`${path(skillId)}/generate`, { expectedRevision, ...(engine ? { engine } : {}) }, { timeoutMs: 240000 }),
+    prepare: (skillId: string, input: { expectedRevision: number; engine?: TextEngineSelection; feedback?: string }) =>
+      http.post<SkillIntegration>(`${path(skillId)}/prepare`,input,{timeoutMs:240000}),
   }
 }
 
@@ -141,9 +146,9 @@ export const saveSkillIntegration = (skillId: string, input: { expectedRevision:
   createSkillIntegrationsResource(studioHttpApi().http).save(skillId, input)
 export const checkSkillIntegration = (skillId: string, input: { expectedRevision: number }) =>
   createSkillIntegrationsResource(studioHttpApi().http).check(skillId, input)
-export const generateSkillIntegration = (skillId: string, expectedRevision: number) =>
-  createSkillIntegrationsResource(studioHttpApi().http).generate(skillId, expectedRevision)
-export const prepareSkillIntegration = (skillId: string, input: { expectedRevision: number }) =>
+export const generateSkillIntegration = (skillId: string, expectedRevision: number, engine?: TextEngineSelection) =>
+  createSkillIntegrationsResource(studioHttpApi().http).generate(skillId, expectedRevision, engine)
+export const prepareSkillIntegration = (skillId: string, input: { expectedRevision: number; engine?: TextEngineSelection; feedback?: string }) =>
   createSkillIntegrationsResource(studioHttpApi().http).prepare(skillId, input)
 export interface ProjectSkillIntegration {
   projectId: string

@@ -8,22 +8,23 @@ import { ImportAddressStep } from './ImportAddressStep'
 import type { SkillIntegration } from '@/api/skillIntegrations'
 import { PackageInventoryStep } from './PackageInventoryStep'
 import { PresetReview } from './PresetReview'
-import { useMappingGeneration } from './useMappingGeneration'
-import { IMPORT_STEPS, STATUS_LABEL, packageLabel, shortSha, importLeaveRisk, type View, type ImportStep } from './importDisplay'
+import { STATUS_LABEL, packageLabel, shortSha, importLeaveRisk, type View } from './importDisplay'
 import '@/features/workflow/styles/github-import.css'
 import { refreshSkills } from '@/features/skills/model/skillChoice'
 import { listSkills, type AvailableSkill } from '@/api/skills'
 
 /**
- * 从 GitHub 导入：地址 → 清点 → 生成 → 审阅 → 启用，五步在一个面板里走完。
- * 左栏是已导入的 Skill 包，各自生成的预设挂在包下面；启用后可以直接用它新建工作流。
+ * 清点后审阅技能能力。旧预设仍可查看和归档。
  */
 export function GithubImportPanel(props: {
   open: boolean
   onClose: () => void
+  initialPackageId?: string
+  projects: { id: string; name: string }[]
+  onSkillsChanged?: () => void
   onPresetsChanged?: () => void
   onUsePreset: (preset: WorkflowPreset) => void
-  onCreateWorkflow: (skill: AvailableSkill, integration: SkillIntegration) => void
+  onCreateWorkflow: (skill: AvailableSkill, integration: SkillIntegration, enter?: boolean) => Promise<void>
 }) {
   const { open, onClose, onPresetsChanged, onUsePreset, onCreateWorkflow } = props
   const [packages, setPackages] = useState<SkillPackage[] | null>(null)
@@ -31,7 +32,7 @@ export function GithubImportPanel(props: {
   const [details, setDetails] = useState<Record<string, SkillPackage>>({})
   const [availableSkills, setAvailableSkills] = useState<AvailableSkill[] | null>(null)
   const [skillListError, setSkillListError] = useState('')
-  const [selection, setView] = useState<View | null>(null)
+  const [selection, setView] = useState<View | null>(() => props.initialPackageId ? { kind: 'package', id: props.initialPackageId } : null)
   const view = useMemo<View>(() => selection ?? (packages?.length ? { kind: 'package', id: packages[0].id } : { kind: 'import' }), [selection, packages])
   const [listError, setListError] = useState('')
   const [presetListError, setPresetListError] = useState('')
@@ -131,22 +132,11 @@ export function GithubImportPanel(props: {
   }, [open, packageId, detailTick])
   const rereadDetail = (id: string) => { requested.current.delete(id); setDetailFailure(null); setDetailTick((n) => n + 1) }
 
-  const generation = useMappingGeneration(view.kind === 'package' ? view.id : null, {
-    onDone: (preset) => {
-      setPresets((prev) => [preset, ...prev.filter((p) => p.id !== preset.id)])
-      setPresetListError('')
-      setView({ kind: 'preset', id: preset.id })
-      setNotice('预设草稿已生成，并通过了格式和职责校验。逐项看一遍，再启用。')
-      onPresetsChanged?.()
-    },
-    onCancelled: () => setNotice('已取消生成'),
-  })
-
   /* Esc 关闭；焦点留在面板里。有关闭风险时先内联确认，不直接关。 */
-  const leaveRisk = importLeaveRisk(
+  const leaveRisk = reviewDirty || importLeaveRisk(
     view,
-    Boolean(generation.generating) || addressBusy || reviewBusy,
-    view.kind === 'preset' && presetOf?.status === 'draft' && reviewDirty,
+    addressBusy || reviewBusy,
+    reviewDirty,
   )
   const requestClose = useCallback(() => {
     if (leaveRisk) { setConfirmClose(true); return }
@@ -185,12 +175,6 @@ export function GithubImportPanel(props: {
   /* 风险解除（生成结束 / 草稿保存或启用）后确认条自动失效：渲染时派生，不在 effect 里 setState */
   const showConfirmClose = confirmClose && leaveRisk
 
-  const step: ImportStep = useMemo(() => {
-    if (view.kind === 'import') return 0
-    if (view.kind === 'package') return generation.generating?.packageId === view.id ? 2 : 1
-    return presetOf?.status === 'active' ? 4 : 3
-  }, [view, generation.generating, presetOf])
-
   if (!open) return null
 
   const byPackage = (id: string) => presets.filter((p) => p.skillPackageId === id)
@@ -201,6 +185,8 @@ export function GithubImportPanel(props: {
     try {
       await studioHttpApi().skillPresets.deleteSkillPackage(id)
       setDeleting(null)
+      void refreshSkills()
+      props.onSkillsChanged?.()
       const pkgs = await refresh()
       if (packageId === id) setView(pkgs?.length ? { kind: 'package', id: pkgs[0].id } : { kind: 'import' })
       setNotice('已删除 Skill 包。用它生成的预设保留，但草稿不能再修改。')
@@ -211,7 +197,7 @@ export function GithubImportPanel(props: {
 
   const presetRow = (p: WorkflowPreset) => (
     <button key={p.id} type="button" className="gi-rail-preset" aria-current={view.kind === 'preset' && view.id === p.id ? 'true' : undefined}
-            onClick={() => { setNotice(''); setView({ kind: 'preset', id: p.id }) }}>
+            onClick={() => { setNotice(''); setView({ kind: 'preset', id: p.id }) }} disabled={addressBusy || reviewBusy || reviewDirty}>
       <span>{p.name || p.mapping.name || p.skillPath}</span>
       <em className="gi-status" data-status={p.status}>{STATUS_LABEL[p.status]}</em>
     </button>
@@ -231,27 +217,13 @@ export function GithubImportPanel(props: {
         )}
         <header className="gi-top">
           <h2 id="gi-title">从 GitHub 导入</h2>
-          <ol className="gi-stepper" aria-label="导入进度">
-            {IMPORT_STEPS.map((label, i) => {
-              /* 第九轮 N-FE-C：导入 + 清点完成即已可用，「清点」直接打勾；生成 / 审阅 / 启用是可选的预设流程，单独淡显 */
-              const done = i < step || (i === 1 && step >= 1)
-              const current = !done && i === step
-              const optional = i >= 2 && !done && !current
-              return (
-                <li key={label} data-state={done ? 'done' : current ? 'current' : undefined} data-optional={optional || undefined}
-                    aria-current={current || (i === 1 && step === 1) ? 'step' : undefined}>
-                  {i === 2 && <em className="gi-stepper-opt">可选</em>}
-                  <span className="gi-stepper-dot">{done ? <UiIcon icon={SemIcons.check} size="xs" /> : i + 1}</span>{label}
-                </li>
-              )
-            })}
-          </ol>
+          <span className="gi-muted">安全清点 · 析木解读 · 审阅与使用</span>
           <button type="button" className="wf-icon" aria-label="关闭" onClick={requestClose}><UiIcon icon={SemIcons.close} size="md" /></button>
         </header>
 
         <div className="gi-body">
           <aside className="gi-rail" aria-label="已导入的 Skill 包">
-            <button type="button" className="gi-rail-new" aria-current={view.kind === 'import' ? 'true' : undefined} onClick={() => { setNotice(''); setView({ kind: 'import' }) }}>
+            <button type="button" className="gi-rail-new" aria-current={view.kind === 'import' ? 'true' : undefined} onClick={() => { setNotice(''); setView({ kind: 'import' }) }} disabled={addressBusy || reviewBusy || reviewDirty}>
               <UiIcon icon={SemIcons.plus} size="sm" />导入新仓库
             </button>
             <div className="gi-rail-label">已导入<span>{packages?.length ?? ''}</span></div>
@@ -275,11 +247,11 @@ export function GithubImportPanel(props: {
             {packages?.map((p) => (
               <div key={p.id} className="gi-rail-group">
                 <div className="gi-rail-pkg" aria-current={view.kind === 'package' && view.id === p.id ? 'true' : undefined}>
-                  <button type="button" className="gi-rail-pkg-main" onClick={() => { setNotice(''); setDeleting(null); setView({ kind: 'package', id: p.id }) }}>
+                  <button type="button" className="gi-rail-pkg-main" disabled={addressBusy || reviewBusy || reviewDirty} onClick={() => { setNotice(''); setDeleting(null); setView({ kind: 'package', id: p.id }) }}>
                     <b>{packageLabel(p)}</b>
                     <small>@{shortSha(p.commitSha)}{p.subPath ? ` · ${p.subPath}` : ''}</small>
                   </button>
-                  <button type="button" className="wf-icon gi-rail-del" aria-label={`删除 ${packageLabel(p)}`} title="删除 Skill 包" onClick={() => setDeleting(deleting === p.id ? null : p.id)}>
+                  <button type="button" className="wf-icon gi-rail-del" disabled={addressBusy || reviewBusy || reviewDirty} aria-label={`删除 ${packageLabel(p)}`} title="删除 Skill 包" onClick={() => setDeleting(deleting === p.id ? null : p.id)}>
                     <UiIcon icon={SemIcons.trash} size="sm" />
                   </button>
                 </div>
@@ -308,7 +280,7 @@ export function GithubImportPanel(props: {
                 {view.kind === 'package' && current?.report?.skills && current.report.skills.length > 1 && <p className="gi-muted">可在下面选择一个 Skill 创建工作流。</p>}
                 {view.kind === 'package' && skillListError && <button type="button" className="wf-secondary sm" onClick={() => { setSkillListError(''); void refreshAvailableSkills() }}>重试读取技能</button>}
               </div>}
-              {view.kind === 'package' && presetListError && (
+              {view.kind === 'preset' && presetListError && (
                 <NoticeBanner tone="warn" title="技能预设列表暂时读不到" body="已导入的 Skill 仍可直接创建工作流。"
                   action={{ label: '重试读取预设', onClick: () => void refresh() }} />
               )}
@@ -322,6 +294,7 @@ export function GithubImportPanel(props: {
                     ? `包里有 ${skillCount} 个技能，已可在创作时使用：首页、对话、工作台输入框旁的「技能」里选它，或保持「自动」让 Agent 按需求匹配。`
                     : '这个包里没有找到 SKILL.md，创作时不会出现在技能里。'
                   setNotice(res.reused ? `这个 commit（${shortSha(res.skillPackage.commitSha)}）已经导入过。${ready}` : ready)
+                  props.onSkillsChanged?.()
                   void refreshSkills()
                   void refreshAvailableSkills()
                   void refresh()
@@ -339,16 +312,12 @@ export function GithubImportPanel(props: {
                 : current
                 ? <PackageInventoryStep key={current.id}
                     pkg={current}
-                    presets={byPackage(current.id)}
                     availableSkills={availableSkills?.filter((skill) => skill.packageId === current.id) ?? null}
                     skillListError={skillListError}
                     onRetrySkills={() => { setSkillListError(''); void refreshAvailableSkills() }}
-                    generating={generation.generating}
-                    elapsedMs={generation.elapsedMs}
-                    failure={generation.failure}
-                    onGenerate={(path) => { setNotice(''); void generation.start(path) }}
-                    onCancel={() => void generation.cancel()}
-                    onOpenPreset={(p) => { setNotice(''); setView({ kind: 'preset', id: p.id }) }}
+                    projects={props.projects}
+                    onReviewState={onReviewState}
+                    onSkillsChanged={props.onSkillsChanged}
                     onCreateWorkflow={onCreateWorkflow}
                   />
                 : <p className="gi-muted">正在读取清点结果…</p>)}

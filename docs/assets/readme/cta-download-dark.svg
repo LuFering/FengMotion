@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="404" height="48" viewBox="0 0 404 48" fill="none" role="img" aria-label="FengMotion Desktop — Download for Desktop">
+  <defs>
+    <linearGradient id="ctaBlue-dark" x1="164" y1="4" x2="398" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <clipPath id="ctaClip-dark">
+      <rect x="6" y="4" width="392" height="38" rx="10"/>
+    </clipPath>
+    <filter id="ctaShadow-dark" x="0" y="0" width="404" height="48">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="rgba(37,99,235,0.28)" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#ctaShadow-dark)">
+    <g clip-path="url(#ctaClip-dark)">
+      <!-- Left half: studio brand plate -->
+      <rect x="6" y="4" width="156" height="38" fill="#181E2B"/>
+      <!-- Right half: luminous cobalt action -->
+      <rect x="162" y="4" width="236" height="38" fill="url(#ctaBlue-dark)"/>
+      <!-- Subtle top specular highlight -->
+      <line x1="162" y1="4.75" x2="398" y2="4.75" stroke="rgba(255,255,255,0.34)" stroke-width="1"/>
+    </g>
+    <!-- Unified precision hairline border -->
+    <rect x="6.5" y="4.5" width="391" height="37" rx="9.5" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  </g>
+
+  <!-- Left text -->
+  <text x="84" y="27" text-anchor="middle" fill="#CBD5E1" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="11" font-weight="600" letter-spacing="0.11em">FENGMOTION</text>
+
+  <!-- Right CTA text + crisp arrow with generous gap -->
+  <text x="272" y="27" text-anchor="middle" fill="#FFFFFF" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="11.2" font-weight="600" letter-spacing="0.09em">DOWNLOAD FOR DESKTOP</text>
+  <path d="M 372 23 L 380 23 M 376.8 19.8 L 380.4 23 L 376.8 26.2" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+</svg>

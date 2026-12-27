@@ -40,7 +40,7 @@ export function approvedRender(render: RenderEvidence | null, params?: Record<st
 export function productionSignature(wf: WorkflowDef) {
   return stableStringify({
     id: wf.id, project: wf.projectId, path: wf.path, source: wf.sourceSkillId,
-    pin: wf.sourceIntegrationRevision, preset: wf.skillPresetId, references: wf.resourceReferences,
+    pin: wf.sourceIntegrationRevision, members: wf.production?.members, preset: wf.skillPresetId, references: wf.resourceReferences,
     nodes: wf.nodes.map(({ id, type, params }) => ({
       id, type, params: type === 'review' || type === 'delivery' ? undefined : params,
     })),

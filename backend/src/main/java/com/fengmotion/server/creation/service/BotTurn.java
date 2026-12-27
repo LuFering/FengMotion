@@ -36,19 +36,17 @@ final class BotTurn implements CodexTurnTools {
     private volatile boolean closed;
     private BotProjectTasks engineering;
     private CreateRequest parent;
-    private volatile String sourceHash;
     private ResourceContextBuilder.ResourceContext resources;
     private final Map<String, BotProjectTasks.Work> projectTasks = new HashMap<>();
     private final Map<String, JsonNode> requests = new HashMap<>();
     private final Map<String, BotProjectTasks.Work> keys = new HashMap<>();
     private final java.util.Set<String> collected = new java.util.HashSet<>();
 
-    BotTurn(Path root, String projectId, CreateRequest request, BotProjectTasks engineering, String sourceHash,
+    BotTurn(Path root, String projectId, CreateRequest request, BotProjectTasks engineering,
             ResourceContextBuilder.ResourceContext resources) {
         this(root, projectId, request.sessionId(), request.requestId());
         this.parent = request;
         this.engineering = engineering;
-        this.sourceHash = sourceHash;
         this.resources = resources;
     }
 
@@ -74,7 +72,7 @@ final class BotTurn implements CodexTurnTools {
         if (engineering != null) {
             var dispatch = (ObjectNode)tools.get(1);
             dispatch.put("description", "委托项目成员。按 list 的能力传入 botId、capability、key 和 input。仅字数核查改传 text 和 maxChars。");
-            ((ObjectNode)tools.get(2)).put("description", "等待一次任务进度。工程试渲可能持续数分钟，queued 或 running 时继续查询。");
+            ((ObjectNode)tools.get(2)).put("description", "立即返回任务进度。工程试渲可能持续数分钟，queued 或 running 时继续查询。");
             ((ObjectNode)tools.get(3)).put("description", "取回已完成的检查报告或工程候选，未完成时继续查询进度。");
             var schema = (ObjectNode)dispatch.path("inputSchema");
             schema.putArray("required").add("key").add("botId").add("capability");
@@ -101,10 +99,12 @@ final class BotTurn implements CodexTurnTools {
                 只查字数时不修改工程。用户明确拒绝委托时，不调用这些工具。""" + (engineering == null ? "" : """
 
                 ## 工程任务
+                用户 @成员 时按 list 中的名称和能力委托。可并行委托不同职责，等待全部任务有结果后再合入。需要修复入口时先派白白，再并行派其他成员。候选带 entryTaskId 时先采用该入口修复。分镜和润色的原稿放在 input.text，reviewed 表示只读建议。
+                若工作台回复 merge_conflict，保留双方修改并告知冲突文件，请用户裁决。禁止自行覆盖。
                 调整已有字幕的断句或分行、找回或补齐缺图、试渲检查或修复工程入口与合成时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
                 track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
                 参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。每个目标仅派遣一次。不要用命令探查文件、猜选路径、按备选项拆单或代做。
-                每次先用 fm_bot_status 查询。实际试渲可能需要几分钟，running/queued 时继续查到终态，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
+                每次先用 fm_bot_status 查询。实际试渲可能需要几分钟，running/queued 时隔 2 秒再查到终态，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
                 delivered 代表候选已试渲。用户要求修改时请调用 fm_bot_apply 并确认 applied 才能说已用于工作稿，尚未出片。用户只检查或要求先看候选时不调用 apply。
                 failed、cancelled 或能力不可用时说明原因并停止，不擅自代做或重复委托。与以上能力无关的需求照常处理。""");
     }
@@ -138,7 +138,9 @@ final class BotTurn implements CodexTurnTools {
                 var project = projectTool(name, args);
                 if (project != null) return project;
             } catch (ApiException failure) {
-                return error(failure.getCode());
+                var result = error(failure.getCode());
+                if ("merge_conflict".equals(failure.getCode())) result.put("file", String.valueOf(failure.getDetails().get("file")));
+                return result;
             }
         }
         ObjectNode result = invokeScoped(name, args);
@@ -168,7 +170,7 @@ final class BotTurn implements CodexTurnTools {
                 if (byKey.containsKey(key)) return error("task_idempotency_conflict");
                 if (keys.containsKey(key)) return requests.get(key).equals(args) ? keys.get(key).status() : error("task_idempotency_conflict");
                 if (keys.size() + byKey.size() >= MAX_TASKS) return error("task_budget_exceeded");
-                work = engineering.start(root, projectId, parent, sourceHash, resources, args, projectTasks.values());
+                work = engineering.start(root, projectId, parent, resources, args, projectTasks.values());
                 requests.put(key, args.deepCopy());
                 keys.put(key, work);
                 projectTasks.put(work.id, work);
@@ -180,30 +182,14 @@ final class BotTurn implements CodexTurnTools {
             if (name.equals("fm_bot_cancel")) work.stop();
             else if (name.equals("fm_bot_apply")) {
                 if (!collected.contains(work.id)) return error("result_required");
-                if (!allowsAdoption(parent.intent()))
+                if (!work.acceptsAutomaticWrite())
                     return error("confirmation_required");
             } else if (!name.equals("fm_bot_status") && !name.equals("fm_bot_result")) return error("invalid_arguments");
         }
         if (name.equals("fm_bot_apply")) {
-            var result = work.apply(() -> closed || CreationCancellation.isCancelled());
-            if (result.hasNonNull("afterHash")) sourceHash = result.get("afterHash").asText();
-            return result;
+            return work.apply(() -> closed || CreationCancellation.isCancelled());
         }
-        if (name.equals("fm_bot_status") || name.equals("fm_bot_result")) {
-            // 试渲常跨多个查询。限时等待，期间不占用作用域锁，用户停止时及时退出。
-            try {
-                for (int i = 0; i < 60 && work.worker.isAlive(); i++) {
-                    if (closed || CreationCancellation.isCancelled()) {
-                        work.stop();
-                        return error("turn_closed");
-                    }
-                    work.worker.join(250);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return error("turn_closed");
-            }
-        }
+        // RPC 读线程只读取最近一次持久状态。等待、试渲与取消均在独立线程执行。
         synchronized (this) {
             if (closed) return error("turn_closed");
             ObjectNode result = work.status();
@@ -229,7 +215,7 @@ final class BotTurn implements CodexTurnTools {
                 result.putArray("bots").addObject().put("botId", BOT).put("name", "小字")
                         .put("capability", CAPABILITY).put("description", "逐行按 Unicode 码点计数，包含空格与标点。只核对字数，不测像素或改稿。")
                         .put("limits", "1–200 字/行，最多 256 行，正文不超过 16384 个 UTF-16 单元，key 为 1–64 位字母数字或 ._-");
-                if (engineering != null) BotProjectTasks.listAbilities((ArrayNode)result.get("bots"));
+                if (engineering != null) engineering.discover(projectId, (ArrayNode)result.get("bots"));
                 yield result;
             }
             case "fm_bot_dispatch" -> dispatch(args);

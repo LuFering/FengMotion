@@ -1,4 +1,10 @@
 import { prefersReducedMotion, scrollBehavior } from '@/shared/hooks/useReducedMotion'
+import { latestTask } from '@/features/bots/model/projectTasks'
+import { readWorktreeState } from './services/worktreeClient'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
+import { CrewCard } from '@/features/bots/components/CrewCards'
+import { CrewContext, type Crew } from '@/features/bots/components/crewContext'
+import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
 import type { AgentReference } from '@/api/studioApi'
 import type { BotLaunch } from '@/features/bots/model/types'
 import { ProjectBotMenu } from '@/features/bots/components/ProjectBotMenu'
@@ -11,6 +17,7 @@ import { stageAvailabilityOf } from './model/stageRecovery'
 import type { ProjectPictureSpecPatch, ProjectPictureSpecSaveResult } from '@/features/project/hooks/useProjects'
 import { useThreadMessages } from './hooks/rightpanel/useThreadMessages'
 import { appliesToFilm, reviewCues } from './model/reviewCues'
+import { crewReviewCues } from './model/crewReview'
 import { useSkillFilms } from '@/features/workbench/hooks/stage/useSkillFilms'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
@@ -30,6 +37,8 @@ import type { ModificationConstraints } from '@/api/studioApi'
 import { workflowService } from '@/features/workflow/services/workflowService'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { matchesLedger } from './model/creatorSheet'
+import { afterProductionBlock, resolveProduction } from '@/features/workflow/model/production'
+import { ProductionStrip } from '@/features/workflow/components/ProductionStrip'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { getSkillWorkflow, type SkillWorkflowState } from '@/api/skillWorkflow'
 import { skillRenderBlockReason } from '@/features/workbench/services/directorWorkflowDispatch'
@@ -635,7 +644,13 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   /* 技能工作流的步骤状态：只有项目确实绑定了可用的技能工作流（固定了接入说明版本）才读，
      普通项目不发这个请求。只读，不会触发步骤运行；随运行记录刷新与每轮制作结束重新读取。 */
   const projectBinding = useProjectWorkflowBinding(projectId)
+  const delegated = useProjectTasks(projectId)
+  const appliedTaskId = delegated.items.find(task => task.state === 'applied')?.taskId
+  const [selectedLine, setSelectedLine] = useState<{ project: string; id: string }>()
+  const chosenLine = selectedLine?.project === projectId ? selectedLine.id : undefined
   const workflowBinding = projectBinding.error || projectBinding.loading ? null : projectBinding.binding
+  const activeLine = resolveProduction(workflowsSnapshot, projectId, workflowBinding?.workflowId, chosenLine)
+  const requiredLine = resolveProduction(workflowsSnapshot, projectId, workflowBinding?.workflowId) ?? activeLine
   const skillWorkflowBound = Boolean(workflowBinding && (workflowBinding.available === false || workflowBinding.integrationRevision != null))
   // 刷新、同项目重新绑定或切换项目时，上一轮回执和错误均失效。
   const [skillWorkflowRead, setSkillWorkflowRead] = useState<{
@@ -659,7 +674,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
       .catch(() => { if (alive) setSkillWorkflowRead({ projectId, binding: workflowBinding, runsTick, state: null }) })
     void read()
     return () => { alive = false; window.clearTimeout(timer) }
-  }, [projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding])
+  }, [projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding, appliedTaskId])
   const read = skillWorkflowBound && skillWorkflowRead?.projectId === projectId
     && skillWorkflowRead.binding === workflowBinding && skillWorkflowRead.runsTick === runsTick ? skillWorkflowRead : null
   const skillWorkflow = read?.state ?? null
@@ -671,6 +686,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const workflowLoading = projectBinding.loading || (skillWorkflowBound && !read && !skillWorkflowUnavailableReason)
   const renderBlockedReason = skillWorkflowUnavailableReason
     ?? (workflowLoading ? '正在核对项目工作流' : skillRenderBlockReason(skillWorkflow, workflowBinding))
+    ?? afterProductionBlock(requiredLine, delegated.items, live.worktree ?? undefined)
+    ?? afterProductionBlock(activeLine, delegated.items, live.worktree ?? undefined)
   useLayoutEffect(() => {
     refreshWorktreeAfterRestoreRef.current = () => { void refreshWorktree().catch(() => undefined) }
     return () => { refreshWorktreeAfterRestoreRef.current = null }
@@ -958,6 +975,41 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   }, [])
   const draftBusy = workbenchBusy || live.commit.pending || Boolean(live.worktree?.operationBusy)
   const percent = useSyncExternalStore(subscribeRenderProgress, () => sourceRenderProgress(projectId))
+  const [preflightProject, setPreflightProject] = useState<string>()
+  const [reviewDialog, setReviewDialog] = useState<{ project: string; taskId: string }>()
+  const reviewTask = reviewDialog?.project === projectId ? latestTask(delegated.items, reviewDialog.taskId) : null
+  const [checkingReview, setCheckingReview] = useState(false)
+  const confirmReview = async () => {
+    if (!reviewTask || checkingReview) return
+    setCheckingReview(true)
+    try {
+      const current = await readWorktreeState(projectId)
+      if (current.version !== reviewTask.baseVersion || current.sourceHash !== (reviewTask.afterHash ?? reviewTask.sourceHash)) {
+        setReviewDialog(undefined)
+        setNotice('审片后工作稿已变化，请重新审片。')
+        return
+      }
+      const blocked = renderBlockedReason ?? afterProductionBlock(requiredLine, delegated.items, current) ?? afterProductionBlock(activeLine, delegated.items, current)
+      if (blocked) { setNotice(blocked); return }
+      setReviewDialog(undefined)
+      await submitProjectRender()
+    } catch { setNotice('无法核对工作稿，请稍后重试。') }
+    finally { setCheckingReview(false) }
+  }
+  const renderWithReview = async (resumeOnly = false) => {
+    if (!resumeOnly && renderBlockedReason) { setNotice(renderBlockedReason); return false }
+    if (!resumeOnly && [requiredLine, activeLine].some(line => line?.production?.stations.some(item => item.side === 'after'))) {
+      const current = await readWorktreeState(projectId).catch(() => undefined)
+      const blocked = afterProductionBlock(requiredLine, delegated.items, current) ?? afterProductionBlock(activeLine, delegated.items, current)
+      if (blocked) { setNotice(blocked); return false }
+    }
+    if (resumeOnly || preflightProject !== projectId) return submitProjectRender(resumeOnly)
+    try {
+      const task = await delegated.dispatch({ botId: 'review', selection: { beforeRender: true } })
+      setReviewDialog({ project: projectId, taskId: task.taskId })
+    } catch { setNotice('审片委托未送达，请检查本机服务。') }
+    return false
+  }
   const delivery = liveFrameReady || filmProject?.ready || realRenderBusy || renderDisconnected
     ? {
         dirty: draftDirty,
@@ -969,7 +1021,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
         version: live.worktree?.version,
         renderBlockedReason,
         onRefresh: () => void refreshWorktree().catch(() => setNotice('工作稿状态读取失败，请检查本机服务')),
-        onRender: () => void submitProjectRender(renderDisconnected),
+        onRender: () => void renderWithReview(renderDisconnected),
       }
     : null
   /* 回到上一版：与版本面板同一个 restore（scene/versions/{v}/restore）。打开确认时把目标定住，
@@ -1004,6 +1056,25 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     const result = await onUpdatePictureSpec(projectId, patch)
     return result.savedOnServer
   }, [onUpdatePictureSpec, projectId])
+  const crew: Crew = { ...delegated, preflight: preflightProject === projectId,
+    setPreflight: enabled => setPreflightProject(enabled ? projectId : undefined), seek: handleSeekTime, append: appendWorkbenchDraftText,
+    dispatch: (input, key) => delegated.dispatch({ harness: submissionEngine?.harness, model: submissionEngine?.model, ...input }, key) }
+  const lastAdoption = delegated.items.find(task => task.state === 'applied')?.taskId
+  const observed = useRef<{ project: string; task?: string } | null>(null)
+  const updateAfterAdoption = useEffectEvent(() => {
+    void refreshWorktree().catch(() => setNotice('已采用，请刷新工作稿'))
+    live.reconnect()
+    void refreshCurrentScene('bot-applied')
+  })
+  useEffect(() => {
+    if (!delegated.roster) return
+    const prev = observed.current
+    observed.current = { project: projectId, task: lastAdoption }
+    if (prev?.project === projectId && lastAdoption && prev.task !== lastAdoption) updateAfterAdoption()
+  }, [projectId, lastAdoption, delegated.roster])
+  const reviewHash = liveFrameReady ? live.worktree?.sourceHash : currentFilm ? sceneFilmMeta?.sourceHash : undefined
+  const activeReview = reviewHash && delegated.items.find(t => t.role === 'review' && t.frames?.length && (t.afterHash ?? t.candidateHash ?? t.sourceHash) === reviewHash)
+  const reviewPins = activeReview ? crewReviewCues(activeReview) : []
   const cueRevision = currentFilm ? viewedPreview?.revision : undefined
   const cues = useMemo(() => cueRevision == null ? [] : reviewCues(messages, projectId, cueRevision, previewDuration),
     [messages, projectId, cueRevision, previewDuration])
@@ -1108,6 +1179,17 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   )
 
   return (
+    <CrewContext value={crew}>
+    <Dialog open={reviewDialog?.project === projectId} onOpenChange={open => { if (!open) setReviewDialog(undefined) }}>
+      <DialogContent>
+        <DialogTitle>出片前审片</DialogTitle>
+        <DialogDescription>白白会检查渲染入口、抽样画面和已有字幕。确认后才开始出片。</DialogDescription>
+        {reviewTask ? <CrewCard key={reviewTask.taskId} task={reviewTask} crew={crew} /> : <p>{delegated.error || '正在读取审片任务…'}</p>}
+        {reviewTask && ['unchanged', 'applied'].includes(reviewTask.state) && <Button
+          disabled={!!delegated.error || draftBusy || checkingReview}
+          onClick={() => void confirmReview()}>确认出片</Button>}
+      </DialogContent>
+    </Dialog>
     <AnnotationItemsContext value={annotationItems}>
     <div className="wb-a2 wb-studio flex h-full min-h-0 flex-col" data-editor={editMode}>
 
@@ -1386,6 +1468,10 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             onOpenWorkflowPage={onOpenWorkflow ? () => onOpenWorkflow({ projectId }) : () => onNavigate('methods')}
           />
 
+          {!immersive && onOpenWorkflow && <ProductionStrip key={projectId} projectId={projectId} workflows={workflowsSnapshot} bindingId={workflowBinding?.workflowId}
+            chosen={chosenLine} onChoose={id => setSelectedLine({ project: projectId, id })}
+            ledger={skillWorkflow} tasks={delegated.items} onOpen={onOpenWorkflow} revision={runsTick} busy={operationRunning}
+            version={projectVersion.authoritative && stageDeliverable ? projectVersionNumber ?? 0 : 0} />}
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
             {/* 画面区只有监视器：项目要求是居中悬浮弹窗（BriefDrawer），「记录」页签不再替换画面（R6-G1 删 TaskDetailWorkspace） */}
               <>
@@ -1463,7 +1549,10 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
                 showChat: !panelOpen || sideTab !== 'chat',
                 onSave: handleSavePictureSpec,
               } : undefined}
-              reviewCues={{ cues, onReveal: revealRound }}
+              reviewCues={{ cues: [...cues, ...reviewPins], auditAudio: !!activeReview, onReveal: id => {
+                if (id.startsWith('crew:')) setNotice('已定位审片问题，可在顶栏 Bot 任务中派修')
+                else revealRound(id)
+              } }}
               projectName={project.name}
               immersive={immersive}
               onToggleImmersive={toggleImmersive}
@@ -1538,7 +1627,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
               stageLive={stageLive}
               stageRef={stageRef}
               submit={submit}
-              submitProjectRender={submitProjectRender}
+              submitProjectRender={renderWithReview}
               submitRealModify={submitRealModify}
               timelineFps={previewRenderVisual ? previewRender.video?.fps ?? live.meta?.fps ?? DEFAULT_TIMELINE_FPS : timelineFps}
               timelineManifest={timelineManifest}
@@ -1651,5 +1740,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
           还把画面往上挤。任务面板入口移到顶栏。 */}
     </div>
     </AnnotationItemsContext>
+    </CrewContext>
   )
 }

@@ -184,6 +184,25 @@ public class ProjectFilmRenderer {
 
     private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
                        Quality quality, boolean metaOnly, List<Integer> stills, Path stillsDir, IntConsumer onProgress) {
+        return run(projectRoot, config, output, frame, quality, metaOnly, stills, stillsDir, onProgress, null);
+    }
+
+    public JsonNode inspectCaptionBounds(Path root, ProjectFilmConfig.FilmConfig config, JsonNode cues) {
+        Path input = null;
+        try {
+            input = Files.createTempFile("fm-caption-cues-", ".json");
+            json.writeValue(input.toFile(), cues);
+            return run(root, config, null, null, null, false, null, null, null, input).sequences();
+        } catch (IOException failure) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "caption_input_failed", "无法准备字幕检查");
+        } finally {
+            deleteQuietly(input);
+        }
+    }
+
+    private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
+                       Quality quality, boolean metaOnly, List<Integer> stills, Path stillsDir, IntConsumer onProgress,
+                       Path captionInput) {
         Path script = resolveScript();
 
         List<String> command = new ArrayList<>();
@@ -195,6 +214,7 @@ public class ProjectFilmRenderer {
         command.add(config.entry());
         command.add("--composition");
         command.add(config.compositionId());
+        if (captionInput != null) { command.add("--caption-cues"); command.add(captionInput.toString()); }
         if (frame != null) { command.add("--frame"); command.add(frame.toString()); }
         if (config.shotTimeline() != null) {
             command.add("--shot-timeline");

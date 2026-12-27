@@ -894,3 +894,18 @@ html[data-theme='tactile'] .gi-dialog {
 
 /* 已导入包加载骨架：结构同真实包行，只是不可点 */
 .gi-rail-skel { pointer-events: none; }
+
+.gi-review-heading,.gi-review-actions,.gi-review-member,.gi-branches { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.gi-review-heading { justify-content:space-between; }
+.gi-architecture { display:grid; gap:14px; min-width:0; padding:16px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+.gi-architecture > button { justify-self:start; }
+.gi-review-badge,.gi-review-member,.gi-step-guide small { font-size:11px; color:var(--tx2); }
+.gi-review-badge[data-ready=true] { color:var(--ok); }
+.gi-step-guide { display:grid; gap:8px; padding:0 0 0 20px; list-style:decimal-leading-zero; }
+.gi-step-guide li { padding-left:8px; }
+.gi-step-guide small { display:block; overflow-wrap:anywhere; }
+.gi-review-member { display:inline-flex; margin-left:10px; }
+.gi-branches { padding:12px; border:1px solid var(--line); border-radius:8px; }
+.gi-branches legend { font-weight:550; }
+.gi-json-editor textarea { width:100%; min-height:200px; margin-bottom:8px; }
+.gi-architecture textarea { background:var(--panel); }

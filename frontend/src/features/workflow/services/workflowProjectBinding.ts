@@ -3,7 +3,7 @@ import { listSkills } from '@/api/skills'
 import { flushLocalDocuments, documentsStatus } from '@/shared/local-documents/localDocuments'
 import type { WorkflowDef } from '@/features/workflow/model/workflowTypes'
 import { buildSourceSkillDefinition } from '@/features/workflow/model/sourceSkillDefinition'
-import { getSkillIntegration } from '@/api/skillIntegrations'
+import { getSkillIntegration, getSkillIntegrationRevision } from '@/api/skillIntegrations'
 import { workflowService } from '@/features/workflow/services/workflow/store'
 import type { ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 import { isPresetNotActiveError } from '@/api/skillPresets'
@@ -43,6 +43,7 @@ export function workflowEditSignature(workflow: WorkflowDef): string {
     workflow.edges,
     normalizedDrafts,
     workflow.sourceStepPositions ?? null,
+    workflow.production ?? null,
   ])
 }
 
@@ -62,7 +63,7 @@ function sameBinding(a: ProjectWorkflowBinding | null, b: ProjectWorkflowBinding
 
 async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: WorkflowDef, applied?: WorkflowDef) => void): Promise<void> {
   const restored = workflowService.saveWorkflow(snapshot.id, {
-    name: snapshot.name, description: snapshot.description, projectId: snapshot.projectId,
+    name: snapshot.name, production: snapshot.production, description: snapshot.description, projectId: snapshot.projectId,
     nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
     sourceSkillId: snapshot.sourceSkillId ?? null, sourceSkillMeta: snapshot.sourceSkillMeta ?? null,
     sourceIntegrationRevision: snapshot.sourceIntegrationRevision ?? null,
@@ -123,10 +124,11 @@ export async function applyWorkflowToProject(
     sourceSkillId = skill.id
     sourceSkillMeta = { ...(skill.builtin ? { builtin: true } : {}), name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId }
     if(!skill.builtin){
-      const integration=await getSkillIntegration(skill.id)
+      const integration = sourceIntegrationRevision ? await getSkillIntegrationRevision(skill.id, sourceIntegrationRevision) : await getSkillIntegration(skill.id)
       if(integration.revision>0){
         if(!integration.executionReady||integration.status!=='checked')throw new Error('接入说明已保存但尚未通过检查，请打开接入说明处理缺项。')
         if(integration.spec.purpose!=='video')throw new Error('这项技能属于辅助能力，可在制作中检索使用，不作为独立出片流程。')
+        if (sourceIntegrationRevision && sourceIntegrationRevision !== integration.revision) throw new Error('技能说明已更新，请先核对新修订并从技能中心加入新流程。')
         if (!snapshot.skillPresetId) sourceIntegrationRevision=integration.revision
         if (!snapshot.skillPresetId) {
           sourceGraph = buildSourceSkillDefinition(integration, snapshot.sourceStepPositions)
@@ -145,7 +147,7 @@ export async function applyWorkflowToProject(
   /* 异步查询结束后、写本机前再核对一次：期间已有 B 保存或编辑就作废这次应用。 */
   assertApplyStillCurrent()
   const saved = workflowService.saveWorkflow(snapshot.id, {
-    name: snapshot.name, description: snapshot.description, projectId,
+    name: snapshot.name, production: snapshot.production, description: snapshot.description, projectId,
     nodes: sourceGraph.nodes, edges: sourceGraph.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
     sourceSkillId, sourceSkillMeta, sourceIntegrationRevision, sourceGraphMode,
   })

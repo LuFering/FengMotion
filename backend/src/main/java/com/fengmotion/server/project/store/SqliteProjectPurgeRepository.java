@@ -103,6 +103,10 @@ public class SqliteProjectPurgeRepository implements ProjectPurgeRepository {
         jdbc.update("DELETE FROM resource_refs WHERE ref_kind = 'project' AND ref_id = ?", projectId);
 
         jdbc.update("DELETE FROM workflow_creation_tasks WHERE project_id = ?",projectId);
+        for (String table : java.util.List.of("bot_tasks", "bot_definitions", "project_bot_bindings")) {
+            if (jdbc.queryForObject("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", Integer.class, table) > 0)
+                jdbc.update("DELETE FROM " + table + " WHERE project_id=?", projectId);
+        }
         // Older installations can run tests before optional local-document bootstrap.
         Integer localTables=jdbc.queryForObject("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='local_documents'",Integer.class);
         if(localTables!=null && localTables>0)jdbc.update("DELETE FROM local_documents WHERE project_id = ?",projectId);

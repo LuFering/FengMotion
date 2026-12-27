@@ -1,55 +1,63 @@
+import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { studioHttpApi } from '@/api'
+import { readSseMessages } from '@/api/sse'
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { projectTaskActive, type ProjectBotTask } from '../model/projectTasks'
-import { changeProjectTask, readProjectTasks, type TaskAction } from '../services/projectTasks'
+import { knownProjectTask, markAnsweredTasks, type CrewDispatch, type CrewMember, type ProjectBotTask, type Roster, type TrackBinding } from '../model/projectTasks'
+import { changeProjectTask, projectPath, readProjectTasks, type TaskAction } from '../services/projectTasks'
 
 interface TaskSnapshot {
   projectId: string
   items: ProjectBotTask[]
+  roster?: Roster
   error?: string
 }
 
-/** 整页共享一次读取。隐藏或切换项目立即释放轮询，关闭详情不取消服务端任务。 */
+/** 每个工作台共用一个连接，重连收到整份快照，不依赖浏览器轮询或本机任务缓存。 */
 export function useProjectTasks(projectId: string | null) {
   const [snapshot, setSnapshot] = useState<TaskSnapshot>()
   const [refresh, setRefresh] = useState(0)
   const reload = useCallback(() => setRefresh((value) => value + 1), [])
-  const revision = useRef(0)
   const submitting = useRef(new Set<string>())
   useEffect(() => {
     if (!projectId) return
-    let controller: AbortController | undefined
+    const abort = new AbortController()
+    const { signal } = abort
     let timer: number | undefined
-    const stop = () => {
-      controller?.abort()
-      window.clearTimeout(timer)
-    }
-    const read = async () => {
-      stop()
-      if (document.hidden) return
-      controller = new AbortController()
-      const { signal } = controller
-      const version = revision.current
-      let delay = 10000
+    let delay = 1000
+    async function connect(id: string) {
       try {
-        const items = await readProjectTasks(projectId, signal)
-        if (signal.aborted || version !== revision.current) return
-        if (items.some(projectTaskActive)) delay = 1500
-        setSnapshot({ projectId, items })
+        const api = studioHttpApi()
+        const response = await api.http.openEventStream(projectPath(id) + '/stream', { signal })
+        let known: Set<string> | undefined
+        for await (const message of readSseMessages(response, { signal, idleTimeoutMs: api.config.streamIdleTimeoutMs })) {
+          if (signal.aborted) return
+          if (!message.data.trim()) continue
+          const { items, roster } = JSON.parse(message.data) as TaskSnapshot
+          if (!Array.isArray(items) || !Array.isArray(roster?.members) || !Array.isArray(roster?.bindings)) throw new Error('任务列表格式异常')
+          const visible = markAnsweredTasks(items.filter(t => t?.projectId === id && t.taskId && t.sessionId && t.requestId && knownProjectTask(t)))
+          const publish = () => setSnapshot({ projectId: id, items: visible, roster })
+          // 新派单先提交到工作台，避免紧随其后的进度事件反复打断首张卡的渲染。
+          // 首次载入历史、重连和同一任务的后续进度仍走 React 批处理。
+          if (known && visible.some(t => !known?.has(t.taskId))) flushSync(publish)
+          else publish()
+          known = new Set(visible.map(t => t.taskId))
+          delay = 1000
+        }
+        if (!signal.aborted) throw new Error('委托连接已断开')
       } catch (error) {
-        if (signal.aborted || version !== revision.current) return
-        setSnapshot((prev) => ({ projectId, items: prev?.projectId === projectId ? prev.items : [],
-          error: errorMessage(error, '暂时读不到工作台任务') }))
-      } finally {
-        if (!signal.aborted) timer = window.setTimeout(read, delay)
+        if (signal.aborted) return
+        const items = await readProjectTasks(id, signal).catch(() => undefined)
+        if (signal.aborted) return
+        setSnapshot(prev => ({ projectId: id, items: items ?? (prev?.projectId === id ? prev.items : []),
+          roster: prev?.projectId === id ? prev.roster : undefined, error: errorMessage(error, '暂时读不到工作台任务') }))
+        timer = window.setTimeout(() => void connect(id), delay)
+        delay = Math.min(delay * 2, 30000)
       }
     }
-    void read()
-    document.addEventListener('visibilitychange', read)
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', read)
-    }
+    void connect(projectId)
+    return () => { abort.abort(); window.clearTimeout(timer) }
   }, [projectId, refresh])
 
   const change = useCallback(async (task: ProjectBotTask, action: TaskAction) => {
@@ -57,16 +65,22 @@ export function useProjectTasks(projectId: string | null) {
     if (submitting.current.has(task.taskId)) throw new Error('这项操作仍在处理中，请稍候。')
     submitting.current.add(task.taskId)
     try {
-      const result = await changeProjectTask(projectId, task, action)
-      // 在途的旧列表不能把已应用或已停止覆盖回运行中。
-      revision.current++
-      setSnapshot((prev) => prev?.projectId === projectId
-        ? { projectId, items: [result, ...prev.items.filter((item) => item.taskId !== task.taskId)] } : prev)
+      await changeProjectTask(projectId, task, action)
     } finally {
       submitting.current.delete(task.taskId)
-      reload()
     }
-  }, [projectId, reload])
+  }, [projectId])
+  const post = useCallback(async <T,>(route: string, body: object) => {
+    if (!projectId) throw new Error('请先选择项目')
+    return studioHttpApi().http.post<T>(projectPath(projectId) + route, body)
+  }, [projectId])
   const current = snapshot?.projectId === projectId ? snapshot : undefined
-  return { items: current?.items ?? [], error: current?.error, reload, change }
+  return { items: current?.items ?? [], roster: current?.roster, error: current?.error, reload, change,
+    dispatch: (input: CrewDispatch, key = crypto.randomUUID()) => {
+      const { harness, model } = input.harness ? input : readHarnessSelection()
+      return post<ProjectBotTask>('', { ...input, harness, model, key })
+    },
+    define: (input: Omit<CrewMember, 'botId' | 'capability'>) => post<Roster>('/members', input),
+    bind: (input: TrackBinding) => post<Roster>('/bindings', input),
+  }
 }

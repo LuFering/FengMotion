@@ -18,6 +18,40 @@ after(async () => { await server?.close(); delete globalThis.localStorage })
 const node = (id, type, text = '') => ({ id, type, position: { x: 0, y: 0 }, params: { text } })
 const edge = (id, source, target, sourcePort = 'doc', targetPort = 'prompt') => ({ id, source, target, sourcePort, targetPort })
 
+async function renderOverview(graph, plan) {
+  const { WorkflowOverview } = await server.ssrLoadModule('/src/features/workflow/components/WorkflowOverview.tsx')
+  const { createElement } = await import('react')
+  return renderToStaticMarkup(createElement(WorkflowOverview, { graph, plan }))
+}
+
+test('目录预览保留跨级连线和前后置成员，忽略隐藏端点，不修改源定义', async () => {
+  const graph = templates.promptFirstGraph('talking')
+  graph.nodes.find(n => n.type === 'refs').hidden = true
+  const plan = {
+    members: { 'n-create': { botId: 'member-1', name: '项目导演', role: 'director' } },
+    stations: [{ id: 'station-1', side: 'before' }, { id: 'station-2', side: 'after', member: { role: 'subtitle', botId: 'subtitle' } }],
+  }
+  const original = structuredClone({ graph, plan })
+  const html = await renderOverview(graph, plan)
+  assert.match(html, /6 个节点 · 6 条连线/)
+  assert.match(html, /人工确认/)
+  assert.match(html, /项目导演/)
+  assert.match(html, /字幕语义断行/)
+  assert.match(html, /来自 制作与渲染、审片与修改/)
+  assert.doesNotMatch(html, /素材与参考/)
+  assert.deepEqual({ graph, plan }, original)
+})
+
+test('空白定义保持空态，技能预览沿用已保存的步骤和成员', async () => {
+  assert.match(await renderOverview({ nodes: [], edges: [] }), /画布中还没有节点/)
+  const html = await renderOverview({ nodes: [{ ...node('skill-step:one', 'skill-step'), params: { title: '检查字幕', instruction: '对照口播' } }], edges: [] },
+    { members: { 'skill-step:one': { botId: 'subtitle', role: 'subtitle' } }, stations: [] })
+  assert.match(html, /检查字幕/)
+  assert.match(html, /对照口播/)
+  assert.match(html, /小字/)
+  assert.doesNotMatch(html, /制作与渲染/)
+})
+
 async function renderBlueprint(workflow, stateKey = 'idle', liveSummary) {
   const { WorkflowBlueprintStage } = await server.ssrLoadModule('/src/features/workflow/components/WorkflowBlueprintStage.tsx')
   const { createElement } = await import('react')

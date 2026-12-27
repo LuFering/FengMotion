@@ -14,6 +14,8 @@ export type FmNodeData = {
   executionLabel?: string
   renderMode?: 'real' | 'demo'
   renderFile?: string
+  memberControl?: React.ReactNode
+  monitor?: { url: string; label: string }
   reviewMatches?: boolean
   /** 这个节点在当前条件下怎么执行（services/workflowCapabilities.ts） */
   capability?: NodeCapability

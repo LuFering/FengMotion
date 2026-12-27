@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 只替代 Codex app-server 的工具选择、语义断点和对话。工程文件、任务状态和画面均由真实 JAR 产生。
 import assert from 'node:assert/strict'
+import { appendFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -33,7 +34,32 @@ async function turn(prompt) {
   const request = [...prompt.matchAll(/【工程核验 (subtitle|asset|render) (\w+)(?: ([a-z0-9-]+))?】/gi)].at(-1)
   assert(request, '未找到隔离工程用例')
   const [, kind, scenario, previousTaskId] = request
+  if (scenario === 'success' && kind === 'render') {
+    appendFileSync('src/index.tsx', '\n// 同回合主创先编辑，随后交给白白核对入口。\n')
+  }
   const { bots } = await tool('list', {})
+  if (scenario === 'parallel') {
+    const jobs = []
+    for (const [role, input] of [['render', {}], ['subtitle', { maxChars: 10 }], ['asset', { replacement: 'uploads/hero.png' }]]) {
+      const { botId, capability } = bots.find(bot => bot.capability === capabilities[role])
+      const task = await tool('dispatch', { key: role, botId, capability, input })
+      assert(task.taskId)
+      jobs.push({ taskId: task.taskId })
+    }
+    const deadline = Date.now() + 300_000
+    const pending = []
+    for (const ref of jobs) {
+      while (['queued', 'running'].includes((await tool('status', ref)).state)) {
+        assert(Date.now() < deadline)
+        await delay(700)
+      }
+      const result = await tool('result', ref)
+      if (result.state === 'delivered') pending.push(ref)
+      else assert.equal(result.state, 'unchanged', result.summary)
+    }
+    for (const ref of pending) assert.equal((await tool('apply', ref)).state, 'applied')
+    return '已核对入口、采用字幕与素材。'
+  }
   const { botId, capability } = bots.find(bot => bot.capability === capabilities[kind])
   const input = {
     subtitle: { track: 'captions/main.json', maxChars: 10 },
@@ -57,7 +83,13 @@ async function turn(prompt) {
     assert.notEqual(wide.taskId, taskId, '10 字与默认行宽是两项委托')
     const explicit = await tool('dispatch', { ...args, key: 'explicit-width', input: { maxChars: 16 } })
     assert.equal(explicit.taskId, wide.taskId, '默认值与显式 16 字应复用任务')
-    assert.equal((await tool('status', { taskId: wide.taskId })).state, 'awaiting_info')
+    const until = Date.now() + 15000
+    let state
+    do {
+      await delay(100)
+      state = (await tool('status', { taskId: wide.taskId })).state
+    } while (['queued', 'running'].includes(state) && Date.now() < until)
+    assert.equal(state, 'awaiting_info')
   }
   if (scenario === 'question' && kind === 'subtitle') {
     for (const track of ['main', 'other']) {

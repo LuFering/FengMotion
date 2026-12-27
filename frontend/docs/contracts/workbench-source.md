@@ -98,7 +98,7 @@
 
 ## AI 修改只保存工作稿
 
-工作台选择 Codex 时，改稿作业额外提交可选的 `botDispatch: true`。该字段参与请求幂等，旧请求可省略。需要 `sessionId`、`userMessageId`、`requestId` 和 `outputMode: draft`，不能同时带工作流或技能步骤。其余模式误传返回 400 `validation_error`，其他引擎显式启用返回 422 `capability_unavailable`。工作台仍可选其他引擎正常制作。精确源码目标不支持派遣，提交时省略该字段。服务端明确拒绝委托（例如 409 `task_idempotency_conflict` 或 422 `capability_unavailable`）时显示本次错误，禁止读取同编号旧结果代替本轮回复。送达不明时仍按原请求编号查询。见 [Bot 委托契约](bots-ui.md)。
+工作台改稿作业可提交 `botDispatch: true`。该字段参与幂等，旧请求可省略。需同时提供 sessionId、userMessageId、requestId 和 outputMode=draft，不能带工作流或技能步骤。否则返回 400 validation_error。未知引擎返回 422 capability_unavailable。精确源码目标允许委托，只返回建议。明确拒绝时显示本次错误，禁止用同编号旧结果替代。送达不明时按原请求编号查询。见 [Bot 委托契约](bots-ui.md)。
 
 现有 `POST /api/projects/{projectId}/creation-jobs` 增加：
 

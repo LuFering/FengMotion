@@ -1,3 +1,4 @@
+import { RoundCrew } from '@/features/bots/components/CrewCards'
 import { MessageFilmstrip, type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -381,6 +382,7 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
                 {/* 用户气泡与对话页同一个组件；引用资源走它自带的引用摘要，不另画一排标签 */}
                 {/* 旧消息正文末尾可能拼过与引用标签同一段范围，显示时去重（R5 F4-3） */}
                 <UserMessage m={item.m} onSeekTime={onSeekTime} />
+                <RoundCrew messageId={item.m.id} sessionId={currentSession?.id} />
                 <RequestSnapshot request={records.find((r) => r.task.id === item.m.taskId)?.request}/>
                 {pending.filter((p) => p.messageId === item.m.id).map((p) => (
                   p.status === 'waiting' ? (

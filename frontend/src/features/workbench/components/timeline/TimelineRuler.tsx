@@ -155,18 +155,18 @@ export function TimelineNotes({ review, laneWidth, pct, onSeek }: {
         const stamp = playbackClock(cue.time)
         const range = cue.end == null ? stamp : stamp + '–' + playbackClock(cue.end)
         return (
-          <div key={cue.time} className="wb-tl-cue" data-range={cue.end != null || undefined}
+          <div key={cue.messageId + cue.time} className="wb-tl-cue" data-range={cue.end != null || undefined}
             style={{ left: cue.left, width: cue.width }}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button type="button" size="xs" variant="ghost" data-reply={cue.reply || undefined}
-                  aria-label={`定位到 ${stamp} 并查看第 ${cue.round} 轮对话`}
+                  aria-label={cue.round ? `定位到 ${stamp} 并查看第 ${cue.round} 轮对话` : `定位到 ${stamp}，将审片问题放入草稿`}
                   onClick={() => { onSeek(cue.time); review.onReveal(cue.messageId) }}>
                   <i className="wb-tl-cue-dot" aria-hidden="true" />
-                  <span>{cue.round}</span>
+                  <span>{cue.round || '!'}</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>第 {cue.round} 轮 · {range}<br />{cue.text}</TooltipContent>
+              <TooltipContent>{cue.round ? '第 ' + cue.round + ' 轮' : '审片 · 点按放入草稿'} · {range}<br />{cue.text}</TooltipContent>
             </Tooltip>
           </div>
         )

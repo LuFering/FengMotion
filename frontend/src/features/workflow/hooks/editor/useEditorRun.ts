@@ -80,6 +80,7 @@ export async function launchGuardedRun(args: GuardedRunLaunch): Promise<DemoRunH
 }
 
 export interface UseEditorRunArgs {
+  beforeBlocked: boolean
   expectedBinding: ProjectWorkflowBinding | null
   skipDefault: boolean
   clearOverride: () => void
@@ -108,7 +109,7 @@ export interface UseEditorRunArgs {
  * 工作流编辑器的保存与运行：保存（含 Ctrl+S 与离开前提示）、整图运行与单节点运行；
  * 另检查项目原始需求文件的完整性，并清理旧版草稿字段。
  */
-export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
+export function useEditorRun({ beforeBlocked, expectedBinding, skipDefault, clearOverride, dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
   const [blockedProject, setBlockedProject] = useState<string | null>(null)
   const needsEngineCheck = !!blockedProject && blockedProject === workflow?.projectId
   const [runGate] = useState(() => new RunStartGate())
@@ -136,7 +137,7 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
     if (!snap) return false
     try {
       const saved = workflowService.saveWorkflow(snap.id, {
-        name: snap.name,
+        name: snap.name, production: snap.production,
         projectId: snap.projectId,
         nodes: snap.nodes,
         edges: snap.edges,
@@ -179,7 +180,7 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
       if (!snap) return
       try {
         const saved = workflowService.saveWorkflow(snap.id, {
-          name: snap.name,
+          name: snap.name, production: snap.production,
           projectId: snap.projectId,
           nodes: snap.nodes,
           edges: snap.edges,
@@ -250,6 +251,7 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
     const snap = snapshot()
     if (!snap || running) return
     const realRun = !!snap.projectId && snap.path !== 'structured' && snap.nodes.some(n => n.type === 'create')
+    if (realRun && beforeBlocked) { setRunNotice('请先完成前置制片节点。'); return }
     const launched = await launchGuardedRun({
       gate: runGate,
       canStart: () => {
@@ -334,7 +336,7 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
     })
     /* 锁仍被另一次在途预检持有时，第二次点击不能把“正在检查”状态提前关掉。 */
     if (!launched && !runGate.held) setRunStarting(false)
-  }, [snapshot, running, dirty, runGate, needsEngineCheck, observeRun, expectedBinding, skipDefault, clearOverride, setRunNotice, setNodes, setRunning,
+  }, [snapshot, running, dirty, beforeBlocked, runGate, needsEngineCheck, observeRun, expectedBinding, skipDefault, clearOverride, setRunNotice, setNodes, setRunning,
     setActiveRunLabel, setLiveEvents, setViewing, setDrawerOpen, setDrawerTab])
 
 

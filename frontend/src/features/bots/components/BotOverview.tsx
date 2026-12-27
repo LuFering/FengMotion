@@ -93,7 +93,7 @@ export function BotOverview({ delegated = [], dispatchError, reload, onTask, bot
                 {running ? '进行中' : assigning ? '继续分配' : '分配任务'}
               </Button>
             </div>
-            {!runs.length && <p className="bt-overview-empty">{ability ? '还没有手动任务。' : '还没有任务记录，分配后会在这里显示进度。'}</p>}
+            {!runs.length && <p className="bt-overview-empty">{ability ? '还没有任务记录，手动分配后会在这里显示进度。' : '还没有任务记录，分配后会在这里显示进度。'}</p>}
             {[...groups].map(([day, items]) => (
               <details open key={day}>
                 <summary>{day}<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
