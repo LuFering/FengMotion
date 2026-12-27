@@ -345,6 +345,7 @@ export function Bots(props: BotsPageProps) {
               <BotConversation dispatch={dispatch} delegated={byMember.get(member.id) ?? []} bot={member} project={project} props={props} allRuns={runs} adoptions={adoptions} saveError={saveError}
                 task={items.find((i) => i.bot.id === member.id)?.task ?? 'idle'}
                 items={items} onSwitch={(id, assign) => switchTask(id, assign, member.id)}
+                onEngineChange={engine => { saveMember(member); updateBot(member.id, { engine }) }}
                 onPrepare={(runId, ids) => prepareDrafts(member, runId, ids)} saved={bots.some((b) => b.id === member.id)}
                 draft={draftFor(member)} onDraft={(next) => { saveMember(member); setDrafts((d) => ({ ...d, [key]: next })) }}
                 sending={!!sending[key]} sendError={sendErrors[key] ?? null}
@@ -364,7 +365,7 @@ export function Bots(props: BotsPageProps) {
 
 type SendFn = (bot: Bot, args: Omit<SendToBotArgs, 'bot' | 'onSessionCreated'>, clearDraft: boolean) => Promise<boolean>
 
-function BotConversation({ dispatch, delegated, bot, project, props, allRuns, adoptions, saveError, task, items, onSwitch, onPrepare, draft, onDraft, sending, sendError, stoppingIds, saved, focusKey, onSend, tools, panel, onPanel, onDuplicate, onDelete }: {
+function BotConversation({ dispatch, delegated, bot, project, props, allRuns, adoptions, saveError, task, items, onSwitch, onPrepare, onEngineChange, draft, onDraft, sending, sendError, stoppingIds, saved, focusKey, onSend, tools, panel, onPanel, onDuplicate, onDelete }: {
   bot: Bot
   project: BotsPageProps['projects'][number]
   dispatch: ReturnType<typeof useProjectTasks>
@@ -382,6 +383,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
   sending: boolean
   sendError: string | null
   stoppingIds: ReadonlySet<string>
+  onEngineChange: (engine: Bot['engine']) => void
   saved: boolean
   focusKey: number
   onSend: SendFn
@@ -721,7 +723,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
             <div className="bt-welcome">
               {role}
               <BotBrief recent={recent} delegated={!!highlighted} idPrefix={pair ? panelId + '-' : undefined} bot={bot} project={project} draft={draft} onDraft={onDraft} sources={sources}
-                        note={note} notice={notice} engine={engine} onEngine={() => onProfile('how')}
+                        note={note} notice={notice} engine={engine} onEngineChange={onEngineChange} onEngineSettings={() => onProfile('how')}
                         disabled={sendDisabled} running={running} block={block} onStart={startBrief} focusKey={focusKey} />
             </div>
           </div>

@@ -1,23 +1,19 @@
 # 契约 · 设置界面与现有后端
 
-2026-12-26。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
-
-### 引擎与模型参数
-
-- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`。Antigravity CLI 仅为不可选占位，旧选择需用户改选。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
-- 2026-12-27 起，模型目录条目可含 `executionModes` 字符串数组。Codex、Claude 返回 `standard` 及本机探测到的可选 `fast`，Claude 支持工作流与超高强度时还可返回 `ultracode`。字段缺失或为空时隐藏运行模式，不推断型号。此选择只在工作台当前项目、会话和模型范围生效，不写入全局偏好。账号权限与计费以服务商实际响应为准。
-- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`、`agy`。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
 2026-12-27。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
 
 ### 引擎与模型参数
 
-- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`、`agy`。设置页隐藏占位的 `agy`。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
+- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。已知引擎包括 `dsh-sdk`、`codex`、`claude` 和 `opencode`，未知品牌沿用目录名称和 ID。旧值 `deepseek` 映射到 `dsh-sdk`。设置页隐藏占位的 `agy`，创作入口不可选用或重测它。检测失败时保留上次目录供查阅，过期模型不可选用或提交。
+- 2026-12-27 起，模型目录条目可含 `executionModes` 字符串数组。Codex、Claude 返回 `standard` 及本机探测到的可选 `fast`，Claude 支持工作流与超高强度时还可返回 `ultracode`。字段缺失或为空时隐藏运行模式，不推断型号。此选择只在工作台当前项目、会话和模型范围生效，不写入全局偏好。账号权限与计费以服务商实际响应为准。
 - `GET /harnesses?refresh=true&harnessId=opencode` 强制重测指定引擎，仍返回全表。省略 ID 刷新全部。未知 ID 返回 404 `not_found`。
 - `GET /harnesses/{id}/models` 返回 `items`，条目含 `id`、`label`、`isDefault` 和可选 `reasoningEfforts`。用户选中 ACP 模型后，调用 `POST /harnesses/{id}/options`，请求体为 `{"model":"provider/model"}`，同形返回。只读取 ID 匹配项的强度列表。省略表示尚未确认，空数组表示没有可选档位。
 - 参数预检使用临时工作目录，不发送提示词。非 ACP 或参数错误返回 400 `validation_error`，协议读取失败返回 502 `capability_unavailable`。运行时仍需在实际会话校验。
 - OpenCode 参数预检的 ACP 会话单独计时，默认 15 秒，取通用探测时限、OpenCode 目录时限和 10 秒三者中的最大值。与目录探测各用一次完整时限。
 - 参数读取中或失败时，界面不将上次保留的强度作为可用选项。显式强度必须得到当前模型的确认。仅在引擎可用、目录就绪、当前模型已返回强度列表且不含所选值时，才显示「强度失效」。此时首页保留草稿，禁用发送和回车提交，允许重新选择或恢复默认强度。等待确认时仍可排队发送。
-- 当前选择保存在 `fengmotion:engine-selection`，字段为 `harness`、可选 `model` 和 `reasoningEffort`。首页和工作台共用当前选择。`fengmotion:settings` 保存设置页默认值和导出预设，当前选择缺失时才回退到默认值。修改设置页的引擎、模型或强度会同步整组当前选择。Bot 可跟随全局，手动改选时固定到该 Bot。
+- 当前选择保存在 `fengmotion:engine-selection`，字段为 `harness`、可选 `model` 和 `reasoningEffort`。首页、工作台和工作流画布共用当前选择。`fengmotion:settings` 保存设置页默认值和导出预设，当前选择缺失时才回退到默认值。修改设置页的引擎、模型或强度会同步整组当前选择。Bot 可跟随全局，手动改选时固定到该 Bot。
+- 四个创作入口使用已探测的目录做本地搜索。引擎名、短名、引擎 ID、模型名和模型 ID 可混合匹配，服务商信息来自后端返回的名称或 ID。空白分隔的关键词必须全部命中同一个引擎和模型组合。浏览不会修改选择，也不会为经过的模型预取强度。
+- 在模型菜单中按 `/` 聚焦搜索，输入框中的斜杠按原文保留。Enter 或 ↓ 将焦点移至首个可选结果，用户再次确认才选用。Esc 先清词。组字期间忽略上述快捷键。[Bot 配置](bots-ui.md)独立于全局当前选择。
 - 刷新后立即发送会等待目标目录与显式强度确认。撤回发送保留草稿，不中断其他视图的请求。422、502、503 均按探测失败处理，有旧目录时只供查阅。清单端点 404 才视为未实现。
 - DSH 补丁不存在时 `reasonCode=patch_missing`，默认路由缺失或默认模型不在目录中时为 `misconfigured`，SDK 未返回目录时为 `catalog_unavailable`。均禁止提交。
 

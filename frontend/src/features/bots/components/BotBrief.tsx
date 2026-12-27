@@ -11,7 +11,7 @@ import type { Bot, BotsPageProps } from '../model/types'
 import { identity, primaryField, type ComposerDraft } from '../model/team'
 import { Assignment } from './Assignment'
 import type { BotEngineView } from './useBotEngine'
-import { BrandMark } from './BotParts'
+import { HarnessModelPicker } from '@/features/harness/components/HarnessModelPicker'
 import { fmtStamp } from './botFormat'
 
 const direction: Record<string, string> = {
@@ -36,7 +36,7 @@ const prompts: Record<string, { field: string; question: string; choices: string
   review: { field: 'notes', question: '这次想让我重点看什么？', choices: ['故事逻辑', '剪辑节奏', '声音搭配'] },
 }
 
-export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, engine, onEngine, disabled, running, block, onStart, focusKey, recent, delegated, idPrefix = 'bt-' }: {
+export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, engine, onEngineChange, onEngineSettings, disabled, running, block, onStart, focusKey, recent, delegated, idPrefix = 'bt-' }: {
   bot: Bot
   project: BotsPageProps['projects'][number]
   draft: ComposerDraft
@@ -45,7 +45,8 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
   note?: string | null
   notice: ReactNode
   engine: BotEngineView
-  onEngine: () => void
+  onEngineChange: (engine: Bot['engine']) => void
+  onEngineSettings: () => void
   disabled: boolean
   running: boolean
   block: string | null
@@ -144,15 +145,17 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
           <span>{expanded ? '收起要求' : settingsLabel}</span>
         </Button>
       )}
-      <Button type="button" variant="ghost" size="xs" className="bt-engine" onClick={onEngine} aria-label="更改引擎、模型或输出方式">
-        <BrandMark harness={engine.harness} />
-        <span>
-          {engine.modelInvalid
-            ? `${engine.modelLabel}（需重选）`
-            : [engine.modelLabel || engine.harness?.short, engine.effortLabel].filter(Boolean).join(' · ') || '选择引擎'}
-        </span>
-        <UiIcon icon={SemIcons.chevronDown} size="xs" />
-      </Button>
+      <HarnessModelPicker
+        className="bt-engine"
+        variant="compact"
+        align="start"
+        selection={engine.selection}
+        followsGlobal={engine.followsGlobal}
+        onSelect={onEngineChange}
+        onFollowGlobal={() => onEngineChange(null)}
+        onOpenSettings={onEngineSettings}
+        disabled={running}
+      />
     </div>
   )
 

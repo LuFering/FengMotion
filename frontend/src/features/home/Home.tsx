@@ -384,19 +384,11 @@ export function Home(props: {
       const wrapper = moduleRef.current?.querySelector(trigger)?.parentElement
       if (event.target instanceof Node && !wrapper?.contains(event.target)) setMenu(null)
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
-      moduleRef.current?.querySelector<HTMLButtonElement>(trigger)?.focus({ preventScroll: true })
-      setMenu(null)
-    }
     document.addEventListener('pointerdown', dismissOutside)
     document.addEventListener('focusin', dismissOutside)
-    // 在菜单内的悬浮提示消费 Esc 之前关闭目录并归还焦点。
-    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', dismissOutside)
       document.removeEventListener('focusin', dismissOutside)
-      document.removeEventListener('keydown', onKey, true)
     }
   }, [menu])
 

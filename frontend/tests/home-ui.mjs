@@ -247,14 +247,14 @@ try {
 
   await picker.click()
   await engines.getByText('DeepSeek Harness').click()
-  const search = page.getByRole('textbox', { name: /搜索 DeepSeek/ })
+  const search = page.getByRole('searchbox', { name: /搜索 DeepSeek/ })
   const searchTop = (await search.boundingBox()).y
   await search.fill('no-such-id')
   await page.getByText('没有匹配的模型').waitFor()
   assert.ok(Math.abs((await search.boundingBox()).y - searchTop) < 1, '筛选后搜索框应保持原位')
   await search.press('ArrowLeft')
   assert.equal(await search.evaluate(input => input.selectionStart), 9)
-  await page.getByRole('button', { name: '清除搜索' }).click()
+  await page.getByRole('button', { name: '清空搜索' }).click()
   assert.ok(await search.evaluate(input => input === document.activeElement))
   await search.fill('MODEL-12')
   await search.press('ArrowDown')

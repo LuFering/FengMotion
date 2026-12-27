@@ -106,11 +106,12 @@
 .wc-model-dialog header, .wc-model-group, .wc-model-unavailable, .wc-model-offline, .wc-model-modes {
   display: flex; align-items: center; gap: 8px;
 }
-.wc-model-dialog header { height: 26px; gap: 1px; font-weight: 550; }
+.wc-model-dialog header { height: 28px; gap: 1px; font-size: 14px; font-weight: 600; }
 .wc-model-dialog header > button:first-child { margin-left: -6px; }
-.wc-model-dialog header input {
-  width: 100%; min-width: 0; padding: 2px; border: 0; outline: none; background: transparent; font: inherit;
-}
+.wc-model-scope { font-size: var(--fm-text-meta); color: var(--dim); margin: 1px 0 7px; }
+.wc-model-page .fm-searchfield { height: 32px; margin-bottom: 5px; }
+.wc-model-dialog .wc-model-row[aria-current='true'],
+.wc-model-dialog .wc-model-row[aria-selected='true'] { background: var(--soft); }
 .wc-model-dialog .wc-model-name { flex: 1; }
 .wc-model-dialog button { font-size: 12px; font-weight: 400; color: var(--dim); }
 .wc-model-dialog button:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: -2px; box-shadow: none; }
@@ -120,6 +121,8 @@
   height: 34px; width: 100%; text-align: left; padding: 0 10px; border: 0; border-radius: 8px; gap: 10px;
   color: var(--fg);
 }
+.wc-model-dialog .wc-model-row { font-size: 13px; }
+.wc-model-id { max-width: 45%; font-size: var(--fm-text-meta); color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
 .wc-model-row[data-harness] svg { color: var(--dim); width: 11px; }
 .wc-model-unavailable { color: var(--dim); padding-right: 2px; gap: 3px; }
 .wc-model-status { flex: 1; min-width: 0; }
@@ -133,8 +136,9 @@
 .wc-model-note { color: var(--dim); font-size: 11px; line-height: 1.55; margin: 6px 0 0; overflow-wrap: anywhere; }
 .wc-model-modes, .wc-reasoning { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
 .wc-model-modes { justify-content: space-between; gap: 4px; }
+.wc-model-modes small { display: block; font-size: 10.5px; color: var(--dim); }
 .wc-model-modes > div { display: flex; background: var(--hole); padding: 2px; border-radius: 9px; }
-.wc-model-modes button { height: 23px; padding: 0 8px; font-size: 11px; border-radius: 7px; }
+.wc-model-modes button { height: 23px; padding: 0 6px; font-size: 11px; border-radius: 7px; }
 .wc-model-modes button[aria-pressed='true'] { background: var(--surf); color: var(--fg); box-shadow: 0 1px 3px var(--line2); }
 
 /* 滑轨亮区及刻度与共享 Slider 的拇指中心同轴，拖动时移除吸附过渡。 */

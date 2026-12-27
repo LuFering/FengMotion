@@ -586,3 +586,17 @@ test('服务暂不可用时保留目录，过期模型和演示引擎不可提�
   assert.equal(conflict.code, 'compact_unsupported')
   assert.match(userMessageForError(conflict), /不支持手动压缩/)
 })
+
+test('模型检索可组合品牌、探测名称、服务商 ID 与标签，结果不跨引擎串项', () => {
+  const { filterHarnessModels, resolveHarnessBrand } = harnessesModelMod
+  const models = [{ id: 'studio/glm', label: '智谱 GLM' }, { id: 'other/glm', label: 'GLM' }]
+  const search = query => filterHarnessModels(models, resolveHarnessBrand('opencode'), '本地服务', query)
+  assert.deepEqual(search('  OPENCODE  智谱  studio/ ').models, [models[0]])
+  assert.deepEqual(search('本地服务 OTHER').models, [models[1]])
+  assert.deepEqual(search('glm').models, models)
+  assert.deepEqual(search('codex glm').models, [])
+  assert.deepEqual(search('studio other').models, [])
+  assert.equal(search('open').harnessHit, true)
+  assert.equal(search(' ').models, models)
+  assert.equal(models.length, 2)
+})

@@ -4,7 +4,9 @@ import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import {
+  GLOBAL_MODEL_SCOPE,
   describeHarnessReason,
+  filterHarnessModels,
   showModelId,
   isSameHarnessId,
   mergeHarnessesForDisplay,
@@ -22,6 +24,8 @@ import {
   useResolvedEngineSelection,
 } from '@/features/harness/model/selection'
 import type { StatusKey } from '@/shared/lib/status'
+import { SearchField } from '@/shared/components/SearchField'
+import { useModelSearch } from '@/features/harness/hooks/useModelSearch'
 import { HarnessEffort } from './HarnessEffort'
 import './harness-picker.css'
 
@@ -34,7 +38,6 @@ const STATE_DOT: Record<HarnessAvailability, StatusKey> = {
 }
 
 function navigateModels(event: KeyboardEvent<HTMLDivElement>) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
   const target = event.target as HTMLElement
   if (target.matches('input') && ['Home', 'End'].includes(event.key)) return
@@ -66,7 +69,7 @@ export interface HarnessModelPickerProps {
 }
 
 /**
- * 共享引擎与模型选择器（工作台、Bot、工作流共用）：
+ * 共享引擎与模型选择器（Bot 和工作流共用）：
  * - 按后端目录动态分组（支持 dsh-sdk / codex / claude / opencode 及任意未知品牌）；
  * - 支持按模型名 / id / provider / 引擎名搜索；
  * - 显式模型失效时保留原值并要求重选，不静默换首项；
@@ -86,7 +89,7 @@ export function HarnessModelPicker({
   className,
 }: HarnessModelPickerProps) {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const search = useModelSearch()
   const [expanded, setExpanded] = useState<string | null>(null)
   const [showUnavailable, setShowUnavailable] = useState(false)
   const list = useRef<HTMLDivElement>(null)
@@ -97,7 +100,7 @@ export function HarnessModelPicker({
     [probe.harnesses],
   )
 
-  const q = query.trim().toLowerCase()
+  const q = search.query
   const filteredGroups = useMemo(() => {
     return displayHarnesses
       .map((brand) => {
@@ -105,17 +108,7 @@ export function HarnessModelPicker({
         const targetId = desc?.id ?? brand.id
         const avail = availabilityOf(probe, targetId)
         const catalog = modelsOf(probe, targetId)
-        const harnessHit = !q
-          || brand.name.toLowerCase().includes(q)
-          || brand.short.toLowerCase().includes(q)
-          || targetId.toLowerCase().includes(q)
-          || (desc?.name ?? '').toLowerCase().includes(q)
-        const models = !q || harnessHit
-          ? catalog.models
-          : catalog.models.filter((m) =>
-              m.id.toLowerCase().includes(q)
-              || (m.label ?? '').toLowerCase().includes(q),
-            )
+        const { models, harnessHit } = filterHarnessModels(catalog.models, brand, desc?.name, q)
         return { brand, desc, targetId, avail, catalog, models, harnessHit }
       })
       .filter((group) => !q || group.harnessHit || group.models.length > 0)
@@ -131,6 +124,8 @@ export function HarnessModelPicker({
   const tooltipText = resolved.effortInvalid ? fullSummary : resolved.modelInvalidReason
     ?? (hasWarning ? (resolved.availability.note || fullSummary) : fullSummary)
 
+  const scope = onFollowGlobal ? (followsGlobal ? '跟随全局' : '仅此 Bot') : '全局模型'
+  const settingsLabel = onFollowGlobal ? '输出方式与 Bot 设置' : '引擎设置'
   const efforts = resolved.availableEfforts
   const ready = filteredGroups.filter(g => ['available', 'checking'].includes(g.avail.state))
   const unavailable = filteredGroups.filter(g => !ready.includes(g))
@@ -148,6 +143,15 @@ export function HarnessModelPicker({
     selected?.scrollIntoView({ block: 'nearest' })
   }, [open, q, visibleId, resolved.modelId, resolved.catalog.state])
 
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) {
+      search.clear()
+      setExpanded(null)
+      setShowUnavailable(false)
+    }
+  }
+
   const triggerBtn = (
     <Button variant="ghost"
       type="button"
@@ -158,7 +162,7 @@ export function HarnessModelPicker({
       data-checking={resolved.availability.state === 'checking' || undefined}
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label={`执行引擎与模型：${fullSummary}`}
+      aria-label={`执行引擎与模型（${scope}） ${fullSummary}`}
       style={{ '--h-color': resolved.brand.color } as CSSProperties}
     >
       <span className="fm-hp-dot fm-dot" data-s={dotStatus} aria-hidden="true" />
@@ -174,23 +178,14 @@ export function HarnessModelPicker({
           <span className="fm-hp-model">{compactSummary}</span>
         </span>
       )}
+      {onFollowGlobal && variant !== 'square' && <span className="fm-hp-badge">{scope}</span>}
       {variant !== 'square' && <UiIcon icon={SemIcons.chevronDown} size="xs" className="fm-hp-chev" />}
     </Button>
   )
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) {
-          setQuery('')
-          setExpanded(null)
-          setShowUnavailable(false)
-        }
-      }}
-    >
-      <HintTooltip enabled={variant === 'square' && !open} label={tooltipText} side="top">
+    <Popover open={open && !disabled} onOpenChange={changeOpen}>
+      <HintTooltip label={tooltipText} meta={scope} side="top">
         <PopoverTrigger asChild>{triggerBtn}</PopoverTrigger>
       </HintTooltip>
       <PopoverContent
@@ -199,44 +194,42 @@ export function HarnessModelPicker({
         sideOffset={8}
         collisionPadding={12}
         className="fm-hp-pop"
-        onKeyDown={navigateModels}
+        onKeyDown={event => {
+          if (!search.handleKey(event)) navigateModels(event)
+        }}
+        onOpenAutoFocus={event => {
+          event.preventDefault()
+          search.field.inputRef.current?.focus({ preventScroll: true })
+        }}
+        onEscapeKeyDown={search.handleEscape}
         aria-label="选择执行引擎与模型"
       >
         <div className="fm-hp-top">
-          <div className="fm-hp-search">
-            <UiIcon icon={SemIcons.search} size="xs" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索引擎、模型或提供商"
-              aria-label="搜索引擎、模型或 provider"
-            />
-            {query && (
-              <Button variant="ghost" type="button" className="fm-hp-search-clear" aria-label="清除搜索" onClick={() => setQuery('')}>
-                <UiIcon icon={SemIcons.close} size="xs" />
-              </Button>
-            )}
-          </div>
+          <b>执行引擎</b>
           {onOpenSettings && (
-            <HintTooltip label="在设置中管理引擎" side="top">
-              <Button type="button" variant="ghost" size="icon-xs" aria-label="引擎设置" onClick={() => { setOpen(false); onOpenSettings() }}>
-                <UiIcon icon={SemIcons.settings} size="xs" />
+            <HintTooltip label={settingsLabel} side="top">
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={settingsLabel} onClick={() => {
+                changeOpen(false)
+                onOpenSettings()
+              }}>
+                <UiIcon icon={SemIcons.settings} size="sm" />
               </Button>
             </HintTooltip>
           )}
         </div>
-
-        {onFollowGlobal && (
-          <div className="fm-hp-follow">
-            <span>{followsGlobal ? '跟随全局，改选后固定到此 Bot' : '当前：已固定模型'}</span>
-            {!followsGlobal && (
-              <Button type="button" variant="ghost" size="xs" onClick={() => { onFollowGlobal(); setOpen(false) }}>
-                改回跟随全局
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="fm-hp-follow">
+          <span>{!onFollowGlobal ? GLOBAL_MODEL_SCOPE
+            : followsGlobal ? '跟随全局 · 改选后为此 Bot 固定模型' : '仅此 Bot · 跨项目生效'}</span>
+          {onFollowGlobal && !followsGlobal && (
+            <Button type="button" variant="ghost" size="xs" onClick={() => {
+              onFollowGlobal()
+              changeOpen(false)
+            }}>
+              恢复跟随全局
+            </Button>
+          )}
+        </div>
+        <SearchField {...search.field} />
 
         {resolved.modelInvalid && (
           <div className="fm-hp-alert" role="alert">
@@ -253,7 +246,7 @@ export function HarnessModelPicker({
         )}
 
         <div className="fm-hp-groups" ref={list}>
-          {!filteredGroups.length && <p className="fm-hp-empty">没有匹配的引擎或模型</p>}
+          {!filteredGroups.length && <p className="fm-hp-empty" role="status">没有匹配的可用模型</p>}
           {ready.map(({ brand, desc, targetId, avail, catalog, models }) => {
             const current = isSameHarnessId(targetId, resolved.harnessId)
             const expandedGroup = !!q || visibleId === targetId
@@ -295,7 +288,7 @@ export function HarnessModelPicker({
                                   const nextEffort = m.reasoningEfforts?.includes(selection.reasoningEffort ?? '')
                                     ? selection.reasoningEffort : undefined
                                   setExpanded(targetId)
-                                  setQuery('')
+                                  search.clear()
                                   onSelect({ harness: targetId, model: m.id, reasoningEffort: nextEffort })
                                   if (desc?.kind === 'acp') void probe.ensureModelOptions(targetId, m.id)
                                 }}>
@@ -329,7 +322,7 @@ export function HarnessModelPicker({
                   <span className="fm-hp-count">{brand.placeholderNote ? '暂未开放' : desc?.stale ? '目录过期' : reason.badge ?? AVAILABILITY_LABEL[avail.state]}</span>
                   {!brand.placeholderNote && (
                     <Button type="button" variant="ghost" size="xs" onClick={() => void probe.refreshHarness(targetId)}
-                            aria-label={`重新检测 ${brand.name}`}>重测</Button>
+                            aria-label={`重新检测 ${brand.name}`}>重新检测</Button>
                   )}
                 </header>
                 {!brand.placeholderNote && <p className="fm-hp-group-msg">{desc?.note || avail.note || reason.guidance}</p>}
@@ -338,7 +331,7 @@ export function HarnessModelPicker({
           })}
         </div>
 
-        {resolved.availability.state === 'available' && resolved.catalog.state === 'ready' && !resolved.modelInvalid && resolved.matchedModel && (
+        {!q && resolved.availability.state === 'available' && resolved.catalog.state === 'ready' && !resolved.modelInvalid && resolved.matchedModel && (
           resolved.isAcp && resolved.optionState === 'loading' ? (
             <div className="fm-hp-effort">
               <span className="fm-hp-effort-label">思考强度</span>

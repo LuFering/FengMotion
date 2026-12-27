@@ -159,7 +159,6 @@ html[data-theme="light"] .bt { --bt-ink-acc: var(--brand-deep); }
 .bt .bt-field-box :is(input,textarea):focus { border-color: var(--bt-ink-acc); outline: 2px solid color-mix(in srgb, var(--acc) 22%, transparent); }
 .bt .bt-field-box [aria-invalid=true] { border-color: var(--warn); }
 .bt .bt-import { height: 22px; color: var(--bt-ink-acc); font-size: 12px; padding: 0 4px; }
-.bt-engine > span { text-overflow: ellipsis; overflow: hidden; }
 .bt-manuscript { padding: 18px var(--paper-pad) var(--paper-pad); overflow-wrap: anywhere; }
 .bt-doc-tools { font-size: 12px; color: var(--dim); margin-bottom: 14px; }
 .bt-request { font-size: 12px; color: var(--dim); white-space: pre-line; margin: 8px 0 20px; padding-bottom: 18px; border-bottom: 1px solid var(--bt-line); max-height: 100px; overflow: auto; }
@@ -515,7 +514,7 @@ html[data-theme="tactile"] .bt { --bt-sel: var(--soft); --bt-ink-acc: var(--acc-
   .bt-welcome .bt-identity { --face-size: 72px; }
   .bt-fields { grid-template-columns: minmax(0,1fr); }
   .bt-paper-scroll { padding: 12px; }
-  .bt .bt-brief-tools .bt-engine span:not(.bt-brand) { display: none; }
+  .bt .bt-brief-tools .bt-engine :is(.fm-hp-text, .fm-hp-dot) { display: none; }
   .bt .bt-brief-tools .bt-settings { max-width: calc(100% - 52px); }
   .bt-brief { gap: 16px; }
   .bt-faces { display: none; }

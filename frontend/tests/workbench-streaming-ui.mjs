@@ -374,8 +374,7 @@ try {
 
   const picker = page.locator('.wc-model-trigger')
   await picker.click()
-  await page.getByRole('button', { name: '搜索模型', exact: true }).click()
-  await page.getByRole('textbox', { name: '搜索引擎、模型或服务商' }).fill('example/')
+  await page.getByRole('searchbox', { name: '搜索引擎、模型或服务商' }).fill('example/')
   await page.getByRole('option', { name: 'GLM' }).click()
   await page.locator('.wc-model-dialog').waitFor({ state: 'detached' })
   await picker.click()

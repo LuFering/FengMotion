@@ -27,10 +27,10 @@ export function ReasoningSlider({ efforts, value, onChange }: Props) {
   }
   return (
     <div className="wc-reasoning" style={{ '--stops': stops.length, '--level': position / last } as CSSProperties}>
-      <div>推理强度</div>
+      <div>思考强度</div>
       <div className="wc-reasoning-rail" data-dragging={preview !== null || undefined}>
         <Slider min={0} max={last} value={[position]} step={0.01}
-          aria-label="推理强度" aria-valuetext={labels[index]}
+          aria-label="思考强度" aria-valuetext={labels[index]}
           onValueChange={([next]) => setPreview(next)}
           onValueCommit={([next]) => select(next)}
           onPointerCancel={() => setPreview(null)}

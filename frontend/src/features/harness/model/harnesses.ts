@@ -7,9 +7,10 @@
  * 3. 历史别名 `deepseek` 统一映射到规范 ID `dsh-sdk`；
  * 4. 后端返回的未知引擎 ID 自动使用中性图标与展示名，不静默回落到 DeepSeek 或其他品牌。
  */
-import type { HarnessDescriptor, HarnessStatus } from '@/api/harnesses'
+import type { HarnessDescriptor, HarnessModel, HarnessStatus } from '@/api/harnesses'
 
 export const DEFAULT_HARNESS_ID = 'dsh-sdk'
+export const GLOBAL_MODEL_SCOPE = '全局模型 · 首页、工作台和工作流共用'
 
 const OPENCODE_ICON =
   'data:image/svg+xml;utf8,' +
@@ -142,6 +143,21 @@ export function mergeHarnessesForDisplay(discovered: readonly HarnessDescriptor[
     result.push(known)
   }
   return result
+}
+
+/** 所有关键词都要命中同一条模型及其引擎。服务商来自真实目录的名称或模型 ID。 */
+export function filterHarnessModels(models: HarnessModel[], brand: Harness, name: string | undefined, query: string) {
+  const terms = query.trim().toLowerCase().split(/\s+/)
+  const engine = [brand.id, brand.name, brand.short, name].join(' ').toLowerCase()
+  const remaining = terms.filter(term => !engine.includes(term))
+  if (!remaining.length) return { models, harnessHit: true }
+  return {
+    harnessHit: false,
+    models: models.filter(model => {
+      const text = (model.id + ' ' + model.label).toLowerCase()
+      return remaining.every(term => text.includes(term))
+    }),
+  }
 }
 
 /** 仅在 ID 含有额外信息时另起一行。选择和搜索始终使用原始 ID。 */

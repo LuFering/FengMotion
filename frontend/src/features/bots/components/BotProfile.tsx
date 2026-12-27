@@ -22,7 +22,6 @@ import {
 import {
   formatEffortLabel,
   isHarnessPlaceholder,
-  isSameHarnessId,
   mergeHarnessesForDisplay,
 } from '@/features/harness/model/harnesses'
 import { refreshSkills, useEnabledSkills, useSkillsLoadError } from '@/features/skills/model/skillChoice'
@@ -100,16 +99,15 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
   /* 引擎 / 模型 / 思考强度：全部来自后端探测，支持未知品牌，固定模型失效保留原值不静默替换 */
   const displayHarnesses = useMemo(() => mergeHarnessesForDisplay(probe.harnesses), [probe.harnesses])
   const engineOptions: MenuOption[] = [
-    { value: FOLLOW, label: '跟随当前选择' },
+    { value: FOLLOW, label: '跟随全局' },
     ...displayHarnesses.map((h) => {
       const desc = matchHarness(probe.harnesses, h.id)
       const targetId = desc?.id ?? h.id
       const a = availabilityOf(probe, targetId)
-      const isCurrent = bot.engine ? isSameHarnessId(bot.engine.harness, targetId) : false
       return {
         value: targetId,
         label: a.state === 'available' ? h.name : `${h.name}（${AVAILABILITY_LABEL[a.state]}）`,
-        disabled: !!h.placeholderNote || (a.state !== 'available' && !isCurrent),
+        disabled: !!h.placeholderNote || a.state !== 'available' || modelsOf(probe, targetId).state !== 'ready',
         title: a.note ?? undefined,
         group: '固定引擎',
       }
@@ -120,17 +118,18 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
   const catalog = fixedHarnessId ? modelsOf(probe, fixedHarnessId) : null
   const fixedModelInvalid = Boolean(bot.engine?.model && engine.modelInvalid)
   const modelOptions: MenuOption[] = [
-    { value: DEFAULT_MODEL, label: '引擎默认模型' },
+    { value: DEFAULT_MODEL, label: !catalog ? engine.modelLabel || '跟随全局' : '引擎默认模型' },
     ...(fixedModelInvalid && bot.engine?.model
       ? [{ value: bot.engine.model, label: `${bot.engine.model}（已失效，请重选）`, disabled: true }]
       : []),
     ...(catalog?.source === 'server' ? catalog.models.map((m) => ({ value: m.id, label: m.label || m.id })) : []),
   ]
-  const modelHint = !catalog ? '跟随当前选择时，模型与思考强度同步跟随全局'
+  const catalogReady = engine.state === 'available' && catalog?.state === 'ready'
+  const modelHint = !catalog ? '使用全局模型和思考强度'
     : fixedModelInvalid ? (engine.modelInvalidReason ?? `已固定的模型 ${bot.engine?.model} 不在当前目录中，请重新选择`)
     : probe.listState === 'loading' || catalog.state === 'loading' ? '正在读取模型目录…'
+    : !catalogReady ? '目录暂不可用，请重新检测'
     : catalog.source === 'none' ? '这个引擎没有可用模型'
-    : catalog.source === 'unknown' ? '读不到模型目录，暂时只能用默认模型'
     : undefined
   const fixedEfforts = bot.engine && !fixedModelInvalid ? engine.resolved.availableEfforts : []
   const hasDefaultEffort = fixedEfforts.some((item) => item.toLowerCase() === 'default')
@@ -275,7 +274,7 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
                 {skillsError && <Button type="button" variant="ghost" size="xs" className="bt-quiet-btn" onClick={() => void refreshSkills()}>重试</Button>}
               </span>
             </ProfileField>
-            <ProfileField label="引擎" inline hint={probe.listState === 'loading' ? '检测中…' : engine.state !== 'available' ? (engine.note ?? AVAILABILITY_LABEL[engine.state]) : (bot.engine ? '固定模型模式' : '跟随当前选择')}>
+            <ProfileField label="引擎" inline hint={probe.listState === 'loading' ? '检测中…' : engine.state !== 'available' ? (engine.note ?? AVAILABILITY_LABEL[engine.state]) : (bot.engine ? '仅对此 Bot 生效' : '跟随全局')}>
               <span className="bt-ctl">
                 <BrandMark harness={engine.harness} />
                 <MenuSelect field label="" ariaLabel="引擎" align="end" className="bt-select"
@@ -289,7 +288,7 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
                             }} />
               </span>
             </ProfileField>
-            {!isHarnessPlaceholder(fixedHarnessId) && (probe.listState === 'failed' || probe.listState === 'not_implemented' || probe.stale || engine.state !== 'available') && (
+            {!isHarnessPlaceholder(fixedHarnessId) && (catalog?.state === 'failed' || probe.listState === 'failed' || probe.listState === 'not_implemented' || probe.stale || engine.state !== 'available') && (
               <div className="bt-pf-aside">
                 <Button
                   type="button"
@@ -304,7 +303,7 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
             )}
             <ProfileField label="模型" inline hint={modelHint}>
               <MenuSelect field label="" ariaLabel="模型" align="end" className="bt-select"
-                          disabled={!catalog || catalog.source !== 'server'}
+                          disabled={!catalogReady || catalog.source !== 'server'}
                           value={bot.engine?.model ?? DEFAULT_MODEL} placeholder={bot.engine?.model ?? '引擎默认模型'}
                           options={modelOptions}
                           onChange={(v) => {
@@ -318,7 +317,7 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
                             if (nextModel) void ensureModelOptions(fixedHarnessId, nextModel)
                           }} />
             </ProfileField>
-            {bot.engine && !fixedModelInvalid && (
+            {bot.engine && catalogReady && !fixedModelInvalid && (
               engine.resolved.isAcp && engine.resolved.optionState === 'loading' ? (
                 <ProfileField label="思考强度" inline hint="正在读取该模型的真实强度选项…">
                   <span className="bt-readonly">读取中…</span>
