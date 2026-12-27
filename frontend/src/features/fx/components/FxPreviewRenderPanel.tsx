@@ -1,4 +1,5 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { Button } from '@/shared/ui/button'
 import { useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -36,13 +37,13 @@ export function FxPreviewRenderPanel({ previews, scopeRefs, scopeLabel }: {
       <PopoverTrigger asChild>
         {/* 页头文字按钮「生成预览」：单独一颗下载箭头看不出是「后台渲染预览视频」（2026-11-25 界面打磨）。
             批量进行中直接写进度，暂停时写「已暂停」，不用悬停或点开才知道 */}
-        <button type="button" className="fx-toolbtn fx-render-trigger"
+        <Button type="button" size="sm" variant="ghost" className="fx-toolbtn fx-render-trigger"
                 data-on={running ? '' : undefined} data-paused={batch?.paused || undefined}
                 aria-label={running ? `后台渲染预览，${batch?.paused ? '已暂停，' : ''}进度 ${progress}%` : '后台渲染预览'}
                 title="把有源码的特效渲染成预览视频，悬停即可播放">
           <UiIcon icon={SemIcons.film} size="sm" aria-hidden="true" />
           {running ? <span className="num">{batch?.paused ? '已暂停' : '生成中'} {progress}%</span> : '生成预览'}
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent className="fx-render-panel" align="end" sideOffset={6}>
         <h3>后台渲染预览</h3>

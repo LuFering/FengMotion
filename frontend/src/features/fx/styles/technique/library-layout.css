@@ -3,32 +3,6 @@
    「全部 379」「运镜 10」各出现两次；页头三颗同规格描边方框按钮分不出主次；
    运镜卡封面上同时压着三帧条和右上按钮。本文件收拾版面，必须在 polish.css 之后引入。 */
 
-/* ── 页头：标题 + 类型分段控件 + 右侧动作，一行 ── */
-.fxlib .fx-cmd { gap: 20px; align-items: center; }
-.fxlib .fx-cmd .fx-heading-group { flex: none; }
-.fxlib .fx-cmd .fx-kinds { margin: 0; }
-.fxlib .fx-cmd-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.fxlib .fx-cmd-divider { flex: none; width: 1px; height: 18px; margin: 0 6px; background: var(--line2); }
-
-/* 选择 / 导入：去掉方框，降为文字按钮，悬停才出底色；它们是次要动作，不该和内容抢眼 */
-.fxlib .fx-cmd .pk-btn.pk-btn,
-.fxlib .fx-cmd .fx-toolbtn {
-  height: 32px; min-height: 32px; padding: 0 10px; gap: 6px;
-  border: 0; border-radius: 8px; background: transparent;
-  color: var(--tx2); font-size: 12.5px; font-weight: 500;
-  transition: background-color .15s, color .15s;
-}
-.fxlib .fx-cmd .pk-btn.pk-btn:hover,
-.fxlib .fx-cmd .fx-toolbtn:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--tx); }
-.fxlib .fx-cmd .pk-ico { width: 15px; height: 15px; }
-
-/* ── 工具条：页头下面只剩一行（范围 | 分类 来源 …… 搜索 筛选 排序） ── */
-.fxlib .fx-meta { padding-top: 2px; padding-bottom: 12px; }
-/* 同一行的控件同一高度：下拉、搜索框、筛选按钮都是 32px（原先 30 / 34 混排，底边对不齐） */
-.fxlib .fx-meta .fm-menubtn:not(.is-quiet),
-.fxlib .fx-meta .fx-toolbtn,
-.fxlib .fx-meta .fx-cmd-search .fm-searchfield { height: 32px; min-height: 32px; border-radius: 8px; }
-
 /* ── 分区导航：放进内容面板，吸在面板顶端，和墙面是一体的 ── */
 .fxlib .fx-content[data-secnav] { padding-top: 0; }
 .fxlib .fx-content > .fx-secnav {
@@ -60,13 +34,8 @@
 .fxlib .fx-content:not([data-secnav]) .fx-group-head { position: static; margin: 0; padding: 0 2px 12px; background: none; font-size: 14px; font-weight: 600; color: var(--tx); }
 .fxlib .fx-group-head em { font-style: normal; font-size: 12px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
 
-/* 筛选浮层里的分类 / 来源标签带数量 */
-.fxlib .fx-pop .fx-chip em { font-style: normal; margin-left: 5px; font-size: 10.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
-.fxlib .fx-pop .fx-chip[data-on] em { color: inherit; opacity: .75; }
-
-/* 页头「生成预览」：进行中用强调色写进度，暂停时回到次要色 */
-.fxlib .fx-cmd .fx-render-trigger[data-on] { color: var(--acc-tx, var(--acc)); }
-.fxlib .fx-cmd .fx-render-trigger[data-paused] { color: var(--tx2); }
+.fxlib .lib-actions .fx-render-trigger[data-on] { color: var(--acc-tx, var(--acc)); }
+.fxlib .lib-actions .fx-render-trigger[data-paused] { color: var(--tx2); }
 
 /* 卡片（2026-11-25 第三轮 · 方向 1「字在卡外」）：卡片只剩一整块铺满的圆角画面，
    标题写在画面下方的页面背景上。之前的整块渐变、下方信息栏、磨砂铭牌都是把字压在封面上再想办法让它可读，
@@ -144,25 +113,6 @@ html[data-theme='tactile'] .fxlib {
 .fxlib .fx-loading .fm-skeleton-lines { display: flex; flex-direction: column; gap: 8px; min-height: 46px; padding: 12px 2px 0; }
 .fxlib .fx-loading .fm-skeleton-lines .fm-skeleton-line { height: 9px; width: 36%; }
 .fxlib .fx-loading .fm-skeleton-lines .fm-skeleton-line-wide { height: 11px; width: 58%; }
-
-/* ── 窄窗口 ── */
-/* 641–850px：page-chrome.css 让范围组占满一行（flex:1 0 100%，指望折行），polish.css 又在 641px 以上禁止折行，
-   两条叠加把搜索 / 筛选 / 排序整组挤出容器（800px 实测溢出 337px）。工具条现在只剩四样，一行放得下，范围组按内容宽度 */
-@media (min-width: 641px) and (max-width: 850px) {
-  .fxlib .fx-panel .fx-meta .fx-meta-scope { flex: none; }
-}
-@media (max-width: 820px) {
-  .fxlib .fx-cmd { flex-wrap: wrap; row-gap: 10px; }
-  .fxlib .fx-cmd .fx-kinds { order: 3; flex: 1 0 100%; width: auto; overflow-x: auto; scrollbar-width: none; }
-}
-
-/* ── 选择特效全过程（2026-11-25 第四轮）──
-   截图核对的问题：确认按钮被 .fxlib :where(button) 复位成和「取消」一样的文字；选中框压在收藏星标上；
-   底栏盖住最后一行；选中染色把亮封面洗成浅蓝；退出后「已加入」的勾和选中框长得一样。 */
-
-/* 页头：进入多选后原位显示「退出选择」，强调色提示当前在模式里 */
-.fxlib .fx-cmd .pk-btn.pk-btn[data-on] { color: var(--acc-fg, var(--acc)); background: color-mix(in srgb, var(--acc) 12%, transparent); }
-.fxlib .fx-cmd .pk-btn.pk-btn[data-on]:hover { background: color-mix(in srgb, var(--acc) 18%, transparent); }
 
 /* 底栏在时内容区底部留出空间，最后一行能滚到底栏上方 */
 .fxlib:has(.pk-bar) .fx-content { padding-bottom: 96px; }
@@ -246,11 +196,7 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 }
 .fxlib.fxlib-v2 .fx-panel {
   flex: 1 1 auto;
-  padding: 0 8px;
-}
-.fxlib.fxlib-v2 .fx-cmd {
-  min-height: 44px;
-  padding: 10px 16px 6px;
+  padding: 0;
 }
 .fxlib.fxlib-v2 .fx-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr));
@@ -258,72 +204,11 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 }
 /* 无封面占位：去掉 drawer-body.css 的斜线纹理（装饰性），保留浅底与「暂无预览 / 原因」文字，不画假封面 */
 .fxlib.fxlib-v2 .fx-grid .fxc-media-empty { background-image: none; }
-/* 搜索框与素材、参考片同宽；850px 以下仍按 page-chrome.css 占满一行 */
-@media (min-width: 851px) {
-  .fxlib.fxlib-v2 .fx-cmd-search { flex: 0 1 240px; max-width: 240px; }
-}
-
-
-/* ═══ 对齐资源库整合原型（fx-1440.png）：单行工具行 + 分段控件 + 26px 动作 ═══ */
-.fxlib.fxlib-v2 .fx-panel { padding: 0; }
-.fxlib.fxlib-v2 .fx-cmd {
-  flex-wrap: wrap; align-items: center; gap: 8px;
-  min-height: 44px; padding: 0 var(--lib-inset) 14px; border-bottom: 1px solid var(--line);
-}
-.fxlib.fxlib-v2 .fx-cmd .fx-meta { display: contents; }
-.fxlib.fxlib-v2 .fx-cmd .fx-kinds,
-.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope {
-  order: 0; flex: none; max-width: 100%; display: inline-flex; align-items: center; gap: 0;
-  height: 30px; padding: 2px; margin: 0; border-radius: 8px; width: auto;
-  background: var(--lib-well); box-shadow: inset 0 0 0 1px var(--line);
-  overflow-x: auto; scrollbar-width: none;
-}
-.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind,
-.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button {
-  display: inline-flex; align-items: center; gap: 0; height: 26px; padding: 0 9px;
-  border-radius: 6px; border-bottom: 0; background: transparent; color: var(--tx2);
-  font-size: 12.5px; font-weight: 400; white-space: nowrap;
-}
-.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind em,
-.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button em { font-style: normal; margin-left: 4px; font-size: 11.5px; font-weight: 500; color: var(--tx3); }
-.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind:hover,
-.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button:hover { background: transparent; color: var(--tx); }
-.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind[data-on],
-.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button[data-on] {
-  background: var(--raised); color: var(--tx); font-weight: 600;
-  box-shadow: var(--lib-pressed);
-}
-.fxlib.fxlib-v2 .fx-cmd .fx-cmd-search { order: 0; flex: 0 1 230px; width: 230px; min-width: 150px; max-width: 230px; margin: 0; }
-.fxlib.fxlib-v2 .fx-cmd .fx-cmd-search .fm-searchfield {
-  height: 30px; min-height: 30px; border-radius: 9px;
-  border-color: transparent; background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line2);
-}
-.fxlib.fxlib-v2 .fx-cmd .fx-cmd-search .fm-searchfield:focus-within { border-color: transparent; background: var(--raised); box-shadow: inset 0 0 0 1px var(--acc), 0 0 0 3px var(--sel); }
-.fxlib.fxlib-v2 .fx-cmd .fx-filterwrap { order: 0; }
-.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-toolbtn { height: 26px; min-height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--tx2); font-size: 12px; font-weight: 500; gap: 6px; }
-.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-toolbtn:hover { background: var(--hover); color: var(--tx); }
-.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-toolbtn .ui-icon { width: 14px; height: 14px; }
-.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-chev { display: none; }
-.fxlib.fxlib-v2 .fx-cmd .fx-activechip { order: 0; }
-.fxlib.fxlib-v2 .fx-cmd .fx-spacer { display: block; order: 0; flex: 1 1 auto; }
-.fxlib.fxlib-v2 .fx-cmd .fx-result-summary { order: 0; }
-.fxlib.fxlib-v2 .fx-cmd .fx-cap { order: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--tx3); white-space: nowrap; }
-.fxlib.fxlib-v2 .fx-cmd .fx-cap .dot { width: 6px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--tx3) 55%, transparent); flex: none; }
-.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet { order: 0; height: 26px; padding: 0 9px; font-size: 12px; font-weight: 500; color: var(--tx2); gap: 6px; }
-.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet:hover { background: var(--hover); color: var(--tx); }
-.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet .fm-menubtn-value { color: inherit; font-weight: inherit; }
-.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet .fm-menubtn-chev { display: none; }
-.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet .ui-icon { width: 14px; height: 14px; }
-.fxlib.fxlib-v2 .fx-cmd .fx-cmd-actions { margin-left: 0; gap: 4px; }
-.fxlib.fxlib-v2 .fx-cmd .pk-btn.pk-btn { height: 26px; padding: 0 9px; gap: 6px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--tx2); }
-.fxlib.fxlib-v2 .fx-cmd .pk-btn.pk-btn:hover { background: var(--hover); color: var(--tx); }
-.fxlib.fxlib-v2 .fx-cmd .pk-btn.pk-btn[data-on] { background: var(--sel); color: var(--acc-tx); }
-@media (max-width: 960px) {
-  .fxlib.fxlib-v2 .fx-cmd .fx-cmd-search { flex: 1 1 150px; max-width: none; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-cap { flex: none; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind,
-  .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button { padding-inline: 7px; }
+.fx-scope { display: flex; align-items: center; gap: 3px; }
+.fx-cap { font-size: var(--fm-text-meta); font-weight: 400; color: var(--tx2); white-space: nowrap; }
+@container library-tools (max-width: 500px) {
+  .fx-scope { flex-direction: column; align-items: flex-start; gap: 0; }
+  .lib-scope .fx-scope button.fm-menubtn.is-quiet { height: 22px; }
 }
 /* 内容区：内边距与分区标题对齐原型（0 16 24 20；段标题宋体 15px + 数量 + 右侧蓝色「查看全部」） */
 .fxlib.fxlib-v2 .fx-content { padding: 14px var(--lib-inset) 24px; }
@@ -366,21 +251,8 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 .fxc-motion { position: absolute; z-index: 1; bottom: 7px; right: 7px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 5px; background: rgb(12 12 16 / .74); color: #fff; font-size: 11px; pointer-events: none; }
 .fxc-motion .ui-icon { width: 11px; height: 11px; }
 .fxc:has(video[data-ready]) .fxc-motion, .fxc:has(.silent-media-error) .fxc-motion { opacity: 0; }
-.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button:focus-visible,
-.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: -2px; }
 @media (max-width: 720px) {
-  .fxlib.fxlib-v2 .fx-cmd { gap: 7px 6px; padding-bottom: 10px; }
-  .fxlib.fxlib-v2 .fx-cmd :is(.fx-kinds, .fx-meta-scope) { flex: 1 1 100%; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind, .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button { flex: 1 0 auto; justify-content: center; padding-inline: 5px; font-size: 12px; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-cmd-search { flex-basis: 100%; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-cap { margin-right: auto; order: 0; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-spacer { display: none; }
-  .fxlib.fxlib-v2 .fx-cmd :is(.fm-menubtn.is-quiet, .pk-btn.pk-btn) { padding-inline: 5px; }
   .fxlib.fxlib-v2 .fx-grid { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 15px 10px; }
   .fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-title { font-size: 13px; }
   .fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-body.fxc-body { padding-top: 6px; }
-}
-@media (max-width: 355px) {
-  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind { padding-inline: 3px; }
-  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind em { margin-left: 2px; font-size: 11px; }
 }

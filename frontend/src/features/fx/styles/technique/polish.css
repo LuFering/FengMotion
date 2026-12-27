@@ -118,19 +118,6 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc-poster .fxc-media::before {
 }
 html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg, + .fx-cmp) { background: rgb(20 22 28 / .28); }
 
-/* 页签计数：浅灰、正文字体（覆盖全局 .num 的等宽） */
-.fxlib .fx-meta-scope em.num { font-family: inherit; color: var(--tx3); }
-
-/* ═══ 第二轮 · 使用与观感（方案 §8） ═══════════════════════════════ */
-
-.fxlib .fx-meta .fx-cmd-search { flex: 0 1 260px; max-width: 260px; margin-right: 0; }
-/* technique/page-chrome.css 给搜索 order:1、旧 .fx-sort order:3；新排序按钮没有 .fx-sort，
-   不补 order 会被排到左侧。顺序：范围 | 分类 来源 …… 搜索 筛选 排序 */
-.fxlib .fx-meta > .fx-filterwrap { order: 2; }
-.fxlib .fx-meta > .fm-menubtn.is-quiet { order: 3; }
-.fxlib .fx-meta > .fx-result-summary { order: 0; }
-/* 下拉按钮与面板的样式已提到 src/styles/menu-select.css（共享 MenuSelect，取值不变） */
-
 /* 按分类分段：段标题吸顶。.fx-content 顶部有 18px 内边距，用负 top 把标题贴到可视区顶端 */
 .fxlib .fx-group + .fx-group { margin-top: 26px; }
 .fxlib .fx-group-head {
@@ -201,13 +188,6 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
   background: color-mix(in srgb, var(--acc) 16%, transparent);
 }
 
-/* 窄屏：元信息行不折行，搜索框先收缩，排序留在第一行 */
-@media (min-width: 641px) {
-  /* 多一级 .fx-panel：technique/page-chrome.css 有同权重、加载更晚的 .fxlib .fx-meta { flex-wrap:wrap } */
-  .fxlib .fx-panel .fx-meta { flex-wrap: nowrap; }
-  .fxlib .fx-meta .fx-cmd-search { flex: 0 1 260px; min-width: 140px; }
-}
-
 /* 读取中：与真实卡同尺寸的骨架，加载完不跳 */
 .fxlib .fx-loading .fm-state-loading-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(216px, 100%), 1fr)); gap: 14px; padding: 0; }
 .fxlib .fx-loading .fm-skeleton-card { padding: 0; border: 0; background: none; }
@@ -253,14 +233,6 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fxc-poster .fxc-preview-label { transition: opacity .16s var(--fm-ease, ease-out); }
 .fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-preview-label,
 .fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-preview-label { opacity: 0; }
-
-/* 类型页签：组件特效 / 镜头 / 创作风格。比范围页签大一档，是墙面的第一层入口 */
-.fxlib .fx-kinds { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 16px 12px; padding: 3px; width: fit-content; border-radius: 9px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
-.fxlib .fx-kind { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--tx2); font-size: var(--fm-text-body); font-weight: 500; cursor: pointer; transition: color .15s, background-color .15s; }
-.fxlib .fx-kind em { font-style: normal; font-size: var(--fm-text-meta); font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
-.fxlib .fx-kind:hover { color: var(--tx); }
-.fxlib .fx-kind[data-on] { color: var(--tx); background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
-.fxlib .fx-kind:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
 /* 卡片首行的类型字样：只用字色区分，不加色块 */
 .fxlib .fxc-category[data-kind='shot'] { color: var(--tx2); }

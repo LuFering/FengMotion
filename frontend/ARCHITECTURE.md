@@ -8,6 +8,8 @@
 
 ## 加载与交互边界
 
+- **资源库工具栏**　`features/library/LibraryHeaderTabs.tsx` 负责库切换、返回、待发送和导入。`LibraryToolbar.tsx` 排布范围、搜索、筛选、操作和结果提示，管理局部快捷键。各库传入首项焦点目标并保留自己的数据、筛选与排序逻辑。特效与参考片段的选择由 `shared/pick-mode/` 维护，素材库沿用服务端分页与引用保护。
+
 - **危险操作**　`shared/components/fm/DeleteDialog.tsx` 复用 `shared/ui/dialog.tsx` 的焦点循环，统一取消、归还焦点、防重复提交与失败提示。窄窗的素材详情把确认框挂到原生对话框内。各功能保留自己的业务操作，`useAssetActions.ts` 负责素材删除范围和逐项结果，工作流仍在删除前核对默认绑定。
 
 - **发送快捷键**　`features/chat/model/imeEnter.ts` 提供发送键匹配与输入法守卫。`features/chat/hooks/composer/useSendShortcut.ts` 供首页、工作台、Bot 首轮与分配编辑器订阅设置并生成键帽提示。Bot 常规追问在 `leibox/useLeiBoxMount.ts` 内对 Shadow DOM 使用同一匹配规则。各入口自行判断当前能否发送。

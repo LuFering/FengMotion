@@ -20,7 +20,7 @@
 .rfc .rfc-browse-head { align-items:center; }
 .rfc .rfc-tabs { border-radius:6px; }
 .rfc .rfc-tab { font-size:11px; font-weight:500; border-radius:4px; }
-.rfc .rfc-search { height:34px; border-radius:6px; font-size:12px; }
+.rfc .rfc-browse-tools .fm-searchfield { height:34px; border-radius:6px; font-size:12px; }
 .rfc .rfc-selfield { font-size:10.5px; gap:7px; }
 .rfc .rfc-selfield select { border-radius:6px; font-size:11px; }
 .rfc .rfc-browse-count { font-size:10.5px; }
@@ -39,7 +39,7 @@
 .rfc .rfc-tab { padding:7px 0; border-radius:0; border-bottom:2px solid transparent; font-size:12px; }
 .rfc .rfc-tab.is-on { background:none; color:var(--tx); border-color:var(--acc); }
 .rfc .rfc-browse-tools { padding:0 16px 14px; gap:12px; }
-.rfc .rfc-browse-tools .rfc-search { flex:1 1 220px; min-width:190px; }
+.rfc .rfc-browse-tools .fm-searchfield { flex:1 1 220px; min-width:190px; }
 .rfc .rfc-selfield { gap:6px; }
 .rfc .rfc-selfield select { max-width:140px; }
 .rfc .rfc-browse-count { margin-left:auto; white-space:nowrap; }
@@ -50,7 +50,7 @@
   .rfc .rfc-browse-head { gap:14px; }
   .rfc .rfc-browse-title { font-size:20px; }
   .rfc .rfc-tabs { gap:14px; }
-  .rfc .rfc-browse-tools .rfc-search { flex-basis:100%; }
+  .rfc .rfc-browse-tools .fm-searchfield { flex-basis:100%; }
 }
 @media(max-width:600px) {
   .rfc .rfc-browse-head .rfc-tabs { order:3; width:100%; }

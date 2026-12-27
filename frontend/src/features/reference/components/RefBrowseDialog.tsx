@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef } from 'react'
 import type * as React from 'react'
 import { DialogTitle, InlineDialog } from '@/shared/ui/dialog'
 import { navigateTabs } from '@/shared/lib/tabNavigation'
+import { SearchField } from '@/shared/components/SearchField'
 import { Button } from '@/shared/ui/button'
 import { TAB_ITEMS, fieldOptions, shortValue, SORT_ITEMS, type SortKey, type BrowseTab } from '@/features/reference/model/refBrowse'
 import { Icon } from '@/features/reference/components/RefIcon'
@@ -79,13 +80,26 @@ export function RefBrowseDialog({ children, addRefToPending, browseList, collId,
   const statusOpts = STATUSES.filter((s) => statusCount(s) > 0 || filters.status === s)
   const filtered = query.trim() !== '' || filters.cameraMove !== 'all' || filters.transition !== 'all' || filters.status !== 'all'
   const clearFilters = () => {
-    setQuery('')
+    if (query.trim()) { setQuery(''); return }
     setFilters({ cameraMove: 'all', transition: 'all', status: 'all' })
   }
   const current = collections.find((c) => c.id === collId)
 
   return (
     <InlineDialog className="rfc-browse" initialFocus={search} onDismiss={close}
+      onKeyDown={event => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+          || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+        if (event.key === '/' && event.target instanceof HTMLElement && !event.target.isContentEditable
+          && !event.target.closest('input, textarea, select, [role="menu"], [role="listbox"]')) {
+          event.preventDefault()
+          search.current?.focus()
+        }
+        if (event.target === search.current && ['Enter', 'ArrowDown'].includes(event.key)) {
+          event.preventDefault()
+          grid.current?.querySelector<HTMLElement>('.rfc-card')?.focus()
+        }
+      }}
       onEscapeKeyDown={event => {
         // 菜单先由 Radix 退出。然后依次清搜索、退出多选，最后才关闭片库。
         if (query && document.activeElement === search.current) {
@@ -125,16 +139,8 @@ export function RefBrowseDialog({ children, addRefToPending, browseList, collId,
       </div>
 
       <div className="rfc-browse-tools">
-        <label className="rfc-search">
-          <Icon name="search" />
-          <input ref={search}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索片名、标签或分析内容"
-            aria-label="搜索片段"
-          />
-        </label>
+        <SearchField inputRef={search} value={query} onChange={setQuery} onClear={() => setQuery('')}
+          placeholder="搜索片名、标签或分析内容" ariaLabel="搜索片段" shortcutHint="/" />
         {(cameraOpts.length > 0 || filters.cameraMove !== 'all') && (
           <MenuSelect
             label="运镜"
@@ -271,7 +277,9 @@ export function RefBrowseDialog({ children, addRefToPending, browseList, collId,
         {browseList.length === 0 && (
           <div className="rfc-empty">
             <p>{filtered ? '没有符合条件的片段' : tab === 'favorites' ? '还没有收藏的片段' : tab === 'recent' ? '还没有浏览过片段' : '还没有片段'}</p>
-            {filtered && <button type="button" className="rfc-empty-clear" onClick={clearFilters}>清除搜索与筛选</button>}
+            {filtered && <Button variant="ghost" size="sm" type="button" className="rfc-empty-clear" onClick={clearFilters}>
+              {query.trim() ? '清空搜索' : '重置筛选'}
+            </Button>}
           </div>
         )}
       </div>

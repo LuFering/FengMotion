@@ -37,6 +37,7 @@ export function SearchField({
         value={value}
         placeholder={placeholder}
         aria-label={ariaLabel ?? placeholder}
+        aria-keyshortcuts={shortcutHint}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           /* 输入法组合中（中文 / 日文候选窗还开着）的 Enter 是「上屏候选」，Escape 是「取消候选」。

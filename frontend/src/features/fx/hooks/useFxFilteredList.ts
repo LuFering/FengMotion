@@ -41,7 +41,7 @@ export function useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxCo
     return [...semantic, ...rest]
   }, [query, techniques, semanticOrder])
 
-  /* 类型计数只受搜索影响，切换类型时各页签数字不塌陷 */
+  /* 类型计数只受搜索影响，切换类型时保留下拉菜单计数 */
   const kindCounts = useMemo(() => {
     const m = new Map<FxKind, number>()
     for (const t of searched) { const k = t.kind ?? 'component'; m.set(k, (m.get(k) ?? 0) + 1) }

@@ -27,6 +27,7 @@ export interface PickMode {
   toggle: (id: string) => void
   /** 全选传入的这一批 */
   selectAll: (ids: string[]) => void
+  deselect: (ids: string[]) => void
   /** 清空已选，仍留在多选模式里 */
   clear: () => void
   /** Shift 连选：把上一次点的那条到 id 之间（按 order 的顺序）全部选上；没有起点时等同 toggle */
@@ -64,7 +65,16 @@ export function usePickMode(): PickMode {
     })
   }, [])
 
-  const selectAll = useCallback((ids: string[]) => setSelected(new Set(ids)), [])
+  // 全选和取消全选只影响当前结果，保留其他筛选条件下选中的项。
+  const selectAll = useCallback((ids: string[]) => setSelected(prev => new Set([...prev, ...ids])), [])
+  const deselect = useCallback((ids: string[]) => {
+    anchor.current = null
+    setSelected(prev => {
+      const next = new Set(prev)
+      for (const id of ids) next.delete(id)
+      return next
+    })
+  }, [])
 
   const clear = useCallback(() => {
     anchor.current = null
@@ -95,7 +105,7 @@ export function usePickMode(): PickMode {
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return
       if (e.target instanceof Element && e.target.closest('[role=dialog], [role=menu], [role=listbox]')) return
       exit()
     }
@@ -111,6 +121,7 @@ export function usePickMode(): PickMode {
     exit,
     toggle,
     selectAll,
+    deselect,
     clear,
     selectRange,
     confirm,

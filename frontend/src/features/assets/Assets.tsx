@@ -5,6 +5,9 @@ import { type MyAsset } from '@/features/assets/model/myAssets'
 import { Icon } from '@/features/assets/components/AssetIcon'
 import { useAssetNavigation } from './hooks/useAssetNavigation'
 import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { AssetInspector } from '@/features/assets/components/AssetInspector'
 import { AssetCanvas } from '@/features/assets/components/AssetCanvas'
 import { AssetsToolbar } from '@/features/assets/components/AssetsToolbar'
@@ -48,7 +51,6 @@ export function Assets({
   const [migrationDone, setMigrationDone] = useState(0)
   const { node, setNode, typeFilter, setTypeFilter, search, setSearch, sortKey, setSortKey,
     viewMode, setViewMode, query, goToPage, storageKey } = useAssetNavigation(currentProjectId)
-  const [pop, setPop] = useState<'type' | 'sort' | null>(null)
   /* 对齐原型 shots/library.png：分类收进顶栏范围下拉弹层，默认不常驻占左栏宽度 */
   const [orgOpen, setOrgOpen] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -56,7 +58,7 @@ export function Assets({
   const [hoveredVideo, setHoveredVideo] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<MyAsset | null>(null)
   const [tagText, setTagText] = useState('')
-  const [dockPop, setDockPop] = useState<'folder' | 'project' | 'tag' | 'delete' | null>(null)
+  const [dockPop, setDockPop] = useState<'actions' | 'delete' | null>(null)
   const [dockTagText, setDockTagText] = useState('')
 
   const { assets, setAssets, folders, setFolders, folderFailure, retryFolders, legacyPending, setLegacyPending,
@@ -76,7 +78,7 @@ export function Assets({
 
   const thumbs = useAssetThumbs(assets)
 
-  useAssetEscape({ orgOpen, setOrgOpen, detailId, dockPop, setDockPop, setDetailId, setPickMode, setPop, setRenaming, setSelected })
+  useAssetEscape({ orgOpen, setOrgOpen, detailId, dockPop, setDockPop, setDetailId, setPickMode, setRenaming, setSelected })
 
   const { runMigration } = useAssetMigration({
     migrating,
@@ -173,6 +175,13 @@ export function Assets({
   const batch = planAssetDeletion(selected, new Set(visible.map(a => a.id)), assets)
   const batchHidden = batch.hiddenCount > 0
 
+  const addBatchTag = () => {
+    if (!dockTagText.trim()) return
+    batchAddTag(selectedIds, dockTagText.trim())
+    setDockTagText('')
+    setDockPop(null)
+  }
+
   const closeDock = () => {
     setDockPop(null)
     setDockTagText('')
@@ -183,7 +192,7 @@ export function Assets({
   return (
     <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
       <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={initialUnavailable ? undefined : { label: importing ? '导入中…' : '导入素材', disabled: importing,
+        importAction={initialUnavailable || page?.libraryTotal === 0 ? undefined : { label: importing ? '导入中…' : '导入素材', disabled: importing,
           title: importTarget ? '导入到 ' + importTarget : undefined, onClick: () => inputRef.current?.click() }} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
@@ -204,8 +213,8 @@ export function Assets({
             toggleOrg={() => setOrgOpen((v) => !v)}
             pickMode={pickMode}
             togglePick={pickMode ? exitPick : enterPick}
-            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()}
-            clearFilter={clearFilter}
+            hasFilter={node !== 'all' || typeFilter !== 'all'}
+            clearFilter={() => { setNode('all'); setTypeFilter('all') }}
             countsState={countsState}
             search={search}
             setSearch={setSearch}
@@ -226,7 +235,7 @@ export function Assets({
                       removeExistingFolder={removeExistingFolder}
                       renameExistingFolder={renameExistingFolder}
                       renderNav={(t) => (
-                        <button
+                        <Button variant="ghost" size="sm"
                           key={t.id}
                           type="button"
                           className="mya-org-row"
@@ -241,7 +250,7 @@ export function Assets({
                           <span className="mya-org-label">{t.label}</span>
                           {t.badge && <i className="mya-org-badge">{t.badge}</i>}
                           <em>{orgState !== 'ready' ? '—' : t.count}</em>
-                        </button>
+                        </Button>
                       )}
                       setNode={setNode}
                       setOrgOpen={setOrgOpen}
@@ -259,16 +268,6 @@ export function Assets({
             <Button type="button" variant="ghost" size="sm" onClick={retryFolders}>重新读取</Button>
           </div>}
           {importState && <AssetImportStatus state={importState} importing={importing} folders={folders} projects={projects} onRetry={retryImport} onDismiss={dismissImport} />}
-          {(pop || (dockPop && dockPop !== 'delete')) && (
-            <div
-              className="mya-popshade"
-              onClick={() => {
-                setPop(null)
-                setDockPop(null)
-              }}
-            />
-          )}
-
           <AssetCanvas
             addToPending={addToPending}
             page={page}
@@ -276,7 +275,7 @@ export function Assets({
             storageKey={storageKey}
             position={JSON.stringify([snapshot?.query, viewMode])}
             busy={busy}
-            clearFilter={clearFilter}
+            clearFilter={search.trim() ? () => setSearch('') : clearFilter}
             detailId={detailId}
             hoveredVideo={hoveredVideo}
             inputRef={inputRef}
@@ -336,10 +335,11 @@ export function Assets({
       {/* 底部统一浮动操作坞：选择素材模式与多选批量操作合一，不顶开画布 */}
       {(pickMode || selected.size > 0) && (
         <div className="mya-pickbar" role="region" aria-label="已选素材操作">
-          <span className="mya-pickbar-n">
-            {selected.size > 0 ? `已选 ${selected.size} 项` : '点击卡片选择素材'}
+          <span className="mya-pickbar-n" aria-live="polite">
+            <span>{selected.size > 0 ? `已选 ${selected.size} 项` : '点击卡片选择素材'}</span>
+            {batchHidden && <small>其中 {batch.hiddenCount} 项不在本页</small>}
           </span>
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             className="mya-pickbar-all"
             disabled={!visible.length || busy || loadError}
@@ -353,149 +353,57 @@ export function Assets({
             })}
           >
             {allVisibleSelected ? '取消本页全选' : '全选本页 (' + visible.length + ')'}
-          </button>
+          </Button>
 
           {selected.size > 0 && (
             <>
               <span className="mya-pickbar-sep" />
-              <div className="mya-dock-wrap">
-                <button
-                  type="button"
-                  data-on={dockPop === 'folder' || undefined}
-                  onClick={() => setDockPop(dockPop === 'folder' ? null : 'folder')}
-                >
-                  <Icon name="folder-open" />
-                  <span>移至文件夹</span>
-                  <Icon name="chevron-up" />
-                </button>
-                {dockPop === 'folder' && (
-                  <div className="mya-dock-pop" role="group" aria-label="选择目标文件夹">
-                    <button
-                      type="button"
-                      className="mya-poprow"
-                      onClick={() => {
-                        moveToFolder(selectedIds, null)
-                        setDockPop(null)
-                      }}
-                    >
-                      <Icon name="layers" />
-                      <span>未分类</span>
-                    </button>
-                    {folders.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        className="mya-poprow"
-                        onClick={() => {
-                          moveToFolder(selectedIds, f.id, f.name)
-                          setDockPop(null)
-                        }}
-                      >
-                        <Icon name="folder-open" />
-                        <span>{f.name}</span>
-                      </button>
-                    ))}
+              <Popover modal open={dockPop === 'actions'} onOpenChange={open => setDockPop(open ? 'actions' : null)}>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="sm" type="button" disabled={busy || loadError}>
+                    <Icon name="folder" />整理
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="lib-popover mya-batch-menu" aria-label="整理已选素材" side="top" collisionPadding={12}
+                  sideOffset={12} onEscapeKeyDown={event => {
+                    if (event.isComposing || event.keyCode === 229) event.preventDefault()
+                  }}>
+                  <strong>整理已选的 {selected.size} 项素材</strong>
+                  {batchHidden && <span>包含 {batch.hiddenCount} 项不在本页的素材</span>}
+                  <MenuSelect label="" ariaLabel="移至文件夹" placeholder="移至文件夹" value="" field
+                    options={[{ value: 'none', label: '未分类' }, ...folders.map(f => ({ value: f.id, label: f.name }))]}
+                    onChange={id => {
+                      const folder = folders.find(f => f.id === id)
+                      moveToFolder(selectedIds, folder?.id ?? null, folder?.name)
+                      setDockPop(null)
+                    }} />
+                  <MenuSelect label="" ariaLabel="移至项目" placeholder="移至项目" value="" field
+                    options={[{ value: 'none', label: '未归属' }, ...projects.map(p => ({ value: p.id, label: p.name }))]}
+                    onChange={id => {
+                      const project = projects.find(p => p.id === id)
+                      moveToProject(selectedIds, project?.id ?? null, project?.name)
+                      setDockPop(null)
+                    }} />
+                  <div>
+                    <Input value={dockTagText} placeholder="输入标签" aria-label="批量添加标签"
+                      onChange={e => setDockTagText(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) addBatchTag()
+                      }} />
+                    <Button variant="outline" size="sm" type="button" disabled={!dockTagText.trim()} onClick={addBatchTag}>添加</Button>
                   </div>
-                )}
-              </div>
-
-              <div className="mya-dock-wrap">
-                <button
-                  type="button"
-                  data-on={dockPop === 'project' || undefined}
-                  onClick={() => setDockPop(dockPop === 'project' ? null : 'project')}
-                >
-                  <Icon name="clapperboard" />
-                  <span>移至项目</span>
-                  <Icon name="chevron-up" />
-                </button>
-                {dockPop === 'project' && (
-                  <div className="mya-dock-pop" role="group" aria-label="选择目标项目">
-                    <button
-                      type="button"
-                      className="mya-poprow"
-                      onClick={() => {
-                        moveToProject(selectedIds, null)
-                        setDockPop(null)
-                      }}
-                    >
-                      <Icon name="layers" />
-                      <span>未归属</span>
-                    </button>
-                    {projects.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className="mya-poprow"
-                        onClick={() => {
-                          moveToProject(selectedIds, p.id, p.name)
-                          setDockPop(null)
-                        }}
-                      >
-                        <Icon name="clapperboard" />
-                        <span>{p.name}</span>
-                      </button>
-                    ))}
+                  <div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => {
+                      batchAddTag(selectedIds, '★')
+                      setDockPop(null)
+                    }}><Icon name="star" />收藏</Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => {
+                      exportList(selectedIds)
+                      setDockPop(null)
+                    }}><Icon name="download" />导出清单</Button>
                   </div>
-                )}
-              </div>
-
-              <div className="mya-dock-wrap">
-                <button
-                  type="button"
-                  data-on={dockPop === 'tag' || undefined}
-                  onClick={() => setDockPop(dockPop === 'tag' ? null : 'tag')}
-                >
-                  <Icon name="plus" />
-                  <span>标签</span>
-                </button>
-                {dockPop === 'tag' && (
-                  <div className="mya-dock-pop mya-dock-tag-pop">
-                    <input
-                      value={dockTagText}
-                      autoFocus
-                      placeholder="输入标签，回车添加"
-                      aria-label="批量添加标签"
-                      onChange={(e) => setDockTagText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && dockTagText.trim()) {
-                          batchAddTag(selectedIds, dockTagText)
-                          setDockTagText('')
-                          setDockPop(null)
-                        }
-                        if (e.key === 'Escape') setDockPop(null)
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="mya-primary"
-                      disabled={!dockTagText.trim()}
-                      onClick={() => {
-                        batchAddTag(selectedIds, dockTagText)
-                        setDockTagText('')
-                        setDockPop(null)
-                      }}
-                    >
-                      添加
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  batchAddTag(selectedIds, '★')
-                }}
-              >
-                <Icon name="star" />
-                <span>收藏</span>
-              </button>
-              <button type="button" onClick={() => exportList(selectedIds)}>
-                <Icon name="download" />
-                <span>导出清单</span>
-              </button>
-
+                </PopoverContent>
+              </Popover>
               <Button
                 ref={deleteTrigger}
                 type="button"
@@ -533,10 +441,10 @@ export function Assets({
           )}
 
           <span className="mya-pickbar-sep" />
-          <button type="button" onClick={closeDock}>
+          <Button size="sm" variant="ghost" type="button" onClick={closeDock}>
             取消
-          </button>
-          <button
+          </Button>
+          <Button size="sm"
             type="button"
             className="mya-primary"
             disabled={selected.size === 0}
@@ -546,14 +454,13 @@ export function Assets({
               } else {
                 addToPending(selectedIds)
                 // 保留未加入项，避免达到上限时把选择一并清空。
-
               }
               setDockPop(null)
             }}
           >
             <Icon name="square-check" />
             <span>加入待发送{selected.size > 0 ? `（${selected.size}）` : ''}</span>
-          </button>
+          </Button>
         </div>
       )}
     </div>

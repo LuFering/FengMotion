@@ -424,11 +424,9 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
           >
             {pick.active && (
               <PickBar
-                count={pick.selected.size}
-                total={browseList.length}
+                pick={pick}
+                visibleIds={browseList.map(x => x.id)}
                 noun="个片段"
-                onSelectAll={() => pick.selectAll(browseList.map((x) => x.id))}
-                onCancel={pick.exit}
                 onConfirm={() => pick.confirm((ids) => {
                   const segs = ids.map((id) => segmentByIdMap.get(id)).filter((x): x is LocalSegment => !!x)
                   addRefToPending(segs)

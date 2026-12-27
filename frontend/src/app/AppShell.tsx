@@ -397,7 +397,7 @@ export function AppShell({
                 current={view}
                 onNavigate={onNavigate}
                 onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))}
-                libraryOpen={libOpen}
+                libraryOpen={onOpenLibrary ? undefined : libOpen}
                 projectCount={projects.length}
                 collapsed={navCollapsed}
               />

@@ -44,11 +44,6 @@ html[data-theme="tactile"] .fx-toast {
 }
 @media (max-width: 640px) {
   .fxlib { padding: 8px; }
-  .fx-cmd { flex-wrap: wrap; row-gap: 8px; padding: 10px 12px; }
-  .fx-cmd-search { order: 3; flex-basis: 100%; max-width: none; }
-  .fx-filterwrap { margin-left: auto; }
-  .fx-meta { padding: 5px 12px; }
   .fx-content { padding: 14px 10px 18px; }
   .fx-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-  .fx-pop { position: fixed; left: 12px; right: 12px; top: 108px; width: auto; }
 }

@@ -82,7 +82,7 @@ try {
   brokenFolder = true
   await page.goto(origin + '/?view=assets')
   await page.getByText('素材库读取失败').waitFor()
-  assert.equal(await page.locator('.mya-browser-tools').count(), 0, '素材库初始读取失败时不显示上方筛选工具栏')
+  assert.equal(await page.locator('.lib-tools').count(), 0, '素材库初始读取失败时不显示上方筛选工具栏')
   assert.equal(await page.locator('.mya-page-warning').count(), 0, '素材库初始读取失败时不叠放文件夹读取失败横幅')
   assert.equal(await page.locator('.lib-import-btn').count(), 0, '素材库初始读取失败时不显示导入素材按钮')
   await shot('assets-initial-error')
@@ -90,7 +90,7 @@ try {
   brokenFolder = false
   await page.getByRole('button', { name: '重试' }).click()
   await files.nth(79).waitFor()
-  assert.equal(await page.locator('.mya-browser-tools').count(), 1, '恢复后显示素材筛选工具栏')
+  assert.equal(await page.locator('.lib-tools').count(), 1, '恢复后显示素材筛选工具栏')
   assert.equal(await page.locator('.lib-import-btn').count(), 1, '恢复后显示导入素材按钮')
   assert.equal(await page.locator('.mya-page-warning').count(), 0, '重试同步恢复文件夹列表后不再残留文件夹警告')
   assert.equal(await files.count(), 80)
@@ -204,7 +204,7 @@ try {
   await search.fill('不存在的记录')
   await ready()
   await scroll.getByText('没有符合当前筛选的素材').waitFor()
-  await scroll.getByRole('button', { name: '清除筛选' }).click()
+  await scroll.getByRole('button', { name: '清空搜索' }).click()
   await ready()
   for (const [width, height] of [[390,844],[568,420],[810,720],[1440,900]]) {
     await page.setViewportSize({ width, height })
@@ -212,6 +212,8 @@ try {
       await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
       await page.waitForTimeout(80)
       assert.ok(await pager.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      assert.ok(await page.locator('.mya-scope-btn span').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+        `五位数计数不应挤掉素材范围名称 ${width} ${theme}`)
       await shot('assets-list-' + width + '-' + theme)
     }
   }

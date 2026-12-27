@@ -15,7 +15,7 @@ import type { Settings } from '@/features/settings/model/settings-model'
  */
 
 export function SidebarNav({
-  current, onNavigate, onOpenLibrary, libraryOpen = false, projectCount = 0, collapsed = false,
+  current, onNavigate, onOpenLibrary, libraryOpen, projectCount = 0, collapsed = false,
 }: {
   current: ViewId
   onNavigate: (id: ViewId) => void
@@ -67,7 +67,7 @@ export function SidebarNav({
                 type="button"
                 className="nav-leaf nav-library"
                 aria-current={inLibrary ? 'page' : undefined}
-                aria-haspopup="dialog"
+                aria-haspopup={libraryOpen === undefined ? undefined : 'dialog'}
                 aria-expanded={libraryOpen}
                 aria-label={inLibrary
                   ? `资源库：当前在${curLibraryLabel ?? ''}；${LIBRARY_VIEWS.map((v) => v.label).join('、')}`

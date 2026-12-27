@@ -629,7 +629,7 @@ export function AssetCanvas({
               icon="image"
               title="没有符合当前筛选的素材"
               body={filterSummary(scopeLabel, node, typeFilter, search)}
-              action={{ label: '清除筛选', onClick: clearFilter }}
+              action={{ label: search.trim() ? '清空搜索' : '重置筛选', onClick: clearFilter }}
             />
           )
         ) : viewMode === 'grid' ? (

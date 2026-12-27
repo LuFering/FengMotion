@@ -311,7 +311,7 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
             icon="search"
             title="没有匹配的技法"
             body="换个关键词，或清除筛选条件。"
-            action={{ label: '清除搜索与筛选', onClick: resetAll }}
+            action={{ label: query.trim() ? '清空搜索' : '重置筛选', onClick: resetAll }}
           />
         )
       ) : (

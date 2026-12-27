@@ -30,41 +30,6 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .num { font-family: inherit; font-variant-numeric: tabular-nums; }
 .mya-library .mya-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ── 工具条：一行，窄时类型筛选换到第二行 ─────────────────── */
-.mya-library .mya-browser-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--fm-divider, var(--line));
-}
-.mya-library .mya-browser-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
-.mya-library .mya-browser-title h2 {
-  margin: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--fm-text-view); font-weight: 600; letter-spacing: -.01em; color: var(--tx);
-}
-.mya-library .mya-result-count { font-size: var(--fm-text-sub); color: var(--tx2); }
-.mya-library .mya-reset { padding: 4px 6px; border-radius: 5px; }
-.mya-library .mya-reset:hover { background: var(--hover); }
-.mya-library .mya-types { flex: 1 1 auto; gap: 2px; }
-.mya-library .mya-types button { min-height: 30px; padding: 4px 10px; font-size: var(--fm-text-body); }
-.mya-library .mya-types button span { font-size: var(--fm-text-meta); color: var(--tx3); opacity: 1; }
-.mya-library .mya-types button[aria-pressed="true"] span { color: inherit; }
-.mya-library .mya-types-gap { flex: 1 1 auto; }
-.mya-library .mya-browser-views { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* 排序是共享 MenuSelect（styles/menu-select.css），这里只定高度与工具条对齐 */
-.mya-library .mya-sort { height: 32px; }
-.mya-library .mya-seg { height: 32px; }
-.mya-library .mya-pickbtn { height: 32px; padding: 0 12px; border-color: var(--line); color: var(--tx2); font-weight: 500; }
-.mya-library .mya-pickbtn:hover { border-color: var(--line2); color: var(--tx); background: var(--hover); }
-.mya-library .mya-pickbtn[data-on] { border-color: color-mix(in srgb, var(--acc) 55%, transparent); color: var(--acc-tx); background: var(--sel); }
-@container (max-width: 720px) {
-  .mya-library .mya-types { order: 3; flex-basis: 100%; overflow-x: auto; }
-  .mya-library .mya-types-gap { display: none; }
-  .mya-library .mya-browser-title h2 { max-width: 160px; }
-}
-
 /* ── 素材卡：海报式（对齐特效库 .fxc-poster），紧凑网格 ───────────
    画面铺满整卡，文字压在底部渐变上：名称 / 格式·规格，异常时上方多一枚状态签。
    最小列宽 216：927 宽 4 列、1440 宽收起分类 5 列（200 时会挤成 6 列，单卡太小）。文字在画面上，白色系，三套主题一致。 */
@@ -294,30 +259,21 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-main { border: 0; border-radius: 0; background: transparent; }
 .mya-library.mya-v2 .mya-body { flex: 1 1 auto; min-height: 0; }
 
-/* 范围和筛选贴左，视图操作贴右。窄窗里不挤压搜索输入区。 */
-.mya-library.mya-v2 .mya-v2-tools {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  padding: 0 var(--lib-inset) 14px; border-bottom: 1px solid var(--line);
+.mya-scope-wrap { position: relative; }
+.mya-scope-btn span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mya-scope-btn em { font-style: normal; font-size: var(--fm-text-sub); font-weight: 400; color: var(--tx2); }
+.mya-scope-btn[aria-expanded="true"] { background: var(--hover); }
+@container library-tools (max-width: 500px) {
+  .lib-tools .lib-scope button.mya-scope-btn {
+    display: inline-grid;
+    grid-template-columns: minmax(0, auto) 14px;
+    gap: 0 6px;
+    height: 40px;
+    text-align: left;
+  }
+  .mya-scope-btn em { grid-row: 2; }
+  .mya-scope-btn svg { grid-column: 2; grid-row: 1 / 3; }
 }
-.mya-library.mya-v2 .mya-scope-btn span { max-width: min(200px, 30vw); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mya-library.mya-v2 .mya-scope-wrap { position: relative; flex: 0 0 auto; }
-.mya-library.mya-v2 .mya-scope-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; padding: 0 6px 0 2px;
-  border: 0; border-radius: 7px;
-  background: transparent; color: var(--tx);
-  font: inherit; font-size: var(--fm-text-body); font-weight: 600; cursor: pointer;
-  transition: background-color .14s;
-}
-.mya-library.mya-v2 .mya-scope-btn:hover,
-.mya-library.mya-v2 .mya-scope-btn[aria-expanded="true"] {
-  background: var(--hover);
-}
-.mya-library.mya-v2 .mya-scope-btn em {
-  font-style: normal; font-size: var(--fm-text-sub); font-weight: 400; color: var(--tx3);
-}
-.mya-library.mya-v2 .mya-scope-btn .ui-icon { width: 14px; height: 14px; color: var(--tx2); }
-
 .mya-library.mya-v2 .mya-org-backdrop {
   position: fixed; inset: 0; z-index: 39; background: transparent;
 }
@@ -332,52 +288,6 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   width: 100%; max-height: inherit; border-right: 0; background: transparent;
 }
 
-.mya-library.mya-v2 .mya-v2-search { flex: 0 1 240px; min-width: 140px; }
-.mya-library.mya-v2 .mya-v2-search .fm-searchfield { height: 30px; border-radius: 9px; }
-/* 类型筛选（原型 .seg.types）：灰底分段，当前项白底加描边 */
-.mya-library.mya-v2 .mya-types {
-  flex: 0 1 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 0;
-  height: 30px; padding: 2px; border-radius: 8px;
-  background: var(--lib-well); box-shadow: inset 0 0 0 1px var(--line);
-  overflow-x: auto; scrollbar-width: none;
-}
-.mya-library.mya-v2 .mya-types button {
-  height: 26px; flex: none; white-space: nowrap; min-height: 26px; padding: 0 10px; gap: 0;
-  border-radius: 6px; background: transparent; color: var(--tx2);
-  font-size: var(--fm-text-body); font-weight: 400; box-shadow: none;
-}
-.mya-library.mya-v2 .mya-types button:hover { background: transparent; color: var(--tx); }
-.mya-library.mya-v2 .mya-types button span { margin-left: 4px; font-size: var(--fm-text-sub); font-weight: 500; color: var(--tx3); }
-.mya-library.mya-v2 .mya-types button[aria-pressed="true"] {
-  background: var(--raised); color: var(--tx); font-weight: 600;
-  box-shadow: var(--lib-pressed);
-}
-.mya-library.mya-v2 .mya-types button[aria-pressed="true"] span { font-weight: 500; }
-
-/* 排序 / 视图分段 / 选择 */
-.mya-library.mya-v2 .mya-sort { height: 26px; padding: 0 9px; }
-.mya-library.mya-v2 .mya-sort .ui-icon { width: 14px; height: 14px; color: var(--tx2); }
-.mya-library.mya-v2 .mya-seg {
-  height: 30px; padding: 2px; gap: 0;
-  border: 0; border-radius: 8px;
-  background: var(--lib-well); box-shadow: inset 0 0 0 1px var(--line);
-}
-.mya-library.mya-v2 .mya-seg button { width: 30px; height: 26px; padding: 0; justify-content: center; border-radius: 6px; }
-.mya-library.mya-v2 .mya-seg button.on,
-.mya-library.mya-v2 .mya-seg button[aria-pressed="true"] {
-  background: var(--raised); color: var(--tx);
-  box-shadow: var(--lib-pressed);
-}
-.mya-library.mya-v2 .mya-seg .ui-icon { width: 15px; height: 15px; }
-.mya-library.mya-v2 .mya-pickbtn {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 26px; padding: 0 9px; border: 0; border-radius: 7px;
-  background: transparent; color: var(--tx2);
-  font-size: var(--fm-text-sub); font-weight: 500;
-}
-.mya-library.mya-v2 .mya-pickbtn:hover { background: var(--hover); color: var(--tx); border-color: transparent; }
-.mya-library.mya-v2 .mya-pickbtn[data-on] { background: var(--sel); color: var(--acc-tx); }
-.mya-library.mya-v2 .mya-pickbtn .ui-icon { width: 14px; height: 14px; }
 .mya-library.mya-v2 .mya-canvas { padding: 0; }
 /* 滚动区（原型 .scroll）：左右 20/16px，底部留白 24px；日期之间 23px、标题到首行 10px */
 .mya-library.mya-v2 .mya-scroll { padding: 0 var(--lib-inset) 24px; }
@@ -602,19 +512,6 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   padding: 0; background: none; color: var(--tx2); font-size: var(--fm-text-mini); font-weight: 600;
 }
 .mya-library.mya-v2 .mya-audio-acts { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
-
-@media (max-width: 960px) {
-  .mya-library.mya-v2 .mya-types { order: 0; }
-  .mya-library.mya-v2 .mya-v2-search { flex: 1 1 150px; }
-  .mya-library.mya-v2 .mya-browser-views { gap: 3px; }
-  .mya-library.mya-v2 .mya-types button { padding-inline: 7px; }
-}
-@media (max-width: 760px) {
-  .mya-library.mya-v2 .mya-v2-tools:has(.mya-types) .mya-v2-search { flex-basis: calc(100% - 155px); }
-  .mya-library.mya-v2 .mya-scope-btn span { max-width: 82px; }
-  .mya-library.mya-v2 .mya-pickbtn { padding-inline: 4px; }
-  .mya-library.mya-v2 .mya-sort { padding-inline: 4px; }
-}
 
 /* 分页随画布固定在底边，不覆盖最后一排素材；更换结果前保留当前滚动容器。 */
 .mya-library.mya-v2 .mya-canvas { position: relative; container: mya-canvas / inline-size; }

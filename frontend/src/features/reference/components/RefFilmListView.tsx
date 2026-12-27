@@ -4,7 +4,8 @@ import type { ViewId } from '@/shared/navigation/views'
 import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import type { AnalysisGate } from '../hooks/useAnalysisGate'
-import { SearchField } from '@/shared/components/SearchField'
+import { LibraryChoices, LibraryToolbar } from '@/features/library/LibraryToolbar'
+import { Button } from '@/shared/ui/button'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import type { LocalSegment, ServerVideo } from '@/features/reference/services/referenceApiService'
 import type { StoredLibrary } from '@/features/reference/model/refLibraryStore'
@@ -278,7 +279,8 @@ export function RefFilmListView({
     )
   if (tab === 'recent') films.sort((a, b) => a.recent - b.recent)
   const hitCount = films.reduce((n, f) => n + f.hits.length, 0)
-  const clearAll = () => { setQuery(''); setTab('all'); setStatus('all'); setMove('all') }
+  const filtered = tab !== 'all' || status !== 'all' || move !== 'all'
+  const resetFilters = () => { setTab('all'); setStatus('all'); setMove('all') }
 
   const statusOptions = [
     { value: 'all', label: '分析状态' },
@@ -294,87 +296,49 @@ export function RefFilmListView({
         importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
       <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
 
-      <div className="rf-tools">
-        <span className="rf-scope">
-          <b>参考片</b>
-          <span className="num">{films.length} 部 · {plain ? segments.length : hitCount} 段</span>
-        </span>
-
-        <div className="rf-search">
-          <SearchField
-            value={query}
-            onChange={setQuery}
-            placeholder="搜索片名、标签、观察"
-            ariaLabel="搜索参考片"
-            onClear={() => setQuery('')}
-          />
-        </div>
-
-        <div className="rf-tabs" role="group" aria-label="范围">
-          {([
-            { id: 'all', label: '全部' },
-            { id: 'favorites', label: '收藏', count: favSet.size },
-            { id: 'recent', label: '最近浏览', count: recentOrder.size },
-          ] as const).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="rf-tab"
-              aria-pressed={tab === item.id}
-              onClick={() => setTab(item.id)}
-            >
-              {item.label}
-              {'count' in item && <em className="num">{item.count}</em>}
-            </button>
-          ))}
-        </div>
-
-        <MenuSelect
-          className="rf-sel"
-          label=""
-          quiet
-          align="start"
-          ariaLabel="分析状态"
-          value={status}
-          onChange={(v) => setStatus(v as 'all' | ReferenceStatus)}
-          options={statusOptions}
-        />
-        {moves.length > 0 && (
-          <MenuSelect
-            className="rf-sel"
-            label=""
-            quiet
-            align="start"
-            ariaLabel="运镜"
-            value={move}
-            onChange={setMove}
-            options={moveOptions}
-          />
-        )}
-        {!plain && (
-          <button type="button" className="rf-clear" onClick={clearAll}>清除筛选</button>
-        )}
-
-        <div className="rf-tools-right">
-          {importing && (
-            <span className="rf-importing num" role="status">
+      <LibraryToolbar
+        scope={<span className="rf-scope"><b>参考片</b><span className="num">{films.length} 部 · {hitCount} 段</span></span>}
+        query={query}
+        setQuery={setQuery}
+        placeholder="搜索片名、标签、观察"
+        searchLabel="搜索参考片"
+        resultSelector=".rf-film .rf-poster"
+        filters={
+          <>
+            <LibraryChoices label="范围" value={tab} onChange={setTab} options={[
+              { id: 'all', label: '全部' },
+              { id: 'favorites', label: '收藏', count: favSet.size },
+              { id: 'recent', label: '最近浏览', count: recentOrder.size },
+            ]} />
+            <MenuSelect label="" quiet ariaLabel="分析状态" value={status} allValue="all" alwaysShowValue
+              onChange={v => setStatus(v as 'all' | ReferenceStatus)} options={statusOptions} />
+            {(moves.length > 0 || move !== 'all') && (
+              <MenuSelect label="" quiet ariaLabel="运镜" value={move} allValue="all" alwaysShowValue
+                onChange={setMove} options={moveOptions} />
+            )}
+            {filtered && (
+              <Button type="button" size="sm" variant="ghost" onClick={resetFilters}>重置筛选</Button>
+            )}
+          </>
+        }
+        summary={(importing || !analysisGate.enabled) && (
+          <>
+            {importing && <span className="rf-importing num" role="status">
               导入 {importing.done}/{importing.total} · {importing.name}
-            </span>
-          )}
-          {!analysisGate.enabled && (
-            <span className="rf-cap" title={analysisGate.reason}>
+            </span>}
+            {!analysisGate.enabled && <span className="rf-cap" title={analysisGate.reason}>
               <span className="dot" aria-hidden="true" />
-              <span>{analysisGate.reason || '参考片解析未接入'}</span>
-            </span>
-          )}
-        </div>
-      </div>
+              <span>参考片分析暂不可用</span>
+            </span>}
+          </>
+        )}
+      />
 
       <main className="rf-scroll">
         {films.length === 0 ? (
           <EmptyState icon="search" title="没有符合条件的参考片"
-            body="试试其他片名、标签或片段观察，也可以清除筛选查看全部参考片。"
-            action={{ label: '清除筛选', onClick: clearAll }} />
+            body={q ? `没有找到「${query.trim()}」，试试其他片名、标签或片段观察。` : '重置筛选可查看全部参考片。'}
+            action={q ? { label: '清空搜索', onClick: () => setQuery('') } : { label: '重置筛选', onClick: resetFilters }} />
         ) : (
           <div className="rf-films">
             {films.map(({ v, hits }) => {

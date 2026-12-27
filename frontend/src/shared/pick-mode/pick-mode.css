@@ -91,6 +91,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.pk-bar-n small { display: block; font-size: var(--fm-text-meta); font-weight: 400; color: var(--tx2); }
 .pk-bar-all {
   border: 0;
   background: none;

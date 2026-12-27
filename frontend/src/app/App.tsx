@@ -494,9 +494,10 @@ function AppContent() {
   const returnLocation = creationReturn ?? (current
     ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
   const resourceView = ['assets', 'knowledge', 'reference', 'methods', 'bots'].includes(view)
+  const returnProject = returnLocation?.project ? projects.list.find(project => project.id === returnLocation.project) : undefined
   const returnToCreation = resourceView && returnLocation ? {
     label: returnLocation.view === 'home' ? '首页'
-      : projects.list.find((project) => project.id === returnLocation.project)?.name ?? '我的创作',
+      : returnProject?.name ?? '我的创作',
     onReturn: () => navigation.request(() => {
       if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
       setOpenProject(returnLocation.project)
@@ -508,6 +509,9 @@ function AppContent() {
       setView(nextView as View)
     }),
   } : undefined
+  const libraryBackLabel = !returnToCreation || returnLocation?.view === 'home' ? '返回首页'
+    : returnLocation?.view === 'conversation' && !returnLocation.project ? '返回我的创作'
+    : returnProject ? `回工作台 · ${returnProject.name}` : '回工作台'
   const deliveryTarget = resourceView && returnLocation?.project && returnLocation.session
     && threads.sessions.some((session) => session.id === returnLocation.session && session.projectId === returnLocation.project)
     && projects.list.some((project) => project.id === returnLocation.project) ? returnLocation : null
@@ -898,7 +902,7 @@ function AppContent() {
                           projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
                           onSwitchLibrary={(id) => go(id)}
                           onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                          backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                          backLabel={libraryBackLabel} />
                 </Suspense>
               )}
               {isSub && current && view === 'render' && (
@@ -909,14 +913,14 @@ function AppContent() {
                   <FxLibrary projects={projects}
                              onSwitchLibrary={(id) => go(id)}
                              onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                             backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                             backLabel={libraryBackLabel} />
                 </Suspense>
               )}
               {view === 'reference' && (
                 <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
                   <RefLibrary onSwitchLibrary={(id) => go(id)}
                               onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                              backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                              backLabel={libraryBackLabel} />
                 </Suspense>
               )}
               {view === 'methods' && (

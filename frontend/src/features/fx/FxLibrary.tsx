@@ -22,7 +22,7 @@ import { originalSceneLoader } from '@/features/fx/components/fxOriginalRegistry
 import { FxMetaBar } from '@/features/fx/components/FxMetaBar'
 import { type SortKey, type Scope, type FxLibState, EMPTY_TECHNIQUES, loadLibState } from '@/features/fx/model/fxLibraryStore'
 import { useFxRecipeActions } from '@/features/fx/hooks/useFxRecipeActions'
-import { useFxShortcuts } from '@/features/fx/hooks/useFxShortcuts'
+import { MenuSelect } from '@/shared/components/MenuSelect'
 import { useFxDrawer } from '@/features/fx/hooks/useFxDrawer'
 import { useFilterReset } from '@/features/fx/hooks/useFilterReset'
 import { useFxFilteredList } from '@/features/fx/hooks/useFxFilteredList'
@@ -55,7 +55,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const [maxComplexity, setMaxComplexity] = useState(5)
   const [previewKind, setPreviewKind] = useState<'all' | 'motion' | 'still'>('all')
   const [sort, setSort] = useState<SortKey>('cat')
-  const [filtersOpen, setFiltersOpen] = useState(false)
   /* 「从 GitHub 导入技能」弹窗。入口是页头的一个按钮，不常驻任何内容。 */
   const [importOpen, setImportOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -99,7 +98,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   /* 检索状态：只有 degraded 为 true 时才需要在界面上说明「这是字面匹配」。 */
   const [semanticNote, setSemanticNote] = useState<{ degraded: boolean; reason?: string } | null>(null)
 
-  const searchRef = useRef<HTMLInputElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
@@ -126,7 +124,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   useSemanticSearch({ query, setSemanticNote, setSemanticOrder })
 
   /** 只应用搜索：分类/范围的计数不受其它分面影响，避免数字塌陷 */
-  const { current, kindSearched, counts, kindCounts, activeCount, sources, visible, sorted, uniformExec } = useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques })
+  const { current, searched, kindSearched, counts, kindCounts, activeCount, sources, visible, sorted, uniformExec } = useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques })
   /* 「只渲染当前筛选」的范围：当前结果里有原始源码（能离线渲染）的条目 */
   const previewScope = useMemo(() => sorted
     .filter((t) => t.sourceProject && t.sourcePath && originalSceneLoader(t.sourceProject, t.sourcePath))
@@ -135,7 +133,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const playing = current !== null && playingId === current.id
   /* 墙的实际顺序：按分类且未限定分类时分段，详情的上一条/下一条也走这个顺序 */
   /* 镜头与创作风格按来源子类分段（运镜 / 开场…、游戏 / 水墨…）；组件特效与「全部」按分类 */
-  /* 「全部」按类型分三段（和标题行的类型页签同一套话）；没有任何筛选时每段先露两行，其余点「查看全部」 */
+  /* 「全部」按类型分三段（与类型菜单一致）；没有任何筛选时每段先露两行，其余点「查看全部」 */
   const groups = sort === 'cat' && cat === 'all'
     ? (kind === 'all'
         ? groupByKind(sorted, scope === 'all' && activeCount === 0 ? KIND_PREVIEW : undefined)
@@ -159,6 +157,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   useEffect(() => {
     if (!pick.active || compareOpen) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return
       if (!(e.key === 'a' || e.key === 'A') || !(e.ctrlKey || e.metaKey)) return
       const el = e.target as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
@@ -183,25 +182,23 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
     return () => window.clearTimeout(timer)
   }, [copyResult])
 
-  /** / 聚焦搜索；Esc 清搜索。抽屉打开时交给抽屉自己的键盘处理 */
-  useFxShortcuts({ drawerOpen: drawerOpen || compareOpen, filtersOpen, query, searchRef, setFiltersOpen, setQuery })
 
   const { copyRecipe, recordWorkflowIntent } = useFxRecipeActions({ current, setCopied: status => setCopyResult({ status }), setWorkflowFor, showToast, workflowFor })
 
-  const ALL_SCOPES: Array<{ id: Scope; label: string; count: number; icon: React.ReactNode }> = [
-    { id: 'all', label: '全部', count: kindSearched.length, icon: null },
-    { id: 'featured', label: '精选', count: counts.featured, icon: null },
-    { id: 'favorites', label: '收藏', count: counts.favorites, icon: <UiIcon icon={SemIcons.star} size="xs" aria-hidden="true" /> },
-    { id: 'recent', label: '最近使用', count: counts.recent, icon: <UiIcon icon={SemIcons.clock} size="xs" aria-hidden="true" /> },
+  const ALL_SCOPES: Array<{ id: Scope; label: string; count: number }> = [
+    { id: 'all', label: '全部', count: kindSearched.length },
+    { id: 'featured', label: '精选', count: counts.featured },
+    { id: 'favorites', label: '收藏', count: counts.favorites },
+    { id: 'recent', label: '最近使用', count: counts.recent },
   ]
   /* 「精选」为 0 时只会通向空页，未选中就不显示；收藏/最近有空态引导，保留。 */
   const SCOPES = ALL_SCOPES.filter((s) => s.id !== 'featured' || s.count > 0 || scope === 'featured')
-  /* 只有一类可选时「全部」与该类同数，类型页签不再单列一层；总数改写在范围行「全部」上（R2-C2） */
-  const kindTabs = [{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
+  // 只有一类且未指定类型时省去下拉。总数始终保留在范围按钮上。
+  const kindOptions = [{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
     .filter((k) => k.id === 'all' || kind === k.id || (kindCounts.get(k.id) ?? 0) > 0)
   const emptyLibrary = !catalogLoading && !catalogError && techniques.length === 0
   const hideLibraryChrome = emptyLibrary || (techniques.length === 0 && (catalogLoading || Boolean(catalogError)))
-  const showKinds = kindTabs.length > 2 || kind !== 'all'
+  const showKinds = kindOptions.length > 2 || kind !== 'all'
 
   return (
     <div className="fxlib fxlib-v2">
@@ -212,40 +209,41 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           .catch(() => setCatalogError('刷新技法库失败'))
       }} />
       <section className="fx-panel" aria-label="特效库" inert={drawerOpen || workflowFor ? true : undefined}>
-        {/* 页头一行：类型分段控件 + 右侧动作 */}
-        {!hideLibraryChrome && <div className="fx-cmd">
-        {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
-            计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
-        {showKinds && <nav className="fx-kinds" aria-label="类型">
-          {kindTabs.map((k) => (
-              <Button variant="ghost" size="sm" key={k.id} type="button" className="fx-kind" title={k.hint}
-                      aria-pressed={kind === k.id} data-on={kind === k.id ? '' : undefined}
-                      onClick={() => { setKind(k.id); setCat('all') }}>
-                {k.label}
-                {k.id !== 'all' && <em className="num">{kindCounts.get(k.id) ?? 0}</em>}
-              </Button>
-            ))}
-        </nav>}
-        <FxMetaBar
+        {!hideLibraryChrome && <FxMetaBar
+          scopeControl={showKinds
+            ? <MenuSelect label="" quiet ariaLabel="特效类型" alwaysShowValue value={kind}
+                options={kindOptions.map(k => ({
+                  value: k.id, label: k.id === 'all' ? '全部类型' : k.label,
+                  count: k.id === 'all' ? searched.length : kindCounts.get(k.id) ?? 0, title: k.hint,
+                }))}
+                onChange={value => { setKind(value as FxKind | 'all'); setCat('all') }} />
+            : <span>全部特效</span>}
+          disabledSearch={drawerOpen || compareOpen || Boolean(workflowFor) || importOpen}
+          actions={<>
+            <Button variant="outline" size="sm" type="button" className="lib-pick" aria-pressed={pick.active}
+              title={pick.active ? '退出选择（Esc）' : '选择 2–4 项并排对比或批量加入待发送'}
+              onClick={() => { setCompareOpen(false); if (pick.active) pick.exit(); else pick.enter() }}>
+              <UiIcon icon={pick.active ? SemIcons.close : SemIcons.compare} size="sm" />
+              {pick.active ? '退出选择' : '对比'}
+            </Button>
+            <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
+          </>}
           SCOPES={SCOPES}
           activeCount={activeCount}
           cat={cat}
           clearFilters={clearFilters}
           counts={counts}
           exec={exec}
-          filtersOpen={filtersOpen}
           impl={impl}
           inputKind={inputKind}
           maxComplexity={maxComplexity}
           previewKind={previewKind}
           query={query}
           scope={scope}
-          searchRef={searchRef}
           searched={kindSearched}
           semanticNote={semanticNote}
           setCat={setCat}
           setExec={setExec}
-          setFiltersOpen={setFiltersOpen}
           setImpl={setImpl}
           setInputKind={setInputKind}
           setMaxComplexity={setMaxComplexity}
@@ -259,21 +257,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           sources={sources}
           visible={visible}
           countsUnknown={catalogLoading || Boolean(catalogError)}
-          showAllCount={!showKinds}
-        />
-          <div className="fx-cmd-actions">
-            {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
-            {pick.active
-              ? <Button variant="ghost" size="sm" type="button" className="pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
-                  <UiIcon icon={SemIcons.close} size="sm" className="pk-ico" />
-                  退出选择
-                </Button>
-              : <Button variant="ghost" size="sm" type="button" className="pk-btn" title="选择 2–4 项并排对比或批量加入待发送" onClick={() => { setCompareOpen(false); pick.enter() }}><UiIcon icon={SemIcons.compare} size="sm" />对比</Button>}
-            {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
-            <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
-          </div>
-        </div>}
-
+        />}
         <FxContent
           activeCount={activeCount}
           addFxToPending={addFxToPending}
@@ -295,7 +279,10 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           pick={pick}
           previews={previews}
           query={query}
-          resetAll={resetAll}
+          resetAll={() => {
+            if (query.trim()) setQuery('')
+            else { setKind('all'); resetAll() }
+          }}
           scope={scope}
           setFocusedPreviewId={setFocusedPreviewId}
           setHoveredPreviewId={setHoveredPreviewId}
@@ -312,12 +299,10 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
         {/* 对比台打开时收起底栏：底栏 z-index 高于弹窗，会压住最后一行画面 */}
         {pick.active && !compareOpen && (
           <PickBar
-            count={pick.selected.size}
-            total={wall.length}
+            pick={pick}
+            visibleIds={wallIds}
             noun="个特效"
             hint={pick.selected.size > COMPARE_MAX ? '最多对比 4 项，请减少选择' : '选 2–4 项对比，按住 Shift 连选'}
-            allSelected={wallIds.length > 0 && wallIds.every((id) => pick.selected.has(id))}
-            onClear={pick.clear}
             confirmLabel="加入待发送"
             extra={
               <Button type="button" variant="outline" size="xs" className="fx-cmp-open"
@@ -327,9 +312,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
                 对比
               </Button>
             }
-            /* 只全选墙上看得到的：「全部」视图每类只露两行，不能把没见过的 379 条一起选上 */
-            onSelectAll={() => pick.selectAll(wallIds)}
-            onCancel={pick.exit}
             onConfirm={() => pick.confirm((ids) => {
               const list = ids.map((id) => techniques.find((x) => x.id === id)).filter((x): x is FxTechnique => !!x)
               addFxToPending(list)

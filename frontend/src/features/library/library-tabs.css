@@ -25,7 +25,7 @@
   align-items: center;
   gap: 4px;
 }
-.lib-tabs { flex: none; }
+.lib-tabs { flex: none; padding: 3px; background: var(--lib-well); border-radius: 10px; }
 .lib-top-right { margin-left: auto; min-width: 0; }
 .lib-top button:is(.lib-tab, .lib-back-btn, .lib-pending-btn, .lib-import-btn) {
   display: inline-flex;
@@ -35,7 +35,7 @@
   gap: 6px;
   padding-inline: 11px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--fm-radius-ctl);
   color: var(--tx2);
   background: transparent;
   font: 500 12.5px/1 var(--font-sans);
@@ -46,17 +46,19 @@
 .lib-top button:hover { color: var(--tx); background: var(--hover); }
 .lib-top button:focus-visible { outline: 2px solid var(--acc-fg, var(--tx)); outline-offset: 2px; }
 .lib-top button.lib-tab[aria-current] {
-  color: var(--fm-nav-active-fg);
-  background: var(--fm-nav-active-bg);
+  color: var(--tx);
+  background: var(--raised);
+  box-shadow: var(--lib-pressed);
   font-weight: 600;
 }
+.lib-top button.lib-tab[aria-current] svg { color: var(--acc-fg); }
 .lib-top button.lib-import-btn {
   margin-left: 6px;
-  background: var(--raised);
-  color: var(--tx);
-  box-shadow: var(--lib-pressed);
+  background: var(--acc);
+  color: var(--on-accent);
+  font-weight: 600;
 }
-.lib-top button.lib-import-btn:hover { background: var(--lib-well); }
+.lib-top button.lib-import-btn:hover { background: var(--acc-d); color: var(--on-accent); }
 .lib-top button.lib-back-btn { min-width: 32px; flex-shrink: 1; }
 .lib-back-btn span { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
 .lib-pending-btn em {
@@ -85,4 +87,123 @@ html[data-theme='tactile'] .lib-top :is(.lib-tab[aria-current], .lib-import-btn)
 @container library-head (max-width: 330px) {
   .lib-top button.lib-tab { font-size: 12px; padding-inline: 4px; }
   .lib-top button:is(.lib-pending-btn,.lib-back-btn,.lib-import-btn) { padding-inline: 4px; min-width: 24px; }
+}
+
+/* 统一范围列与搜索起点。检查器、侧栏展开时按实际剩余宽度换行。 */
+.lib-tools {
+  container: library-tools / inline-size;
+  flex: none;
+  padding: 0 var(--lib-inset) 14px;
+  border-bottom: 1px solid var(--line);
+}
+.lib-tools-row, .lib-filters, .lib-actions, .lib-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lib-scope {
+  flex: 0 0 128px;
+  min-width: 0;
+  font: 600 var(--fm-text-body)/1.4 var(--font-sans);
+  color: var(--tx);
+}
+.lib-scope button:is(.mya-scope-btn, .fm-menubtn.is-quiet) {
+  display: inline-flex;
+  justify-content: flex-start;
+  height: 32px;
+  max-width: 100%;
+  gap: 6px;
+  padding-inline: 2px 6px;
+  font: inherit;
+  color: inherit;
+}
+.lib-tools .lib-scope button.fm-menubtn.is-quiet, .lib-scope button.fm-menubtn.is-quiet .fm-menubtn-value { font: inherit; color: var(--tx); }
+.lib-tools-row .fm-searchfield {
+  flex: 0 0 clamp(196px, 23cqw, 284px);
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.lib-tools-row .fm-searchfield:focus-within { border-color: var(--acc-fg); }
+.lib-filters, .lib-actions { min-width: 0; gap: 6px; }
+.lib-filters:empty { display: none; }
+.lib-actions { margin-left: auto; }
+.lib-tools-row :is(.lib-filters,.lib-actions) > button {
+  height: 32px;
+  padding-inline: 8px;
+  gap: 5px;
+  border-radius: var(--fm-radius-ctl);
+  font-size: var(--fm-text-sub);
+  font-weight: 500;
+}
+.lib-tools-row .lib-actions button.lib-pick {
+  padding-inline: 10px;
+  border: 1px solid var(--line2);
+  color: var(--tx);
+  background: var(--panel);
+}
+.lib-tools-row .lib-actions button.lib-pick:hover { background: var(--hover); }
+.lib-tools-row .lib-actions button.lib-pick[aria-pressed=true],
+.lib-tools-row .lib-filter-btn:is([data-on], [data-state=open]) {
+  color: var(--acc-tx);
+  background: var(--sel);
+  border-color: var(--acc-fg);
+}
+.lib-choices {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--lib-well);
+}
+.lib-choices button {
+  height: 28px;
+  padding: 0 9px;
+  gap: 4px;
+  border-radius: var(--fm-radius-ctl);
+  font-size: var(--fm-text-sub);
+  color: var(--tx2);
+}
+.lib-choices .num { color: var(--tx2); font-size: var(--fm-text-meta); font-variant-numeric: tabular-nums; }
+.lib-choices button:hover { color: var(--tx); background: var(--hover); }
+.lib-choices button[aria-pressed=true] {
+  background: var(--raised);
+  color: var(--tx);
+  box-shadow: var(--lib-pressed);
+  font-weight: 600;
+}
+.lib-views button { width: 30px; padding: 0; }
+.lib-views button[aria-pressed=true] { color: var(--acc-fg); }
+.lib-tools button:focus-visible { outline: 2px solid var(--acc-fg); outline-offset: 1px; }
+.lib-summary { margin-top: 10px; font-size: var(--fm-text-sub); color: var(--tx2); }
+@container library-tools (max-width: 960px) {
+  .lib-tools-row { gap: 6px; }
+  .lib-choices button { padding-inline: 5px; }
+  .lib-tools-row .lib-actions button.lib-pick { padding-inline: 7px; }
+  .lib-tools-row .lib-filters > button, .lib-tools-row .lib-actions > button { padding-inline: 6px; }
+
+  .lib-views button { padding: 0; }
+  .lib-actions, .lib-filters { gap: 4px; }
+}
+@container library-tools (max-width: 810px) {
+  .lib-tools-row .fm-searchfield { flex: 1 1 calc(100% - 134px); }
+  .lib-filters { max-width: 100%; }
+}
+@container library-tools (max-width: 500px) {
+  .lib-scope {
+    flex-basis: 104px;
+    min-height: 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+  }
+  .lib-actions { margin-left: 0; }
+  .lib-choices button { flex-grow: 1; }
+  .lib-filters, .lib-filters .lib-choices { width: 100%; }
+  .lib-tools-row .fm-searchfield { flex-basis: calc(100% - 112px); }
 }

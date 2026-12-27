@@ -9,9 +9,7 @@
   border-color:var(--line); transition:border-color .15s,box-shadow .15s; }
 .mya .fm-page-head-actions .fm-searchfield-input { font-size:12px; line-height:1.5; }
 .mya .fm-page-head-actions .fm-searchfield:focus-within { outline:none; border-color:color-mix(in srgb,var(--fg) 26%,var(--line)); background:var(--surf); box-shadow:none; }
-.mya .fm-page-head-actions .mya-pickbtn,
 .mya .fm-page-head-actions .mya-primary { min-height:34px; border-radius:6px; font-size:11px; font-weight:500; gap:7px; }
-.mya .mya-result-count { font-size:11px; font-variant-numeric:tabular-nums; }
 /* 素材组织栏与筛选行：计数安静、名称清楚。 */
 .mya .mya-org-head { font-size:11px; letter-spacing:.02em; font-weight:500; }
 .mya .mya-org-row { font-size:12px; font-weight:400; }
