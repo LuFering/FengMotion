@@ -4,14 +4,12 @@ import { useSyncExternalStore, memo, useMemo, useState, type ReactNode } from 'r
 import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
 import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } from '@/features/chat/components'
 import { StreamingReasoningBlock } from '@/features/chat/components/StreamingReasoningBlock'
-import { AnimatedHeight } from '@/features/chat/components/AnimatedHeight'
 import { ProcessToggle } from '@/features/chat/components/conversation/ProcessToggle'
 import { processSummary } from '@/features/chat/model/processSummary'
 import { AssistantTurnContent } from '@/features/chat/components/AssistantTurnContent'
 import { StreamedText } from '@/features/chat/components/StreamedText'
-import { isSearchTool } from '@/features/chat/components/toolDisplay'
 import { WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
-import { toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
+import { activeToolAction, groupToolTraces, toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
 import {
   extractStructuredToolForms,
   recommendedQuestions,
@@ -38,6 +36,7 @@ const SKILL_MODE_LABEL: Record<string, string> = { forced: '你指定', kept: '�
 import { Button } from '@/shared/ui/button'
 import { creationRunLabel, creationTimerStart, narrationWithoutReply, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import { CreationRunPanel } from '@/features/chat/components/CreationRunPanel'
+import type { ChatMessageToolCall } from '@/api/contracts'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import '@/features/chat/styles/components/thread-shared.css'
 
@@ -85,6 +84,29 @@ export interface AiMessageBlockProps {
   onSeekTime?: (seconds: number) => void
 }
 
+/** 分段会生成新数组。正文增量不改变调用对象，跳过整棵旧树的参数解析和渲染。 */
+const ToolTrace = memo(function ToolTrace({ calls, live, last, restored, stopped, failed }: {
+  calls: ChatMessageToolCall[]
+  live: boolean
+  last: boolean
+  restored: boolean
+  stopped: boolean
+  failed: boolean
+}) {
+  const traces = groupToolTraces(calls.filter(call => !isQuestionToolName(call.name)))
+  return traces.map(({ search, calls: group }, i) => {
+    const tail = last && i === traces.length - 1
+    const key = group[0].callId ?? i
+    return search
+      ? <WebSearchTrace key={key} calls={group} live={live} revealed={group.length} animate={tail && !restored} />
+      : <TaskList key={key} tasks={toolCallsToTasks(group, live, stopped, failed)}
+          revealed={toolCallsRevealed(group)} run={false} working={false}
+          live={live && tail} skipInitial={restored} />
+  })
+}, (a, b) => a.live === b.live && a.last === b.last && a.restored === b.restored &&
+  a.stopped === b.stopped && a.failed === b.failed && a.calls.length === b.calls.length &&
+  a.calls.every((call, i) => call === b.calls[i]))
+
 function readExpand() { return loadSettings().autoExpandThinking }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
@@ -115,7 +137,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
   const creationRunning = turn?.running === true
   /* 执行过程跟随偏好，流式与历史回复都能手动展开。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
-  const [processManual, setProcessManual] = useState<boolean | null>(null)
+  const [processManual, setProcessManual] = useState<{ open: boolean; tools: number } | null>(null)
   /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：随过程折叠行一起展开 */
   const narration = useMemo(() => {
     const narrationText = turn && !creationRunning && turn.narration ? stripQuestionForms(turn.narration) : ''
@@ -123,7 +145,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
   }, [turn, creationRunning, m.text])
   const process = useMemo(() => processSummary(m), [m])
   const expand = useSyncExternalStore(subscribeSettings, readExpand, readExpand)
-  const processOpen = processManual ?? (expand || Boolean(m.failed) || Boolean(m.stopped))
+  const processOpen = processManual?.open ?? (expand || Boolean(m.failed) || Boolean(m.stopped))
   const hideProcess = answerOnly || ((process !== null || narration !== null) && !processOpen)
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false
@@ -139,11 +161,12 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
          data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
       {!answerOnly && (process || narration) && (
         <ProcessToggle summary={process ?? { thoughts: 0, tools: 0, failed: 0 }} open={processOpen}
-          onToggle={() => setProcessManual(!processOpen)}
+          onToggle={() => setProcessManual({ open: !processOpen, tools: m.executedTools?.length ?? 0 })}
           state={m.streaming || creationRunning ? 'running'
             : m.stopped || turn?.cancelled ? 'stopped'
               : m.failed || turn?.outcome?.kind === 'failed' || outcome?.kind === 'failed' || m.render?.state === 'failed' ? 'failed'
                 : asksUser ? (isLast ? 'waiting' : 'asked') : 'done'}
+          activeAction={m.streaming && !processOpen ? activeToolAction(m.executedTools) : undefined}
           elapsedMs={m.render?.elapsedMs ?? null}
           skillName={usedSkill?.name ?? null} />
       )}
@@ -204,19 +227,13 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
             active={m.streaming === true && last}
           />
         )}
-        renderTools={(calls) => {
-          const tools = calls.filter(call => !isSearchTool(call.name) && !isQuestionToolName(call.name))
-          return (
-            <AnimatedHeight enabled={m.streaming === true}>
-              <WebSearchTrace calls={calls} live={m.streaming === true} revealed={calls.filter(call => isSearchTool(call.name)).length} />
-              {tools.length > 0 && <TaskList tasks={toolCallsToTasks(tools, m.streaming === true, m.stopped === true, Boolean(m.failed))}
-                revealed={toolCallsRevealed(tools)} run={false} working={false} live={m.streaming === true} />}
-            </AnimatedHeight>
-          )
-        }}
-        renderText={(text) => <AnswerBody>
-          <StreamedText text={text} live={m.streaming === true}>{(visible, settled) => {
-            /* 流式中按块渲染已收到的文字；结束且最后一块淡入走完后才走完整渲染（含提问表单）。 */
+        renderTools={(calls, last) => (
+          <ToolTrace calls={calls} live={m.streaming === true} last={last}
+            restored={(processManual?.tools ?? 0) >= (m.executedTools?.length ?? 0)}
+            stopped={m.stopped === true} failed={Boolean(m.failed)} />
+        )}
+        renderText={(text, last) => <AnswerBody>
+          <StreamedText text={text} live={m.streaming === true} active={last}>{(visible, settled) => {
             if (!settled) return <MarkdownText text={visible} streaming projectId={projectId} onSeekTime={onSeekTime} />
             const segs = splitQuestionForms(text)
             /* 没有表单就走原路径，不为「可能有」付额外渲染成本 */

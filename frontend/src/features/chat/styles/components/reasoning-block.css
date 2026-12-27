@@ -16,8 +16,9 @@
   align-items: center;
   gap: 7px;
   max-width: 100%;
-  min-height: 26px;
-  padding: 2px 2px;
+  justify-content: flex-start;
+  height: 26px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -40,8 +41,8 @@
 
 .rb-icon {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   color: var(--dim);
   fill: none;
   stroke: currentColor;
@@ -75,7 +76,8 @@
   background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
+  color: var(--dim);
+  -webkit-text-fill-color: transparent;
   animation: rb-title-shine 1.9s linear infinite;
 }
 
@@ -108,15 +110,15 @@
 }
 
 .rb-caret.is-open {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 
 /* ── 正文视口：左细引导线 + 限高滚动 + 顶部柔和渐隐 ─────────── */
 
 .rb-body-wrap {
-  margin: 2px 0 2px 7px;
-  padding-inline-start: 14px;
-  border-inline-start: 1.5px solid color-mix(in srgb, var(--line) 85%, transparent);
+  margin: 0 0 0 7.5px;
+  padding-inline-start: 15.5px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--dim) 28%, var(--line));
 }
 
 .rb-viewport {
@@ -127,8 +129,8 @@
   user-select: text;
 }
 
-/* 展开回顾已结束的思考时允许更高一些，仍不撑爆整页 */
-.rb-root:not([data-streaming]) .rb-viewport {
+/* 仅历史回看使用更高的视口。思考交接给工具时保持当前高度。 */
+.rb-root:not([data-compact]) .rb-viewport {
   max-height: 360px;
 }
 
@@ -140,7 +142,7 @@
 
 /* 思考内 Markdown 字体比正文略轻一档，层次分明 */
 .rb-md {
-  --md-fs: 12.5px;
+  --md-fs: 13px;
   --md-lh: 1.65;
   color: var(--dim);
 }
@@ -164,5 +166,6 @@
     animation: none;
     background: none;
     color: var(--fg);
+    -webkit-text-fill-color: currentColor;
   }
 }

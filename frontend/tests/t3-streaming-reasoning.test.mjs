@@ -166,13 +166,13 @@ test('applyProgressStreamEvent 按 SSE 增量事件拼接思考段、工具调�
   assert.equal(state?.activeActivity, null)
 })
 
-test('MarkdownText 保留单行零包裹、多行拆 .md-line，且 question-form 不再拖垮整篇切块', () => {
+test('MarkdownText 保留首行零包裹、后续行拆 .md-line，且 question-form 不再拖垮整篇切块', () => {
   const withForm = '第一段说明\n\n<question-form>{"questions":[]}</question-form>\n'
   const blocks = mb.splitMarkdownBlocks(withForm)
   assert.ok(Array.isArray(blocks) && blocks.length === 2, '含 HTML/自定义标签时仍应正常按块切分')
 
   const multiLineHtml = render(h(Markdown, { text: '第一行内容\n第二行内容\n第三行内容', streaming: true }))
-  assert.equal((multiLineHtml.match(/class="md-line"/g) ?? []).length, 3)
+  assert.equal((multiLineHtml.match(/class="md-line"/g) ?? []).length, 2)
 
   const singleLineHtml = render(h(Markdown, { text: '单行段落不包额外节点', streaming: true }))
   assert.doesNotMatch(singleLineHtml, /md-line/)
@@ -303,4 +303,20 @@ test('TaskList 树状模式：保留主干弯钩连接线与文件胶囊，剥�
   assert.match(treeHtml, /SKILL\.md/)
   assert.doesNotMatch(treeHtml, /bash -lc/)
   assert.doesNotMatch(treeHtml, /r="3\.2"/)
+})
+
+test('短增量一次显示，大块均匀追赶，不切开组合音标、肤色和家庭表情', () => {
+  assert.equal(smooth.nextSmoothCursor('你好', 0), 2)
+  const sample = '🎬开场👩🏽‍🎨e\u0301👨‍👩‍👧‍👦'.repeat(26)
+  const valid = new Set([...new Intl.Segmenter().segment(sample)].map(g => g.index + g.segment.length))
+  let cursor = 0
+  let ticks = 0
+  const floor = Math.ceil(sample.length / 9)
+  while (cursor < sample.length) {
+    const next = smooth.nextSmoothCursor(sample, cursor, 'text', floor)
+    assert.ok(next > cursor && valid.has(next))
+    cursor = next
+    ticks++
+  }
+  assert.ok(ticks > 1 && ticks <= 9)
 })

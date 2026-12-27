@@ -72,6 +72,11 @@
    独立对话页收敛到工作台后，公共样式随 AiMessageBlock 一并加载，三主题统一走全局 token。 */
 .cv3-process-toggle {
   display: flex;
+  justify-content: flex-start;
+  height: auto;
+  border-radius: 0;
+  white-space: normal;
+  font-weight: 400;
   width: 100%;
   align-items: center;
   flex-wrap: wrap;
@@ -92,6 +97,10 @@
 .cv3-process-toggle[aria-expanded="true"] { color: var(--fg, var(--tx)); }
 .cv3-process-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; border-radius: 6px; }
 .cv3-process-title { font-weight: 500; font-variant-numeric: tabular-nums; }
+.cv3-process-active { color: var(--fg); transition: opacity var(--fm-dur-panel) var(--fm-ease); }
+@starting-style {
+  .cv3-process-active { opacity: 0; }
+}
 .cv3-process-title[data-state="failed"] { color: var(--bad); }
 .cv3-process-meta { font-variant-numeric: tabular-nums; }
 .cv3-process-meta::before, .cv3-process-failed::before { content: "·"; margin-inline-end: 8px; opacity: .6; }

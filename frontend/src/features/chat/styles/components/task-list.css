@@ -1,368 +1,38 @@
-/* ═══════════════════════════════════════════════════════════════
-   任务列表（TaskList）样式
-
-   来源：BoardUI「任务列表」，Pro 组件。数值取自它站点上编译后的 CSS/JS
-   chunk，不是目测：
-     · 行文字 text-body-regular = 13px / 20px
-     · 标题 text-body-medium   = 14px / 20px
-     · 碎片 text-caption-2-medium = 11px / 15px
-     · 连接线列宽 12px，行左内边距 16px（ps-4）
-     · 钩子 12×15，路径 M0.5 0 V8 Q0.5 14 6.5 14 H11.5
-     · 任务块间距 5px（gap-[5px]）
-     · 步骤列表 margin-top 2px / margin-left 8px
-
-   ⚠️ 颜色走本项目 token（--fg / --dim / --ph / --line / --hole），
-   不引入 BoardUI 的 --color-text-* 一套：本项目有三套主题，
-   引进来等于多一套需要同步的色板。
-   ═══════════════════════════════════════════════════════════════ */
-
+/* 工作台调用树。标题与思考块共用 16px 图标列，弯钩从图标中心向下一行延伸。 */
 .tl-root {
+  --tl-rail: color-mix(in srgb, var(--dim) 58%, var(--line));
+  --tl-bridge: 86ms;
+  --tl-hook: 120ms;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
-  /* 过程区（思考 / 工具调用）与网页搜索用同一套视觉：**无底色**，
-     直接铺在页面之上，靠连接线与字号拉开层次。
-
-     为什么最终连「极淡的 4% 底色」也不要：
-       ① 显眼度必须低于正文 —— 任何底色块都会形成一个「区域」，
-          读的时候眼睛先看到块，再看到字；
-       ② 底色会和组件内部的动效打架 —— 任务列表的行是「高度 0 → auto +
-          底部遮罩渐隐」长出来的，遮罩作用在行上、底色在根上，
-          两者叠在一起时生长边缘会露出一条颜色差；
-       ③ 网页搜索（WebSearchTrace）本来就是无底色的，
-          两个组件并排出现时必须同一套语言，否则像两种不同的东西。 */
-  padding: 0;
-  background: none;
+  min-width: 0;
 }
-
-/* 过程区的连接线。
-   ⚠️ 之前压到 --line 的 75% 透明度，配上深底色后整条线几乎看不见 ——
-   用户反馈「bash 下方的线太模糊」。连接线是「步骤属于这个任务」的唯一提示，
-   看不清就等于没有层级。这里改为用 --dim（正文级次要色），比发丝线实一档。 */
-.tl-root .tl-connector,
-.tl-root .tl-guide {
-  color: var(--dim);
-}
-
-/* 步骤文字保持 --dim：与标题（--dim 加粗）拉开字重差即可，
-   不靠再压暗来分层（压到 --ph 在浅色主题下几乎看不清）。 */
-.tl-root .tl-step {
-  color: var(--dim);
-}
-
-/* ── 任务标题行 ─────────────────────────────────────────────── */
 
 .tl-task-head {
   display: flex;
-  width: 100%;
+  justify-content: flex-start;
   align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  text-align: start;
-  cursor: pointer;
-  outline: none;
-}
-.tl-task-head:focus-visible {
-  box-shadow: 0 0 0 2px var(--acc);
-}
-
-.tl-task-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--dim);
-}
-
-.tl-task-title {
-  min-width: 0;
-  /* 不再 flex:1 —— 撑满会把箭头推到内容区最右端，和标题隔着一大片空白，
-     去掉底色之后尤其像两个不相干的元素。改成按内容宽度，
-     箭头紧跟标题，整行读起来是一件事。 */
-  flex: 0 1 auto;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--dim);
-}
-
-/* 换字容器必须是 relative + inline-flex：
-   popLayout 会把旧字临时变成绝对定位，容器没有定位上下文时它会甩出布局，
-   表现为「文字拖影」。 */
-.tl-swap {
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-  overflow: hidden;
-}
-.tl-swap-item {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tl-task-caret {
-  flex: none;
-  /* 紧跟标题：margin-inline-start 由 .tl-task-head 的 gap(8px) 提供，
-     这里只保证不贴到容器右边缘 */
-  margin-inline-end: 8px;
-  width: 16px;
-  height: 16px;
-  color: var(--ph);
-  transition: transform 300ms ease, color 150ms ease;
-}
-.tl-task-head:hover .tl-task-caret {
-  color: var(--dim);
-}
-.tl-task-caret.is-open {
-  transform: rotate(180deg);
-}
-
-/* ── 步骤列表 ───────────────────────────────────────────────── */
-
-.tl-task-body {
-  /* 主干的定位参照：主干和各行的 offsetTop 都相对这里量 */
-  position: relative;
-  overflow: hidden;
-}
-
-.tl-steps {
-  display: flex;
-  flex-direction: column;
-  margin: 2px 0 0 8px;
+  gap: 7px;
+  width: 100%;
+  height: 26px;
   padding: 0;
-  list-style: none;
-}
-
-.tl-row {
-  position: relative;
-  overflow: hidden;
-  padding-inline-start: 16px;
-}
-
-/* ── 连接线 ────────────────────────────────────────────────────
-   竖线用 inset 撑满行高（top:8 / bottom:0），这样行变高时线跟着长，
-   不会出现「线画完了、内容还在长」的断口。 */
-
-.tl-connector {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: 12px;
+  border: 0;
+  border-radius: var(--fm-radius-sm);
+  background: none;
   color: var(--dim);
-  pointer-events: none;
-}
-
-.tl-connector-hook {
-  position: absolute;
-  top: 0;
-  inset-inline-start: 0;
-}
-
-/* 主干（2026-11-24 取代按行分段的 .tl-connector-line）：整组一根，
-   从步骤区顶端长到最后一行弯钩的拐点，中间没有接缝。
-   位置和高度由 TaskBlock 量出来写在 style 上；生长模式下高度匀速过渡，
-   时长与 TRUNK_MS 一致，弯钩在它到达后才开始画。
-   宽 1.5px：淡底上 1px 会糊成一团灰，连接线是「步骤属于这个任务」的唯一提示。 */
-.tl-trunk {
-  position: absolute;
-  width: 1.5px;
-  background: currentColor;
-  color: var(--dim);
-  pointer-events: none;
-}
-.tl-trunk[data-grow] {
-  transition: height 140ms linear;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tl-trunk[data-grow] { transition: none; }
-}
-
-/* 跨级竖线（资源列表用） */
-.tl-guide {
-  position: absolute;
-  width: 1.5px;
-  background: currentColor;
-  color: var(--dim);
-  transform-origin: top;
-  pointer-events: none;
-}
-
-/* ── 步骤文字 ───────────────────────────────────────────────── */
-
-.tl-step {
-  display: block;
-  padding: 4px 0;
   font-size: 13px;
   line-height: 20px;
-  color: var(--dim);
-  overflow-wrap: anywhere;
-}
-
-/* 思考过程：保留换行、按段落排。
-   工具步骤压成一行是为了日志的节奏；思考是一整段自然语言，
-   压成一行再截断就只剩开头一句，等于看不到想过什么。 */
-.tl-step--multiline {
-  white-space: pre-wrap;
-  /* 太长时给个上限，避免一段思考把后面的工具记录顶出屏幕；
-     超出部分仍可滚动查看，不丢内容。 */
-  max-height: 320px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* ── 资源碎片 ──────────────────────────────────────────────────
-   跟在标签后面的小标签（文件名等）。长名字截断而不是换行 ——
-   换行会把一行日志撑成两行，日志的节奏就断了。 */
-
-.tl-chip {
-  display: inline-flex;
-  max-width: 220px;
-  height: 20px;
-  align-items: center;
-  gap: 4px;
-  margin-inline: 6px 0;
-  padding: 0 7px 0 6px;
-  border: 0;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--fg) 5%, transparent);
-  vertical-align: 1px;
-  cursor: default;
-  transition: background-color 120ms cubic-bezier(.4, 0, .2, 1);
-}
-.tl-chip + .tl-chip {
-  margin-inline-start: 4px;
-}
-.tl-chip:hover {
-  background: color-mix(in srgb, var(--fg) 9%, transparent);
-}
-/* 「+N」与失败标记：没有图标，字更轻 */
-.tl-chip:not(.tl-chip--icon) .tl-chip-label {
-  color: var(--dim);
   font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--fm-dur-micro) var(--fm-ease);
 }
-.tl-chip--error {
-  background: color-mix(in srgb, var(--bad) 12%, transparent);
-}
-.tl-chip--error .tl-chip-label,
-.tl-chip--error:not(.tl-chip--icon) .tl-chip-label {
-  color: var(--bad);
-}
-
-.tl-chip-icon {
-  display: flex;
-  width: 12px;
-  height: 12px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-}
-
-.tl-chip-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 450;
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ── 生长单元 ──────────────────────────────────────────────────
-   overflow: hidden 是必需的：高度动画期间内容必须被裁掉，
-   否则它会先整块显示再被压扁。 */
-
-.tl-unit {
-  overflow: hidden;
-}
-
-/* ── 底部「正在处理」行 ──────────────────────────────────────── */
-
-.tl-working {
-  overflow: hidden;
-}
-.tl-working-inner {
-  padding: 4px 0;
-}
-
-/* ── 微光文字 ──────────────────────────────────────────────────
-   ⚠️ 与 agent-thinking.css 同一处教训：这台机器的 Electron 里
-   `background-clip: text` 对渐变不生效，而配着写的 `color: transparent`
-   已经把文字藏了，结果是整行看不见。
-   所以这里同样是「文字保持实色 + 高光叠一层扫过」。 */
-
-.tl-shimmer {
-  position: relative;
-  display: inline;
-  color: var(--fg);
-}
-.tl-shimmer::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 16%,
-    transparent 38%,
-    color-mix(in srgb, #fff 70%, transparent) 50%,
-    transparent 62%,
-    transparent 84%
-  );
-  background-size: 300% 100%;
-  background-position: 200% center;
-  mix-blend-mode: overlay;
-  pointer-events: none;
-  animation: tl-shimmer 3.4s linear infinite;
-  will-change: background-position;
-}
-
-@keyframes tl-shimmer {
-  from {
-    background-position: 200% center;
-  }
-  to {
-    background-position: -100% center;
-  }
-}
-
-/* ── 减少动态 ──────────────────────────────────────────────────
-   Motion 侧已经用 useReducedMotion 关掉位移动画，这里再兜一层 CSS 动画。 */
-
-@media (prefers-reduced-motion: reduce) {
-  .tl-shimmer::after {
-    animation: none;
-    background: none;
-  }
-  .tl-task-caret {
-    transition: none;
-  }
-}
-
-/* ── 任务图标 ──────────────────────────────────────────────────
-   与 WebSearchTrace 的 .wst-icon 同一套规格：16px 见方、stroke 描边、
-   与标题同色（--dim）。两者并排时线宽、尺寸、颜色必须一致，
-   否则一眼能看出是两套图标。 */
-
-.tl-task-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  color: var(--dim);
-}
-
-/* 图标本体：svg 自带 .tl-task-svg，同时也带 .tl-task-icon（同一个元素上），
-   所以这里不需要额外规则；上面那条已提供尺寸与颜色。 */
-
+.tl-task-head:hover, .tl-unit[data-running] .tl-task-head { color: var(--fg); }
+.tl-task-head:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); }
 .tl-task-svg {
+  flex: none;
   width: 16px;
   height: 16px;
   fill: none;
@@ -371,10 +41,185 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.tl-task-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-count, .tl-status, .tl-error {
+  flex: none;
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.tl-error { color: var(--bad); }
+.tl-status, .tl-unit[data-running] .tl-task-icon { color: var(--acc-fg, var(--acc)); }
+.tl-task-caret {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ph);
+  transition: transform var(--fm-dur-panel) var(--fm-ease);
+}
+.tl-task-head[aria-expanded=true] .tl-task-caret { transform: rotate(90deg); }
 
-/* 任务标题里已有图标后，标题文字不再需要额外左边距：
-   .tl-task-head 的 gap(8px) 已经隔开 */
-.tl-task-head .tl-task-icon + .tl-task-title {
-  margin-inline-start: 0;
+.tl-task-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--fm-dur-panel) var(--fm-ease), opacity var(--fm-dur-micro) ease;
+}
+.tl-task-body[aria-hidden=true] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.tl-steps {
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-row {
+  --tl-lead: var(--tl-bridge);
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr;
+  padding-inline-start: 24px;
+}
+.tl-row:first-child { --tl-lead: 0ms; }
+.tl-row-content { min-height: 0; overflow: hidden; }
+
+/* 钩子竖段止于 y=8。后继行出现才补齐余下的竖线，避免末行多出尾巴。
+   竖线按行的实际高度定位，长命令、窄栏换行或调整宽度均无需同步测量。 */
+.tl-connector {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 7.5px;
+  width: 12px;
+  color: var(--tl-rail);
+  pointer-events: none;
+}
+.tl-connector-hook {
+  display: block;
+  overflow: visible;
+  stroke-width: 1.3;
+  transition: color var(--fm-dur-panel) ease;
+}
+.tl-row[data-running] .tl-connector-hook { color: var(--acc-fg, var(--acc)); }
+.tl-row:not(:last-child) .tl-connector::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 8px 0;
+  width: 1px;
+  background: currentColor;
+  transform-origin: top;
 }
 
+.tl-step {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding-block: 4px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.tl-label { min-width: 0; }
+.tl-row[data-running] .tl-label { color: var(--fg); }
+.tl-step--multiline {
+  white-space: pre-wrap;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tl-chip {
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(100%, 240px);
+  height: 20px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--dim);
+  cursor: default;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
+}
+.tl-chip--icon { color: var(--fg); }
+.tl-chip:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); }
+.tl-chip--error {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+.tl-chip-icon { display: grid; place-items: center; width: 12px; flex: none; }
+.tl-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.tl-working { padding: 4px 0; }
+
+/* 动效只挂在实时新增的节点。软边沿字行扫开，接力给下方竖线、圆角和下一行。
+   backwards 只在延迟期保留首帧，结束后摘除遮罩和变换。 */
+@media (prefers-reduced-motion: no-preference) {
+  .tl-task-head[data-enter] {
+    animation: tl-heading 160ms var(--fm-ease) backwards;
+  }
+  .tl-task-head[data-enter] .tl-task-title {
+    animation: tl-ink 200ms ease-out backwards;
+  }
+  .tl-task-head[data-enter] .tl-task-icon,
+  .tl-task-head[data-enter] :is(.tl-status, .tl-count) {
+    animation: tl-appear 180ms var(--fm-ease) backwards;
+  }
+  .tl-row:has(+ .tl-row[data-enter]) .tl-connector::after {
+    animation: tl-extend var(--tl-bridge) linear backwards;
+  }
+  .tl-row[data-enter] {
+    animation: tl-open 180ms var(--fm-ease) var(--tl-lead) backwards;
+  }
+  .tl-row[data-enter] .tl-connector-hook path {
+    stroke-dasharray: 1;
+    animation: tl-draw var(--tl-hook) ease-out var(--tl-lead) backwards;
+  }
+  .tl-row[data-enter] .tl-label {
+    animation: tl-ink 225ms ease-out calc(var(--tl-lead) + var(--tl-hook) - 24ms) backwards;
+  }
+  .tl-row[data-enter] .tl-chip:not(.tl-chip--error) {
+    --tl-stagger: 0ms;
+    animation: tl-appear 180ms var(--fm-ease) calc(var(--tl-lead) + var(--tl-hook) + var(--tl-stagger)) backwards;
+  }
+  .tl-row[data-enter] .tl-chip:nth-child(2) { --tl-stagger: 45ms; }
+  .tl-row[data-enter] .tl-chip:nth-child(n+3) { --tl-stagger: 90ms; }
+}
+
+@keyframes tl-ink {
+  from {
+    opacity: .25;
+    mask-image: linear-gradient(90deg, #000 42%, transparent 52%);
+    mask-size: 240% 100%;
+    mask-position: 100% 0;
+  }
+  to {
+    opacity: 1;
+    mask-image: linear-gradient(90deg, #000 42%, transparent 52%);
+    mask-size: 240% 100%;
+    mask-position: 0 0;
+  }
+}
+@keyframes tl-heading { from { height: 0; opacity: 0; } }
+@keyframes tl-appear { from { opacity: 0; transform: translateX(-3px); } }
+@keyframes tl-extend { from { transform: scaleY(0); } }
+@keyframes tl-open { from { grid-template-rows: 0fr; } }
+@keyframes tl-draw { from { stroke-dashoffset: 1; } }

@@ -345,11 +345,11 @@ html[data-theme='tactile'] .md-code {
    @starting-style 只在元素首次插入时生效，规则又只挂在 data-streaming 上，
    所以已显示的内容不重播，打开历史消息也不会淡入。 */
 @media (prefers-reduced-motion: no-preference) {
-  .md[data-streaming] > *,
+  .md[data-streaming] > :not(ul, ol, table),
   .md[data-streaming] li,
   .md[data-streaming] tr,
   .md[data-streaming] .md-line {
-    transition: opacity var(--fm-motion-slow) var(--fm-ease), transform var(--fm-motion-slow) var(--fm-ease);
+    transition: opacity var(--fm-dur-panel) var(--fm-ease), transform var(--fm-dur-panel) var(--fm-ease);
   }
   .md[data-streaming] .md-inline-code,
   .md[data-streaming] .md-file,
@@ -357,12 +357,12 @@ html[data-theme='tactile'] .md-code {
     transition: opacity var(--fm-dur-panel) var(--fm-ease);
   }
   @starting-style {
-    .md[data-streaming] > *,
+    .md[data-streaming] > :not(ul, ol, table),
     .md[data-streaming] li,
     .md[data-streaming] tr,
     .md[data-streaming] .md-line {
-      opacity: 0;
-      transform: translateY(3px);
+      opacity: .24;
+      transform: translateY(1.5px);
     }
     .md[data-streaming] .md-inline-code,
     .md[data-streaming] .md-file,

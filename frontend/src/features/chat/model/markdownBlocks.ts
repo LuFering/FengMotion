@@ -112,10 +112,19 @@ export function holdBackIncomplete(text: string): string {
     starts.push(offset)
     offset += line.length + 1
     if (fence !== null) {
-      if (closesFence(line, fence)) fence = null
+      if (closesFence(line, fence)) {
+        // 末行本身是闭合围栏，不能再当作未闭合的行内代码。
+        if (i === lines.length - 1) return text
+        fence = null
+      }
     } else {
       fence = fenceMark(line)
       if (fence !== null) fenceLine = i
+      else {
+        // 提问表单要等终态解析，流式时不要先把标签和 JSON 当成普通 Markdown 输出。
+        const form = line.search(/<(?:question-form|ask-question)\b/i)
+        if (form >= 0) return text.slice(0, starts[i] + form)
+      }
     }
   }
   const last = lines.length - 1
@@ -134,6 +143,13 @@ export function holdBackIncomplete(text: string): string {
   const rows = end - first
   /* 只有表头，或分隔行还在写：先扣住。两行都写完了还不是表格，就按普通文字放出 */
   if (rows === 1 || (rows === 2 && !complete)) return text.slice(0, starts[first])
+  const tagStart = text.lastIndexOf('<')
+  if (tagStart >= 0 && text.length - tagStart < 14) {
+    const tail = text.slice(tagStart).toLowerCase()
+    if ('<question-form'.startsWith(tail) || '<ask-question'.startsWith(tail)) {
+      return holdBackInline(text.slice(0, tagStart))
+    }
+  }
   return holdBackInline(text)
 }
 

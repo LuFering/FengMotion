@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-27 · 工作台对话的调用树与流式阅读
+
+- **源码已改**。展开执行过程时，新增调用按标题、连线、步骤文字和文件标签的顺序呈现。竖线跟随换行高度，末行收在弯钩处。网页搜索和其他调用按发生顺序排列。集中收到记录时仅末尾三个标题或步骤排队，回看已有记录或开启减弱动效时直接显示。保留用户的展开偏好，折叠时显示当前可识别的动作。
+- **源码已改**。只对正在输出的末段正文分批显示，按完整字素推进，收到终态立即补齐。思考段独立滚动，向上翻阅对话时暂停跟随，回到底部时接上滚动过程中新增的文字。流式表单片段暂缓显示，代码示例保留原文。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`（保留 `sourceRender.ts:351` 既有不可达代码警告）、`npm run build`、`node --test --test-concurrency=3 --test-timeout=90000 tests/*.test.mjs`（1,195 项，零失败、零跳过）及 `node tests/chat-motion-ui.mjs`、`node tests/workbench-streaming-ui.mjs`。
+- **已查验**。Chromium 模拟流式事件下的三主题、340px 窄栏、运行与失败、空态、折叠回看及连续输出截图和动效录屏。
+- **未执行**。本轮仅改前端，浏览器使用测试事件，未接真实模型或在 Electron 桌面端复测，未更新本机安装，未公开发布。
+
 ## 2026-12-27 · 四项核心体验与工程稳定性修复并集成为 `feat/v0.2.1-integrated`
 
 - **模块一（首版制作期预览区减法 + 清爽常驻空态时间线）**：`WorkbenchMonitor.tsx` 隐藏 `monitorStatus.kind === 'running'` 左上角状态条（仅保留失败等可操作错误条）；`Workbench.tsx` 移除 `framing` 守卫里的 `!workbenchBusy && !sourceCreationBusy`，全程复用同一 `.wb-framing-paper` 画布；`MonitorStageEmpty.tsx` 精简制作中中心画布，移除与顶栏灵动岛/右栏对话重复的叙述、步数、思考数与计时器（保留 `liveStarting` 文案）；底部空态时间线改为清爽常驻壳（`MonitorTransport` 显示目标时长、`时间线 · 0 轨` 工具行、等分时间标尺与留白轨道槽）。

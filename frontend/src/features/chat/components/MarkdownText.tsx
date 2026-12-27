@@ -190,11 +190,6 @@ function escapeAttr(s: string) {
  * 组件表放在模块级、只建两份：react-markdown 把这里的函数当作元素类型，
  * 每次渲染新建函数会让代码块、文件标签整棵重挂（流式时每来一批就重建一次，代码行的淡入从头再放）。
  */
-/**
- * 多行段落按 `<br>` 拆成独立 `.md-line` 块（单行段落原样返回，零额外包裹）：
- * 配合 markdown.css `@starting-style`，单换行写出的多行正文与思考内容也能逐行平滑淡入，
- * 同时在流式与结束后保持完全一致的 DOM 结构，不闪烁、不丢选区。
- */
 const MarkdownTimecodeContext = createContext<((seconds: number) => void) | null>(null)
 
 function decorateTimecodeString(text: string, onSeekTime: (seconds: number) => void, keyPrefix: string): ReactNode {
@@ -240,8 +235,6 @@ function decorateTimecodes(children: ReactNode, onSeekTime: (seconds: number) =>
 function ParagraphWithLines({ children }: { children?: ReactNode }) {
   const onSeekTime = useContext(MarkdownTimecodeContext)
   const nodes = Children.toArray(children)
-  const hasBreak = nodes.some((node) => isValidElement(node) && node.type === 'br')
-  if (!hasBreak) return <p>{onSeekTime ? decorateTimecodes(children, onSeekTime, 'p') : children}</p>
   const lines: ReactNode[][] = [[]]
   for (const node of nodes) {
     if (isValidElement(node) && node.type === 'br') {
@@ -250,13 +243,15 @@ function ParagraphWithLines({ children }: { children?: ReactNode }) {
       lines[lines.length - 1].push(node)
     }
   }
+  // 首行始终留在原位置。收到第一个换行时只挂新行，保留首行的选区和时间码焦点。
   return (
     <p>
-      {lines.map((line, i) => (
-        <span key={i} className="md-line">
-          {line.length > 0 ? (onSeekTime ? decorateTimecodes(line, onSeekTime, `pl-${i}`) : line) : '\u00A0'}
-        </span>
-      ))}
+      {lines.map((line, i) => {
+        const content = onSeekTime ? decorateTimecodes(line, onSeekTime, `pl-${i}`) : line
+        return i === 0
+          ? <Fragment key={i}>{content}</Fragment>
+          : <span key={i} className="md-line">{line.length ? content : '\u00A0'}</span>
+      })}
     </p>
   )
 }

@@ -86,3 +86,15 @@ test('inline code stays inside its paragraph', () => {
   assert.match(html, /<button[^>]*class="md-file"[\s\S]*<\/button> 骨架<\/p><\/div>$/)
   assert.doesNotMatch(html, /md-reveal/)
 })
+
+test('提问卡分片不露出半截标签或 JSON，代码围栏照常显示', () => {
+  const lead = '还需要确认画幅。\n'
+  for (const tag of ['question-form', 'ask-question']) {
+    const raw = `<${tag} id="ratio">{"questions":[]}</${tag}>`
+    for (let i = 1; i <= raw.length; i++) {
+      assert.equal(mb.holdBackIncomplete(lead + raw.slice(0, i)), lead)
+    }
+    const code = '```html\n' + raw + '\n```'
+    assert.equal(mb.holdBackIncomplete(code), code)
+  }
+})

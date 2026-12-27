@@ -39,7 +39,7 @@ function savePosition(k: string, value: { top: number; follow: boolean }) {
  * @returns away：是否已翻离底部（显示「回到最新」）；toBottom：恢复跟随并回到底部
  */
 export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>, key?: string | null, revealSelector?: string) {
-  const smoothUntilRef = useRef(0)
+  const smoothTimer = useRef<number | undefined>(undefined)
   const followRef = useRef(true)
   const lastTopRef = useRef(0)
   /** 等待恢复的阅读位置；非 null 时不保存位置、不判定跟随 */
@@ -50,6 +50,19 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
   /** 一轮占位换成存档消息时卡片可能重挂载，按稳定身份记住，不能再次抢阅读位置。 */
   const revealed = useRef(new Map<string, Set<string>>())
   const [away, setAway] = useState(false)
+
+  const clearSmooth = useCallback(() => {
+    window.clearTimeout(smoothTimer.current)
+    smoothTimer.current = undefined
+  }, [])
+
+  // 平滑滚动的目标是点击那一刻的高度。滚动结束时补齐途中到达的内容。
+  const finishSmooth = useCallback(() => {
+    if (smoothTimer.current === undefined) return
+    clearSmooth()
+    const el = scrollRef.current
+    if (el && followRef.current && restoreRef.current === null) el.scrollTop = el.scrollHeight
+  }, [clearSmooth, scrollRef])
 
   const setFollow = useCallback((follow: boolean) => {
     followRef.current = follow
@@ -82,8 +95,14 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     const el = scrollRef.current
     if (!el) return
     /* 用户自己动手了：不再替他放回旧位置 */
-    const takeOver = () => { restoreRef.current = null }
+    const takeOver = () => {
+      restoreRef.current = null
+      clearSmooth()
+    }
     const onWheel = (e: WheelEvent) => {
+      // 有独立滚动视口的思考段先自己消费滚轮，滚到顶后才算翻动整条对话。
+      const nested = e.target instanceof Element ? e.target.closest('.rb-viewport') : null
+      if (nested && e.deltaY < 0 && nested.scrollTop > 0) return
       takeOver()
       /* wheel 的默认滚动可能晚于卡片挂载；收到上翻意图就先停跟随，不等 scroll。 */
       if (e.deltaY < 0) setFollow(false)
@@ -107,14 +126,17 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     el.addEventListener('pointerdown', takeOver, { passive: true })
     window.addEventListener('keydown', onKey)
     el.addEventListener('scroll', onScroll, { passive: true })
+    el.addEventListener('scrollend', finishSmooth)
     return () => {
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', takeOver)
       el.removeEventListener('pointerdown', takeOver)
       window.removeEventListener('keydown', onKey)
       el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('scrollend', finishSmooth)
+      clearSmooth()
     }
-  }, [scrollRef, setFollow])
+  }, [scrollRef, setFollow, clearSmooth, finishSmooth])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -155,7 +177,7 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
         setAway(false)
         return
       }
-      if (followRef.current && Date.now() >= smoothUntilRef.current) el.scrollTop = el.scrollHeight
+      if (followRef.current && smoothTimer.current === undefined) el.scrollTop = el.scrollHeight
     })
     observer.observe(content)
     // 窗口或输入区高度变化也改变可见底部；仅跟随状态下保持最新，阅读历史不抢滚动。
@@ -166,6 +188,7 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
   /* 换会话：原来贴底（或第一次来）就到底部跟随；原来翻在中间就等内容长出来放回原处。
      不在这里立刻恢复：这一刻列表里多半还是上一条会话的内容，按它的高度放会被新内容夹掉。 */
   useLayoutEffect(() => {
+    clearSmooth()
     keyRef.current = key ?? null
     window.clearTimeout(restoreTimer.current)
     restoreRef.current = null
@@ -190,7 +213,7 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
       if (box && restoreRef.current !== null) { box.scrollTop = restoreRef.current; lastTopRef.current = box.scrollTop }
       restoreRef.current = null
     }, RESTORE_TIMEOUT_MS)
-  }, [key, scrollRef, setFollow])
+  }, [clearSmooth, key, scrollRef, setFollow])
 
 
   /** 恢复跟随并回到底部；smooth 用于用户点「回到最新」，发送新消息时直接到底 */
@@ -199,10 +222,12 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     window.clearTimeout(restoreTimer.current)
     setFollow(true)
     if (prefersReducedMotion()) behavior = 'instant'
-    smoothUntilRef.current = behavior === 'smooth' ? Date.now() + 350 : 0
+    clearSmooth()
+    // 无滚动距离或宿主不发 scrollend 时也恢复高度跟随。
+    if (behavior === 'smooth') smoothTimer.current = window.setTimeout(finishSmooth, 700)
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior })
-  }, [scrollRef, setFollow])
+  }, [scrollRef, setFollow, clearSmooth, finishSmooth])
 
   return { away, toBottom }
 }

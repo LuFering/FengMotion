@@ -17,14 +17,6 @@
    （竖 0→8 再弯到 x=11.5），非末行再画一根 8→行底的竖线，
    两者首尾相接，看起来就是一条贯通的干。
 
-   ── 生长 ──────────────────────────────────────────────────
-   原组件每行是「高度从 0 长出来 + 从下方 4px 浮上来 + 模糊 6px 淡入」，
-   钩子用 pathLength 描出来，竖线用 scaleY 拉出来。
-   这里用同样的三条动作，换成 CSS 动画（项目没有 motion 依赖）：
-   · 行：grid-template-rows 0fr → 1fr，同时位移与模糊归零；
-   · 钩子：stroke-dashoffset 描边；
-   · 竖线：scaleY 0 → 1。
-
    灰阶映射：text-secondary → --tx2，icon-quaternary → --tx3，
    bg-primary → --surf，border-button-default → --line。 */
 
@@ -35,7 +27,7 @@
   /* 钩子竖段的长度：路径 M0.5 0 V8 的终点，超过这里就是弯钩了 */
   --wst-hook-v: 8px;
   width: 100%;
-  margin-top: 10px;
+  margin-top: 0;
 }
 
 /* ── 标题行 ────────────────────────────────────────────────
@@ -53,9 +45,7 @@
   background: none;
   color: var(--dim);
   font: inherit;
-  /* 与任务列表标题完全一致：14px / 500 / 20px 行高。
-     之前这里是 13px + 常规字重，两块并排时一眼能看出是两种标题。 */
-  font-size: 14px;
+  font-size: 13px;
   line-height: 20px;
   font-weight: 500;
   text-align: start;
@@ -87,8 +77,7 @@
   color: var(--dim);
 }
 .wst-head .wst-caret[data-open] {
-  /* 展开时箭头朝上（与任务列表一致：展开 = 指向内容内部） */
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 
 /* 折叠：高度 0 + 不可见。用 grid-template-rows 而不是 max-height，
@@ -169,26 +158,19 @@
   flex-direction: column;
 }
 
-/* ── 一根日志行 ─────────────────────────────────────────────
-   钩子画在 0..12 的导轨带里，正文从 14 开始。
-   高度用 grid 行做生长：0fr → 1fr 可动画，auto 不可。
-
-   动效分三段，故意错开：
-     0ms    竖线开始向下长（scaleY 0 → 1），120ms 长完
-     90ms   钩子拐出去（描边 0 → 26），150ms 画完
-     200ms  内容落位（浮起 4px + 去模糊 + 淡入），280ms 落定
-   线永远领先内容 —— 树是先长出来的，文字后挂上去。 */
-
+/* 只给实时新增行挂 CSS 动画，回看时直接使用自然高度。 */
 .wst-row {
   position: relative;
   display: grid;
-  grid-template-rows: 0fr;
+  grid-template-rows: 1fr;
   padding-inline-start: 14px;
-  animation: wst-grow 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.wst-row[data-enter] {
+  animation: wst-grow 220ms var(--fm-ease) backwards;
 }
 
 @keyframes wst-grow {
-  to { grid-template-rows: 1fr; }
+  from { grid-template-rows: 0fr; }
 }
 
 /* 生长时内容是「被裁」的，所以要给底边一层渐隐，否则文字会从中间被切断。
@@ -212,9 +194,11 @@
     #000 calc(100% - var(--wst-fade)),
     transparent calc(100% + 1px)
   );
+}
+.wst-row[data-enter] > .wst-body {
   animation:
-    wst-rise 280ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both,
-    wst-unfade 260ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+    wst-rise 220ms var(--fm-ease) 140ms backwards,
+    wst-unfade 220ms var(--fm-ease) 140ms backwards;
 }
 
 @keyframes wst-unfade {
@@ -223,8 +207,7 @@
 }
 
 @keyframes wst-rise {
-  from { opacity: 0; transform: translateY(4px); filter: blur(6px); }
-  to   { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: translateX(-3px); }
 }
 
 /* ── 导轨 ──────────────────────────────────────────────────
@@ -258,7 +241,9 @@
   width: 1px;
   background: currentColor;
   transform-origin: top;
-  animation: wst-draw-v 120ms linear both;
+}
+.wst-row[data-enter] > .wst-rail .wst-trunk {
+  animation: wst-draw-v 120ms linear backwards;
 }
 
 /* 弯钩：横向拐出去那一小段。
@@ -282,12 +267,13 @@
   stroke-width: 1;
   stroke-linecap: round;
   stroke-dasharray: 26;
-  stroke-dashoffset: 26;
-  animation: wst-draw-hook 150ms linear 90ms forwards;
+}
+.wst-row[data-enter] > .wst-rail .wst-hook path {
+  animation: wst-draw-hook 130ms linear 65ms backwards;
 }
 
 @keyframes wst-draw-hook {
-  to { stroke-dashoffset: 0; }
+  from { stroke-dashoffset: 26; }
 }
 
 /* 末行没有后续兄弟：竖线止于钩底，不再向下延伸。
@@ -445,7 +431,7 @@
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.wst-caret[data-open] { transform: rotate(180deg); }
+.wst-caret[data-open] { transform: rotate(90deg); }
 
 .wst-caret svg {
   width: 16px;
@@ -526,6 +512,13 @@
 @media (max-width: 420px) {
   .wst-source-domain { display: none; }
 }
+
+/* 单次搜索直接从放大镜起笔。 */
+.wst:not([data-head]) > .wst-children { margin-top: 0; }
+.wst:not([data-head]) > .wst-children::before,
+.wst:not([data-head]) > .wst-children > .wst-rows > .wst-row > .wst-rail { display: none; }
+.wst:not([data-head]) > .wst-children > .wst-rows { margin-inline-start: 0; }
+.wst:not([data-head]) > .wst-children > .wst-rows > .wst-row { padding-inline-start: 0; }
 
 /* ── 减少动效 ───────────────────────────────────────────────
    全部停下，但保留最终状态（行是展开的、钩子是画完的）。 */

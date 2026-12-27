@@ -1,3 +1,4 @@
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { isSearchTool } from './toolDisplay'
 import { useEffect, useMemo, useState } from "react";
 import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
@@ -11,8 +12,7 @@ import "@/features/chat/styles/web-search-trace.css";
    左侧一条钩子接进贯通的竖干；某一行查到来源，就在它下面再嵌一层
    子枝（同样的桥接 + 缩进 + 钩子）。
 
-   生长也是照它的三条动作来的：行高从 0 长出来、内容从下方 4px 浮上来
-   并去掉 6px 模糊、钩子描出来、竖干拉出来。
+   仅实时新增行绘制竖干和弯钩，历史和重新展开的记录直接排版。
 
    ── 只画真实发生过的事 ────────────────────────────────────
    没有内置示例步骤，也不按固定节奏假装往下播：每一行都来自 Agent
@@ -224,19 +224,18 @@ function StepLine({ step, active }: { step: Step; active: boolean }) {
  * @param revealed 可选的已揭示行数；不传时按顺序自己揭示
  */
 export function WebSearchTrace({
-  calls, live, sources, revealed,
+  calls, live, sources, revealed, animate = true,
 }: {
   calls: SearchCall[];
   live: boolean;
+  animate?: boolean;
   sources?: Record<string, SearchSource[]>;
   revealed?: number;
 }) {
-  const reduce = useMemo(
-    () => typeof window !== "undefined"
-      && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-    [],
-  );
+  const reduce = useReducedMotion()
   const steps = useMemo(() => stepsOf(calls, sources), [calls, sources]);
+  const [initial, setInitial] = useState(animate && live && !reduce ? 0 : steps.length)
+  if ((!live || reduce) && initial !== steps.length) setInitial(steps.length)
 
   const controlled = revealed !== undefined;
   const [seen, setSeen] = useState(0);
@@ -308,6 +307,7 @@ export function WebSearchTrace({
               <li
                 key={step.key}
                 className="wst-row"
+                data-enter={(live && !reduce && i >= initial) || undefined}
                 data-first={i === 0 || undefined}
                 data-last={last || undefined}
               >

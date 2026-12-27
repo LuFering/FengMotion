@@ -1,6 +1,7 @@
 import type { ChatMessageToolCall } from '@/api/types/chat'
 import { type SearchCall } from '@/features/chat/components/WebSearchTrace'
 import { type TaskItem, type TaskStepChip } from '@/features/chat/components'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { ToolIcon } from '@/features/chat/components/ToolIcons'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
@@ -18,6 +19,15 @@ const botActions = new Map([
   ['fm_bot_apply', '采用到工作稿'],
 ])
 
+const toolActions = new Map([
+  ['commandexecution', '运行命令'], ['exec_command', '运行命令'], ['bash', '运行命令'], ['shell', '运行命令'],
+  ['read', '读取文件'], ['read_file', '读取文件'], ['readfile', '读取文件'],
+  ['filechange', '修改文件'], ['apply_patch', '应用修改'], ['edit', '编辑文件'], ['write', '写入文件'],
+  ['glob', '查找文件'], ['grep', '搜索内容'], ['list_dir', '查看目录'],
+  ['read_image', '查看图片'], ['view_image', '查看图片'], ['imageview', '查看图片'],
+  ['update_plan', '更新计划'], ['todo_write', '更新清单'],
+])
+
 function botAction(call: ChatMessageToolCall) {
   const name = call.name.toLowerCase()
   const label = botActions.get(name)
@@ -26,6 +36,13 @@ function botAction(call: ChatMessageToolCall) {
   if (name === 'fm_bot_dispatch') return ability?.action ?? label
   if (report && name === 'fm_bot_result') return '取回检查报告'
   return label
+}
+
+/** 折叠行仅提示已知动作，不透出命令、路径或工具参数。 */
+export function activeToolAction(calls?: ChatMessageToolCall[]) {
+  const active = calls?.findLast(call => !call.done && !call.isError)
+  if (!active) return undefined
+  return botAction(active) ?? (isSearchTool(active.name) ? '网页搜索' : toolActions.get(active.name.toLowerCase()))
 }
 
 /** 自动任务只展示已知状态，工具参数中的任务编号不作为文案。 */
@@ -57,35 +74,31 @@ export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped 
     const done = list.filter((c) => c.done === true).length
     const allDone = done === list.length
     const current = [...list].reverse().find((c) => c.done !== true)
-    const action = list.every(call => botAction(call) === botAction(list[0])) ? botAction(list[0]) : botActions.get(name)
+    const action = list.every(call => botAction(call) === botAction(list[0])) ? botAction(list[0]) : botActions.get(name.toLowerCase())
     const detail = !action && current?.arguments ? shortArgs(current.arguments) : ''
     return {
       id: list[0].callId ?? `${name}-${start}`,
       title: `${action ?? name} · ${list.length} 次${failed > 0 ? ` · ${failed} 失败` : ''}`,
       /* 运行中的标题带上正在执行的那一条的说明，让人一眼知道它此刻在干什么 */
       runningTitle: running && !allDone ? action ? `正在${action}` : `正在执行 ${name}${detail ? ` · ${detail.length > 48 ? `${detail.slice(0, 48)}…` : detail}` : ''}` : undefined,
-      /* 每类工具一个图标：bash / read / write / web_fetch 之间要能一眼分开。
-         ⚠️ 必须把 className 透传下去：TaskList 用它挂 .tl-task-icon
-         （16px 盒 + --dim 颜色）。不透传的话图标会按 SVG 默认尺寸与继承色渲染，
-         尺寸和颜色都与网页搜索的图标对不上。 */
-      icon: function Icon({ className }: { className?: string }) {
-        return <ToolIcon name={name} className={className} />
-      },
+      action: action ?? toolActions.get(name.toLowerCase()) ?? name,
+      icon: action ? <UiIcon icon={SemIcons.bot} size="sm" className="tl-task-icon" />
+        : <ToolIcon name={name} className="tl-task-icon" />,
       steps: list.map((call, i) => {
         const chips = !action && call.arguments ? toolChips(call.arguments) : []
+        const detail = action ? [botAction(call) !== action && botAction(call), botStep(call)].filter(Boolean).join(' · ') || action
+          : (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name
+        const status = call.isError ? { label: '失败', tone: 'error' as const }
+          : stopped && call.done !== true ? { label: '已停止' }
+          : turnFailed && !running && call.done !== true ? { label: '未完成', tone: 'error' as const }
+          : null
+        // 只有路径时，由文件标签承载文件名与完整路径。错误和停止标记替代文件时保留原文。
+        const pathOnly = !status && chips.length === 1 && chips[0].title && truncate(chips[0].title) === detail
         return {
           id: call.callId ?? `${name}-${start + i}`,
-          /* 没参数（或参数是 `{}`）时依次兜底：
-             中文说明 > 工具名。直接写「无参数」占一整行却什么也没说。 */
-          label: action ? [botAction(call) !== action && botAction(call), botStep(call)].filter(Boolean).join(' · ') || action
-            : (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name,
-          /* 还没收到结果帧的那一条在跑：这一行扫光 */
-          running: running && call.done !== true,
-          /* 失败标记优先：出错时最该看到的是「失败了」，不是它碰了哪个文件 */
-          chips: call.isError ? [{ label: '失败', tone: 'error' as const }]
-            : stopped && call.done !== true ? [{ label: '已停止' }]
-            : turnFailed && !running && call.done !== true ? [{ label: '未完成', tone: 'error' as const }]
-            : (chips.length > 0 ? chips : undefined),
+          label: pathOnly ? '' : detail,
+          running: running && !status && call.done !== true,
+          chips: status ? [status] : chips.length > 0 ? chips : undefined,
         }
       }),
     }
@@ -335,4 +348,16 @@ export function isSearchTool(name: string): boolean {
   const n = name.toLowerCase();
   return n === "web_search" || n === "websearch" || n === "web-search"
     || n === "search_web" || n === "search" || n.includes("web_search");
+}
+
+/** 同一正文位置也可能交替出现命令和搜索，按到达顺序渲染，避免跨搜索归并命令。 */
+export function groupToolTraces(calls: SearchCall[]) {
+  const traces: { search: boolean; calls: SearchCall[] }[] = []
+  for (const call of calls) {
+    const search = isSearchTool(call.name)
+    const last = traces.at(-1)
+    if (last?.search === search) last.calls.push(call)
+    else traces.push({ search, calls: [call] })
+  }
+  return traces
 }

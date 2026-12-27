@@ -1,4 +1,5 @@
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
 import type { ProcessSummary } from '@/features/chat/model/processSummary'
 
 /** 时长白话：「42 秒」「6 分 12 秒」「1 小时 3 分」。 */
@@ -20,27 +21,31 @@ function formatTurnDuration(ms: number): string {
  *
  * @param state 这一轮的结果：失败写「未完成」、停止写「已停止」，正常完成不加状态词
  */
-export function ProcessToggle({ summary, open, onToggle, state = 'done', elapsedMs, skillName }: {
+export function ProcessToggle({ summary, open, onToggle, state = 'done', elapsedMs, skillName, activeAction }: {
   summary: ProcessSummary
   open: boolean
   onToggle: () => void
   state?: 'running' | 'done' | 'failed' | 'stopped' | 'waiting' | 'asked'
   elapsedMs?: number | null
   skillName?: string | null
+  activeAction?: string
 }) {
   const actions = summary.tools + summary.thoughts
   const lead = state === 'running' ? '执行中' : state === 'waiting' ? '等待补充' : state === 'asked' ? '已提问'
     : state === 'failed' ? '未完成' : state === 'stopped' ? '已停止'
       : elapsedMs ? '用时 ' + formatTurnDuration(elapsedMs) : '已完成'
   return (
-    <button type="button" className="cv3-process-toggle" aria-expanded={open} onClick={onToggle}>
+    <Button variant="ghost" size="sm" type="button" className="cv3-process-toggle" aria-expanded={open} onClick={onToggle}>
       <UiIcon icon={SemIcons.expand} size="sm" className={`cv3-process-caret${open ? ' is-open' : ''}`} aria-hidden />
       <span className="cv3-process-title" data-state={state}>{lead}</span>
       {state !== 'done' && elapsedMs ? <span className="cv3-process-meta">{formatTurnDuration(elapsedMs)}</span> : null}
       {actions > 0 ? <span className="cv3-process-meta">{actions} 个动作</span> : null}
+      {!open && state === 'running' && activeAction && !summary.botTask && (
+        <span key={activeAction} className="cv3-process-meta cv3-process-active">{activeAction}</span>
+      )}
       {summary.failed > 0 ? <span className="cv3-process-failed">{summary.failed} 个失败</span> : null}
       {summary.botTask && <span className="cv3-process-meta">{summary.botTask}</span>}
       {skillName ? <span className="cv3-process-skill" title={`本轮按「${skillName}」技能制作`}>{skillName}</span> : null}
-    </button>
+    </Button>
   )
 }

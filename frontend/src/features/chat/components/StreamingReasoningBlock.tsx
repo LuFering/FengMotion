@@ -1,7 +1,8 @@
-import { normalizeReasoningMarkdown } from '@/features/chat/model/markdownBlocks'
+import { holdBackIncomplete, normalizeReasoningMarkdown } from '@/features/chat/model/markdownBlocks'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
 import { ThinkingIcon } from '@/features/chat/components/ToolIcons'
 import { MarkdownText } from '@/features/chat/components/MarkdownText'
 import { AnimatedHeight } from '@/features/chat/components/AnimatedHeight'
@@ -42,11 +43,13 @@ export function StreamingReasoningBlock({
 }) {
   const reduce = useReducedMotion()
   const streaming = Boolean(live && active)
+  const [initiallyStreaming] = useState(streaming)
   const [manualOpen, setManualOpen] = useState<boolean | null>(null)
   const open = manualOpen ?? (defaultOpen ?? true)
 
   const normalized = normalizeReasoningMarkdown(text)
-  const visible = useSmoothStreamText(normalized, streaming && !reduce, 'reasoning')
+  const paced = useSmoothStreamText(normalized, streaming && open && !reduce, 'reasoning')
+  const visible = streaming ? holdBackIncomplete(paced) : normalized
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
@@ -56,22 +59,23 @@ export function StreamingReasoningBlock({
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || !open) return
-    if (streaming && stickToBottomRef.current) {
+    if (initiallyStreaming && stickToBottomRef.current) {
       el.scrollTop = el.scrollHeight
     }
     setScrolledTop(el.scrollTop > 4)
-  }, [visible, streaming, open])
+  }, [visible, initiallyStreaming, open])
 
-  const preview = !open ? firstLinePreview(text) : ''
+  const preview = !open ? firstLinePreview(visible) : ''
   const title = streaming ? '正在思考' : '思考过程'
 
   return (
     <section
       className="rb-root"
       data-streaming={streaming || undefined}
+      data-compact={initiallyStreaming || undefined}
       data-open={open || undefined}
     >
-      <button
+      <Button variant="ghost" size="sm"
         type="button"
         className="rb-head"
         aria-expanded={open}
@@ -85,11 +89,11 @@ export function StreamingReasoningBlock({
         </span>
         {preview ? <span className="rb-preview">{preview}</span> : null}
         <UiIcon
-          icon={SemIcons.collapse}
+          icon={SemIcons.chevronRight}
           className={`rb-caret${open ? ' is-open' : ''}`}
           aria-hidden
         />
-      </button>
+      </Button>
 
       <AnimatedHeight enabled={!reduce}>
         {open ? (

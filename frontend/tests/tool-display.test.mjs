@@ -87,3 +87,25 @@ test('三类派遣用同一任务的实际状态，交付、应用与失败可�
     assert.doesNotMatch(JSON.stringify(td.toolCallsToTasks(calls, false)), /internal|fm_bot_|taskId/)
   }
 })
+
+test('交替搜索和本地调用保持到达顺序，同名命令不跨搜索合并', () => {
+  const calls = ['bash', 'read', 'web_search', 'websearch', 'bash'].map((name, i) => call(String(i), name))
+  const traces = td.groupToolTraces(calls)
+  assert.deepEqual(traces.map(t => [t.search, t.calls.map(c => c.callId)]),
+    [[false, ['0', '1']], [true, ['2', '3']], [false, ['4']]])
+})
+
+test('单路径只显示文件标签，失败时保留文件路径；折叠摘要只显示当前动作', () => {
+  const path = 'src/scenes/IntroTitle.tsx'
+  const change = call('modify', 'fileChange', { arguments: JSON.stringify({ path }), done: false })
+  assert.equal(td.activeToolAction([change]), '修改文件')
+  assert.equal(td.activeToolAction([{ ...change, done: true }]), undefined)
+  assert.equal(td.activeToolAction([call('unknown', 'unknown', { done: false })]), undefined)
+  const [task] = td.toolCallsToTasks([change], true)
+  assert.equal(task.action, '修改文件')
+  assert.equal(task.steps[0].label, '')
+  assert.equal(task.steps[0].chips[0].title, path)
+  const [failed] = td.toolCallsToTasks([{ ...change, done: true, isError: true }], false)
+  assert.equal(failed.steps[0].label, path)
+  assert.equal(failed.steps[0].chips[0].label, '失败')
+})

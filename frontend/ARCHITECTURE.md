@@ -8,6 +8,8 @@
 
 ## 加载与交互边界
 
+- **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
+
 - **角色空间**　`features/bots/components/useProjectTasks.ts` 在页面可见时共享项目任务轮询。`services/projectTasks.ts` 负责查询、停止、采用和响应身份校验，`model/projectTasks.ts` 负责成员归属、追问关联与状态映射。`ProjectTask.tsx` 显示工程任务与工作稿操作，手动任务继续沿用本机记录和项目方案。
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
