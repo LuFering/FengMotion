@@ -6,17 +6,18 @@ import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/u
 import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 
-/* 控制台三个页签：对话 / 版本 / 记录。
+/* 控制台页签：对话 / 创作单 / 版本 / 记录。
    「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
    会话切换在 trailing，回合菜单只导航当前会话。 */
-const CONSOLE_TABS: { id: 'chat' | 'versions' | 'task'; label: string; icon: IconSource }[] = [
-  { id: 'chat', label: '对话', icon: SemIcons.chat },
-  { id: 'versions', label: '版本', icon: SemIcons.clock },
-  { id: 'task', label: '记录', icon: SemIcons.listView },
+const CONSOLE_TABS: { id: 'chat' | 'sheet' | 'versions' | 'task'; label: string; icon: IconSource; hint: string }[] = [
+  { id: 'chat', label: '对话', icon: SemIcons.chat, hint: '讨论想法或修改视频' },
+  { id: 'sheet', label: '创作单', icon: SemIcons.queue, hint: '查看工作流、要求和引用' },
+  { id: 'versions', label: '版本', icon: SemIcons.layers, hint: '回看或对比成片' },
+  { id: 'task', label: '记录', icon: SemIcons.clock, hint: '查看制作结果和原始对话' },
 ]
 
-function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
-  if (sideTab === 'versions') return 'versions'
+function consoleTabOf(sideTab: SideTab): 'chat' | 'sheet' | 'versions' | 'task' {
+  if (sideTab === 'versions' || sideTab === 'sheet') return sideTab
   if (sideTab === 'task' || sideTab === 'review') return 'task'
   return 'chat'
 }
@@ -35,7 +36,7 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
         <Tooltip key={tab.id}>
           <TooltipTrigger asChild>
             <Button type="button" variant="ghost" size="icon-sm" aria-label={`打开${tab.label}`}
-              data-last={consoleTabOf(sideTab) === tab.id || undefined} onClick={() => onOpen(tab.id)}>
+              aria-current={consoleTabOf(sideTab) === tab.id || undefined} onClick={() => onOpen(tab.id)}>
               <UiIcon icon={tab.icon} size="md" />
             </Button>
           </TooltipTrigger>
@@ -46,7 +47,7 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
   )
 }
 
-/** 控制台页签栏：三个常驻入口，任何子视图（含编辑态）下都在。 */
+/** 控制台页签栏：四个常驻入口，任何子视图（含编辑态）下都在。 */
 export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
   rounds: ChatMessage[]
   onRevealRound: (id: string) => void
@@ -90,7 +91,7 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
                   <span className="wb-console-tab-text">{t.label}</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom" sideOffset={6}>{editing ? `退出编辑，打开${t.label}` : t.label}</TooltipContent>
+              <TooltipContent side="bottom" sideOffset={6}>{editing ? `退出编辑，打开${t.label}` : t.hint}</TooltipContent>
             </Tooltip>
           )
         })}
@@ -100,7 +101,7 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
-                {rounds.length} 轮 <UiIcon icon={SemIcons.collapse} size="xs" />
+                <span>{rounds.length} 轮</span><UiIcon icon={SemIcons.collapse} size="xs" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
@@ -123,6 +124,29 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
         )}
       </div>
       {trailing}
+    </div>
+  )
+}
+
+/** 版本与记录复用标题层和加载态，切换页签时首行位置不变。 */
+export function HistoryHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="wb-history-heading">
+      <h2>{title}</h2>
+      {children}
+    </div>
+  )
+}
+
+export function HistoryLoading({ label }: { label: string }) {
+  return (
+    <div className="wb-history-loading" role="status" aria-label={label}>
+      {[78, 62, 70].map(width => (
+        <div key={width} aria-hidden="true">
+          <span className="fm-skeleton-line" style={{ width: width + '%' }} />
+          <span className="fm-skeleton-line" />
+        </div>
+      ))}
     </div>
   )
 }

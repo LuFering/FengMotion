@@ -111,6 +111,11 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 ### 工作台布局与时间线（2026-12-22）
 
 工作台的左右分隔条共用 `shared/components/PanelDivider.tsx`，负责指针捕获、键盘和弹性反馈。`shared/lib/panelWidths.ts` 集中定义展开下限与画布保留宽度。`app/NavigationDivider.tsx` 保存导航偏好，其他页面保留拖动折叠。`useWorkbenchSplit` 只按窗口与容器余量限制对话宽度，手动偏好仅在当前工作台生效。
+**右栏创作单（2026-12-27）**　`components/ConsoleChrome.tsx` 提供对话、创作单、版本、记录四个入口，以及版本与记录共享的页头和加载态。`components/console/WorkbenchConsole.tsx` 控制切换，查看创作单期间保持对话挂载。`components/console/CreatorSheet.tsx` 展示步骤、已登记成果、创作要求和引用，复用 `useProjectBrief`、版本面板和资源选择器。
+
+`SceneVersionPanel.tsx` 在列表项首次可见时通过 `posterUrl` 取当前项目对应版本的封面。封面不可用时保留版本操作。制作记录由 `console/RecordPanel.tsx` 按原有顺序展示，`console/BriefDrawer.tsx` 区分项目原文与可编辑的本机保留项。`console/console.css` 管理资料页和对话空态，`styles/open-workbench/topbar-tabs.css` 按页签组实际可用宽度调整图标和文字。
+
+`Workbench.tsx` 订阅本机文档同步并读取绑定与台账。`model/creatorSheet.ts` 核对项目和修订、选择当前步骤、过滤成果，`hooks/review/useWorkflowDecisions.ts` 只采用明确绑定的工作流。`features/workflow/Workflow.tsx` 的 `WorkflowLaunch` 可携带步骤定位信息，`SourceSkillWorkflowEditor.tsx` 再核对身份后展开详情。工作台与编辑器共用 `features/workflow/components/ArtifactPreview.tsx`。
 
 `features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定、片段边界与缺省帧率 `DEFAULT_TIMELINE_FPS`（30 fps，项目或清单未声明 fps 时兜底）。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`hooks/review/useSceneRefresh.ts` 在提交渲染成功后重读当前场景并刷新版本列表，避免后续提交沿用旧版本号触发冲突。`components/timeline/TimelineHead.tsx` 组合播放控制、轨道工具与选区操作。`components/Filmstrip.tsx` 与 `components/timeline/TimelineRows.tsx` 通过 `hooks/useFilmstripFrames.ts` 顺序抽取成片帧，片带按 `timelineDisplay.ts` 计算的时间格布局，对话中的 `MessageFilmstrip.tsx` 共用抽帧组件。`hooks/useAudioPeaks.ts` 从成片解码并缓存混音的峰值与均方根，`components/timeline/AudioWaveform.tsx` 只绘制当前可见区间。单独音轨的清单只提供片段信息。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用并计算标尺上意见标签的避让。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
 

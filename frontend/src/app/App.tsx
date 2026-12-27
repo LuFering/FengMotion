@@ -1,6 +1,7 @@
 import { notifyRender } from '@/features/settings/model/notifications'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import '@/styles/card-details.css'
+import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
 import { initDesktopApiBase } from '@/api'
@@ -308,7 +309,7 @@ function AppContent() {
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
-  const [workflowLaunch, setWorkflowLaunch] = useState<{ projectId: string; workflowId?: string } | null>(null)
+  const [workflowLaunch, setWorkflowLaunch] = useState<WorkflowLaunch | null>(null)
   if (view !== 'methods' && workflowLaunch) setWorkflowLaunch(null)
   const homeStarting = useRef(false)
   const homePreparedProject = useRef<string | null>(null)
@@ -840,7 +841,7 @@ function AppContent() {
                          setBotLaunch(target)
                          setView('bots')
                        })}
-                       onOpenWorkflow={(target: { projectId: string; workflowId?: string }) => {
+                       onOpenWorkflow={(target) => {
                          setWorkflowLaunch(target)
                          setView('methods')
                        }}

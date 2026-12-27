@@ -53,6 +53,7 @@ try {
     if (req.method() !== 'GET' && !path.startsWith('/api/local-documents/')) writes.push(`${req.method()} ${path}`)
     if (path === '/api/harnesses') return send({ items: [{ id: 'dsh-sdk', name: 'DeepSeek', status: 'available' }] })
     if (path.endsWith('/models')) return send({ items: [{ id: 'local', label: '本地模型', isDefault: true }] })
+    if (path.endsWith('/workflow-binding')) return send(null)
     if (path === '/api/projects') return send({ items: [project] })
     if (path === '/api/projects/brief') {
       if (patch) {

@@ -31,6 +31,8 @@ const errors = []
 page.on('pageerror', e => errors.push(e.message))
 page.setDefaultTimeout(15000)
 
+let v2Poster, versionsOffline = false
+const posterReads = []
 let renderReads = 0
 let renderWrites = 0
 let previewUrl = null
@@ -93,6 +95,13 @@ try {
         ],
       })
     }
+    if (path.endsWith('/poster')) {
+      posterReads.push(Number(urlObj.searchParams.get('version')))
+      if (urlObj.searchParams.get('version') === '2' && v2Poster) {
+        return route.fulfill({ contentType: 'image/webp', body: v2Poster })
+      }
+      return route.fulfill({ status: 404, body: '' })
+    }
     if (path.endsWith('/artifacts/content')) {
       const p = urlObj.searchParams.get('path') || ''
       if (p === 'prompt.original.md') {
@@ -124,7 +133,10 @@ try {
       versionsData.unshift(restored)
       return send(restored)
     }
-    if (path.endsWith('/scene/versions')) return send({ items: versionsData })
+    if (path.endsWith('/scene/versions')) {
+      if (versionsOffline) return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+      return send({ items: versionsData })
+    }
     if (path.endsWith('/scene')) {
       return send({
         projectId: 'r4', initialized: true, version: currentVersion,
@@ -242,9 +254,22 @@ try {
   await emit({ type: 'disconnected' })
   await liveBar.waitFor()
 
-  // 打开「版本」页签 → 校验卡片视觉结构，并确认列表恢复统一走恢复确认弹窗
+  // v2 的测试封面从当前视频取帧。v1 模拟抽帧失败，仍可勾选、下载、回看和恢复。
+  await page.waitForFunction(() => document.querySelector('video.fw-stage-media')?.readyState >= 2)
+  v2Poster = Buffer.from(await page.locator('video.fw-stage-media').evaluate(video => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/webp').split(',')[1]
+  }), 'base64')
+  // 打开「版本」页签，确认列表恢复统一走恢复确认弹窗。
   await page.getByRole('tab', { name: '版本' }).click()
   await page.getByText('2 个版本').waitFor()
+  const poster = page.getByRole('button', { name: /^v2 加强/ }).locator('img')
+  await poster.evaluate(img => img.decode())
+  assert.equal(new URL(await poster.getAttribute('src'), origin).searchParams.get('version'), '2')
+  await page.getByRole('button', { name: /^v1 初版/ }).locator('img').waitFor({ state: 'detached' })
   await page.waitForTimeout(250)
   await page.screenshot({ path: resolve(output, 'versions-dirty-restore.png') })
   await page.getByRole('button', { name: 'v1 更多操作' }).click()
@@ -257,6 +282,8 @@ try {
   // 2. 双版本对比视图（v1 vs v2 真实视频 + 精炼引用按钮 + 自定义播放进度条）
   await page.getByRole('button', { name: '勾选对比 v1' }).click()
   await page.getByRole('button', { name: '勾选对比 v2' }).click()
+  await page.getByRole('button', { name: '对比 v1 与 v2' }).waitFor()
+  await page.screenshot({ path: resolve(output, 'versions-selected.png') })
   await page.getByRole('button', { name: '对比 v1 与 v2' }).click()
   await page.getByRole('heading', { name: /v1.*↔.*v2/ }).waitFor()
   await page.getByRole('button', { name: /引用基准画面 v1 / }).waitFor()
@@ -349,6 +376,40 @@ try {
   assert.ok(renderReads >= 2)
   assert.equal(renderWrites, 0)
   assert.equal(await page.locator('.cv3-live-status').filter({ hasText: '正在执行修改' }).count(), 0)
+
+  // 版本列表失败后重读。长列表只为可见成片请求封面，未出片项不请求。
+  await page.evaluate(() => sessionStorage.clear())
+  versionsOffline = true
+  const previous = versionsData[0]
+  for (let version = 4; version <= 24; version++) {
+    versionsData.unshift({
+      ...previous, version, source: 'create', fromVersion: null,
+      prompt: version === 24 ? '剪辑节奏' + 'A'.repeat(90) : '调整片尾字幕的时间',
+      artifactPath: version === 23 ? null : 'renders/v1.mp4',
+    })
+  }
+  currentVersion = 24
+  await page.setViewportSize({ width: 1000, height: 720 })
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByRole('tab', { name: '版本' }).click()
+  const history = page.getByRole('tabpanel', { name: '版本' })
+  await history.getByText('版本历史读取失败').waitFor()
+  await page.screenshot({ path: resolve(output, 'versions-error.png') })
+  versionsOffline = false
+  posterReads.length = 0
+  const posterRequested = version => page.waitForRequest(req => {
+    const url = new URL(req.url())
+    return url.pathname.endsWith('/poster') && url.searchParams.get('version') === String(version)
+  })
+  await Promise.all([posterRequested(22), history.getByRole('button', { name: '重试' }).click()])
+  await history.getByText('24 个版本').waitFor()
+  await history.getByText('暂无成片').waitFor()
+  assert.ok(!(await history.evaluate(el => el.scrollWidth > el.clientWidth + 1)), '窄栏内版本操作不能溢出')
+  await page.screenshot({ path: resolve(output, 'versions-narrow.png') })
+  assert.ok(!posterReads.includes(23) && !posterReads.includes(1))
+  await Promise.all([posterRequested(1), history.getByRole('button', { name: /^v1 初版/ }).scrollIntoViewIfNeeded()])
+  assert.ok(!posterReads.includes(23))
+  assert.equal(renderWrites, 0)
 
   assert.deepEqual(errors, [], `Round 4 page errors: ${errors.join('; ')}`)
   console.log('工作台第四轮联调（成片回看提示/版本对比/未出片恢复保护/版本下载/项目要求抽屉）全部通过')

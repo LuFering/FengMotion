@@ -114,61 +114,68 @@
   }
 }
 
-/* 页签直达对话、版本和记录，去底线避免与中栏白岛圆角错层冲撞。 */
+/* 页签直达对话、创作单、版本和记录，去底线避免与中栏白岛圆角错层冲撞。 */
 #pane-flow .wb-a2.wb-studio .wb-console-tabs {
   display: flex; align-items: center; gap: 6px;
   min-height: 46px; padding: 0 12px 0 14px; border-bottom: 0;
   container-type: inline-size; container-name: wb-console-tabs;
 }
 .wb-console-heading { display: flex; align-items: center; gap: 5px; flex: none; }
-
 .wb-console-heading:empty { display: none; }
-.wb-console-heading button { font-size: 11.5px; color: var(--tx3); padding-inline: 6px; height: 26px; border-radius: 6px; }
+.wb-console-heading button {
+  height: 28px; gap: 4px; padding-inline: 7px; border-radius: 8px;
+  color: var(--tx2); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.wb-console-heading button:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--tx); }
 .wb-round-menu { width: min(316px, 80vw); max-height: min(380px, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; }
 .wb-round-menu [role=menuitem] > :first-child { flex: none; min-width: 46px; font-size: 11px; color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .wb-console-tablist {
-  display: inline-flex; align-items: center; margin-right: auto; gap: 2px; flex: none;
-  padding: 2px; border-radius: 8px;
-  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--tx) 7%, transparent);
-  border: 0;
+  display: flex; align-items: center; margin-right: auto; gap: 2px;
+  flex: 1 1 0; min-width: 0; max-width: 316px; container: wb-tablist / inline-size;
+  padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--tx) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 50%, transparent);
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tab {
-  height: 26px; padding-inline: 10px; font-size: 12px; font-weight: 500; border-radius: 7px; color: var(--tx2);
+  height: 26px; flex: 1 0 auto; padding-inline: 4px; gap: 5px; border: 0; border-radius: 7px;
+  font-size: 12px; font-weight: 500; color: var(--tx2);
   transition: background-color 140ms var(--eo), color 140ms var(--eo), box-shadow 140ms var(--eo);
 }
-#pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: none; }
-#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: transparent; color: var(--tx); }
+#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hover); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
   background: var(--raised); color: var(--tx); font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 0 0 .5px var(--line);
+  box-shadow: 0 1px 3px var(--line2), inset 0 0 0 1px var(--line);
 }
 html[data-theme='dark'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
-  background: color-mix(in srgb, var(--tx) 12%, var(--panel));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  background: color-mix(in srgb, var(--tx) 13%, var(--panel));
+}
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tablist {
+  background: var(--fm-island); box-shadow: inset 0 0 0 1px var(--line2);
 }
 html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
-  background: var(--acc); color: var(--acc-ink);
-  box-shadow: inset 0 0 0 1px var(--line2);
+  background: var(--acc); color: var(--acc-ink); box-shadow: inset 0 0 0 1px var(--line2);
 }
-@container wb-console-tabs (max-width: 318px) {
-  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 8px; }
-  .wb-console-heading button { padding-inline: 4px; }
+/* 按扣除回合和会话操作后的实际宽度决定页签密度。 */
+@container wb-tablist (min-width: 279px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { font-size: 13px; }
 }
-@container wb-console-tabs (max-width: 255px) {
-  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 6px; font-size: 11.5px; height: 24px; }
-  .wb-console-heading button { gap: 2px; font-size: 11px; }
+@container wb-tablist (158px <= width < 246px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: none; }
 }
 @container wb-console-tabs (min-width: 340px) {
   #pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: block; }
   #pane-flow .wb-a2.wb-studio .wb-console-tab { gap: 5px; }
 }
-/* 只有回合菜单也要占位时才收起文字，空项目在最窄栏仍显示三个页签名。 */
-@container wb-console-tabs (max-width: 240px) {
-  #pane-flow .wb-a2.wb-studio .wb-console-tablist:has(+ .wb-console-heading button) .wb-console-tab { padding-inline: 5px; }
-  #pane-flow .wb-a2.wb-studio .wb-console-tablist:has(+ .wb-console-heading button) .wb-console-tab svg { display: block; }
-  .wb-console-tablist:has(+ .wb-console-heading button) .wb-console-tab-text { display: none; }
+@container wb-tablist (width < 158px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 0; }
+  .wb-console-tab-text { display: none; }
+}
+@container wb-console-tabs (max-width: 300px) {
+  .wb-console-heading button { padding-inline: 4px; font-size: 11px; }
+}
+@container wb-console-tabs (max-width: 253px) {
+  .wb-console-heading button { width: 26px; padding-inline: 0; }
+  .wb-console-heading button span { display: none; }
 }
 #pane-flow .wb-a2.wb-studio .wb-console-more {
   display: grid; place-items: center;

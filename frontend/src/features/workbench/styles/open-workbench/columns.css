@@ -259,13 +259,17 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   border-radius: 8px; color: var(--tx2);
   transition: background-color .14s ease, color .14s ease, transform .12s ease;
 }
-.wb-console-rail button:first-child { margin-bottom: 6px; }
-.wb-console-rail button[data-last] { background: var(--fm-island); color: var(--tx); box-shadow: var(--fm-shadow-card); }
+.wb-console-rail button:first-child { position: relative; margin-bottom: 14px; }
+.wb-console-rail button:first-child::after {
+  content: ''; position: absolute; bottom: -10px; width: 20px; height: 1px; background: var(--line2);
+}
 .wb-console-rail button:hover { background: var(--fm-rail-hover, var(--hm-hover)); color: var(--tx); }
+.wb-console-rail button[aria-current] { background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); }
+.wb-console-rail button:focus-visible, .wb-console-head button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 .wb-console-rail button:active,
 .wb-console-toggle-btn:active { transform: translateY(1px); }
 .wb-console-toggle-btn {
-  border-radius: 7px; color: var(--ph, var(--tx2));
+  border-radius: 8px; color: var(--tx2);
   transition: background-color .14s ease, color .14s ease, transform .12s ease;
 }
 .wb-console-toggle-btn:hover { background: var(--fm-rail-hover, var(--hm-hover)); color: var(--fg, var(--tx)); }

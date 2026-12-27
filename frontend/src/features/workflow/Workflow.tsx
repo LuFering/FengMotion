@@ -32,7 +32,7 @@ import {
   type SkillWorkflowSummary,
 } from '@/api/skillWorkflow'
 import { useProjects } from '@/features/project/hooks/useProjects'
-import { displayWorkflowName, workflowDeleteWarning, workflowBrief, workflowProjectLabel } from './services/workflowPresentation'
+import { displayWorkflowName, workflowDeleteWarning, workflowBrief, workflowProjectLabel, workflowUpdatedAt } from './services/workflowPresentation'
 import { WorkflowGraphPreview } from './components/WorkflowGraphPreview'
 import {
   WorkflowArchetypeGlyph,
@@ -51,11 +51,12 @@ import './styles/workflow-controls.css'
 // 目录只绘制静态缩略图，进入编辑时再载入画布及拖动、缩放依赖。
 const WorkflowEditor = lazy(() => import('./WorkflowEditor').then(module => ({ default: module.WorkflowEditor })))
 
-type Page = { kind: 'home' } | { kind: 'create' } | { kind: 'editor'; id: string }
+type Page = { kind: 'home' } | { kind: 'create' } | { kind: 'editor'; id: string; step?: WorkflowLaunch['step'] }
 type QuickStartKind = 'prompt-first' | 'structured' | 'blank'
 
 function fmtTime(iso: string, withSeconds = false): string {
   const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '更新时间未知'
   const now = new Date()
   const hh = String(d.getHours()).padStart(2, '0')
   const mm = String(d.getMinutes()).padStart(2, '0')
@@ -79,6 +80,7 @@ function summaryBadge(summary: SkillWorkflowSummary): { text: string; s: Bluepri
 export interface WorkflowLaunch {
   projectId: string
   workflowId?: string
+  step?: { id: string; skillId: string; integrationRevision: number }
 }
 
 // oxlint-disable-next-line react/only-export-components
@@ -137,7 +139,7 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
       handledLaunchRef.current = request
       setRetryLaunch(null)
       setFailedLaunch(targetId ? null : request)
-      if (targetId) setPage({ kind: 'editor', id: targetId })
+      if (targetId) setPage({ kind: 'editor', id: targetId, step: request.step })
       if (launch) onLaunchConsumedRef.current?.()
     })
     return () => { alive = false }
@@ -187,7 +189,7 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
     return (
       <div className="wfl">
         <Suspense fallback={<LoadingState variant="list" rows={3} label="正在打开工作流" />}>
-          <WorkflowEditor workflowId={page.id} onOpenCanvas={id => setPage({ kind: 'editor', id })} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
+          <WorkflowEditor workflowId={page.id} initialStep={page.step} onOpenCanvas={id => setPage({ kind: 'editor', id })} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
         </Suspense>
       </div>
     )
@@ -399,11 +401,11 @@ function WorkflowHome(props: {
   }).sort((a, b) => sort === 'name'
     ? a.name.localeCompare(b.name, 'zh-CN')
     : filter === 'used'
-      ? (recentById.get(b.id)?.startedAt ?? b.updatedAt).localeCompare(recentById.get(a.id)?.startedAt ?? a.updatedAt)
-      : b.updatedAt.localeCompare(a.updatedAt)), [filter, projectsById, props.workflows, q, recentById, sort, summaries])
+      ? (recentById.get(b.id)?.startedAt ?? workflowUpdatedAt(b)).localeCompare(recentById.get(a.id)?.startedAt ?? workflowUpdatedAt(a))
+      : workflowUpdatedAt(b).localeCompare(workflowUpdatedAt(a))), [filter, projectsById, props.workflows, q, recentById, sort, summaries])
 
   const enriched = useMemo<EnrichedWorkflow[]>(() => {
-    const stampOf = (w: WorkflowDef) => recentById.get(w.id)?.startedAt ?? w.updatedAt
+    const stampOf = (w: WorkflowDef) => recentById.get(w.id)?.startedAt ?? workflowUpdatedAt(w)
     const minuteCount = new Map<string, number>()
     for (const w of props.workflows) {
       const k = `${displayWorkflowName(w.name)}|${fmtTime(stampOf(w))}`
@@ -733,7 +735,7 @@ function WorkflowHome(props: {
                         {displayWorkflowName(activeItem.w.name)}
                       </h2>
                       <span className="wfh-stage-rev num">
-                        {activeItem.w.definitionKind !== 'skill-reference' && `v${activeItem.w.revision} · `}{activeItem.count > 0 && `${activeItem.count} ${activeItem.isSkillSteps ? '步' : '节点'} · `}{fmtTime(activeItem.stamp, activeItem.sameMinute)}
+                        {activeItem.w.definitionKind !== 'skill-reference' && Number.isSafeInteger(activeItem.w.revision) && `v${activeItem.w.revision} · `}{activeItem.count > 0 && `${activeItem.count} ${activeItem.isSkillSteps ? '步' : '节点'} · `}{fmtTime(activeItem.stamp, activeItem.sameMinute)}
                       </span>
                     </div>
                     <p className="wfh-stage-desc" data-empty={!activeItem.hasBrief || undefined} title={activeItem.briefText}>

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { ProjectPresetRecord } from '@/api/skillPresets'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { ChatSkeleton } from '@/features/chat/components/ChatSkeleton'
@@ -46,7 +47,7 @@ export function BriefDrawer({ projectId, open, onClose, review }: {
       <DialogContent className="wb-brief-dialog">
         <DialogHeader className="wb-brief-head">
           <DialogTitle className="wb-brief-title">项目要求</DialogTitle>
-          <DialogDescription className="wb-brief-subtitle">原始需求与修改轨迹随项目保存，保留项仅存本机</DialogDescription>
+          <DialogDescription className="wb-brief-subtitle">原始需求和修改记录随项目保存，仅供查阅。</DialogDescription>
         </DialogHeader>
         <div className="wb-brief-body">
           {brief.originalIntegrity === 'suspect' ? (
@@ -63,52 +64,44 @@ export function BriefDrawer({ projectId, open, onClose, review }: {
             <>
               <section className="wb-brief-sec">
                 <div className="wb-brief-sec-head">
-                  <h3>视频类型预设</h3>
-                  <span className="wb-brief-pill">只读 · 当前项目</span>
+                  <h3>原始需求</h3>
+                  <span>只读 · 项目文件</span>
                 </div>
-                {preset ? <div className="wb-brief-card"><p className="wb-brief-text">{preset.name}</p><span className="wb-brief-pill">{preset.sourceRepo} · {preset.skillPath}</span></div>
-                  : <p className="wb-brief-empty">{presetState?.key !== projectId ? '正在读取当前预设…' : presetState.failed ? '预设信息暂时无法读取。' : '当前项目尚未应用视频类型预设。'}</p>}
+                {original ? <p className="wb-brief-text">{original}</p>
+                  : <p className="wb-brief-empty">首次制作后，原始需求会保存在这里。</p>}
               </section>
+              {decisions && (
+                <section className="wb-brief-sec">
+                  <div className="wb-brief-sec-head">
+                    <h3>已采用决定</h3>
+                  </div>
+                  <p className="wb-brief-text">{decisions}</p>
+                </section>
+              )}
               <section className="wb-brief-sec">
                 <div className="wb-brief-sec-head">
-                  <h3>原始需求</h3>
-                  <span className="wb-brief-pill">只读 · 项目文件</span>
+                  <h3>修改记录</h3>
+                  <span>{corrections.length ? `${corrections.length} 条` : '暂无后续修改'}</span>
                 </div>
-                {original ? (
-                  <div className="wb-brief-card">
-                    <p className="wb-brief-text">{original}</p>
-                  </div>
-                ) : (
-                  <p className="wb-brief-empty">项目尚未记录原始需求，首次制作时会自动写入。</p>
+                {corrections.length > 0 && (
+                  <ol className="wb-brief-log">
+                    {corrections.map((c, i) => (
+                      <li key={c.requestId ?? i}>
+                        <time dateTime={c.at}>{recordTime(c.at)}</time>
+                        <p className="wb-brief-text">{c.text}</p>
+                      </li>
+                    ))}
+                  </ol>
                 )}
               </section>
               <section className="wb-brief-sec">
                 <div className="wb-brief-sec-head">
-                  <h3>修改记录</h3>
-                  <span className="wb-brief-pill">{corrections.length} 条</span>
+                  <h3>视频类型预设</h3>
+                  <span>{presetState?.key !== projectId ? '正在读取…' : presetState.failed ? '暂时无法读取'
+                    : preset ? '只读 · 当前项目' : '未使用预设'}</span>
                 </div>
-                {corrections.length > 0 ? (
-                  <ol className="wb-brief-log">
-                    {corrections.map((c, i) => (
-                      <li key={c.requestId ?? i} className="wb-brief-log-item">
-                        <p className="wb-brief-text">{c.text}</p>
-                        <time dateTime={c.at}>{recordTime(c.at)}</time>
-                      </li>
-                    ))}
-                  </ol>
-                ) : <p className="wb-brief-empty">暂无后续修改记录</p>}
+                {preset && <p className="wb-brief-text">{preset.name}<small>{preset.sourceRepo} · {preset.skillPath}</small></p>}
               </section>
-              {decisions ? (
-                <section className="wb-brief-sec">
-                  <div className="wb-brief-sec-head">
-                    <h3>已采用决定</h3>
-                    <span className="wb-brief-pill">只读 · decisions.md</span>
-                  </div>
-                  <div className="wb-brief-card">
-                    <p className="wb-brief-text">{decisions}</p>
-                  </div>
-                </section>
-              ) : null}
             </>
           )}
           {open ? <KeepNotes key={projectId} review={review} /> : null}
@@ -125,19 +118,19 @@ function KeepNotes({ review }: { review: WorkbenchReview }) {
   return (
     <section className="wb-brief-sec wb-brief-sec-keep">
       <div className="wb-brief-sec-head">
-        <h3>本机保留项</h3>
-        <span className="wb-brief-pill">保存在本机 · 随后续修改提交</span>
+        <h3><UiIcon icon={SemIcons.pin} size="sm" />本机保留项</h3>
+        <span>仅存本机，随每轮修改提交</span>
       </div>
       <Textarea
-        rows={4}
+        rows={3}
         className="wb-brief-textarea"
         value={draft}
         aria-label="本机保留项"
-        placeholder="每轮修改都要保持不变的内容（如配色、品牌口吻、固定字幕样式）"
+        placeholder="写下每次修改都要保留的内容，例如暖色调和片尾字幕的样式。"
         onChange={(e) => setDraft(e.target.value)}
       />
       <div className="wb-brief-actions">
-        <span className="wb-brief-status">
+        <span className="wb-brief-status" role="status">
           {!unchanged ? '有未保存修改' : trimmed ? '已保存' : ''}
         </span>
         <div className="wb-brief-action-btns">

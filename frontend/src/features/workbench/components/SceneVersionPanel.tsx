@@ -13,6 +13,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { HistoryHeader, HistoryLoading } from './ConsoleChrome'
 import { HistoricalLivePreviewDialog } from './HistoricalLivePreviewDialog'
 
 interface SceneVersionPanelProps {
@@ -110,6 +111,30 @@ function cleanCreativeTitle(summary?: string, prompt?: string, version = 1): str
   return `第 ${version} 版调整`
 }
 
+/** 服务端可能要校验整段视频并抽帧。仅当这一版首次进入可见区域时取图。 */
+function VersionPoster({ src }: { src?: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!src || !ref.current || visible) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [src, visible])
+  return (
+    <span ref={ref} className="wb-version-poster" aria-hidden="true">
+      <UiIcon icon={SemIcons.film} size="md" />
+      {src && visible && !failed && <img src={src} alt="" decoding="async" onError={() => setFailed(true)} />}
+    </span>
+  )
+}
+
 export function SceneVersionPanel({
   projectId,
   projectName,
@@ -182,10 +207,9 @@ export function SceneVersionPanel({
   }
 
   return (
-    <div className="fw-scroll wb-version-history" ref={scrollRef} role="tabpanel" aria-label="版本">
+    <div className="fw-scroll wb-side-page wb-version-history" ref={scrollRef} tabIndex={0} role="tabpanel" aria-label="版本">
       <HistoricalLivePreviewDialog projectId={projectId} version={historicalPreview} onClose={() => setHistoricalPreview(null)} />
-      {items.length > 0 && <div className="wb-history-heading">
-        <span>{items.length} 个版本</span>
+      <HistoryHeader title={items.length ? `${items.length} 个版本` : '版本历史'}>
         {selected.length === 0 && onCompare && playable.length > 1 && <span>勾选两版对比</span>}
         {selected.length === 1 && <span role="status">再选一版进行对比</span>}
         {selected.length === 2 && onCompare && (
@@ -193,7 +217,7 @@ export function SceneVersionPanel({
             <UiIcon icon={SemIcons.swap} size="xs" />对比 v{selected[0]} 与 v{selected[1]}
           </Button>
         )}
-      </div>}
+      </HistoryHeader>
 
       {failure && <FailureNotice failure={failure} onDismiss={clearFailure} />}
 
@@ -204,27 +228,7 @@ export function SceneVersionPanel({
         </div>
       )}
 
-      {/* 一条都还没读到：画版本行骨架（外层 p-2.5 + 标题行 13px + 徽标行 11px，与真实行同结构，读完不跳）；
-          已有列表只是在刷新：一行提示，不把已显示的列表往下推 */}
-      {loading && items.length === 0 && (
-        <div className="flex flex-col gap-1 mt-2" role="status" aria-label="正在读取版本历史">
-          {[78, 62, 70].map((w) => (
-            <div key={w} aria-hidden="true" className="w-full p-2.5 rounded-lg border border-transparent flex flex-col gap-1.5">
-              <div className="text-[13px] leading-snug">
-                <span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: `${w}%`, height: '0.75em' }} />{'​'}
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-[11px] px-1.5 py-0.5 rounded">
-                  <span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: '2.2em', height: '1em' }} />{'​'}
-                </span>
-                <span className="text-[11.5px]">
-                  <span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: '7em', height: '0.75em' }} />{'​'}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {loading && items.length === 0 && <HistoryLoading label="正在读取版本历史" />}
       {loading && items.length > 0 && (
         <p role="status" className="flex items-center justify-center gap-1.5 text-xs text-[var(--tx3)] py-2">
           <UiIcon icon={STATUS_ICONS.running} size="xs" />
@@ -255,25 +259,27 @@ export function SceneVersionPanel({
             <div key={item.version} ref={(el) => { rowRefs.current[item.version] = el }} className="wb-version-row"
                  data-viewing={isViewing || undefined} data-selected={isSelectedForCompare || undefined} data-flash={(revealVersion !== undefined && revealVersion === item.version) || undefined}>
               <div className="wb-version-line">
-                <span className="wb-version-meta">
-                  <span className="wb-version-index">v{item.version}</span>
-                  {isCurrent ? (
-                    <span className="wb-version-state" data-state="current"><i className="fm-dot" data-s="done" aria-hidden="true" />当前</span>
-                  ) : isViewing ? (
-                    <span className="wb-version-state" data-state="viewing"><i className="fm-dot" data-s="waiting" aria-hidden="true" />查看中</span>
-                  ) : null}
-                </span>
-                <HintTooltip side="top" enabled={!item.artifactPath} label="此版本没有可播放的成片">
-                <Button type="button" variant="ghost" className="wb-version-preview" disabled={!item.artifactPath || !onView}
-                        aria-label={`v${item.version} ${title}`} aria-current={isViewing || undefined}
-                        onClick={() => onView?.(versionVisual(projectId, item))}>
-                  <strong>{title}</strong>
-                  <span className="wb-version-info">
-                    {item.createdAt && <time dateTime={item.createdAt}>{when(item.createdAt)}</time>}
-                    {item.source === 'restore' && item.fromVersion && <span className="wb-version-origin">恢复自 v{item.fromVersion}</span>}
-                    {!item.artifactPath && <span className="wb-version-origin">暂无成片</span>}
-                  </span>
-                </Button>
+                <HintTooltip side="top" enabled={!item.artifactPath || title.length > 18}
+                  label={item.artifactPath ? title : '此版本没有可播放的成片'}>
+                  <Button type="button" variant="ghost" className="wb-version-preview" disabled={!item.artifactPath || !onView}
+                    aria-label={`v${item.version} ${title}`} aria-current={isViewing || undefined}
+                    onClick={() => onView?.(versionVisual(projectId, item))}>
+                    <VersionPoster src={item.artifactPath ? posterUrl(projectId, item.version) : undefined} />
+                    <span className="wb-version-meta">
+                      <span className="wb-version-index">v{item.version}</span>
+                      {isCurrent ? (
+                        <span className="wb-version-state" data-state="current"><i className="fm-dot" data-s="done" aria-hidden="true" />当前</span>
+                      ) : isViewing ? (
+                        <span className="wb-version-state" data-state="viewing"><i className="fm-dot" data-s="waiting" aria-hidden="true" />查看中</span>
+                      ) : null}
+                    </span>
+                    <strong>{title}</strong>
+                    <span className="wb-version-info">
+                      {item.createdAt && <time dateTime={item.createdAt}>{when(item.createdAt)}</time>}
+                      {item.source === 'restore' && item.fromVersion && <span>恢复自 v{item.fromVersion}</span>}
+                      {!item.artifactPath && <span>暂无成片</span>}
+                    </span>
+                  </Button>
                 </HintTooltip>
                 <div className="wb-version-actions">
                   {onCompare && item.artifactPath && playable.length > 1 && (

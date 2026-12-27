@@ -98,8 +98,9 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
 
   const runs = useMemo(() => {
     void runsTick
+    void workflowsSnapshot
     return projectRuns(projectId, workflowService.listRuns())
-  }, [projectId, runsTick])
+  }, [projectId, runsTick, workflowsSnapshot])
 
   const stage = useMemo(() => {
     const base = stageState(projectWorkflows, runs)
@@ -216,5 +217,5 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
     })
     return () => registerComposer(null)
   }, [referencesEdited, setReferences])
-  return { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair }
+  return { outline, runs, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair }
 }

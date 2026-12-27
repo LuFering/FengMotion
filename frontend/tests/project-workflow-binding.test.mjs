@@ -230,6 +230,27 @@ test('linking an ordinary canvas leaves the project default unchanged and duplic
   assert.equal(workflowService.duplicateWorkflow(wf.id).projectId, null)
 })
 
+test('工作台和工作流库能读取多条只有绑定元数据的记录，未知更新时间排在最后并保留原文', () => {
+  const key = 'fm-workflows-v2'
+  const saved = values.get(key)
+  const rows = [
+    { id: 'legacy', projectId: 'p', name: '旧画布' },
+    { id: 'source', projectId: 'q', name: '步骤', sourceSkillId: 's', sourceIntegrationRevision: 2 },
+    { id: 'current', projectId: 'p', name: '有时间', updatedAt: '2026-12-27T08:00:00Z' },
+  ]
+  try {
+    values.set(key, JSON.stringify(rows))
+    const workflows = workflowService.listWorkflows()
+    assert.deepEqual(workflows.map(w => w.id), ['current', 'legacy', 'source'])
+    assert.equal(workflowPresentation.workflowUpdatedAt(workflows[2]), '')
+    assert.equal(workflows[2].sourceGraphMode, 'steps-v1')
+    assert.deepEqual(JSON.parse(values.get(key)), rows)
+  } finally {
+    if (saved == null) values.delete(key)
+    else values.set(key, saved)
+  }
+})
+
 test('reading a legacy skill reference never fabricates an editable graph or undefined version', () => {
   const legacy = { id: 'old', projectId: 'p', name: '旧工作流工作流', sourceSkillId: 'builtin', nodes: [], edges: [], updatedAt: '2026-01-01' }
   const key = 'fm-workflows-v2'

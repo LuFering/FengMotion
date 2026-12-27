@@ -1,4 +1,5 @@
 import { documentsStatus, persistLocalDocument } from '@/shared/local-documents/localDocuments'
+import { workflowUpdatedAt } from '../workflowPresentation'
 import { migrateWorkflowDefinition } from '@/features/workflow/services/workflowMigration'
 import { buildGraphFromSkillPreset, extractPresetMeta } from '@/features/workflow/services/workflowPresetBinding'
 import { buildSourceSkillDefinition } from '@/features/workflow/model/sourceSkillDefinition'
@@ -117,7 +118,7 @@ export const workflowService = {
   unbindProjectWorkflow: deleteProjectWorkflowBinding,
 
   listWorkflows(): WorkflowDef[] {
-    return loadWorkflows().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    return loadWorkflows().sort((a, b) => workflowUpdatedAt(b).localeCompare(workflowUpdatedAt(a)))
   },
 
   getWorkflow(id: string): WorkflowDef | null {
