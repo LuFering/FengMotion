@@ -9,8 +9,9 @@
   - `origin/feat/workbench-creator-panel`（`8a66ad7c` → `900ace54`）：工作台右栏创作单 `CreatorSheet`、起稿引导与统一视觉层级。
   - `origin/feat/workbench-preview-timeline`（`876df651` → `70da70e6`）：画面选片段、精确回看选区与批注确认、按媒介重绘轨道与短片段定位；兼容保留图层样本与真实音频波形。
   - （`origin/docs/readme-quickstart` `c837ebad` 与 `origin/main` `3932ae1e` 保持本地跟踪，未混入特性集成分支。）
-- **已通过**。桌面壳 `npm run build:shell`（9 个 `.cjs` 就位，`network.cjs` 可加载）及 30/30 单测；后端定向单测（`SpeechTranscriberTest`、`SourceDraftServiceTest`、`SourceRenderJobsTest`、`LivePreviewRuntimeTest`、`ProjectFilmRendererTimeoutTest`、`TaskServiceTest` 共 68 项：67 通过、1 跳过、0 失败）、`render-concurrency.test.mjs`（5/5）及 JAR 打包（`fengmotion-server-0.1.3.jar`）；前端 `tsc -b`、`oxlint`（0 error / 1 warning）、`vite build`、1,188 项单元测试（1,180 通过、8 跳过、0 失败，含 `members.test.mjs` 与 `botProgress.test.mjs`）。
-- **验证与部署状态**：待本机 `~/.local/opt/fengmotion-desktop-v0.2.0/app/` 全栈同步（含 `dist`、`fengmotion-server.jar`、9 个 `.cjs`、`render-shared.mjs`、`live-preview/`、`asr/` 及 `undici`）与隔离 Electron 45.2.3 实机截图验收完成。
+- **已通过**。桌面壳 `npm run build:shell`（9 个 `.cjs` 就位，`network.cjs` 可加载）及 30/30 单测；后端定向单测（`SpeechTranscriberTest`、`SourceDraftServiceTest`、`SourceRenderJobsTest`、`LivePreviewRuntimeTest`、`ProjectFilmRendererTimeoutTest`、`TaskServiceTest` 共 68 项：67 通过、1 跳过、0 失败）、`render-concurrency.test.mjs`（5/5）及 JAR 打包（`fengmotion-server-0.1.3.jar`）；前端 `tsc -b`、`oxlint`（0 error / 1 warning）、`vite build`、1,188 项单元测试（1,180 通过、8 跳过、0 失败，含 `members.test.mjs` 与 `botProgress.test.mjs`）；修复 `settings-page-chrome.css` 合并遗留的旧 `.set-hcard*` 嵌套块后重编前端并复验 `ux-settings-persistence` + `sidebar-rail-redesign`（7/7）。
+- **已查验 / 本机已部署**。已备份至 `app/*.backup-20261227-0923-pre-all-updates` 并全栈同步 `dist`、`fengmotion-server.jar`、9 个 `.cjs`、`render-shared.mjs`、`live-preview/`、`asr/`（安装 `undici@^6.29.2` 并验证 `ProxyAgent` 与 `sherpa-onnx-node` 可加载），关键产物 SHA256 一致。隔离启动真实 Electron 45.2.3（无 `FENGMOTION_API_BASE`）实测 `CONSOLE_ERRORS: []`、`PAGE_ERRORS: []`、`appRegion=drag`、`hdrHeight=40`、`noOverlap=true`、随包后端带代理与创作节奏参数就绪于 8080，逐张目视核对首页、通用设置、AI 引擎、能力服务与渲染、工作台对话与创作单截图。
+- **未执行**。Windows / macOS 实机验收、真实模型整片制作与成片渲染回归、推送远程与公开发布。
 
 ## 2026-12-27 · 跟进 `feat/home-model-picker` 最新全栈提交（`b2f64686`）
 
