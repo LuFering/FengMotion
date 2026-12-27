@@ -54,6 +54,8 @@ export interface WorkbenchTimelineProps {
   looping: boolean
   maxZoom: number
   onSeek: (seconds: number) => void
+  onScrub?: (seconds: number) => void
+  onScrubEnd?: () => void
   onSpanChange: (span: WorkbenchTimelineSpan | null) => void
   onClearElement: () => void
   annotation: {
@@ -122,7 +124,7 @@ const SNAP_PX = 6
 
 export const WorkbenchTimeline = memo(function WorkbenchTimeline({
   transport, onRevealTimeline, onPause, inspectFrame, reviewCues, clock, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
-  onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
+  onSeek, onScrub, onScrubEnd, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
   trackActionBlockedReason, trackReplacesRange, persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
 }: WorkbenchTimelineProps) {
@@ -762,6 +764,8 @@ export const WorkbenchTimeline = memo(function WorkbenchTimeline({
                 limit={limit}
                 minorTicks={minorTicks}
                 onSeek={onSeek}
+                onScrub={onScrub}
+                onScrubEnd={onScrubEnd}
                 onResetZoom={() => { setStart(0); setZoom(1) }}
                 pct={pct}
                 playheadVisible={playheadVisible}

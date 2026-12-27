@@ -151,7 +151,7 @@ public class CreationJobs implements ProjectCreationActivity {
         documents.put("creation-request",request.requestId(),projectId,0,envelope,false);
         log.info("创作任务 project={} request={} state=accepted", projectId, request.requestId());
         active.put(request.requestId(),projectId);activeProjects.put(projectId,request.requestId());
-        activities.put(request.requestId(), operations.participate(projectId));
+        activities.put(request.requestId(), operations.participateForeground(projectId));
         admitted.put(request.requestId(), admissions.incrementAndGet());
         try{futures.put(request.requestId(), executor.submit(()->execute(projectId,request,stepRun)));}
         catch(RejectedExecutionException full){admitted.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());finish(request.requestId(),"failed",null,"制作队列已满，请稍后以新请求重试");releaseActivity(request.requestId());}

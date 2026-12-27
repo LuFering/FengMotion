@@ -22,14 +22,28 @@ export function getPreviewRender(http: HttpClient, projectId: string, signal?: A
   return http.get<PreviewRenderStatus>(endpoint(projectId), signal ? { signal } : undefined)
 }
 
-/** 启动（或复用/秒命中缓存）当前工作稿的快速预渲染。 */
-export function startPreviewRender(http: HttpClient, projectId: string): Promise<PreviewRenderStatus> {
-  return http.post<PreviewRenderStatus>(endpoint(projectId), {})
+/** 后台调度须绑定工作稿指纹和本轮请求。省略 background 保留手动渲染接口。 */
+export function startPreviewRender(
+  http: HttpClient,
+  projectId: string,
+  background?: { sourceHash: string; requestId: string; signal?: AbortSignal },
+): Promise<PreviewRenderStatus> {
+  return http.post<PreviewRenderStatus>(endpoint(projectId), {}, background ? {
+    query: { background: true, sourceHash: background.sourceHash, requestId: background.requestId },
+    signal: background.signal,
+  } : undefined)
 }
 
-/** 取消当前项目的快速预渲染任务。 */
-export function cancelPreviewRender(http: HttpClient, projectId: string): Promise<PreviewRenderStatus> {
-  return http.data<PreviewRenderStatus>('DELETE', endpoint(projectId))
+/** 后台只取消本轮发起的任务，避免中断手动渲染或下一轮调度。 */
+export function cancelPreviewRender(
+  http: HttpClient,
+  projectId: string,
+  background?: { requestId: string },
+): Promise<PreviewRenderStatus> {
+  return http.data<PreviewRenderStatus>('DELETE', endpoint(projectId), background ? {
+    query: { background: true, requestId: background.requestId },
+    keepalive: true,
+  } : undefined)
 }
 
 /** 将后端返回的预渲染相对路径转为完整可播放 URL（适配打包态动态端口）。 */

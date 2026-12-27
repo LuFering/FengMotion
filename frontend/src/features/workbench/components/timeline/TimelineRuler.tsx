@@ -13,6 +13,8 @@ export interface TimelineRulerProps {
   limit: number
   minorTicks: { time: number; mid: boolean; label?: string }[]
   onSeek: (seconds: number) => void
+  onScrub?: (seconds: number) => void
+  onScrubEnd?: () => void
   onResetZoom?: () => void
   pct: (t: number) => number
   playheadVisible: boolean
@@ -40,7 +42,7 @@ export interface TimelineRulerProps {
 
 /** 时间线的标尺行：左轨头标签 + 右侧主次刻度与播放头标记，点击、拖动或方向键定位播放位置，双击适配整片。 */
 export function TimelineRuler({
-  clock, currentTime, frameFps, limit, minorTicks, onSeek, onResetZoom, pct, playheadVisible,
+  clock, currentTime, frameFps, limit, minorTicks, onSeek, onScrub, onScrubEnd, onResetZoom, pct, playheadVisible,
   step, ticks, scrubAt, onHover, gutter, hoverRatio, spanRange, markRange, cuts, viewStart = 0, viewEnd = limit, laneWidth = 0, unavailable,
 }: TimelineRulerProps) {
   const playheadPct = pct(currentTime)
@@ -71,13 +73,15 @@ export function TimelineRuler({
           if (unavailable || e.button !== 0) return
           e.stopPropagation()
           e.currentTarget.setPointerCapture(e.pointerId)
-          onSeek(scrubAt(e.clientX, e.shiftKey))
+          const seek = onScrub ?? onSeek
+          seek(scrubAt(e.clientX, e.shiftKey))
         }}
         onPointerMove={(e) => {
           onHover(e.clientX)
-          if (!unavailable && e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(scrubAt(e.clientX, e.shiftKey))
+          if (!unavailable && e.currentTarget.hasPointerCapture(e.pointerId)) (onScrub ?? onSeek)(scrubAt(e.clientX, e.shiftKey))
         }}
         onPointerLeave={() => onHover(null)}
+        onLostPointerCapture={onScrubEnd}
         onPointerUp={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
         }}

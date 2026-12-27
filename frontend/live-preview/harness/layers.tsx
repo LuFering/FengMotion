@@ -169,6 +169,7 @@ function useSamplingWindow(playerRef: RefObject<PlayerRef | null>, done: boolean
     let timer = 0
     let controller: AbortController | undefined
     let pressed = false
+    let proxy = false
     const suspend = () => {
       window.clearTimeout(timer)
       controller?.abort()
@@ -178,7 +179,7 @@ function useSamplingWindow(playerRef: RefObject<PlayerRef | null>, done: boolean
     const resume = () => {
       suspend()
       timer = window.setTimeout(() => {
-        if (document.hidden || pressed || player.isPlaying()) return
+        if (document.hidden || pressed || proxy || player.isPlaying()) return
         controller = new AbortController()
         setSignal(controller.signal)
       }, 100)
@@ -186,6 +187,11 @@ function useSamplingWindow(playerRef: RefObject<PlayerRef | null>, done: boolean
     const down = () => { pressed = true; suspend() }
     const up = () => { pressed = false; resume() }
     const interact = (e: MessageEvent) => {
+      if (e.source === window.parent && e.data?.fm === 'live' && e.data.type === 'proxy') {
+        proxy = e.data.active
+        if (proxy) suspend()
+        else resume()
+      }
       if (e.source === window.parent && e.data?.fm === 'live' &&
         ['seek', 'select-src', 'preview-style', 'capture'].includes(e.data.type)) resume()
     }

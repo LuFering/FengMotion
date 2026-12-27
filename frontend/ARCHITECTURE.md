@@ -128,6 +128,8 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 ### 工作台布局与时间线（2026-12-28）
 
+工作稿监视器始终由 `useLivePreview.ts` 持有同一个 `PlaybackClock`。工作台核对当前版本和工作稿指纹，`hooks/stage/usePreviewRender.ts` 负责复用成片、预热与按请求撤销。它只提供播放源。切层时序、音频互斥和帧回执归 `model/hybridPlayback.ts`。由 `MonitorVisual.tsx` 传入播放源，`LiveStage.tsx` 在常驻 iframe 上方放透明于指针事件的视频。探针接住首击，时间线继续使用实时工程轨道。协议见[预览契约](docs/contracts/live-preview.md)。
+
 `live-preview/harness/layers.tsx` 在离屏帧识别组件、模块和独立标题。`hooks/stage/useLivePreview.ts` 合并序列与采样时段，`model/timelineGroups.ts` 负责分类、计数与折叠点选。`live-preview/harness/probe.ts` 保留真实节点和源码链，只在点选或打开暂停帧列表时测量遮挡。`LiveEditBar` 展示该点的命中栈与组件路径，`SpanElements` 复用当前帧和区间列表。轨道位置不会改写 JSX 顺序。
 
 工作台的左右分隔条共用 `shared/components/PanelDivider.tsx`，负责指针捕获、键盘和弹性反馈。`shared/lib/panelWidths.ts` 集中定义展开下限与画布保留宽度。`app/NavigationDivider.tsx` 保存导航偏好，其他页面保留拖动折叠。`useWorkbenchSplit` 只按窗口与容器余量限制对话宽度，手动偏好仅在当前工作台生效。

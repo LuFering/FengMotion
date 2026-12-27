@@ -219,7 +219,7 @@ public class ChatStreamService {
 
     public com.fengmotion.server.project.service.ProjectOperationLock.Lease participate(String sessionId) {
         var session = sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
-        var activity = operations.participate(session.projectId());
+        var activity = operations.participateForeground(session.projectId());
         try {
             sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
             if (session.projectId() != null && !session.projectId().isBlank()) {

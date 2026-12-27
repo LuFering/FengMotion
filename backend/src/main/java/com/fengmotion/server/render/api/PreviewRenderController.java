@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fengmotion.server.render.service.PreviewRenderService;
@@ -34,17 +35,24 @@ public class PreviewRenderController {
     }
 
     @PostMapping
-    public ResponseEntity<PreviewRenderService.Status> start(@PathVariable String projectId) {
+    public ResponseEntity<PreviewRenderService.Status> start(
+            @PathVariable String projectId,
+            @RequestParam(defaultValue = "false") boolean background,
+            @RequestParam(required = false) String sourceHash,
+            @RequestParam(required = false) String requestId) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(service.start(projectId));
+                .body(background ? service.startBackground(projectId, sourceHash, requestId) : service.start(projectId));
     }
 
     @DeleteMapping
-    public ResponseEntity<PreviewRenderService.Status> cancel(@PathVariable String projectId) {
+    public ResponseEntity<PreviewRenderService.Status> cancel(
+            @PathVariable String projectId,
+            @RequestParam(defaultValue = "false") boolean background,
+            @RequestParam(required = false) String requestId) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(service.cancel(projectId));
+                .body(background ? service.cancelBackground(projectId, requestId) : service.cancel(projectId));
     }
 
     @GetMapping("/video/{fileName}")

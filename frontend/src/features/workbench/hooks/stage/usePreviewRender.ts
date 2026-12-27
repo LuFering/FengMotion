@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { studioHttpApi } from '@/api'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { ApiError } from '@/api/errors'
+import { newIdempotencyKey, studioHttpApi } from '@/api'
 import {
   cancelPreviewRender,
   getPreviewRender,
@@ -7,8 +8,8 @@ import {
   startPreviewRender,
   type PreviewRenderStatus,
 } from '@/api/previewRender'
-import { errorMessage } from '@/shared/lib/errorMessage'
 
+const DEBOUNCE_MS = 1_700
 const POLL_MS = 700
 
 export interface CachedPreviewVideo {
@@ -23,57 +24,25 @@ export interface CachedPreviewVideo {
 
 export interface UsePreviewRenderArgs {
   projectId: string
-  /** 当前工作台是否具备快速预渲染入口（工程源码就绪、非对比/非编辑/非历史版本） */
   enabled: boolean
-  /** 当前实时工作稿指纹（用于缓存失效判定） */
   currentSourceHash: string | null
-  /** 当前工作稿相对最新正式成片是否有未出片改动 */
   draftDirty: boolean | null
-  /** 当前是否已有最新正式成片视频 */
-  hasRenderedFilm: boolean
-  /** 当前是否处于实时预览模式 */
+  /** 对应当前工作稿的最新正式成片，历史版本不传入。 */
+  filmUrl: string | null
   liveMode: boolean
-  /** 无需重渲时直接切到最新正式成片并从 0 播放 */
-  onSwitchToFilmAndPlay: () => void
-  /** 启动预渲染/播放前暂停实时预览，避免叠音 */
-  onPauseLive: () => void
-  /** 提示用户状态或失败原因 */
-  onNotice: (message: string) => void
-  /** 正在创作/改稿/正式出片时自动退出过期预渲染态 */
   invalidationBusy: boolean
+  refreshWorktree?: () => Promise<unknown>
 }
 
 export interface PreviewRenderControl {
-  /** 是否正在预览区播放预渲染缓存 MP4 */
-  active: boolean
-  /** 是否正在后台快速预渲染 */
-  rendering: boolean
-  /** 预渲染百分比进度（0-100） */
-  progressPercent: number | null
-  /** 当前命中的预渲染视频元数据 */
   video: CachedPreviewVideo | null
-  /** 点击播控栏「渲染播放」按钮：启动 / 取消 / 返回实时 / 秒切正式成片 */
+  mediaError: () => void
+  rendering: boolean
+  progressPercent: number | null
+  /** 切换本次工作台会话的后台预览开关，失败时重试。 */
   trigger: () => void
-  /** 退出预渲染播放态，切回实时预览 */
-  exit: () => void
-  /** 一次性消费自动播放标记（供监视器在 <video> 就绪时从 0 起播） */
-  consumeAutoplay: () => boolean
-}
-
-/** 判定预渲染缓存态是否因项目切换、功能禁用、忙状态或源码变化而失效。 */
-export function shouldInvalidatePreviewRender(args: {
-  active: boolean
-  video: Pick<CachedPreviewVideo, 'projectId' | 'sourceHash'> | null
-  projectId: string
-  enabled: boolean
-  invalidationBusy: boolean
-  currentSourceHash: string | null
-}): boolean {
-  const { active, video, projectId, enabled, invalidationBusy, currentSourceHash } = args
-  if (!active || !video) return false
-  if (!enabled || invalidationBusy || video.projectId !== projectId) return true
-  if (currentSourceHash && currentSourceHash !== video.sourceHash) return true
-  return false
+  disabled: boolean
+  failed: boolean
 }
 
 /** 将后端状态映射为前端缓存视频描述。 */
@@ -81,7 +50,7 @@ export function toCachedPreviewVideo(
   status: PreviewRenderStatus,
   urlFor: (path: string) => string,
 ): CachedPreviewVideo | null {
-  if (status.state !== 'ready' || !status.videoPath || !status.sourceHash) return null
+  if (status.state !== 'ready' || !status.videoPath?.trim() || !status.sourceHash?.trim()) return null
   return {
     projectId: status.projectId,
     sourceHash: status.sourceHash,
@@ -93,265 +62,151 @@ export function toCachedPreviewVideo(
   }
 }
 
-interface PreviewRenderSnapshot {
+interface PreviewRun {
   projectId: string
-  active: boolean
-  rendering: boolean
-  progressPercent: number | null
-  video: CachedPreviewVideo | null
+  sourceHash: string
+  attempt: number
 }
 
-const EMPTY_STATE = (projectId: string): PreviewRenderSnapshot => ({
-  projectId,
-  active: false,
-  rendering: false,
-  progressPercent: null,
-  video: null,
-})
+type PreviewResult =
+  | { state: 'waiting' }
+  | { state: 'rendering'; progressPercent: number | null }
+  | { state: 'ready'; video: CachedPreviewVideo }
+  | { state: 'failed' }
 
-/**
- * 工作台视频预览区「渲染后播放」控制器：
- * - 优先复用同 sourceHash 的预渲染缓存 MP4，无改动且已有成片时秒切正式成片；
- * - 渲染中支持进度轮询与点击取消；
- * - 完成后自动切入原生 `<video>` 从 0 播放，并在源码变化/开始修改时自动失效回到实时编辑。
- */
+/** 每轮只有一个等待中的定时器或请求。先查缓存，已在渲染的同稿只跟踪进度。 */
+function schedulePreviewRender(
+  { projectId, sourceHash }: PreviewRun,
+  publish: (result: PreviewResult) => void,
+  refreshWorktree: UsePreviewRenderArgs['refreshWorktree'],
+) {
+  const { http } = studioHttpApi()
+  const controller = new AbortController()
+  const { signal } = controller
+  let requestId: string | null = null
+
+  function cancelOwnedTask() {
+    if (!requestId) return
+    void cancelPreviewRender(http, projectId, { requestId }).catch(() => {})
+    requestId = null
+  }
+
+  function yieldToForeground() {
+    requestId = null
+    publish({ state: 'waiting' })
+    // 其他窗口、Bot 或 API 可先于工作台状态流取得写权。立刻重读，忙碌期间由上层停止调度。
+    void refreshWorktree?.().catch(() => undefined)
+    timer = setTimeout(() => void inspect(true), DEBOUNCE_MS)
+  }
+
+  function fail() {
+    cancelOwnedTask()
+    publish({ state: 'failed' })
+  }
+
+  const matches = (status: PreviewRenderStatus) => status.projectId === projectId && status.sourceHash === sourceHash
+
+  async function inspect(first: boolean) {
+    if (signal.aborted) return
+    try {
+      let status = await getPreviewRender(http, projectId, signal)
+      if (signal.aborted) return
+      if (!matches(status)) return fail()
+
+      if (first && (status.state === 'idle' || status.state === 'cancelled' || status.state === 'failed')) {
+        // POST 尚未返回时也能按 requestId 撤销，服务端可识别先到的 DELETE。
+        requestId = newIdempotencyKey()
+        status = await startPreviewRender(http, projectId, { sourceHash, requestId, signal })
+        if (signal.aborted) return
+        if (!matches(status)) return fail()
+      }
+
+      if (status.state === 'rendering') {
+        publish({ state: 'rendering', progressPercent: status.progressPercent ?? null })
+        timer = setTimeout(() => void inspect(false), POLL_MS)
+        return
+      }
+      if (status.state === 'cancelled' && (!first || requestId)) return yieldToForeground()
+      requestId = null
+      const video = toCachedPreviewVideo(status, path => previewRenderVideoUrl(http, path))
+      publish(video ? { state: 'ready', video } : { state: 'failed' })
+    } catch (error) {
+      if (signal.aborted) return
+      if (error instanceof ApiError && (error.details?.rawCode ?? error.code) === 'project_busy') {
+        return yieldToForeground()
+      }
+      fail()
+    }
+  }
+
+  let timer = setTimeout(() => void inspect(true), DEBOUNCE_MS)
+  return () => {
+    clearTimeout(timer)
+    controller.abort()
+    cancelOwnedTask()
+  }
+}
+
+/** 只准备当前工作稿的播放源，播放和暂停由监视器决定。 */
 export function usePreviewRender({
   projectId,
   enabled,
   currentSourceHash,
   draftDirty,
-  hasRenderedFilm,
+  filmUrl,
   liveMode,
-  onSwitchToFilmAndPlay,
-  onPauseLive,
-  onNotice,
   invalidationBusy,
+  refreshWorktree,
 }: UsePreviewRenderArgs): PreviewRenderControl {
-  const [snapshot, setSnapshot] = useState<PreviewRenderSnapshot>(() => EMPTY_STATE(projectId))
+  const [disabled, setDisabled] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [snapshot, setSnapshot] = useState<{ run: PreviewRun; result: PreviewResult } | null>(null)
 
-  const autoplayRef = useRef(false)
-  const pollTimerRef = useRef<number | null>(null)
-  const pollAbortRef = useRef<AbortController | null>(null)
-  const reqSeqRef = useRef(0)
-  const projectIdRef = useRef(projectId)
+  const eligible = enabled && liveMode && !invalidationBusy && !disabled && projectId.trim()
+  const sourceHash = eligible && currentSourceHash?.trim() && currentSourceHash !== 'files=0;sha256=empty'
+    ? currentSourceHash : null
+  const cleanFilmUrl = draftDirty === false && filmUrl?.trim() ? filmUrl : null
+  const film = useMemo<CachedPreviewVideo | null>(() => sourceHash && cleanFilmUrl ? {
+    projectId, sourceHash, url: cleanFilmUrl,
+    durationSeconds: null, width: null, height: null, fps: null,
+  } : null, [projectId, sourceHash, cleanFilmUrl])
 
-  useEffect(() => {
-    projectIdRef.current = projectId
-  }, [projectId])
-
-  const stopPolling = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current)
-      pollTimerRef.current = null
+  // 每次恢复、重试或切回同一份源码都产生独立调度，渲染当帧就隔离上一轮快照。
+  const run = useMemo(() => sourceHash && !film ? { projectId, sourceHash, attempt } : null,
+    [projectId, sourceHash, film, attempt])
+  useLayoutEffect(() => {
+    if (!run) return
+    const cancel = schedulePreviewRender(run, result => setSnapshot({ run, result }), refreshWorktree)
+    const resume = (event: PageTransitionEvent) => {
+      if (event.persisted) setAttempt(n => n + 1)
     }
-    if (pollAbortRef.current) {
-      pollAbortRef.current.abort()
-      pollAbortRef.current = null
-    }
-  }, [])
-
-  // 切换项目或卸载时清理轮询与自动播放标记（展示态由 projectId 派生隔离，无需 effect 内同步 setState）
-  useEffect(() => {
-    reqSeqRef.current += 1
-    autoplayRef.current = false
-    stopPolling()
+    window.addEventListener('pagehide', cancel)
+    window.addEventListener('pageshow', resume)
     return () => {
-      stopPolling()
+      window.removeEventListener('pagehide', cancel)
+      window.removeEventListener('pageshow', resume)
+      cancel()
     }
-  }, [projectId, stopPolling])
+  }, [run, refreshWorktree])
 
-  const matchesProject = snapshot.projectId === projectId
-  const video = matchesProject ? snapshot.video : null
-  const rawActive = matchesProject && snapshot.active
-  const rendering = matchesProject && snapshot.rendering && enabled && !invalidationBusy
-  const progressPercent = rendering ? snapshot.progressPercent : null
-  const invalidated = shouldInvalidatePreviewRender({
-    active: rawActive,
-    video,
-    projectId,
-    enabled,
-    invalidationBusy,
-    currentSourceHash,
-  })
-  const active = rawActive && !invalidated
-  // 一旦失效就丢弃快照。忙态结束、撤销源码或切回项目都不能自动重开旧视频。
-  if (!matchesProject || invalidated) setSnapshot(EMPTY_STATE(projectId))
-
-  useEffect(() => {
-    if (invalidated) {
-      autoplayRef.current = false
-    }
-  }, [invalidated])
-
-  const enterReady = useCallback((status: PreviewRenderStatus, ticket: number) => {
-    if (ticket !== reqSeqRef.current || status.projectId !== projectIdRef.current) return false
-    const http = studioHttpApi().http
-    const next = toCachedPreviewVideo(status, (p) => previewRenderVideoUrl(http, p))
-    if (!next) return false
-    stopPolling()
-    autoplayRef.current = true
-    onPauseLive()
-    setSnapshot({
-      projectId: status.projectId,
-      active: true,
-      rendering: false,
-      progressPercent: 100,
-      video: next,
-    })
-    return true
-  }, [onPauseLive, stopPolling])
-
-  const schedulePoll = useCallback((ticket: number, targetProjectId: string) => {
-    const step = () => {
-      if (ticket !== reqSeqRef.current || targetProjectId !== projectIdRef.current) return
-      const controller = new AbortController()
-      pollAbortRef.current = controller
-      void getPreviewRender(studioHttpApi().http, targetProjectId, controller.signal)
-        .then((status) => {
-          if (ticket !== reqSeqRef.current || targetProjectId !== projectIdRef.current) return
-          if (status.state === 'ready') {
-            if (!enterReady(status, ticket)) {
-              setSnapshot((prev) => ({
-                ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-                rendering: false,
-                progressPercent: null,
-              }))
-              onNotice('预渲染已完成，但未能读取缓存视频地址。')
-            }
-            return
-          }
-          if (status.state === 'rendering') {
-            setSnapshot((prev) => ({
-              ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-              rendering: true,
-              progressPercent: status.progressPercent ?? 0,
-            }))
-            pollTimerRef.current = window.setTimeout(step, POLL_MS)
-            return
-          }
-          stopPolling()
-          setSnapshot((prev) => ({
-            ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-            rendering: false,
-            progressPercent: null,
-          }))
-          if (status.state === 'cancelled') {
-            onNotice('已取消预渲染')
-          } else if (status.state === 'failed') {
-            onNotice(`预渲染失败：${status.error || '请检查工作稿源码后重试'}`)
-          }
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted || ticket !== reqSeqRef.current || targetProjectId !== projectIdRef.current) return
-          stopPolling()
-          setSnapshot((prev) => ({
-            ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-            rendering: false,
-            progressPercent: null,
-          }))
-          onNotice(`无法查询预渲染状态：${errorMessage(error, '请检查本地服务')}`)
-        })
-    }
-    pollTimerRef.current = window.setTimeout(step, POLL_MS)
-  }, [enterReady, onNotice, stopPolling])
-
-  const exit = useCallback(() => {
-    autoplayRef.current = false
-    setSnapshot((prev) => ({ ...prev, active: false }))
-  }, [])
-
+  const result = snapshot?.run === run ? snapshot.result : null
+  const [broken, setBroken] = useState<CachedPreviewVideo | null>(null)
+  const video = result?.state === 'ready' ? result.video : film
+  const failed = result?.state === 'failed' || (!!video && broken === video)
   const trigger = useCallback(() => {
-    if (!enabled) return
-    // 1. 渲染中：再次点击取消预渲染
-    if (rendering) {
-      const targetProjectId = projectIdRef.current
-      const ticket = ++reqSeqRef.current
-      stopPolling()
-      setSnapshot((prev) => ({
-        ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-        rendering: false,
-        progressPercent: null,
-      }))
-      void cancelPreviewRender(studioHttpApi().http, targetProjectId)
-        .then(() => {
-          if (ticket === reqSeqRef.current) onNotice('已取消预渲染')
-        })
-        .catch(() => {
-          // 后端可能已结束，忽略重复取消错误
-        })
-      return
-    }
-    // 2. 已在播放预渲染：点击返回实时
-    if (active) {
-      exit()
-      return
-    }
-    // 3. 实时模式下工作稿无改动且已有正式成片：直接秒切正式成片从 0 播放
-    if (liveMode && draftDirty === false && hasRenderedFilm) {
-      onPauseLive()
-      onSwitchToFilmAndPlay()
-      return
-    }
-    // 4. 启动快速预渲染（同 sourceHash 命中缓存会立即返回 ready）
-    const targetProjectId = projectIdRef.current
-    const ticket = ++reqSeqRef.current
-    stopPolling()
-    onPauseLive()
-    setSnapshot({
-      projectId: targetProjectId,
-      active: false,
-      rendering: true,
-      progressPercent: 0,
-      video: video,
-    })
-    void startPreviewRender(studioHttpApi().http, targetProjectId)
-      .then((status) => {
-        if (ticket !== reqSeqRef.current || targetProjectId !== projectIdRef.current) return
-        if (status.state === 'ready') {
-          if (!enterReady(status, ticket)) {
-            setSnapshot((prev) => ({
-              ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-              rendering: false,
-              progressPercent: null,
-            }))
-            onNotice('预渲染缓存不可用，请重试。')
-          }
-          return
-        }
-        if (status.state === 'rendering') {
-          setSnapshot((prev) => ({
-            ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-            rendering: true,
-            progressPercent: status.progressPercent ?? 0,
-          }))
-          schedulePoll(ticket, targetProjectId)
-          return
-        }
-        setSnapshot((prev) => ({
-          ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-          rendering: false,
-          progressPercent: null,
-        }))
-        if (status.state === 'failed') {
-          onNotice(`预渲染失败：${status.error || '请检查工作稿源码后重试'}`)
-        }
-      })
-      .catch((error: unknown) => {
-        if (ticket !== reqSeqRef.current || targetProjectId !== projectIdRef.current) return
-        setSnapshot((prev) => ({
-          ...(prev.projectId === targetProjectId ? prev : EMPTY_STATE(targetProjectId)),
-          rendering: false,
-          progressPercent: null,
-        }))
-        onNotice(`无法启动预渲染：${errorMessage(error, '请检查本地服务与工程配置')}`)
-      })
-  }, [active, draftDirty, enabled, enterReady, exit, hasRenderedFilm, liveMode, onNotice, onPauseLive, onSwitchToFilmAndPlay, rendering, schedulePoll, stopPolling, video])
+    if (failed) {
+      setBroken(null)
+      setAttempt(n => n + 1)
+    } else setDisabled(value => !value)
+  }, [failed])
 
-  const consumeAutoplay = useCallback(() => {
-    if (!autoplayRef.current) return false
-    autoplayRef.current = false
-    return true
-  }, [])
-
-  return { active, rendering, progressPercent, video, trigger, exit, consumeAutoplay }
+  return {
+    video: failed ? null : video,
+    mediaError: () => setBroken(video),
+    rendering: result?.state === 'rendering',
+    progressPercent: result?.state === 'rendering' ? result.progressPercent : null,
+    trigger,
+    disabled,
+    failed,
+  }
 }

@@ -591,8 +591,12 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     ui.hoverTag.textContent = labelOf(chainOf(el), 0, el)
     ui.place(ui.hover, el.getBoundingClientRect())
   }
+  // 视频不截获指针。首击由常驻 iframe 接住，松手过早时等代理交还画面再按新帧命中。
+  let proxy = false
+  let deferredUp: PointerEvent | null = null
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0 || press) return
+    if (proxy) post({ type: 'proxy-interact' })
     onLeave()
     if (!inCanvas(e.clientX, e.clientY)) { if (selection || region) clear(); return }
     // 阻止浏览器默认选中文字后，显式把键盘焦点从宿主输入框移到画布。
@@ -601,7 +605,7 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     e.stopPropagation()
     press = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, dragging: false, startNorm: normAt(e.clientX, e.clientY) }
     /* 拿不到指针（极少数合成事件）也不影响点选 */
-    try { (e.target as Element).setPointerCapture?.(e.pointerId) } catch { /* 忽略 */ }
+    try { (proxy ? document.documentElement : e.target as Element).setPointerCapture?.(e.pointerId) } catch { /* 忽略 */ }
   }
   const onMove = (e: PointerEvent) => {
     if (press && press.pointerId === e.pointerId) {
@@ -616,7 +620,7 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
       }
       return
     }
-    if (playing() || press) return
+    if (proxy || playing() || press) return
     hoverPoint = { x: e.clientX, y: e.clientY }
     if (!hoverRaf) hoverRaf = requestAnimationFrame(hover)
   }
@@ -628,6 +632,12 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
   const onUp = (e: PointerEvent) => {
     const p = press
     if (!p || p.pointerId !== e.pointerId) return
+    if (proxy) {
+      e.preventDefault()
+      e.stopPropagation()
+      deferredUp = e
+      return
+    }
     press = null
     e.preventDefault()
     e.stopPropagation()
@@ -674,7 +684,18 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     if (e.source !== window.parent) return
     const cmd = e.data as LiveCommand
     if (!cmd || cmd.fm !== 'live') return
-    if (cmd.type === 'clear-selection') clear(true)
+    if (cmd.type === 'proxy') {
+      proxy = cmd.active
+      if (proxy) {
+        onLeave()
+        if (selection || region) clear()
+      } else if (deferredUp) {
+        const pending = deferredUp
+        deferredUp = null
+        onUp(pending)
+      }
+    }
+    else if (cmd.type === 'clear-selection') clear(true)
     else if (cmd.type === 'seek' && Math.round(cmd.frame) !== player.getCurrentFrame()
       && (selection || ui.region.style.display === 'block')) clear()
     else if (cmd.type === 'frame-depth' && !playing() && cmd.frame === player.getCurrentFrame()) {

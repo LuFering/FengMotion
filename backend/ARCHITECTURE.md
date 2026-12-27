@@ -4,6 +4,12 @@
 
 完整的运行链路、接口/数据地图、并发边界与缺口见 [SYSTEM_MAP.md](SYSTEM_MAP.md)；后续功能、优化、文档和测试的开发方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。本页继续维护目录和职责约定，避免重复充当接口规范。
 
+## 工作稿预渲染（2026-12-28）
+
+`render/api/PreviewRenderController` 将手动和后台请求交给 `render/service/PreviewRenderService`。两者按同一源码指纹复用新版短关键帧间隔 MP4 缓存。后台使用独立的单个渲染名额，`ProjectFilmRenderer` 传递 `BACKGROUND` 画质并隔离本次预览的工作目录。`remotion/render-project.mjs` 尝试调低进程优先级，`render-shared.mjs` 限制后台并发。
+
+`project/service/ProjectOperationLock` 分开登记普通读取、制作任务和可抢占的后台活动。制作任务取得项目写锁或登记排队租约时发出停止信号，工作稿查询与实时预览续期不会触发。后台活动只参与项目删除保护，清理后释放租约。中断、源码检查和最终改名由预渲染服务负责。见[实时预览契约](../frontend/docs/contracts/live-preview.md)。
+
 ## 桌面能力（2026-12-27）
 
 `asset/api/AsrModelController` 受桌面启动令牌保护。模型互斥和缓存归 `asset/service/SpeechTranscriber`，入库事务提交后由 `ImportSpeechQueue` 预热。创作模块只读取可用摘录。编码策略归 `remotion/render-shared.mjs`。

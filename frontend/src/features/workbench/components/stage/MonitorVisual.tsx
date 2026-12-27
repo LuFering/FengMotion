@@ -1,3 +1,4 @@
+import type { PreviewRenderControl } from '../../hooks/stage/usePreviewRender'
 import { useEffect, useState } from 'react'
 import { MonitorMediaPreview } from '@/features/workbench/components/MonitorZones'
 import { StageFrame } from '@/features/workbench/components/StageFrame'
@@ -113,32 +114,31 @@ export interface MonitorVisualProps {
   timelineFps: WorkbenchMonitorProps['timelineFps']
   usedResources: WorkbenchMonitorProps['usedResources']
   viewedPreview: WorkbenchMonitorProps['viewedPreview']
-  /** 处于快速预渲染缓存播放态时的退出回调；传入则在画面右上角展示克制浮标 */
-  onExitPreviewRender?: () => void
+  previewRender?: PreviewRenderControl
 }
 
 /**
  * 监看器的画面区：播放选中的素材或当前查看的预览（含框选区域与辅助线），没有画面时显示开始制作的引导；
  * 下方附带本次使用的资源、本轮说明、渲染失败和后端能力不足等提示。
  */
-export function MonitorVisual({ availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, renderBlockedReason = null, onReconnectLive, pendingQuestion = null, onAnswerQuestion, plainAskTurn = false, framing, projectName, inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking: _preferLiveWhileMaking, onPreferLiveWhileMaking: _onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, repeatFilm, loopSpan, clock, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead: _stageLead, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview, onExitPreviewRender }: MonitorVisualProps) {
+export function MonitorVisual({ availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, renderBlockedReason = null, onReconnectLive, pendingQuestion = null, onAnswerQuestion, plainAskTurn = false, framing, projectName, inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking: _preferLiveWhileMaking, onPreferLiveWhileMaking: _onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, repeatFilm, loopSpan, clock, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead: _stageLead, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview, previewRender }: MonitorVisualProps) {
   /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
   const standby = liveStage === 'standby'
   const issue = liveIssue(live, liveStage)
   /* 工作流记录可能仍是 none / awaiting_info，真实创作由独立任务轮询驱动（包含从对话页发起的共享创作任务）。 */
   const realRunning = Boolean(liveTask && !projectTask?.task.mock) || Boolean(creationRunning) || sourceCreationBusy || remoteCreationBusy || realRenderBusy || realModifyBusy || Boolean(progressFrame)
-  const liveHidden = standby || Boolean(onExitPreviewRender)
+  const liveHidden = standby
   const liveFailureStatus = statusOf('failed')
   return (
     <div className="fw-mon-visual" data-live-standby={liveHidden || undefined}>
       {/* 属性小窗挂到 body 上；放在画面框外面，React 事件沿组件树冒泡时不会被当成点画面 */}
-      {!onExitPreviewRender && viewedPreview && liveStage !== 'live' && <ElementInspectorPopover inspector={inspector} fps={timelineFps || 30} />}
+      {viewedPreview && liveStage !== 'live' && <ElementInspectorPopover inspector={inspector} fps={timelineFps || 30} />}
       {/* 实时画面（Live-First）：只要工程源码就绪（即使尚无成片 MP4）即运行源码实时播放；制作期间保持前台稳定显示 */}
       {live && (viewedPreview || liveStage === 'live') && (
         <div className="fw-stage fw-stage-frame fw-stage-live" ref={liveHidden ? undefined : stageRef}
              data-stage-enter={!liveHidden || undefined}
              data-standby={liveHidden || undefined} aria-hidden={liveHidden || undefined} inert={liveHidden}>
-          <LiveStage live={live} loopSpan={loopSpan && !standby ? range.span : null} annotation={liveHidden ? null : inspector.annotation} busy={workbenchBusy} fallbackRatio={liveFallbackRatio} />
+          <LiveStage live={live} previewRender={previewRender} loopSpan={loopSpan && !standby ? range.span : null} annotation={liveHidden ? null : inspector.annotation} busy={workbenchBusy} fallbackRatio={liveFallbackRatio} />
           {!liveHidden && live.meta && (
             <MonitorOverlayGuides
               key={`live:${live.url ?? ''}:${live.meta.width}x${live.meta.height}`}
@@ -159,23 +159,15 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
         <div className="fw-stage fw-stage-frame" ref={stageRef}
              data-stage-enter="true"
              /* 点选 / 框选在捕获阶段截下，播放器自己的控件不受影响（见 useElementInspector） */
-             {...(onExitPreviewRender ? { onClick: (event: React.MouseEvent) => {
-               if (event.target instanceof HTMLVideoElement) onExitPreviewRender()
-             } } : inspector.handlers)}
-             data-el-pick={!onExitPreviewRender && inspector.enabled || undefined}
+             {...inspector.handlers}
+             data-el-pick={inspector.enabled || undefined}
              data-el-hover={inspector.hovered ? '' : undefined}>
           <StageFrame clock={clock} key={`film:${viewedPreview.id}`} visual={viewedPreview} mediaRef={previewMediaRef} onTime={setPreviewTime} currentTime={previewTime} onReady={(ready) => {
             setPreviewReady(ready)
             if (ready) setPreviewFailed(false)
           }} onFailed={setPreviewFailed} onDuration={setPreviewDuration} repeatFilm={repeatFilm} loopSpan={loopSpan ? range.span : null} location={previewLocation}/>
-          {onExitPreviewRender && (
-            <Button type="button" variant="secondary" size="xs" className="fw-preview-render-pill" onClick={event => { event.stopPropagation(); onExitPreviewRender() }} title="返回实时编辑当前帧">
-              <UiIcon icon={SemIcons.refresh} size="xs" />
-              <span>预渲染 · 返回实时编辑</span>
-            </Button>
-          )}
           {/* 画面元素标注：可点选元素的描边、选中框、落点与框选 */}
-          {!onExitPreviewRender && <ElementLayer inspector={inspector} />}
+          <ElementLayer inspector={inspector} />
           {/* 辅助查看覆盖层（紧密贴合真实画面矩形，无画面不猜数值；key 随版本刷新防止 ResizeObserver 留在旧视频上） */}
           <MonitorOverlayGuides
             key={`guides:${viewedPreview.id}`}

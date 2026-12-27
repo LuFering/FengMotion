@@ -126,6 +126,9 @@ export type LiveShortcut = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'met
 
 /** 预览窗口 → 工作台 */
 export type LiveEvent =
+  | { fm: 'live'; type: 'proxy-interact' }
+  | { fm: 'live'; type: 'proxy-paused'; requestId: number }
+  | { fm: 'live'; type: 'frame-presented'; frame: number; requestId: number }
   | { fm: 'live'; type: 'ready'; composition: LiveCompositionMeta; frame: number }
   | { fm: 'live'; type: 'frame'; frame: number }
   | { fm: 'live'; type: 'playing'; playing: boolean }
@@ -163,7 +166,9 @@ export type LiveCommand =
   | { fm: 'live'; type: 'pause' }
   | { fm: 'live'; type: 'toggle' }
   | { fm: 'live'; type: 'loop'; span: { start: number; end: number } | null }
-  | { fm: 'live'; type: 'seek'; frame: number }
+  | { fm: 'live'; type: 'seek'; frame: number; requestId?: number }
+  | { fm: 'live'; type: 'proxy'; active: boolean; requestId: number }
+  | { fm: 'live'; type: 'preferences'; muted: boolean; repeat: boolean }
   | { fm: 'live'; type: 'clear-selection' }
   | { fm: 'live'; type: 'frame-depth'; frame: number; requestId: number; sources: string[] }
   | { fm: 'live'; type: 'select-overlap'; token: number; index: number }

@@ -3,123 +3,317 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 import { build } from 'esbuild'
+import { act, createElement, StrictMode, useLayoutEffect } from 'react'
+import { createRoot } from 'react-dom/client'
 
 const root = path.resolve(import.meta.dirname, '..')
-const require = createRequire(import.meta.url)
+const bundle = await build({
+  absWorkingDir: root,
+  bundle: true,
+  format: 'cjs',
+  platform: 'node',
+  write: false,
+  define: { 'import.meta': '{}' },
+  alias: { '@': path.join(root, 'src') },
+  external: ['react'],
+  stdin: {
+    resolveDir: root,
+    contents: `
+      export { createStudioApiClient, installStudioHttpApi } from '@/api'
+      export { startPreviewRender, cancelPreviewRender } from '@/api/previewRender'
+      export { usePreviewRender } from '@/features/workbench/hooks/stage/usePreviewRender'
+    `,
+  },
+})
+const mod = { exports: {} }
+new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(createRequire(import.meta.url), mod, mod.exports)
+const { createStudioApiClient, installStudioHttpApi, startPreviewRender, cancelPreviewRender, usePreviewRender } = mod.exports
 
-async function loadBundle() {
-  const result = await build({
-    absWorkingDir: root,
-    bundle: true,
-    format: 'cjs',
-    platform: 'node',
-    jsx: 'automatic',
-    write: false,
-    define: { 'process.env.NODE_ENV': '"production"' },
-    alias: { '@': path.join(root, 'src') },
-    loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
-    stdin: {
-      loader: 'tsx',
-      resolveDir: root,
-      contents: `
-        import { createElement } from 'react'
-        import { renderToStaticMarkup } from 'react-dom/server'
-        export { shouldInvalidatePreviewRender, toCachedPreviewVideo } from '@/features/workbench/hooks/stage/usePreviewRender'
-        import { MonitorTransport } from '@/features/workbench/components/stage/MonitorTransport'
-        export function renderTransport(renderPlay) {
-          return renderToStaticMarkup(createElement(MonitorTransport, {
-            immersive: false,
-            onToggleImmersive: () => {},
-            repeat: false,
-            cuts: [],
-            playing: false,
-            onToggle: () => {},
-            currentTime: 0,
-            duration: 10,
-            fps: 30,
-            onSeek: () => {},
-            renderPlay,
-          }))
-        }
-      `,
-    },
+const projectId = 'p1'
+const sourceHash = 'files=1;sha256=' + 'a'.repeat(64)
+const baseUrl = 'http://localhost/api'
+const pathPrefix = '/projects/p1/preview-render'
+const args = { projectId, currentSourceHash: sourceHash, enabled: true, liveMode: true, invalidationBusy: false, draftDirty: true, filmUrl: null }
+const idle = { projectId, sourceHash, state: 'idle' }
+const rendering = { ...idle, state: 'rendering', progressPercent: 12 }
+const ready = { ...idle, state: 'ready', videoPath: pathPrefix + '/video/0123456789abcdef.mp4', durationSeconds: 8.5, width: 1280, height: 720, fps: 30 }
+
+// 组件不输出 DOM。提供根节点的事件接口，在 Node 里运行真实的 StrictMode、effect 清理与重挂载。
+async function mount(t, replies, overrides = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  globalThis.window = Object.assign(new EventTarget(), { HTMLIFrameElement: class {} })
+  const container = createRoot({
+    nodeType: 1, tagName: 'DIV', addEventListener() {},
+    ownerDocument: { addEventListener() {}, defaultView: window },
   })
-  const mod = { exports: {} }
-  new Function('require', 'module', 'exports', result.outputFiles[0].text)(require, mod, mod.exports)
-  return mod.exports
+  const calls = []
+  const api = createStudioApiClient({
+    config: { baseUrl, timeoutMs: 0 },
+    deps: { fetchImpl: async (href, { method, signal, keepalive }) => {
+      const url = new URL(href)
+      calls.push({ method, keepalive, path: url.pathname, query: Object.fromEntries(url.searchParams), signal })
+      if (method === 'DELETE') return Response.json({ ...idle, state: 'cancelled' })
+      const reply = await replies.shift()
+      return reply instanceof Response ? reply : Response.json(reply)
+    } },
+  })
+  installStudioHttpApi(api)
+  let control
+  function Probe(props) {
+    const value = usePreviewRender(props)
+    useLayoutEffect(() => { control = value })
+    return null
+  }
+  let props = { ...args, ...overrides }
+  const update = async changes => {
+    props = { ...props, ...changes }
+    await act(async () => container.render(createElement(StrictMode, null, createElement(Probe, props))))
+  }
+  const unmount = () => act(async () => container.unmount())
+  t.after(async () => {
+    await unmount()
+    installStudioHttpApi(null)
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    delete globalThis.window
+  })
+  await update({})
+  return {
+    get current() { return control },
+    get methods() { return calls.map(call => call.method) },
+    calls, http: api.http, update, unmount,
+    tick: ms => act(async () => t.mock.timers.tick(ms)),
+    trigger: () => act(async () => control.trigger()),
+  }
 }
 
-test('toCachedPreviewVideo / shouldInvalidatePreviewRender / MonitorTransport 渲染播放状态机', async () => {
-  const { toCachedPreviewVideo, shouldInvalidatePreviewRender, renderTransport } = await loadBundle()
-  const urlFor = (p) => `http://127.0.0.1:8080/api${p}`
-  assert.equal(toCachedPreviewVideo({
-    projectId: 'p1',
-    state: 'rendering',
-    sourceHash: 'abc',
-    progressPercent: 40,
-    videoPath: null,
-    durationSeconds: null,
-    width: null,
-    height: null,
-    fps: null,
-    error: null,
-  }, urlFor), null)
+test('工作稿与正式成片一致时立即提供播放源，关闭和重启都没有后台请求', async t => {
+  const filmUrl = '/film/latest.mp4'
+  const view = await mount(t, [], { draftDirty: false, filmUrl })
+  assert.equal(view.current.video.url, filmUrl)
+  assert.equal(view.current.video.sourceHash, sourceHash)
+  assert.equal(view.current.disabled, false)
+  await view.tick(3000)
+  await view.trigger()
+  assert.equal(view.current.disabled, true)
+  assert.equal(view.current.video, null)
+  await view.trigger()
+  assert.equal(view.current.video.url, filmUrl)
+  await view.update({ invalidationBusy: true })
+  assert.equal(view.current.video, null)
+  await view.tick(3000)
+  assert.deepEqual(view.calls, [])
+})
 
-  const cached = toCachedPreviewVideo({
-    projectId: 'p1',
-    state: 'ready',
-    sourceHash: 'hash-1',
-    progressPercent: 100,
-    videoPath: '/projects/p1/preview-render/video/0123456789abcdef.mp4',
-    durationSeconds: 8.5,
-    width: 1280,
-    height: 720,
-    fps: 30,
-    error: null,
-  }, urlFor)
+test('无源码、空工作稿、禁用、忙态和离开实时模式不请求，切换指纹重新防抖', async t => {
+  const view = await mount(t, [{ ...ready, sourceHash: 'opaque' }], { currentSourceHash: null })
+  for (const change of [
+    { currentSourceHash: null }, { currentSourceHash: ' ' }, { currentSourceHash: 'files=0;sha256=empty' },
+    { enabled: false }, { liveMode: false }, { invalidationBusy: true },
+  ]) {
+    await view.update({ ...args, ...change })
+    await view.tick(3000)
+    assert.equal(view.current.video, null)
+  }
+  await view.update({ ...args, draftDirty: null, filmUrl: '/old.mp4' })
+  await view.tick(1600)
+  await view.update({ currentSourceHash: 'opaque' })
+  await view.tick(1699)
+  assert.deepEqual(view.calls, [])
+  await view.tick(1)
+  assert.equal(view.current.video.url, baseUrl + ready.videoPath)
+  await view.update({ currentSourceHash: null })
+  assert.equal(view.current.video, null)
+  assert.deepEqual(view.methods, ['GET'])
+})
 
-  assert.deepEqual(cached, {
-    projectId: 'p1',
-    sourceHash: 'hash-1',
-    url: 'http://127.0.0.1:8080/api/projects/p1/preview-render/video/0123456789abcdef.mp4',
-    durationSeconds: 8.5,
-    width: 1280,
-    height: 720,
-    fps: 30,
+test('缓存未命中才提交后台请求，轮询到 ready 后停止，返回真实元数据', async t => {
+  const view = await mount(t, [idle, rendering, { ...rendering, progressPercent: 62 }, ready], { draftDirty: false })
+  await view.tick(1700)
+  assert.deepEqual(view.methods, ['GET', 'POST'])
+  assert.equal(view.current.rendering, true)
+  assert.equal(view.current.progressPercent, 12)
+  const [inspect, start] = view.calls
+  assert.equal(inspect.path, '/api' + pathPrefix)
+  assert.deepEqual(inspect.query, {})
+  assert.ok(start.query.requestId)
+  assert.deepEqual(start.query, { background: 'true', sourceHash, requestId: start.query.requestId })
+  await view.tick(700)
+  assert.equal(view.current.progressPercent, 62)
+  await view.tick(700)
+  assert.equal(view.current.rendering, false)
+  assert.equal(view.current.progressPercent, null)
+  assert.deepEqual(view.current.video, {
+    projectId, sourceHash, url: baseUrl + ready.videoPath,
+    durationSeconds: 8.5, width: 1280, height: 720, fps: 30,
   })
+  await view.tick(3000)
+  await view.unmount()
+  assert.deepEqual(view.methods, ['GET', 'POST', 'GET', 'GET'])
+})
 
-  const video = { projectId: 'p1', sourceHash: 'h1' }
-  assert.equal(shouldInvalidatePreviewRender({
-    active: false, video, projectId: 'p1', enabled: true, invalidationBusy: false, currentSourceHash: 'h2',
-  }), false)
-  assert.equal(shouldInvalidatePreviewRender({
-    active: true, video, projectId: 'p1', enabled: true, invalidationBusy: false, currentSourceHash: 'h1',
-  }), false)
-  assert.equal(shouldInvalidatePreviewRender({
-    active: true, video, projectId: 'p1', enabled: true, invalidationBusy: false, currentSourceHash: null,
-  }), false)
-  assert.equal(shouldInvalidatePreviewRender({
-    active: true, video, projectId: 'p1', enabled: true, invalidationBusy: false, currentSourceHash: 'h2',
-  }), true)
-  assert.equal(shouldInvalidatePreviewRender({
-    active: true, video, projectId: 'p2', enabled: true, invalidationBusy: false, currentSourceHash: 'h1',
-  }), true)
-  assert.equal(shouldInvalidatePreviewRender({
-    active: true, video, projectId: 'p1', enabled: true, invalidationBusy: true, currentSourceHash: 'h1',
-  }), true)
-  assert.equal(shouldInvalidatePreviewRender({
-    active: true, video, projectId: 'p1', enabled: false, invalidationBusy: false, currentSourceHash: 'h1',
-  }), true)
+test('首次查询命中他人已启动的渲染时只轮询，退出不取消', async t => {
+  const view = await mount(t, [rendering, rendering])
+  await view.tick(1700)
+  await view.tick(700)
+  assert.equal(view.current.rendering, true)
+  await view.trigger()
+  await view.tick(3000)
+  assert.equal(view.current.rendering, false)
+  assert.deepEqual(view.methods, ['GET', 'GET'])
+})
 
-  const idleHtml = renderTransport({ active: false, rendering: false, progressPercent: null, onClick: () => {} })
-  assert.match(idleHtml, /渲染播放/)
-  assert.match(idleHtml, /aria-pressed="false"/)
+test('首次查询迟到时不提交，重新进入同项目同稿也不沿用旧结果', async t => {
+  const late = Promise.withResolvers()
+  const view = await mount(t, [late.promise, ready])
+  await view.tick(1700)
+  await view.update({ projectId: 'p2' })
+  assert.ok(view.calls[0].signal.aborted)
+  await view.update({ projectId })
+  await act(async () => late.resolve(idle))
+  assert.deepEqual(view.methods, ['GET'])
+  await view.tick(1700)
+  assert.ok(view.current.video)
+  await view.update({ enabled: false })
+  await view.update({ enabled: true })
+  assert.equal(view.current.video, null)
+})
 
-  const renderingHtml = renderTransport({ active: false, rendering: true, progressPercent: 62, onClick: () => {} })
-  assert.match(renderingHtml, /渲染 62%/)
-  assert.match(renderingHtml, /data-rendering="true"/)
+test('关闭时取消尚未响应的 POST，重启分配新请求 ID，不接纳同稿旧响应', async t => {
+  const late = Promise.withResolvers()
+  const view = await mount(t, [idle, late.promise, idle, rendering])
+  await view.tick(1700)
+  await view.trigger()
+  assert.deepEqual(view.methods, ['GET', 'POST', 'DELETE'])
+  const [, first, cancel] = view.calls
+  assert.ok(first.signal.aborted)
+  assert.deepEqual(cancel.query, { background: 'true', requestId: first.query.requestId })
+  assert.equal(cancel.signal.aborted, false)
+  await view.trigger()
+  await view.tick(1700)
+  assert.notEqual(view.calls[4].query.requestId, first.query.requestId)
+  await act(async () => late.resolve(ready))
+  assert.equal(view.current.video, null)
+  assert.equal(view.current.rendering, true)
+  await view.unmount()
+  assert.deepEqual(view.methods, ['GET', 'POST', 'DELETE', 'GET', 'POST', 'DELETE'])
+  assert.equal(view.calls[5].query.requestId, view.calls[4].query.requestId)
+})
 
-  const activeHtml = renderTransport({ active: true, rendering: false, progressPercent: 100, onClick: () => {} })
-  assert.match(activeHtml, /返回实时/)
-  assert.match(activeHtml, /data-active="true"/)
+for (const change of [
+  { projectId: 'p2' }, { currentSourceHash: 'other' }, { enabled: false }, { invalidationBusy: true },
+  { liveMode: false }, { draftDirty: false, filmUrl: '/film.mp4' },
+]) {
+  test(`轮询中 ${JSON.stringify(change)} 立即撤销原任务，恢复后隔离迟到响应`, async t => {
+    const late = Promise.withResolvers()
+    const view = await mount(t, [idle, rendering, late.promise, ready])
+    await view.tick(1700)
+    await view.tick(700)
+    await view.update(change)
+    assert.equal(view.current.rendering, false)
+    assert.deepEqual(view.methods, ['GET', 'POST', 'GET', 'DELETE'])
+    assert.ok(view.calls[2].signal.aborted)
+    assert.equal(view.calls[3].path, '/api' + pathPrefix)
+    assert.equal(view.calls[3].query.requestId, view.calls[1].query.requestId)
+    await view.update(args)
+    await act(async () => late.resolve(ready))
+    assert.equal(view.current.video, null)
+    assert.equal(view.current.failed, false)
+    await view.tick(1700)
+    assert.equal(view.current.video.url, baseUrl + ready.videoPath)
+  })
+}
+
+test('缓存、提交和轮询逐次核对项目与指纹，异常后仅点击重试才会重新提交', async t => {
+  const view = await mount(t, [
+    { ...ready, projectId: 'p2' }, idle, { ...ready, sourceHash: 'other' },
+    idle, rendering, { ...ready, sourceHash: null },
+    idle, Response.json({ message: 'busy' }, { status: 409 }),
+    { ...idle, state: 'failed' }, ready,
+  ])
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await view.tick(1700)
+    await view.tick(700)
+    assert.equal(view.current.failed, true)
+    assert.equal(view.current.video, null)
+    const count = view.calls.length
+    await view.tick(10_000)
+    assert.equal(view.calls.length, count)
+    await view.trigger()
+    assert.equal(view.current.failed, false)
+    assert.equal(view.current.disabled, false)
+  }
+  await view.tick(1700)
+  assert.equal(view.current.video.url, baseUrl + ready.videoPath)
+})
+
+test('轮询请求失败后撤销后台任务，不再轮询，点击重试可复用后来生成的缓存', async t => {
+  const view = await mount(t, [idle, rendering, Response.json({}, { status: 500 }), ready])
+  await view.tick(1700)
+  await view.tick(700)
+  assert.equal(view.current.failed, true)
+  assert.equal(view.current.rendering, false)
+  await view.tick(3000)
+  assert.deepEqual(view.methods, ['GET', 'POST', 'GET', 'DELETE'])
+  assert.equal(view.calls[3].query.requestId, view.calls[1].query.requestId)
+  await view.trigger()
+  await view.tick(1700)
+  assert.equal(view.current.video.url, baseUrl + ready.videoPath)
+  assert.deepEqual(view.methods, ['GET', 'POST', 'GET', 'DELETE', 'GET'])
+})
+
+test('不带后台参数时手动启动和取消仍使用原始接口', async t => {
+  const view = await mount(t, [rendering], { enabled: false })
+  await startPreviewRender(view.http, 'manual 1')
+  await cancelPreviewRender(view.http, 'manual 1')
+  assert.deepEqual(view.methods, ['POST', 'DELETE'])
+  for (const call of view.calls) {
+    assert.equal(call.path, '/api/projects/manual%201/preview-render')
+    assert.deepEqual(call.query, {})
+  }
+})
+
+test('页面离开时在卸载前撤销本轮预热，从往返缓存恢复后重新核对', async t => {
+  const view = await mount(t, [idle, rendering, ready])
+  await view.tick(1700)
+  await act(async () => window.dispatchEvent(new Event('pagehide')))
+  assert.deepEqual(view.methods, ['GET', 'POST', 'DELETE'])
+  assert.equal(view.calls.at(-1).keepalive, true)
+  assert.equal(view.calls.at(-1).query.requestId, view.calls[1].query.requestId)
+  await view.tick(3000)
+  assert.equal(view.calls.length, 3)
+  await act(async () => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })))
+  await view.tick(1700)
+  assert.ok(view.current.video)
+})
+
+test('主任务抢占后自动退让，待项目空闲再核对当前稿', async t => {
+  const busy = Response.json({ code: 'project_busy', message: '制作中' }, { status: 409 })
+  let rechecks = 0
+  const view = await mount(t, [idle, rendering, { ...idle, state: 'cancelled' }, idle, busy, ready],
+    { refreshWorktree: async () => { rechecks++ } })
+  await view.tick(1700)
+  await view.tick(700)
+  assert.equal(view.current.failed, false)
+  assert.equal(view.current.rendering, false)
+  assert.equal(rechecks, 1)
+  await view.tick(1700)
+  assert.equal(view.current.failed, false)
+  assert.equal(rechecks, 2)
+  await view.tick(1700)
+  assert.ok(view.current.video)
+})
+
+test('解码失败清除就绪标志，只有本轮播放源的错误可以生效', async t => {
+  const view = await mount(t, [ready, ready])
+  await view.tick(1700)
+  const old = view.current.mediaError
+  await act(async () => old())
+  assert.equal(view.current.video, null)
+  assert.equal(view.current.failed, true)
+  await view.trigger()
+  await view.tick(1700)
+  await act(async () => old())
+  assert.ok(view.current.video)
+  assert.equal(view.current.failed, false)
 })

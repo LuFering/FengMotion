@@ -23,6 +23,8 @@ export function worktreeFailureView(state: WorktreeState | null, failureCount: n
 
 export function useWorktreeState(projectId: string, enabled: boolean) {
   const [saved, setSaved] = useState<{ key: string; state: WorktreeState | null } | null>(null)
+  // 写回和热刷新期间保留工作稿信息供 UI 展示，播放源须等最新读取成功。
+  const [verified, setVerified] = useState(false)
   const latest = useRef(0)
   const failureRef = useRef({ key: projectId, count: 0 })
   const lastSuccess = useRef<{ key: string; state: WorktreeState | null }>({ key: projectId, state: null })
@@ -51,6 +53,7 @@ export function useWorktreeState(projectId: string, enabled: boolean) {
       if (ticket === latest.current) {
         failureRef.current = { key: projectId, count: 0 }
         lastSuccess.current = { key: projectId, state }
+        setVerified(true)
         setSaved(old => old?.key === projectId && JSON.stringify(old.state) === JSON.stringify(state)
           ? old : { key: projectId, state })
       }
@@ -97,6 +100,10 @@ export function useWorktreeState(projectId: string, enabled: boolean) {
       document.removeEventListener('visibilitychange', wake)
     }
   }, [projectId, enabled, refresh])
+  const revalidate = useCallback(() => {
+    setVerified(false)
+    return refresh()
+  }, [refresh])
   const current = enabled && saved?.key === projectId ? saved : null
-  return { state: current?.state ?? null, failed: current?.state === null, refresh }
+  return { state: current?.state ?? null, failed: current?.state === null, verified, refresh: revalidate }
 }

@@ -225,6 +225,11 @@ function LayersDrawer({ live, disabled }: { live: LivePreview; disabled: boolean
 function TextDrawer({ live, target, disabled }: { live: LivePreview; target: NonNullable<ReturnType<typeof textTarget>>; disabled: boolean }) {
   const [text, setText] = useState(target.value)
   const changed = text !== target.value
+  const { setAdjusting } = live
+  useEffect(() => {
+    setAdjusting(changed)
+    return () => setAdjusting(false)
+  }, [changed, setAdjusting])
   const apply = () => { if (!disabled && changed) live.commitEdit({ src: target.src, path: target.path, value: text, expect: target.value, fileHash: target.fileHash }) }
   return (
     <>

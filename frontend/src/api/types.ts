@@ -74,6 +74,8 @@ export type QueryValue = string | number | boolean | null | undefined | readonly
 export type QueryParams = Record<string, QueryValue>
 
 export interface RequestOptions {
+  /** 页面关闭时允许浏览器继续发送小型取消请求。 */
+  keepalive?: boolean
   query?: QueryParams
   /** JSON 请求体；无 body 的请求（GET/DELETE）不传。 */
   body?: unknown
