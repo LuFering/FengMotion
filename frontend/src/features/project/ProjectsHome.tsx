@@ -396,29 +396,23 @@ export function ProjectsHome({
     () => recentSorted.filter((p) => p.stage === 'done').length,
     [recentSorted],
   )
-  // 制作完成后原先的快筛可能已消失，及时回到仍有结果的列表。
-  if ((streamChip === 'attention' && !streamAttentionCount)
-    || (streamChip === 'running' && !streamRunningCount)
-    || (streamChip === 'done' && !streamDoneCount)) setStreamChip('all')
   const streamItems = useMemo(() => {
     const pool = recentSorted.filter((p) => {
       if (streamChip === 'attention') return isAwaitingJob(states[p.id]?.job) || isFailedJob(states[p.id]?.job)
       if (streamChip === 'running') return isActiveJob(states[p.id]?.job) || p.stage === 'rendering'
       if (streamChip === 'done') return p.stage === 'done'
-      return p.id !== focusProject?.id
+      return true
     })
     return pool.slice(0, 6)
-  }, [focusProject?.id, recentSorted, states, streamChip])
+  }, [recentSorted, states, streamChip])
 
   const renderedCount = projects.filter((p) => projectHasRender(p, states)).length
   const draftCount = Math.max(0, projects.length - renderedCount)
   const missingSnapshots = projects.filter(p => !states[p.id]).length
   const failedSnapshots = projects.filter(p => states[p.id]?.error).length
   const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
-  // 草稿也能查看画幅和阶段。等有制作记录或版本后，再默认并排显示概览。
-  const hasInsights = projects.length > 0 && (!noSnapshots || contactItems.length >= 2)
-  const showOverview = projects.some(p => p.duration > 0 || projectHasRender(p, states) || states[p.id]?.job)
-  const draftsOnly = !showOverview && !missingSnapshots && !failedSnapshots
+  const hasInsights = !noSnapshots || contactItems.length >= 2
+  const hasBothPanels = hasInsights && projects.length > 0
   const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
   const visible = queryProjects(projects, { q, filter, sort }, states)
 
@@ -622,23 +616,19 @@ export function ProjectsHome({
                     <span>目录管理 · {projects.length}</span>
                   </Button>
                 )}
-                {!emptyLibrary && createButton}
+                {createButton}
               </div>
             </div>
 
-            {!emptyLibrary && (
-              <>
-                <div className="pj-opening-title">
-                  <h1>{buildGreetingTitle(now, projects.length)}</h1>
-                </div>
-                <p className="pj-poetic">
-                  <UiIcon icon={SemIcons.sparkles} size="xs" className="pj-poetic-ico" />
-                  <span>{missingSnapshots ? '正在读取制作记录…' : failedSnapshots
-                    ? '最近更新的作品仍可继续编辑。' : draftsOnly
-                      ? '打开项目，在工作台写下创作需求或添加素材。' : chronicle.poeticLine}</span>
-                </p>
-              </>
-            )}
+            <div className="pj-opening-title">
+              <h1>{buildGreetingTitle(now, projects.length)}</h1>
+            </div>
+
+            <p className="pj-poetic">
+              <UiIcon icon={SemIcons.sparkles} size="xs" className="pj-poetic-ico" />
+              <span>{missingSnapshots ? '正在读取制作记录…' : failedSnapshots
+                ? '最近更新的作品仍可继续编辑。' : chronicle.poeticLine}</span>
+            </p>
           </header>
 
           {readError && (
@@ -651,19 +641,8 @@ export function ProjectsHome({
           )}
           {statusWarning}
 
-          {emptyLibrary && (
-            <div className="pj-welcome">
-              <div className="pj-opening-title">
-                <UiIcon icon={SemIcons.film} size="xl" />
-                <h1>{buildGreetingTitle(now, 0)}</h1>
-                <p>给项目取个名字，进入工作台写下你的想法或添加素材。</p>
-                {createButton}
-              </div>
-            </div>
-          )}
-
-          {hasInsights && (
-            <div className="pj-panel-switch pj-seg" data-split={showOverview || undefined} role="group" aria-label="创作首页视图">
+          {hasBothPanels && (
+            <div className="pj-panel-switch pj-seg" role="group" aria-label="创作首页视图">
               <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'works'}
                 onClick={() => setPanel('works')}>近期作品</Button>
               <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'insights'}
@@ -671,7 +650,7 @@ export function ProjectsHome({
             </div>
           )}
 
-          {!emptyLibrary && <div className="pj-dashboard" data-panel={hasInsights ? panel : undefined} data-split={showOverview || undefined}>
+          <div className="pj-dashboard" data-panel={hasBothPanels ? panel : undefined}>
             {hasInsights && <div className="pj-insights">
               {!noSnapshots && <StudioChronicleBoard
                 loading={missingSnapshots > 0}
@@ -811,7 +790,7 @@ export function ProjectsHome({
                 )
               })()}
 
-              {projects.length > 1 && <section className="pj-stream" aria-label="近期创作脉络">
+              <section className="pj-stream" aria-label="近期创作脉络">
                 <div className="pj-stream-head">
                   <div className="pj-chips" role="group" aria-label="脉络状态快筛">
                     <button
@@ -820,7 +799,7 @@ export function ProjectsHome({
                       aria-pressed={streamChip === 'all'}
                       onClick={() => setStreamChip('all')}
                     >
-                      其他近期作品
+                      近期脉络
                     </button>
                     {streamAttentionCount > 0 && (
                       <button
@@ -921,9 +900,9 @@ export function ProjectsHome({
                   </button>
                   <span className="pj-mono-meta">左侧导航栏可随时直达工作台</span>
                 </div>
-              </section>}
+              </section>
             </div>}
-          </div>}
+          </div>
         </div>
       ) : (
         /* 按需展开的完整目录管理视图（及 embedded 嵌入态） */

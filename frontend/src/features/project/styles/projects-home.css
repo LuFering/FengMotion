@@ -430,26 +430,6 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   gap: var(--pj-gap);
 }
 
-.pj-welcome {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: auto;
-  padding-bottom: 9cqh;
-}
-.pj-welcome .pj-opening-title {
-  margin: auto;
-  max-width: 100%;
-  padding: clamp(24px, 5cqw, 52px);
-  border: 1px solid var(--pj-card-border);
-  border-radius: var(--fm-radius-panel);
-  background: var(--pj-glass);
-  box-shadow: var(--pj-card-shadow);
-  text-align: center;
-}
-.pj-welcome .pj-opening-title > svg { color: var(--pj-accent); margin: 0 auto 18px; }
-.pj-welcome p { color: var(--dim); margin: 12px 0 24px; text-wrap: balance; }
-
 /* 顶部操作常驻，概览与作品栏分别占用剩余高度。 */
 .pj-dashboard {
   flex: 1;
@@ -520,9 +500,9 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   gap: 6px;
 }
 .pj-page .pj-dir-toggle {
-  height: var(--fm-control-sm);
+  height: 30px;
   padding-inline: 10px;
-  border-radius: var(--fm-radius-ctl);
+  border-radius: 9px;
   font-size: var(--fm-text-sub);
   color: var(--dim);
   background: var(--hole);
@@ -541,8 +521,8 @@ html[data-theme='tactile'] .pj-page .pj-dir-toggle {
 .pj-page .pj-create-btn {
   gap: 6px;
   padding-inline: 12px;
-  height: var(--fm-control-sm);
-  border-radius: var(--fm-radius-ctl);
+  height: 32px;
+  border-radius: 9px;
   font-size: var(--fm-text-sub);
   font-weight: 560;
   color: var(--on-accent);
@@ -1717,16 +1697,14 @@ html[data-theme='tactile'] .pj-thumb {
 }
 
 /* ── 响应式容器适配 ──────────────────────────────────────────── */
-.pj-panel-switch { align-self: start; }
-.pj-dashboard:not([data-split])[data-panel='works'] .pj-insights,
-.pj-dashboard:not([data-split])[data-panel='insights'] .pj-works { display: none; }
 @container catalogue (min-width: 900px) {
-  .pj-chronicle:has(.pj-dashboard[data-panel][data-split]) { max-width: 1360px; }
-  .pj-panel-switch[data-split] { display: none; }
-  .pj-dashboard[data-panel][data-split] { grid-template-columns: minmax(0, 1.42fr) minmax(340px, 1fr); }
+  .pj-chronicle:has(.pj-dashboard[data-panel]) { max-width: 1360px; }
+  .pj-panel-switch { display: none; }
+  .pj-dashboard[data-panel] { grid-template-columns: minmax(0, 1.42fr) minmax(340px, 1fr); }
   .pj-contact-grid[data-count="2"] { --prints: 3; }
 }
 @container catalogue (width < 900px) {
+  .pj-panel-switch { align-self: start; }
   .pj-dashboard[data-panel='works'] .pj-insights,
   .pj-dashboard[data-panel='insights'] .pj-works { display: none; }
 }

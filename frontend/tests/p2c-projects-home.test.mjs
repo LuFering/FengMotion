@@ -390,12 +390,13 @@ test('真实封面优先，无图用取景框片名板，零时长不显示，�
   assert.match(html, /class="pj-duration">1:00</)
 })
 
-test('零项目只有一个建项入口，不展示空统计、虚假作品或目录筛选', () => {
+test('零项目直接显示完整创作首页，只有一个新建入口，不展示虚假作品或目录筛选', () => {
   const empty = render({ projects: [] })
   assert.match(empty, /data-mode="chronicle"/)
   assert.match(empty, /开始你的第一部作品/)
-  assert.match(empty, /进入工作台写下你的想法/)
-  assert.doesNotMatch(empty, /创作时间汇总|创作光场|画幅与阶段/)
+  assert.match(empty, /aria-label="创作时间汇总"/)
+  assert.match(empty, /创作光场/)
+  assert.match(empty, /画幅与阶段/)
   assert.equal((empty.match(/新建项目/g) || []).length, 1)
   assert.doesNotMatch(empty, /还没有项目|没有匹配|重置筛选|搜索项目|手头作品|近期创作脉络|目录管理/)
   const embedded = render({ projects: [], embedded: true })
@@ -403,12 +404,12 @@ test('零项目只有一个建项入口，不展示空统计、虚假作品或�
   assert.doesNotMatch(embedded, /没有匹配|创作时间汇总/)
 })
 
-test('单部草稿只显示一次作品，概览按需打开，已有成片时保留双栏', () => {
+test('有草稿时保留创作概览、手头作品与近期创作脉络', () => {
   const draft = render({ projects: [project('only')] })
+  assert.match(draft, /aria-label="创作时间汇总"/)
   assert.match(draft, /aria-label="手头作品"/)
+  assert.match(draft, /aria-label="近期创作脉络"/)
   assert.match(draft, /class="pj-dashboard" data-panel="works"/)
-  assert.doesNotMatch(draft, /近期创作脉络|data-split=/)
-  assert.match(render(), /class="pj-dashboard" data-panel="works" data-split="true"/)
 })
 
 test('首次加载与读取错误可区分，刷新失败仍可打开原项目', () => {
