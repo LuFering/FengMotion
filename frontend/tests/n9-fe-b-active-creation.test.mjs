@@ -99,12 +99,10 @@ test('空项目不重复提示填写要求，等待时显示中性入口，制�
   assert.doesNotMatch(emptyMarkup({}), /wb-start-brief/)
 })
 
-test('工作流尚无运行记录，真实任务的自检帧仍显示在主画面', () => {
+test('真实任务收到自检帧时主画面不再切为 QA 过程图片画廊，稳定展示制作中态', () => {
   const html = emptyMarkup({ realRunning: true, progressFrame })
-  assert.match(html, /class="wb-progress-frame"/)
-  assert.match(html, /src="\/current-progress.jpg"/)
-  /* 动作与计时在画面上方状态行，角标只说这是哪一张图 */
-  assert.match(html, /最新 · 第 2 轮检查/)
+  assert.match(html, /正在制作第一份画面/)
+  assert.doesNotMatch(html, /wb-progress-frame|wb-progress-strip|\/current-progress\.jpg/)
   assert.doesNotMatch(html, /等待第一份画面|（演示）/)
 })
 
@@ -140,11 +138,13 @@ function descendants(node) {
   return [node, ...descendants(node.props?.children)]
 }
 
-test('真实帧先于任务列表到达时可展示，待补充态不会误覆盖运行中', () => {
+test('真实帧先于任务列表到达时仍按制作中态处理，待补充态不会误覆盖运行中', () => {
   const empty = descendants(visualTree({ progressFrame, awaitingActive: true })).find(n => n.type === MonitorStageEmpty)
   assert.equal(empty.props.realRunning, true)
   assert.equal(empty.props.stage.lastRunStatus, 'none')
-  assert.match(renderToStaticMarkup(empty), /wb-progress-frame/)
+  const html = renderToStaticMarkup(empty)
+  assert.match(html, /正在制作第一份画面/)
+  assert.doesNotMatch(html, /wb-progress-frame|查看对话中的回复/)
 })
 
 test('确实在等待补充时显示等待状态', () => {
@@ -153,19 +153,18 @@ test('确实在等待补充时显示等待状态', () => {
   assert.equal(empty.props.stage.lastRunStatus, 'awaiting_info')
 })
 
-test('新任务的帧不替换正在查看的旧版本或主动选择的素材', () => {
+test('新任务的帧不替换正在查看的旧版本或主动选择的素材，也不弹出右下角过程图浮窗', () => {
   const viewedPreview = { id: 'scene-v1', revision: 1, media: 'video', file: '/old-version.mp4' }
   for (const selected of [{ viewedPreview }, { selectedVisual: { id: 'asset:reference', file: '/reference.png' } }]) {
     const nodes = descendants(visualTree({ ...selected, progressFrame, sourceCreationBusy: true }))
     assert.equal(nodes.some(n => n.type === MonitorStageEmpty), false)
     assert.equal(nodes.some(n => n.props?.visual === viewedPreview || n.props?.item === selected.selectedVisual && selected.selectedVisual), true)
     const process = nodes.find(n => n.type === 'details' && n.props.className === 'wb-making-preview')
-    assert.ok(process, '修改时保留旧版，同时给真实新帧的查看入口')
-    assert.match(renderToStaticMarkup(process), /本轮最新制作画面，还未出片/)
+    assert.equal(process, undefined, '不再弹出右下角 QA 过程图抽屉')
   }
 })
 
-test('外部技能产出多张过程样图时：带可读标签与底部缩略画廊切换条', () => {
+test('activeCreationOf 仍保留过程帧元数据解析供后台/兼容调用，主舞台不渲染图片胶片条', () => {
   const f1 = { pass: 0, frame: '05.png', updatedAt: '2026-11-27T01:01:00Z', etag: 'e5', label: '画面样图 05', key: 'sketches__05.png' }
   const f2 = { pass: 0, frame: 'character-sheet.png', updatedAt: '2026-11-27T01:00:30Z', etag: 'ec', label: '角色设定表', key: 'root__character-sheet.png' }
   const a = m.activeCreationOf('p1', [job({ progressFrame: f1, progressFrames: [f1, f2] })])
@@ -179,12 +178,11 @@ test('外部技能产出多张过程样图时：带可读标签与底部缩略�
       { key: f2.key, url: a.frames[1].url, caption: '角色设定表 · 刚刚', shortLabel: '角色设定表' },
     ],
   })
-  assert.match(html, /wb-progress-strip/)
-  assert.match(html, /最新 · 画面样图 05/)
-  assert.match(html, /角色设定表/)
+  assert.doesNotMatch(html, /wb-progress-strip|wb-progress-frame/)
+  assert.match(html, /正在制作第一份画面/)
 })
 
-test('画幅预览只出现在空工程，准备中、等待补充和失败时保留任务的操作', () => {
+test('画幅容器在空态、制作中与启动实时预览间保持连续，失败和待补充保留对应状态卡', () => {
   const options = { projectName: '新工程', framing: { key: 'p', project: { width: 1080, height: 1920, fps: 29.97, targetDurationMs: 15000 }, hasSettings: true, showChat: false, onSave() {} } }
   const html = emptyMarkup(options)
   assert.match(html, /画面预览/)
@@ -192,8 +190,17 @@ test('画幅预览只出现在空工程，准备中、等待补充和失败时�
   assert.match(html, /9:16.*1080 × 1920 · 29\.97 fps · 15 秒/)
   assert.doesNotMatch(html, /新工程|填写制作要求|将画幅加入草稿|加入制作要求|打开对话/)
   assert.match(emptyMarkup({ ...options, framing: { ...options.framing, showChat: true }, onOtherDirection() {} }), /打开对话/)
-  for (const status of ['running', 'awaiting_info', 'cancelled', 'failed']) {
-    assert.doesNotMatch(emptyMarkup({ ...options, stage: stage(status) }), /画面预览/)
+  const runningHtml = emptyMarkup({ ...options, stage: stage('running') })
+  assert.match(runningHtml, /wb-framing-paper/)
+  assert.match(runningHtml, /data-busy="running"/)
+  assert.match(runningHtml, /data-locked="true"/)
+  assert.doesNotMatch(runningHtml, /画面预览/)
+  const liveStartingHtml = emptyMarkup({ ...options, liveStarting: true })
+  assert.match(liveStartingHtml, /wb-framing-paper/)
+  assert.match(liveStartingHtml, /data-busy="liveStarting"/)
+  assert.match(liveStartingHtml, /正在准备实时画面/)
+  for (const status of ['awaiting_info', 'cancelled', 'failed']) {
+    assert.doesNotMatch(emptyMarkup({ ...options, stage: stage(status) }), /画面预览|wb-framing-paper/)
   }
 })
 

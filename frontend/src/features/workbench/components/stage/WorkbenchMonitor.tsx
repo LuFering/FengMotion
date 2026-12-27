@@ -397,7 +397,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     const done = () => { openedFor.current = viewKey }
     if (autoplayFor.current !== null && viewedPreview.revision === autoplayFor.current) return done()
     if (previewLocation?.visualId === viewedPreview.id && previewLocation.timeSeconds !== undefined) return done()
-    if (!opening || opening.t <= 0) return done()
+    if (!opening || opening.reason !== 'subject' || opening.t <= 0) return done()
     if (tl?.meta) {
       if (tl.frame !== 0 || tl.playing) return done()
       const t = Math.min(opening.t, Math.max(0, tl.duration - 1 / tl.fps))
@@ -565,6 +565,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     }
   }
   const showTimeline = timelineOpen && !immersive
+  const hasTimelineMedia = viewedPreview?.media === 'video' || Boolean(tl?.meta)
   const transportProps = {
     timelineOpen,
     onToggleTimeline: () => {
@@ -577,10 +578,22 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       onToggleImmersive()
     },
     repeat: repeatFilm,
-    onToggleRepeat: !tl?.meta && !loopSpan ? () => setRepeatFilm(!repeatFilm) : undefined,
+    onToggleRepeat: hasTimelineMedia && !tl?.meta && !loopSpan ? () => setRepeatFilm(!repeatFilm) : undefined,
+    repeatDisabledReason: !hasTimelineMedia
+      ? '画面生成后可用'
+      : tl?.meta
+        ? '实时预览暂不支持循环整片'
+        : loopSpan
+          ? '选区循环中暂不可切换整片循环'
+          : undefined,
     cuts, playing: tl?.meta ? tl.playing : filmPlaying, onToggle: tl?.meta ? toggleLive : toggleFilm,
     muted: tl?.meta ? undefined : filmMuted,
-    onToggleMuted: tl?.meta ? undefined : toggleFilmMute,
+    onToggleMuted: hasTimelineMedia && !tl?.meta ? toggleFilmMute : undefined,
+    mutedDisabledReason: !hasTimelineMedia
+      ? '画面生成后可用'
+      : tl?.meta
+        ? '实时预览暂不支持静音控制'
+        : undefined,
     currentTime: tl ? tl.time : previewTime, duration: monitorDuration,
     fps: tl?.meta ? tl.fps : timelineFps, disabled: tl ? !tl.meta : !previewReady,
   }
@@ -664,15 +677,25 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         usedResources={usedResources}
         viewedPreview={viewedPreview}
       />
-      {(viewedPreview?.media === 'video' || Boolean(tl?.meta)) && <>
-      {!showTimeline && <MonitorTransport key={viewKey} {...transportProps} onSeek={transportSeek} />}
-      {/* 画面与时间线的分隔条：上下拖动分高度，双击回到自动 */}
-      <div className="fw-tl-split" hidden={!showTimeline} role="separator" aria-orientation="horizontal" aria-label="调整时间线高度" tabIndex={0}
-           data-sized={timelineHeight !== null || undefined} {...splitHandle} />
-      <div className="fw-tl-slot" hidden={!showTimeline}
-           data-sized={timelineHeight !== null || undefined}
-           style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
-      <WorkbenchTimeline
+      {!immersive && !showTimeline && (
+        <MonitorTransport
+          key={viewKey}
+          {...transportProps}
+          disabled={!hasTimelineMedia || transportProps.disabled}
+          onSeek={hasTimelineMedia ? transportSeek : () => {}}
+        />
+      )}
+      {/* 画面与时间线的分隔条：上下拖动分高度，双击回到自动；空工程常驻骨架槽防止画布高度跳动 */}
+      {!immersive && (
+        <>
+          <div className="fw-tl-split" hidden={!showTimeline} role="separator" aria-orientation="horizontal" aria-label="调整时间线高度" tabIndex={0}
+               data-sized={timelineHeight !== null || undefined} {...splitHandle} />
+          <div className="fw-tl-slot" hidden={!showTimeline}
+               data-empty={!hasTimelineMedia || undefined}
+               data-sized={timelineHeight !== null || undefined}
+               style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
+          {hasTimelineMedia ? (
+          <WorkbenchTimeline
         transport={showTimeline ? transport : undefined}
         onPause={pausePreview}
         reviewCues={reviewCues}
@@ -805,8 +828,33 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
           },
         }}
       />
-      </div>
-      </>}
+          ) : (
+            <div className="wb-tl wb-tl-empty-slot" aria-label="多轨时间线">
+              <div className="wb-tl-head">
+                <MonitorTransport
+                  key={viewKey}
+                  {...transportProps}
+                  disabled
+                  currentTime={0}
+                  duration={0}
+                  cuts={[]}
+                  playing={false}
+                  onSeek={() => {}}
+                />
+              </div>
+              <div className="wb-tl-empty-bed">
+                <div className="wb-tl-empty-tracks" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <p>画面生成后自动载入多轨时间线与播放控制</p>
+              </div>
+            </div>
+          )}
+          </div>
+        </>
+      )}
       {/* 同一条 notice 只显示一处（判定见 model/monitorNotice.ts）：有画面时在画面右上浮条（MonitorVisual），
           其余情况（实时画面、素材预览、空态）画面里没有浮条，就在这里显示 —— 轨道操作失败等提示不会丢。 */}
       {notice && monitorNoticePlacement(!!viewedPreview, !!tl) === 'bar' && (

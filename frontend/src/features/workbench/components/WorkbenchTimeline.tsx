@@ -954,6 +954,7 @@ export function WorkbenchTimeline({
           review={!tracks.length ? reviewCues : undefined}
           onSeek={onSeek}
           groups={rowGroups}
+          videoUrl={tracksVerified ? videoUrl : ''}
           duration={limit}
           hasMainFilm={Boolean(filmMainSeq)}
           ticks={spacedTicks}

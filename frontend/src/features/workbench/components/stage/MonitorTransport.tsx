@@ -16,11 +16,13 @@ export interface MonitorTransportProps {
   onToggleTimeline?: () => void
   repeat: boolean
   onToggleRepeat?: () => void
+  repeatDisabledReason?: string
   cuts: number[]
   playing: boolean
   onToggle: () => void
   muted?: boolean
   onToggleMuted?: () => void
+  mutedDisabledReason?: string
   currentTime: number
   duration: number
   fps?: number
@@ -28,7 +30,7 @@ export interface MonitorTransportProps {
   onSeek: (seconds: number) => void
 }
 
-export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, cuts, playing, onToggle, muted = false, onToggleMuted, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
+export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
   const off = disabled || !Number.isFinite(duration) || duration <= 0
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const clockButton = useRef<HTMLButtonElement>(null)
@@ -128,18 +130,20 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
         {display(duration)}
       </Button>
       <span className="fw-transport-audio" role="group" aria-label="播放选项">
-        {onToggleRepeat && (
-          <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off} aria-pressed={repeat}
-                  aria-label="循环整片" title={repeat ? '停止循环整片' : '循环整片'} onClick={onToggleRepeat}>
-            <UiIcon icon={SemIcons.repeat} size="sm" />
-          </Button>
-        )}
-        {onToggleMuted && (
-          <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" aria-pressed={muted}
-                  aria-label={muted ? '取消静音' : '静音'} title={muted ? '取消静音' : '静音'} onClick={onToggleMuted}>
-            <UiIcon icon={muted ? SemIcons.mute : SemIcons.volume} size="sm" />
-          </Button>
-        )}
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn"
+                disabled={off || !onToggleRepeat} aria-pressed={onToggleRepeat ? repeat : false}
+                aria-label="循环整片"
+                title={onToggleRepeat ? (repeat ? '停止循环整片' : '循环整片') : (repeatDisabledReason ?? '当前模式暂不支持循环整片')}
+                onClick={onToggleRepeat}>
+          <UiIcon icon={SemIcons.repeat} size="sm" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn"
+                disabled={off || !onToggleMuted} aria-pressed={onToggleMuted ? muted : false}
+                aria-label={onToggleMuted && muted ? '取消静音' : '静音'}
+                title={onToggleMuted ? (muted ? '取消静音' : '静音') : (mutedDisabledReason ?? '当前模式暂不支持静音控制')}
+                onClick={onToggleMuted}>
+          <UiIcon icon={onToggleMuted && muted ? SemIcons.mute : SemIcons.volume} size="sm" />
+        </Button>
       </span>
       </div>
       <div className="fw-transport-ctrls" role="group" aria-label="播放控制">

@@ -57,10 +57,10 @@ function formatElapsed(startedAt: number | null | undefined, nowMs: number): str
 
 /**
  * 监看画面区的空状态与制作中实时状态。
- * 制作中有过程画面时铺满展示并附胶片切换条；尚未出图时实时显示 Agent 的当前动作、步数、耗时与最新阶段说明，
- * 避免制作期间画面区完全静止。
+ * 有项目画幅配置时，空态、制作中与启动实时预览全程复用同一块 .wb-framing-paper 画布，避免硬切与高度跳动。
+ * 显式开启样图确认模式（awaitingSketch）时仍展示待确认方向样图。
  */
-export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, onReconnectLive, pendingQuestion = null, onAnswerQuestion, onRealRender, realRenderBusy, renderBlockedReason = null }: {
+export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, onReconnectLive, pendingQuestion = null, onAnswerQuestion, onRealRender, realRenderBusy, renderBlockedReason = null }: {
   framing?: FramingOptions
   projectName: string
   stage: StageState
@@ -118,11 +118,6 @@ export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, 
   if (liveActivity && liveActivity.reasoningCount > 0) stepParts.push(`${liveActivity.reasoningCount} 段思考`)
   if (elapsed) stepParts.push(`已运行 ${elapsed}`)
   const toolHint = liveActivity?.activeActivity === 'tool' ? formatToolHint(liveActivity.activeToolArgs) : null
-
-  if (running && progressFrame) {
-    /* 动作、步数、耗时都在画面上方的状态行里，画面角标只说这是哪一张图 */
-    return <ProgressFrameStage frame={progressFrame} frames={progressFrames ?? []} liveBadge={null} />
-  }
 
   if (!running && awaitingSketch) {
     return (
@@ -204,6 +199,22 @@ export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, 
   }
 
   if (!running && liveStarting) {
+    if (framing) {
+      return (
+        <FramingPreview
+          key={framing.key}
+          framing={framing}
+          onWrite={onOtherDirection}
+          busyState={{
+            kind: 'liveStarting',
+            badge: '正在启动实时预览…',
+            title: '正在准备实时画面',
+            detail: '工作稿源码已就绪，稍候即可在画布中直接播放和调整。',
+            tone: 'running',
+          }}
+        />
+      )
+    }
     return (
       <div className="wb-preflight wb-studio-preflight" aria-live="polite">
         <div className="wb-waiting-stage" data-running="true">
@@ -258,6 +269,26 @@ export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, 
 
   if (running) {
     const isDiagnostic = Boolean(realRunning && liveActivity?.activeActivity === 'diagnostic')
+    const detailText = (realRunning && liveActivity?.latestNarration)
+      ? liveActivity.latestNarration
+      : '画面生成后将直接在此画布播放。'
+    if (framing) {
+      return (
+        <FramingPreview
+          key={framing.key}
+          framing={framing}
+          onWrite={onOtherDirection}
+          busyState={{
+            kind: 'running',
+            badge: isDiagnostic ? '连接波动 · 自动重试中' : (realRunning ? '实时制作中' : '工作流执行中'),
+            title,
+            detail: detailText,
+            tone: isDiagnostic ? 'warn' : 'running',
+            toolLabel: realRunning && toolHint ? `${liveActivity?.activeToolName}: ${toolHint}` : null,
+          }}
+        />
+      )
+    }
     return (
       <div className="wb-preflight wb-studio-preflight" aria-live="polite">
         <div className="wb-waiting-stage" data-running="true">
@@ -276,7 +307,7 @@ export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, 
               <p className="wb-live-narration">{liveActivity.latestNarration}</p>
             ) : (
               <p className="wb-waiting-desc">
-                画面生成后在这里播放，制作中产出的样图与自检帧也会实时显示。
+                画面生成后在这里播放。
               </p>
             )}
             {realRunning && stepParts.length > 0 ? (
@@ -347,81 +378,6 @@ export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, 
   )
 }
 
-/**
- * 制作中的实时画面区：默认跟随最新一帧（风格样图 / 角色自检 / 场景样图 / 自检帧），
- * 本轮产出多张时底部显示轻量胶片条，可随时点选查看任意已生成样图而不打断制作。
- */
-function ProgressFrameStage({ frame, frames, liveBadge }: {
-  frame: { url: string; caption: string }
-  frames: ProgressFrameGalleryItem[]
-  liveBadge?: string | null
-}) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  const pickedIndex = selectedKey ? frames.findIndex((item) => item.key === selectedKey) : -1
-  const picked = pickedIndex >= 0 ? frames[pickedIndex] : null
-  const active = picked ? { url: picked.url, caption: picked.caption } : frame
-  const hasStrip = frames.length > 1
-  const activeIndex = picked ? pickedIndex : 0
-  return (
-    <div className="wb-preflight wb-studio-preflight" aria-live="polite">
-      <div className={`wb-waiting-stage wb-progress-stage${hasStrip ? ' has-strip' : ''}`}>
-        <div className="wb-progress-viewport">
-          <img className="wb-progress-frame" src={active.url} alt={`制作中的画面：${active.caption}`} draggable={false} />
-        </div>
-        <div className="wb-progress-bar">
-          <span className="wb-progress-caption" data-viewing={picked ? 'history' : 'latest'}>
-            <span className={picked ? 'fm-dot' : 'wb-live-dot'} data-s={picked ? 'idle' : 'running'} aria-hidden="true" />
-            <span className="wb-progress-caption-text">
-              {picked ? active.caption : `最新 · ${active.caption}`}
-              {liveBadge ? ` · ${liveBadge}` : ''}
-            </span>
-            {hasStrip ? (
-              <span className="wb-progress-counter">{activeIndex + 1} / {frames.length}</span>
-            ) : null}
-          </span>
-          {picked ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="wb-progress-latest-btn"
-              onClick={() => setSelectedKey(null)}
-            >
-              回到最新
-            </Button>
-          ) : null}
-        </div>
-        {hasStrip ? (
-          <div className="wb-progress-strip" role="listbox" aria-label="本轮已生成过程画面">
-            {frames.map((item, idx) => {
-              const isSelected = picked ? item.key === picked.key : idx === 0
-              return (
-                <Button
-                  key={item.key}
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  role="option"
-                  aria-selected={isSelected}
-                  className="wb-progress-thumb"
-                  onClick={() => setSelectedKey(idx === 0 ? null : item.key)}
-                  title={item.caption}
-                >
-                  <span className="wb-progress-thumb-img">
-                    <img src={item.url} alt="" draggable={false} />
-                  </span>
-                  <span className="wb-progress-thumb-name">{idx === 0 ? `最新 · ${item.shortLabel}` : item.shortLabel}</span>
-                </Button>
-              )
-            })}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
-
 export interface FramingOptions {
   key: string
   project: PictureSpec
@@ -432,7 +388,16 @@ export interface FramingOptions {
   onSave: (spec: PictureSpec | null) => Promise<boolean>
 }
 
-function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite?: () => void }) {
+interface FramingBusyState {
+  kind: 'running' | 'liveStarting'
+  badge: string
+  title: string
+  detail: string
+  tone?: 'running' | 'warn'
+  toolLabel?: string | null
+}
+
+function FramingPreview({ framing, onWrite, busyState = null }: { framing: FramingOptions; onWrite?: () => void; busyState?: FramingBusyState | null }) {
   const [guides, setGuides] = useState(true)
   const [open, setOpen] = useState(false)
   const [draftSpec, setDraftSpec] = useState<PictureSpec | null>(null)
@@ -504,16 +469,21 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
     : saveError ? '保存失败'
       : justSaved ? '已保存'
         : ''
+  const locked = Boolean(busyState)
+  const headingLabel = busyState?.kind === 'running' ? '正在创作'
+    : busyState?.kind === 'liveStarting' ? '实时预览'
+      : '画面预览'
+  const popoverOpen = locked ? false : open
 
   return (
-    <div className="wb-framing">
+    <div className="wb-framing" aria-live={busyState ? 'polite' : undefined}>
       <div className="wb-framing-stage">
         <div className="wb-framing-header">
           <span className="wb-framing-heading">
             <UiIcon icon={SemIcons.monitor} size="md" />
-            <span>画面预览</span>
+            <span>{headingLabel}</span>
           </span>
-          {!open && statusText && (
+          {!popoverOpen && statusText && (
             <div className="wb-framing-save wb-spec-status" role="status" data-state={saveError ? 'error' : justSaved ? 'saved' : undefined}>
               {saveError ? (
                 <Button type="button" variant="ghost" size="xs" onClick={() => commitSpec(lastAttempt.current)}>
@@ -531,38 +501,60 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
         <div className="wb-framing-space">
           <div className="wb-framing-content">
             <div className="wb-framing-paper" data-guides={guides || undefined}
+              data-busy={busyState?.kind || undefined} data-tone={busyState?.tone || undefined}
               style={{ aspectRatio: ratio, width: `min(100cqw, calc((100cqh - var(--framing-controls)) * ${ratio}))` }}>
               {guides && <i className="wb-framing-safe" aria-hidden="true" />}
-              <div className="wb-framing-placeholder">
-                <span className="wb-framing-mark" aria-hidden="true">
-                  <span><UiIcon icon={SemIcons.play} size="lg" /></span>
-                </span>
-                <span className="wb-framing-title">工作稿将在这里预览</span>
-                {onWrite && (
-                  <Button type="button" variant="ghost" size="sm" className="wb-write-brief" onClick={onWrite}>
-                    {framing.showChat ? '打开对话' : '描述想法'}
-                    <UiIcon icon={SemIcons.chevronRight} size="sm" />
-                  </Button>
-                )}
-              </div>
+              {busyState ? (
+                <>
+                  <i className="wb-framing-veil" aria-hidden="true" />
+                  <div className="wb-framing-busy-copy">
+                    <span className="wb-framing-busy-badge" data-tone={busyState.tone || 'running'}>
+                      <UiIcon icon={busyState.tone === 'warn' ? SemIcons.warning : STATUS_ICONS.running} size="xs" />
+                      <span>{busyState.badge}</span>
+                    </span>
+                    <span className="wb-framing-title">{busyState.title}</span>
+                    <p className="wb-framing-busy-detail">{busyState.detail}</p>
+                    {busyState.toolLabel ? (
+                      <div className="wb-framing-busy-tool" title={busyState.toolLabel}>
+                        <UiIcon icon={SemIcons.terminal} size="xs" />
+                        <code>{busyState.toolLabel}</code>
+                      </div>
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+                <div className="wb-framing-placeholder">
+                  <span className="wb-framing-mark" aria-hidden="true">
+                    <span><UiIcon icon={SemIcons.play} size="lg" /></span>
+                  </span>
+                  <span className="wb-framing-title">工作稿将在这里预览</span>
+                  {onWrite && (
+                    <Button type="button" variant="ghost" size="sm" className="wb-write-brief" onClick={onWrite}>
+                      {framing.showChat ? '打开对话' : '描述想法'}
+                      <UiIcon icon={SemIcons.chevronRight} size="sm" />
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
-            <div className="wb-framing-tools">
+            <div className="wb-framing-tools" data-locked={locked || undefined}>
               <div className="wb-framing-formats" role="group" aria-label="画幅比例">
                 {briefFormats.map(option => (
                   <Button type="button" key={option.ratio} size="sm" variant="ghost" aria-pressed={format === option}
-                    aria-label={option.label + ' ' + option.ratio} disabled={saving}
+                    aria-label={option.label + ' ' + option.ratio} disabled={saving || locked}
                     onClick={() => { if (format !== option) commitSpec(resizeSpec(spec, option)) }}>
                     <i aria-hidden="true" style={{ aspectRatio: option.width / option.height }} />
                     <span>{option.label}</span>{option.ratio}
                   </Button>
                 ))}
               </div>
-              <Popover open={open} onOpenChange={nextOpen => {
+              <Popover open={popoverOpen} onOpenChange={nextOpen => {
+                if (locked) return
                 if (!nextOpen) flushDurationSave()
                 setOpen(nextOpen)
               }}>
                 <PopoverTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" className="wb-spec-trigger" aria-label="画面规格" aria-describedby="wb-current-picture-spec">
+                  <Button type="button" variant="ghost" size="sm" className="wb-spec-trigger" disabled={locked} aria-label="画面规格" aria-describedby="wb-current-picture-spec">
                     <UiIcon icon={SemIcons.sliders} size="sm" />
                     <span id="wb-current-picture-spec" className="wb-framing-spec">
                       {format && <span className="sr-only">{format.ratio} · </span>}{specSummary(spec)}

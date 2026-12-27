@@ -109,7 +109,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
     if (!turn?.awaitingInfo || m.streaming || hasForm || sketchList?.length || m.failed || m.stopped) return null
     return recommendedQuestions(m.text ?? '')
   }, [turn?.awaitingInfo, m.streaming, m.text, m.failed, m.stopped, hasForm, sketchList])
-  const asksUser = Boolean(sketchList?.length) || hasForm || Boolean(choices)
+  const asksUser = Boolean(turn?.awaitingInfo) || m.render?.state === 'asked' || Boolean(sketchList?.length) || hasForm || Boolean(choices)
   // 已用普通消息回答的历史轮次保留原问题，避免把自然语言误标成表单选择。
   const choiceCard = isLast || formAnswered ? choices : null
   const creationRunning = turn?.running === true

@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-27 · 工作台单画布预览、多轨对齐与体验打磨（A + B + C）
+
+- **源码已改**。在分支 `feat/workbench-preview-ux` 落地全部三组改进：
+  - **A（单画布与固定时间线骨架槽）**：移除主舞台 QA 过程图片画廊（`ProgressFrameStage`）与右下角 `wb-making-preview` 悬浮抽屉，制作期间已有 `LiveStage` 或成片保持前台稳定显示（`awaitingSketch` 显式样图确认流保留）；有 `framing` 时，空态、`running`、`liveStarting` 全程复用同一 `.wb-framing-paper` 画布并在制作中锁定画幅规格条；`WorkbenchMonitor` 常驻 `.fw-tl-split` / `.fw-tl-slot` 骨架槽（无媒体时渲染禁用 `MonitorTransport` 与空轨道床），消除首版画面/实时预览到达时的纵向跳动；统一 `.fw-live` 与 `.wb-videojs-skin` 圆角描边并增加 180ms 舞台淡入。
+  - **B（多轨时间线对齐 `feat/workbench-preview-timeline`）**：恢复 `WorkbenchTimeline` → `TimelineRows` 的 `videoUrl` 与 `useFilmstripFrames` 胶片帧带（无成片时优雅回退图层样本缩略图/图标）；修复音频片段同时渲染 `AudioWaveform` 与 `SoundRibbon` 的双波形叠加问题；清理 `groups.css` 死代码 `.wb-tl-clip-progress*` 与冲突的 `[data-picked]` 重复规则，恢复 `[data-film]::after` 描边环。
+  - **C（细节打磨）**：`MonitorTransport` 常驻「循环整片」与「静音」按钮槽位，实时/选区循环/空态下改为禁用并提示原因；`AiMessageBlock` 将 `turn.awaitingInfo` / `m.render?.state === 'asked'` 纳入 `asksUser`，避免寒暄或待补充轮次误显「本轮没有改动工程」分隔线；`WorkbenchMonitor` 仅在 `opening.reason === 'subject'` 时自动跳过空白片头，取消武断的 40% 位置跳转。
+- **测试与部署状态**：待前端编译、 lint、全量单测、`verify-docs-sync` 以及本机桌面端 `dist` 同步与 Electron 实机截图验收完成后回填。
+
 ## 2026-12-27 · 修复桌面顶栏左上角窗口控制栏被拖拽层覆盖
 
 - **源码已改 / 本机已部署**。合入 `feat/ui-v0.2.1` 后 `.fm-tb-center`（`inset: 0; z-index: 3`）覆盖 `.fm-tb-leading`（`z-index: 2`）并继承 `app-region: drag`，导致左上角三色控制按钮点击被系统拦截为拖动窗口。已将 `.fm-tb-center` 收窄为居中内容盒（`left: 50%; transform: translateX(-50%); width: fit-content`），提升 `.fm-tb-leading` / `.fm-tb-trailing` 至 `z-index: 4` 并显式标 `no-drag`，同时为 `.fm-tl-btn` 扩展 4px 透明点击热区；补充 `sidebar-rail-redesign.test.mjs` 回归断言。

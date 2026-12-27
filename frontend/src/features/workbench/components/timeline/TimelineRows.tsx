@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
 import { preferredClipForTrack } from './multitrackUpgrade'
 import { Button } from '@/shared/ui/button'
@@ -6,6 +6,7 @@ import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type * as React from 'react'
 import { createPortal } from 'react-dom'
 import { CATEGORY_ICON, clipLabel, clipTime, displayClip, textWidth } from '@/features/workbench/components/timeline/timelineDisplay'
+import { useFilmstripFrames } from '../../hooks/useFilmstripFrames'
 import { AudioWaveform } from './AudioWaveform'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack, type TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import type { TrackGroup } from '@/features/workbench/model/timelineGroups'
@@ -18,6 +19,7 @@ export interface TimelineRowsProps {
   review?: TimelineReview
   onSeek?: (seconds: number) => void
   groups: TrackGroup[]
+  videoUrl: string
   duration: number
   hasMainFilm?: boolean
   ticks: number[]
@@ -109,7 +111,7 @@ type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
  * 展开后每条轨一行，同时出现的元素分在不同的轨上。只有一条轨的类别直接摊开，不多占一行。
  */
 export function TimelineRows(props: TimelineRowsProps) {
-  const { groups, duration, hasMainFilm, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart, currentTime = -1 } = props
+  const { groups, videoUrl, duration, hasMainFilm, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart, currentTime = -1 } = props
   const { review, onSeek, laneWidth, onTrackAction } = props
   const comments = review && onSeek && !unavailable ? commentsInView(review.cues, viewStart, viewEnd) : []
   // 沿用原来的名称和折叠控件，点击名称时按播放头选择真实片段。
@@ -161,6 +163,32 @@ export function TimelineRows(props: TimelineRowsProps) {
   useEffect(() => () => window.clearTimeout(tipTimer.current), [])
   const hideTip = () => { window.clearTimeout(tipTimer.current); setTip(null) }
 
+  // src 是组件源码位置，不是素材地址。只取可见区间内的成片帧，绝不请求源码路径。
+  const foldedMedia = groups.filter(g => (g.category === 'media' || g.category === 'scene') &&
+    g.tracks.length > 1 && isCollapsed(g)).map(g => g.category).join(',')
+  /* 媒体片段：在片段可见区间内等距取成片帧（那一刻的真实画面），每格约 44px，单段至多 6 格，总数不超过 24 */
+  const previews = useMemo(() => {
+    const indices = new Map<SequenceEntry, number[]>()
+    const times: number[] = []
+    if (videoUrl) {
+      for (const group of groups) {
+        if ((group.category !== 'media' && group.category !== 'scene') || foldedMedia.includes(group.category)) continue
+        for (const track of group.tracks) for (const clip of track.clips) {
+          const from = Math.max(viewStart, clip.start)
+          const to = Math.min(viewEnd, clip.start + clip.duration)
+          const px = (to - from) * laneWidth / (viewEnd - viewStart)
+          if (track.hidden || clip.hidden || !(to > from) || px < 78 || times.length >= 24) continue
+          const n = Math.max(1, Math.min(6, Math.floor(px / 44), 24 - times.length))
+          const list: number[] = []
+          for (let i = 0; i < n; i++) { list.push(times.length); times.push(from + (i + 0.5) * (to - from) / n) }
+          indices.set(clip, list)
+        }
+      }
+    }
+    return { indices, times }
+  }, [videoUrl, groups, viewStart, viewEnd, foldedMedia, laneWidth])
+  const { canvases, failed } = useFilmstripFrames(videoUrl, duration, previews.times, 120)
+
   const clipNode = (track: SequenceTrack, clip: SequenceEntry, category: TrackCategory, index?: number) => {
     const key = clipKey(track.id, clip.id)
     const left = Math.max(clip.start, viewStart)
@@ -169,6 +197,7 @@ export function TimelineRows(props: TimelineRowsProps) {
     const widthPct = pct(right) - pct(left)
     const pixels = widthPct * laneWidth / 100
     const tiny = pixels < 32
+    const preview = previews.indices.get(clip)
     const thumbnail = pixels >= 92 && !track.hidden && !clip.hidden &&
       clip.thumbnail?.startsWith('data:image/png;base64,') ? clip.thumbnail : null
     const picked = pickedId === key
@@ -187,7 +216,8 @@ export function TimelineRows(props: TimelineRowsProps) {
     const fileShown = !!fileW && nameW + fileW + durW <= room
     /* 贯穿全片（≥ 90%）的底板 / 配乐永远在播，不标，免得「在播」失去意义 */
     const live = !clip.hidden && !track.hidden && clip.duration < duration * 0.9 && currentTime >= clip.start && currentTime < end
-    const film = false
+    const film = media && preview !== undefined && !failed
+    const hasSourceWave = category === 'audio' && Boolean(clip.audio?.peaks) && pixels > nameW + 110
     return (
       <button
         key={clip.id}
@@ -198,6 +228,7 @@ export function TimelineRows(props: TimelineRowsProps) {
         disabled={unavailable}
         data-cat={category}
         data-kind={clip.kind}
+        data-film={film || undefined}
         data-live={live || undefined}
         data-cut-in={clip.start < viewStart || undefined}
         data-cut-out={end > viewEnd || undefined}
@@ -222,24 +253,32 @@ export function TimelineRows(props: TimelineRowsProps) {
         onClick={() => onClipActivate(clip, track)}
         onDoubleClick={() => onClipZoom(clip)}
       >
+        {/* 视频和场景取同一时段的真实成片帧，保留片名角标。 */}
+        {!tiny && preview !== undefined && (
+          <span className="wb-tl-clip-strip" hidden={failed} aria-hidden="true" title="该时段的成片画面">
+            {preview.map((slot) => (
+              <canvas key={`${videoUrl}-${slot}`} ref={node => { canvases.current[slot] = node }} width={96} height={54} />
+            ))}
+          </span>
+        )}
         {tiny && category === 'audio' && <SoundRibbon />}
         {!tiny && <span className="wb-tl-clip-row">
           {category === 'shape' && <ShapeMark />}
           {category === 'text' && <span className="wb-tl-quote" aria-hidden="true">“</span>}
-          {thumbnail && <img src={thumbnail} className="wb-tl-layer-sample" alt="" draggable={false} />}
-          {media && !thumbnail && (
+          {!film && thumbnail && <img src={thumbnail} className="wb-tl-layer-sample" alt="" draggable={false} />}
+          {media && !film && !thumbnail && (
             <UiIcon icon={clip.kind === 'image' ? SemIcons.image : SemIcons.film} size="sm" />
           )}
           {category === 'audio' && <UiIcon icon={track.muted ? SemIcons.mute : SemIcons.audio} size="xs" className="wb-tl-clip-glyph" />}
           {category === 'background' && <UiIcon icon={CATEGORY_ICON[category]} size="xs" className="wb-tl-clip-glyph" />}
           <span className="wb-tl-clip-name">{lead}</span>
-          {category === 'audio' && clip.audio?.peaks && pixels > nameW + 110 && (
+          {hasSourceWave && (
             <span className="wb-tl-source-wave" aria-hidden="true">
-              <AudioWaveform audio={clip.audio} visibleStart={left - clip.start} visibleEnd={right - clip.start} />
+              <AudioWaveform audio={clip.audio!} visibleStart={left - clip.start} visibleEnd={right - clip.start} />
             </span>
           )}
           {fileShown && <span className="wb-tl-audio-file">{clip.name}</span>}
-          {category === 'audio' && <SoundRibbon />}
+          {category === 'audio' && !hasSourceWave && <SoundRibbon />}
           {!film && category !== 'audio' && <span className="wb-tl-continuation" aria-hidden="true">
             {category === 'shape' && <svg width="100%" height="16" viewBox="0 0 120 16" preserveAspectRatio="none">
               <path d="M0 12 C60 12 60 4 120 4" fill="none" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />

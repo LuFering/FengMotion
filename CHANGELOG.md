@@ -4,6 +4,9 @@
 
 ## 未发布
 
+- 工作台预览区改为单画布连续过渡并固定底部多轨时间线骨架槽，移除主舞台与右下角的 QA 过程图画廊，制作中不再遮挡或硬切已有实时画面（显式方向样图确认流保留）。
+- 多轨时间线恢复成片媒体片段胶片帧带，修复音频片段同时叠加真实波形与占位音纹的问题，并统一实时与成片舞台外框。
+- 播控栏常驻循环与静音按钮槽位避免模式切换跳动；寒暄及待补充轮次不再显示「本轮没有改动工程」提示；仅在检测到真实首帧主体时才跳过空白片头。
 - 桌面集成线 `feat/desktop-integrated-v0.2.1` 全量合入 `feat/settings-redesign`（`648d9ae2`）、`feat/ui-v0.2.1`（`30a2956a`）、`feat/workbench-closure`（`4ff1e4d7`）、`feat/workbench-creator-panel`（`8a66ad7c`）与 `feat/workbench-preview-timeline`（`876df651`），同时保留 MailX 风格无边框一体化顶栏、`WorkbenchComposer` 与 `multi-harness` 能力。
 - 桌面端隐藏系统顶部原生横栏（Linux/Windows `frame: false`，macOS `titleBarStyle: 'hidden'`），将窗口控制、拖拽与双击最大化融入 40px 一体化顶栏。三色交通灯支持失焦柔和变灰、悬停复色显示符号以及最大化/还原图标切换。
 - 集成本轮并行开发的 `feat/workflow-editor`、`feat/bot-employee` 与 `feat/multi-harness` 分支能力，并提供默认启动器直连最新随包后端的隔离运行配置。

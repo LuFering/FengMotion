@@ -430,6 +430,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-clip[data-film] .wb-tl-clip-
   z-index: 2;
   border-radius: inherit;
   pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--p-ring);
 }
 .wb-tl-source-wave {
   flex: 1 1 0;
@@ -454,54 +455,11 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 }
 .wb-tl-source-wave .wb-tl-audio-wave { color: var(--acc-fg, var(--acc)); }
 
-/* 在播片段：底边 2px 进度轨 */
-.wb-tl-clip-progress {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 2px;
-  height: 2px;
-  z-index: 3;
-  border-radius: 999px;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--p-live) 26%, transparent);
-}
-html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-clip-progress {
-  background: color-mix(in srgb, var(--p-live) 34%, transparent);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-clip-progress { background: rgb(34 35 31 / .18); }
-.wb-tl-clip-progress::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  border-radius: inherit;
-  width: calc(var(--clip-progress, 0) * 100%);
-  min-width: 2px;
-  background: var(--p-live);
-}
-.wb-tl-clip[data-picked] .wb-tl-clip-progress { background: color-mix(in srgb, currentColor 22%, transparent); }
-.wb-tl-clip[data-picked] .wb-tl-clip-progress::before { background: currentColor; }
-.wb-tl-group .wb-tl-clip[data-live]:not([data-picked]) .wb-tl-clip-meta { color: var(--tx2); }
-
-/* 片段选中态：产品导航反白胶囊 */
-.wb-tl-group .wb-tl-clip[data-picked],
-.wb-tl-group .wb-tl-clip[data-picked]:hover:not(:disabled) {
-  z-index: 3;
-  background: var(--p-pick-bg);
-  box-shadow: inset 0 0 0 2px var(--fm-playhead);
-}
-
 #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked]:not([data-film]) {
   z-index: 3;
   background: var(--p-pick-bg);
   color: var(--tx);
   box-shadow: inset 0 0 0 2px var(--fm-playhead);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked],
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked]:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 var(--c-ink) #22231f, 2px 2px 0 #22231f;
 }
 #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked] :is(.wb-tl-clip-meta, .wb-tl-audio-file) {
   color: inherit;
@@ -857,6 +815,67 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picke
 }
 .fw-tl-slot:not([data-sized]) {
   max-height: max(156px, min(440px, 54cqh, 100cqh - 208px));
+}
+.fw-tl-slot[data-empty]:not([data-sized]) {
+  height: 176px;
+  min-height: 156px;
+}
+.wb-tl-empty-slot {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.wb-tl-empty-slot > .wb-tl-head {
+  grid-template-rows: var(--wb-tl-head-h, 50px);
+  border-bottom: 1px solid var(--line);
+}
+.wb-tl-empty-bed {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px var(--monitor-inset, 16px);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--panel2) 48%, var(--panel));
+}
+.wb-tl-empty-tracks {
+  position: absolute;
+  inset: 12px var(--monitor-inset, 16px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  pointer-events: none;
+}
+.wb-tl-empty-tracks > span {
+  display: block;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px dashed color-mix(in srgb, var(--line2) 72%, transparent);
+  background: color-mix(in srgb, var(--tx) 2.2%, transparent);
+}
+.wb-tl-empty-bed > p {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  color: var(--tx3);
+  font-size: 12px;
+  line-height: 18px;
+}
+html[data-theme='tactile'] .wb-tl-empty-slot {
+  border-top: 1.5px solid var(--line2);
+}
+html[data-theme='tactile'] .wb-tl-empty-bed > p {
+  border: 1px solid var(--line2);
+  background: var(--raised);
+  color: var(--tx2);
 }
 @container (height < 510px) {
   .fw-tl-slot .wb-tl-sticky-head { position: relative; }
