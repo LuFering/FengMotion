@@ -1,4 +1,3 @@
-import { HintTooltip } from '@/shared/ui/tooltip'
 import { MessageFilmstrip, type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'

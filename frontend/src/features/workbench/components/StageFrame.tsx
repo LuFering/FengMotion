@@ -33,13 +33,7 @@ export function StageFrame({ visual, mediaRef, onTime, onDuration, location, cur
     media.addEventListener('ended', ended)
     if (!media.paused) start()
     return () => { stop(); media.removeEventListener('play', start); media.removeEventListener('pause', stop); media.removeEventListener('ended', ended) }
-<<<<<<< HEAD
   }, [mediaRef, visual.id, loopFrom, loopTo])
-  const [failed, setFailed] = useState(false)
-=======
-  }, [mediaRef, visual.id, failed, loopFrom, loopTo])
-  const previewMuted = useSyncExternalStore(subscribeSettings, () => loadSettings().previewMuted, () => false)
->>>>>>> origin/feat/workbench-closure
   const [aspectRatio, setAspectRatio] = useState(16 / 9)
   // 缓存命中时，视频可能在 React 挂载前就读完。先核对当前元素，再等后续加载事件。
   const syncMetadata = useEffectEvent((media: HTMLVideoElement) => {
@@ -95,7 +89,7 @@ export function StageFrame({ visual, mediaRef, onTime, onDuration, location, cur
   return <>{visual.media === 'video' ? <div className="wb-videojs-skin wb-stage-film" style={{ '--wb-video-ratio': aspectRatio } as React.CSSProperties}>
       {/* 画面内不放播放条（R5 F4-4）：播放、音量在时间线顶栏，全屏在顶栏画面工具，不同区域不重复同一套控件。
           类名 wb-videojs-skin 保留：stage-card.css 靠它按视频比例定尺寸 */}
-      <video ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} {...(visual.posterUrl ? { poster: visual.posterUrl } : {})} playsInline onTimeUpdate={(e) => { const media = e.currentTarget
+      <video ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} {...(visual.posterUrl ? { poster: visual.posterUrl } : {})} playsInline loop={repeatFilm && !loopSpan} onTimeUpdate={(e) => { const media = e.currentTarget
         /* timeupdate 作为后台节流时的补充，播放中的短选区由逐帧检查处理。 */
         if (!media.paused && loopSpan && loopSpan.end > loopSpan.start && media.currentTime >= loopSpan.end) {
           media.currentTime = loopSpan.start

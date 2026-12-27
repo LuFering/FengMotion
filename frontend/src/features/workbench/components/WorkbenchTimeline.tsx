@@ -6,7 +6,6 @@ import type { TimelinePlayback } from '@/features/workbench/components/timeline/
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
-import { formatTimecode } from '@/features/workbench/model/timeRange'
 import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
 import { formatMediaTime, formatTenths } from '@/shared/lib/time'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'

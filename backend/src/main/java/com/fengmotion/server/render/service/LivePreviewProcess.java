@@ -106,7 +106,6 @@ class LivePreviewProcess {
     }
 
     synchronized void stop() {
-    synchronized void stop() {
         if (stopped.compareAndSet(false, true)) stoppingChildren = process.descendants().toList();
         boolean interrupted = false;
         try {

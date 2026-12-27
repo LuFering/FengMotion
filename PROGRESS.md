@@ -1,5 +1,17 @@
 # 项目进度
 
+## 2026-12-27 · 全量合入 5 个远程更新/新增分支并重建桌面端
+
+- **源码已改**。在 `feat/desktop-integrated-v0.2.1` 按序合入远程全部更新/新增特性分支：
+  - `origin/feat/settings-redesign`（`648d9ae2` → `e33e4b1b`）：设置页重构、托盘、随包后端参数覆盖、代理（`esbuild` 打包 `network.cjs`）、素材迁移、离线转写与创作节奏/渲染策略；保留 `window-chrome` 无边框顶栏与 `multi-harness` 精简卡片 UI。
+  - `origin/feat/ui-v0.2.1`（`30a2956a` → `36cae8a2`）：顶栏横向双岛、Bot 点名与文稿投递、横拖预览/拖稿翻组/忙碌改投及灰白流光文字；保留无边框窗口控制栏与拖拽区域。
+  - `origin/feat/workbench-closure`（`4ff1e4d7` → `d90c979a`）：口语改稿、实时预览退出回收与恢复、出片进度、图层样本与音频波形及上下文压缩计时/重试/释放量反馈；保留 `WorkbenchComposer` 单行输入栏与 `executionMode`。
+  - `origin/feat/workbench-creator-panel`（`8a66ad7c` → `900ace54`）：工作台右栏创作单 `CreatorSheet`、起稿引导与统一视觉层级。
+  - `origin/feat/workbench-preview-timeline`（`876df651` → `70da70e6`）：画面选片段、精确回看选区与批注确认、按媒介重绘轨道与短片段定位；兼容保留图层样本与真实音频波形。
+  - （`origin/docs/readme-quickstart` `c837ebad` 与 `origin/main` `3932ae1e` 保持本地跟踪，未混入特性集成分支。）
+- **已通过**。桌面壳 `npm run build:shell`（9 个 `.cjs` 就位，`network.cjs` 可加载）及 30/30 单测；后端定向单测（`SpeechTranscriberTest`、`SourceDraftServiceTest`、`SourceRenderJobsTest`、`LivePreviewRuntimeTest`、`ProjectFilmRendererTimeoutTest`、`TaskServiceTest` 共 68 项：67 通过、1 跳过、0 失败）、`render-concurrency.test.mjs`（5/5）及 JAR 打包（`fengmotion-server-0.1.3.jar`）；前端 `tsc -b`、`oxlint`（0 error / 1 warning）、`vite build`、1,188 项单元测试（1,180 通过、8 跳过、0 失败，含 `members.test.mjs` 与 `botProgress.test.mjs`）。
+- **验证与部署状态**：待本机 `~/.local/opt/fengmotion-desktop-v0.2.0/app/` 全栈同步（含 `dist`、`fengmotion-server.jar`、9 个 `.cjs`、`render-shared.mjs`、`live-preview/`、`asr/` 及 `undici`）与隔离 Electron 45.2.3 实机截图验收完成。
+
 ## 2026-12-27 · 跟进 `feat/home-model-picker` 最新全栈提交（`b2f64686`）
 
 - **源码已改**。在 `feat/desktop-integrated-v0.2.1` 合入 `origin/feat/home-model-picker` 最新提交 `b2f64686`（工作台重构为单行输入栏 `WorkbenchComposer` 与独立模型胶囊 `WorkbenchModelCapsule`，接入后端 `executionMode` / 模型 `executionModes` 声明）。全部 8 个后端文件及 `RightPanel.tsx` 零冲突自动合入，已融合 `selection.ts`、`useComposerEngine.ts` 与两份测试脚本。

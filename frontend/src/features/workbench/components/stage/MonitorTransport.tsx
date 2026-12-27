@@ -124,7 +124,7 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
         )}
       </div>
       <Button variant="ghost" size="sm" className="fw-duration" aria-label="切换时间显示格式"
-              title="切换时间码、秒数与帧数" onClick={() => setClock(clock === 'timecode' ? 'seconds' : clock === 'seconds' && frame ? 'frames' : 'timecode')}>
+              title="切换时间码、秒数与帧数" onClick={() => setClock(clock === 'timecode' ? 'seconds' : clock === 'seconds' && frameRate ? 'frames' : 'timecode')}>
         {display(duration)}
       </Button>
       <span className="fw-transport-audio" role="group" aria-label="播放选项">

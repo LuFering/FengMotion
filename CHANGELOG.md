@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 桌面集成线 `feat/desktop-integrated-v0.2.1` 全量合入 `feat/settings-redesign`（`648d9ae2`）、`feat/ui-v0.2.1`（`30a2956a`）、`feat/workbench-closure`（`4ff1e4d7`）、`feat/workbench-creator-panel`（`8a66ad7c`）与 `feat/workbench-preview-timeline`（`876df651`），同时保留 MailX 风格无边框一体化顶栏、`WorkbenchComposer` 与 `multi-harness` 能力。
 - 桌面端隐藏系统顶部原生横栏（Linux/Windows `frame: false`，macOS `titleBarStyle: 'hidden'`），将窗口控制、拖拽与双击最大化融入 40px 一体化顶栏。三色交通灯支持失焦柔和变灰、悬停复色显示符号以及最大化/还原图标切换。
 - 集成本轮并行开发的 `feat/workflow-editor`、`feat/bot-employee` 与 `feat/multi-harness` 分支能力，并提供默认启动器直连最新随包后端的隔离运行配置。
 - 工作台右栏按可用宽度调整页签和起稿入口。创作单把待补充的问题和操作放在一起，拉宽后能边看步骤成果边核对项目要求和本轮引用。

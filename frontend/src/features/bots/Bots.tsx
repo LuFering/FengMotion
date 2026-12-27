@@ -130,7 +130,6 @@ export function Bots(props: BotsPageProps) {
     if (props.launch !== lastLaunch.current) followActivity()
     lastLaunch.current = props.launch
   }, [props.launch])
-  const assignOnFirstSelect = useRef(launch?.view === 'members' && launch.assign === true)
   const saveMember = (member: Bot) => {
     const template = BOT_TEMPLATES.find((t) => t.id === member.templateId)
     if (template && !bots.some((b) => b.id === member.id)) createBot(template, member.id)
