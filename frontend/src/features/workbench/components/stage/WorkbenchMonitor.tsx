@@ -159,6 +159,18 @@ export interface WorkbenchMonitorProps {
   previewFailed?: boolean
   /** 技能工作流的步骤还没走到能出片的那一步：实时预览失败时「直接生成成片」同样会被拦下，先说明原因。 */
   renderBlockedReason?: string | null
+  /** 视频预览区「渲染后播放」快速预渲染控制器 */
+  previewRender?: {
+    active: boolean
+    rendering: boolean
+    progressPercent: number | null
+    visual: StageVisual | null
+    disabled?: boolean
+    disabledReason?: string
+    onTrigger: () => void
+    onExit: () => void
+    consumeAutoplay: () => boolean
+  }
   draftComposeState?: {
     canAppend?: boolean
     composeMode: 'modify' | 'ask'
@@ -172,7 +184,7 @@ export interface WorkbenchMonitorProps {
  * 工作台中间的监看器：画面区，视频预览下方的时间线（片段与轨道操作转成待确认的修改请求），
  * 以及提示、进行中任务和问题列表。
  */
-export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, availability = null, onRetryAvailability, onAnswerQuestion, liveConnection, framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, onCancelRender, cancellingRender = false, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, onTimelineNote, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, renderLabel, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, viewedStanding = 'not_applicable', projectVersion, isHistoricalVersion = true, previewFailed = false, renderBlockedReason = null, draftComposeState }: WorkbenchMonitorProps) {
+export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, availability = null, onRetryAvailability, onAnswerQuestion, liveConnection, framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, onCancelRender, cancellingRender = false, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, onTimelineNote, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, renderLabel, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, viewedStanding = 'not_applicable', projectVersion, isHistoricalVersion = true, previewFailed = false, renderBlockedReason = null, previewRender, draftComposeState }: WorkbenchMonitorProps) {
   const threadMessages = sessionMessages ?? chat.messages
   /* 上一轮停在样图确认点：只看当前会话最新一轮；对话里选过就消失 */
   const awaitingSketch = useAwaitingSketch(projectId, currentSessionId, threadMessages)
@@ -241,18 +253,29 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     caption: progressFrameCaption(item.meta, now),
     shortLabel: item.meta.label?.trim() || `第 ${Math.max(1, item.meta.pass)} 轮`,
   }))
-  /* 画面区与时间线同一个判定：实时没就绪 / 运行出错且有成片 → 放成片，时间线也控制成片（见 model/liveFallback.ts） */
-  const liveStage = liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file)
-  const tl = liveStage === 'live' ? live : null
+  /* 画面区与时间线同一个判定：预渲染播放态优先走原生 <video>；其余按实时/成片同源判定（见 model/liveFallback.ts） */
+  const previewRenderActive = Boolean(previewRender?.active && previewRender.visual)
+  const effectiveLive = previewRenderActive ? null : live
+  const effectiveViewedPreview = previewRenderActive ? previewRender!.visual! : viewedPreview
+  const liveStage = previewRenderActive ? 'film' : liveStageMode(effectiveLive, effectiveViewedPreview?.media === 'video' && !!effectiveViewedPreview.file)
+  const tl = liveStage === 'live' ? effectiveLive : null
   const nativeTimeline = tl?.meta
     ? nativeTimelineForWorktree(timelineManifest, tl.worktree, projectId, tl.duration) : null
+  /* 预渲染播放时保留最近一次完整的实时轨道快照，避免无正式版本项目在切入预渲染 MP4 时时间线变空。 */
+  const [savedLiveTracks, setSavedLiveTracks] = useState<{ projectId: string; tracks: ReturnType<typeof useProjectTracks>['tracks'] } | null>(null)
+  if (projectId && live?.meta && live.tracks.length > 0 && savedLiveTracks?.tracks !== live.tracks) {
+    setSavedLiveTracks({ projectId, tracks: live.tracks })
+  }
   /* 项目自己的轨道：实时预览与成片清单都拿不到结构时，时间线仍显示项目当前的真实结构。
      它不是对成片的猜测，也不参与任何修改判定——只解决「没出片就一片空白」。 */
   const projectTracks = useProjectTracks(projectId)
-  const fallbackTracks = !tl?.meta && !timelineManifest && !referenceTimeline ? projectTracks.tracks : NO_TRACKS
-  const artifactPath = timelineArtifactPath(projectId, viewedPreview)
-  const filmstripAvailable = !tl || (tl.meta && !tl.reloading && !tl.buildError && !tl.runtimeError
-    && canUseLiveFilmstrip(tl.worktree, projectId, artifactPath, sceneFilmMeta, tl.meta))
+  const retainedLiveTracks = previewRenderActive && savedLiveTracks?.projectId === projectId ? savedLiveTracks.tracks : NO_TRACKS
+  const fallbackTracks = !tl?.meta && !timelineManifest && !referenceTimeline
+    ? (retainedLiveTracks.length > 0 ? retainedLiveTracks : projectTracks.tracks)
+    : NO_TRACKS
+  const artifactPath = previewRenderActive ? null : timelineArtifactPath(projectId, effectiveViewedPreview)
+  const filmstripAvailable = !previewRenderActive && (!tl || (tl.meta && !tl.reloading && !tl.buildError && !tl.runtimeError
+    && canUseLiveFilmstrip(tl.worktree, projectId, artifactPath, sceneFilmMeta, tl.meta)))
   /* 实时模式优先用运行中登记的 tl.tracks：它带画面元素片段（el:），点元素轨能联动画面、画面选元素能高亮轨道、「改过」标记也对得上。
      成片清单恢复出的 nativeTimeline 只在 tl.tracks 还为空时兜底。 */
   const liveTracks = tl?.meta ? (tl.tracks.length > 0 ? tl.tracks : nativeTimeline?.tracks ?? NO_TRACKS) : NO_TRACKS
@@ -279,9 +302,11 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     liveTracks.some(t => t.clips.some(c => c.thumbnail || c.audio || c.mediaName))) {
     setFilmSamples({ projectId, sourceHash: sampledHash, tracks: liveTracks })
   }
-  const monitorTracks = useMemo(() => !tl?.meta && timelineManifest && projectId
-    ? withFilmSamples(timelineManifest, projectId, filmSamples) : timelineDisplay.tracks,
-  [tl?.meta, timelineManifest, projectId, filmSamples, timelineDisplay.tracks])
+  const monitorTracks = useMemo(() => previewRenderActive && retainedLiveTracks.length > 0
+    ? retainedLiveTracks
+    : !tl?.meta && timelineManifest && projectId
+      ? withFilmSamples(timelineManifest, projectId, filmSamples) : timelineDisplay.tracks,
+  [previewRenderActive, retainedLiveTracks, tl?.meta, timelineManifest, projectId, filmSamples, timelineDisplay.tracks])
   const monitorDuration = tl?.meta ? tl.duration : previewDuration
   const verified = timelineDisplay.verified
   const multitrackSplitState = evaluateMultitrackSplitAction({
@@ -356,7 +381,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   const mainTrack = useMemo(() => verified ? primarySequence(monitorTracks, monitorDuration) : null, [verified, monitorTracks, monitorDuration])
   const cuts = useMemo(() => verified ? cutPoints(mainTrack && mainTrack.clips.length > 1 ? [mainTrack] : monitorTracks, monitorDuration) : [], [verified, mainTrack, monitorTracks, monitorDuration])
   /* 同一版本点“重新加载预览”也会换掉 video，重挂所有播放监听。 */
-  const viewKey = viewedPreview ? `${tl?.meta ? 'live' : 'film'}:${viewedPreview.id}` : null
+  const viewKey = effectiveViewedPreview ? `${tl?.meta ? 'live' : 'film'}:${effectiveViewedPreview.id}` : null
   const mediaKey = previewFailed ? null : viewKey
   const filmPlaying = useMediaPlaying(previewMediaRef, mediaKey)
   const [filmMuted, setFilmMuted] = useState(false)
@@ -500,6 +525,27 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     return () => { active = false }
   })
   useEffect(() => playNewRender(), [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
+  /* 快速预渲染缓存就绪后自动从 0 播放；被浏览器自动播放策略拦截则静音降级并提示。 */
+  const playPreviewRender = useEffectEvent(() => {
+    if (!previewRenderActive || !previewReady) return
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return
+    if (!previewRender?.consumeAutoplay()) return
+    autoAt.current = null
+    media.currentTime = 0
+    setPreviewTime(0)
+    let active = true
+    const current = () => active && previewMediaRef.current === media
+    void media.play()
+      .catch(() => {
+        if (!current()) return
+        media.muted = true
+        return media.play().then(() => current() && setNotice('预渲染已完成；浏览器不允许有声自动播放，已静音播放，点音量键开声音。'))
+      })
+      .catch(() => current() && setNotice('预渲染已完成，点播放键查看。'))
+    return () => { active = false }
+  })
+  useEffect(() => playPreviewRender(), [previewRenderActive, previewReady, effectiveViewedPreview?.id])
   /* 画面外顶边一行仅用于运行中（带停止按钮）或出片失败（可关闭）；并入跨页共享的 useActiveCreation，
      确保从对话页发起制作后工作台顶边也能实时跳动当前步骤与最新叙述，不再死停在旧预览画面上。 */
   const creationStatusText = creation
@@ -567,7 +613,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     }
   }
   const showTimeline = timelineOpen && !immersive
-  const hasTimelineMedia = viewedPreview?.media === 'video' || Boolean(tl?.meta)
+  const hasTimelineMedia = effectiveViewedPreview?.media === 'video' || Boolean(tl?.meta)
   const transportProps = {
     timelineOpen,
     onToggleTimeline: () => {
@@ -598,6 +644,16 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         : undefined,
     currentTime: tl ? tl.time : previewTime, duration: monitorDuration,
     fps: tl?.meta ? tl.fps : timelineFps, disabled: tl ? !tl.meta : !previewReady,
+    renderPlay: previewRender && (hasTimelineMedia || filmProject?.ready)
+      ? {
+          active: previewRenderActive,
+          rendering: previewRender.rendering,
+          progressPercent: previewRender.progressPercent,
+          disabled: Boolean(previewRender.disabled),
+          disabledReason: previewRender.disabledReason,
+          onClick: previewRender.onTrigger,
+        }
+      : undefined,
   }
   const transport = (reveal: (time: number) => void, locator: React.ReactNode) => (
     <MonitorTransport key={viewKey} {...transportProps} locator={locator} onSeek={time => { reveal(time); transportSeek(time) }} />
@@ -620,8 +676,9 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         framing={framing}
         projectName={projectName}
         inspector={inspector}
-        live={live}
+        live={effectiveLive}
         liveStage={liveStage}
+        onExitPreviewRender={previewRenderActive ? previewRender?.onExit : undefined}
         progressFrame={progressFrame}
         progressFrames={progressFrames}
         liveActivity={creation?.liveActivity ?? null}
@@ -679,7 +736,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         submitRealModify={submitRealModify}
         timelineFps={timelineFps}
         usedResources={usedResources}
-        viewedPreview={viewedPreview}
+        viewedPreview={effectiveViewedPreview}
       />
       {!immersive && !showTimeline && (
         <MonitorTransport
@@ -706,12 +763,12 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         filmMediaRef={tl?.meta ? undefined : previewMediaRef}
         filmPlaying={!tl?.meta && filmPlaying}
         /* 同一项目内实时预览与成片互切、或切换成片版本时不重挂载：缩放、搜索与选中状态都保留；换项目才重置 */
-        key={projectId} videoUrl={filmstripAvailable ? viewedPreview?.file ?? '' : ''}
+        key={projectId} videoUrl={filmstripAvailable ? effectiveViewedPreview?.file ?? '' : ''}
         duration={tl?.meta ? tl.duration : previewDuration} currentTime={tl ? tl.time : previewTime} span={range.span}
         fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
         tracks={monitorTracks}
-        versionLabel={tl?.meta ? '实时' : viewedPreview?.origin === 'scene' ? `成片 ${versionBadgeLabel(viewedPreview)}` : versionBadgeLabel(viewedPreview)}
+        versionLabel={tl?.meta ? '实时' : previewRenderActive ? '预渲染' : viewedPreview?.origin === 'scene' ? `成片 ${versionBadgeLabel(viewedPreview)}` : versionBadgeLabel(viewedPreview)}
         tracksVerified={verified}
         multitrackSplit={multitrackSplitState.visible && draftComposeState
           ? { ...multitrackSplitState, onTrigger: handleTriggerMultitrackSplit }

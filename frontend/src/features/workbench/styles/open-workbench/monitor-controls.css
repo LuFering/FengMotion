@@ -115,6 +115,21 @@
 }
 #pane-flow .wb-a2 .fw-transport .fw-transport-play:active:not(:disabled) { transform: scale(.94); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-play:is(:hover, [data-playing]) { background: var(--acc); color: var(--acc-ink); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-render-play {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; margin-left: 8px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--tx2);
+  font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-render-play:hover:not(:disabled) {
+  background: var(--hover); color: var(--tx); border-color: color-mix(in srgb, var(--tx3) 45%, var(--line));
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-render-play:is([data-active], [data-rendering]) {
+  background: var(--sel); color: var(--acc-tx); border-color: color-mix(in srgb, var(--acc) 45%, transparent);
+}
 #pane-flow .wb-a2 .fw-transport button:disabled { opacity: .28; }
 #pane-flow .wb-a2 .fw-transport :is(button, [role=slider]):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #pane-flow .wb-a2 .fw-transport .fw-clock, .fw-duration {
@@ -153,13 +168,26 @@
   transform: translateX(-50%); padding: 5px 8px; max-width: 144px; border-radius: 6px;
   color: var(--on-media); background: var(--fw-ink); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
 }
+.fw-preview-render-pill {
+  position: absolute; top: 10px; right: 10px; z-index: 6;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--fw-ink) 78%, transparent);
+  color: var(--on-media); border: 1px solid color-mix(in srgb, var(--on-media) 18%, transparent);
+  backdrop-filter: blur(8px); font-size: 11.5px; font-weight: 500;
+  cursor: pointer; transition: background-color 140ms ease;
+}
+.fw-preview-render-pill:hover { background: color-mix(in srgb, var(--fw-ink) 92%, transparent); }
 @container (width < 766px) {
   .fw-duration { display: none; }
   .fw-transport-side, .fw-transport-ctrls { gap: 1px; }
+  #pane-flow .wb-a2 .fw-transport .fw-transport-render-play { margin-left: 4px; padding-inline: 8px; }
 }
 @container (width < 587px) {
   #pane-flow .wb-a2 .fw-transport { height: 58px; padding-inline: 8px; }
   #pane-flow .wb-a2 .fw-transport .fw-transport-btn { width: 23px; }
   #pane-flow .wb-a2 .fw-transport .fw-transport-play { width: 32px; height: 32px; margin-inline: 3px; }
+  #pane-flow .wb-a2 .fw-transport .fw-transport-render-play { width: 26px; padding: 0; justify-content: center; }
+  #pane-flow .wb-a2 .fw-transport .fw-transport-render-play-text { display: none; }
   #pane-flow .wb-a2 .fw-transport .fw-clock { font-size: 12px; }
 }

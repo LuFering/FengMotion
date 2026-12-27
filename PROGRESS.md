@@ -1,5 +1,10 @@
 # 项目进度
 
+## 2026-12-27 · 视频预览区「渲染后播放」快速预渲染打通
+
+- **源码已改**。后端新增 `PreviewRenderService` / `PreviewRenderController`（`/api/projects/{projectId}/preview-render`），使用 `ProjectFilmRenderer.Quality.PREVIEW`（0.5× + `veryfast`）将工作稿渲染至 `.fengmotion/preview-renders/<hash16>.mp4`（保留最新 3 份，不创建正式版本、支持取消中断与 HTTP Range 拖动）；前端新增 `api/previewRender.ts`、`usePreviewRender.ts`，并在 `MonitorTransport`、`MonitorVisual`、`WorkbenchMonitor`、`Workbench` 打通「渲染播放 / 渲染进度取消 / 完成后自动播放 / 源码改动自动失效 / 返回实时」及保留轨道展示。
+- **契约同步**。已更新[实时预览契约](frontend/docs/contracts/live-preview.md)。
+
 ## 2026-12-27 · 创作执行边界与工作稿检查
 
 - **源码已改**。移除桌面首轮节奏和后端强制推进或停等。遵循用户本轮要求、只读权限与技能停点。工具权限、超时和截帧额度由执行层控制。见[决策](docs/decisions/2026-12-27-创作执行边界.md)。

@@ -48,6 +48,7 @@ import { WorkbenchPreviewCompare } from '@/features/workbench/components/Workben
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useElementInspector } from '@/features/workbench/hooks/stage/useElementInspector'
 import { useLivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
+import { usePreviewRender } from '@/features/workbench/hooks/stage/usePreviewRender'
 import { useLiveAskAi } from '@/features/workbench/hooks/stage/useLiveAskAi'
 import { useFrameCapture } from '@/features/workbench/hooks/stage/useFrameCapture'
 import type { CompareDiscussMeta } from './components/WorkbenchPreviewCompare'
@@ -568,6 +569,52 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const draftDirty = live.worktree?.dirty ?? null
   // 改稿、出片及后台轮次结束时立即核对，避免沿用上一次的指纹。
   const operationRunning = realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy
+  const previewRender = usePreviewRender({
+    projectId,
+    enabled: Boolean(filmProject?.ready) && viewingLatestOrEmpty && !comparison && !editMode && viewedStanding !== 'historical' && viewedStanding !== 'older_than_known',
+    currentSourceHash: live.worktree?.sourceHash ?? null,
+    draftDirty,
+    hasRenderedFilm: Boolean(viewedPreview?.media === 'video' && viewedPreview.file),
+    liveMode,
+    onSwitchToFilmAndPlay: () => {
+      setLiveMode(false)
+      window.setTimeout(() => {
+        const media = previewMediaRef.current
+        if (!(media instanceof HTMLVideoElement)) return
+        media.currentTime = 0
+        setPreviewTime(0)
+        void media.play().catch(() => {
+          media.muted = true
+          void media.play().catch(() => setNotice('已切到成片，点播放键查看。'))
+        })
+      }, 120)
+    },
+    onPauseLive: () => {
+      if (live.active && live.meta) live.pause()
+    },
+    onNotice: setNotice,
+    invalidationBusy: operationRunning,
+  })
+  const previewRenderVisual = useMemo<StageVisual | null>(() => {
+    const v = previewRender.video
+    if (!previewRender.active || !v) return null
+    return {
+      id: `preview-render:${v.sourceHash}`,
+      origin: 'workflow',
+      tier: 'animatic',
+      tierLabel: '预渲染预览',
+      name: '预渲染预览',
+      media: 'video',
+      file: v.url,
+      runId: 'preview-render',
+      artifactId: v.sourceHash,
+      workflowId: 'preview-render',
+      revision: 0,
+      createdAt: '',
+      artifactKind: 'animatic',
+      stale: false,
+    }
+  }, [previewRender.active, previewRender.video])
   const refreshDraft = useEffectEvent(() => { void refreshWorktree().catch(() => undefined) })
   useEffect(() => {
     if (!operationRunning) refreshDraft()
@@ -1457,6 +1504,21 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
               isHistoricalVersion={isHistoricalVersion}
               previewFailed={previewFailed}
               renderBlockedReason={renderBlockedReason}
+              previewRender={
+                filmProject?.ready && viewingLatestOrEmpty && !comparison && !editMode && !isHistoricalVersion
+                  ? {
+                      active: previewRender.active,
+                      rendering: previewRender.rendering,
+                      progressPercent: previewRender.progressPercent,
+                      visual: previewRenderVisual,
+                      disabled: operationRunning && !previewRender.rendering,
+                      disabledReason: operationRunning ? '工程正在制作或出片中，完成后可用' : undefined,
+                      onTrigger: previewRender.trigger,
+                      onExit: previewRender.exit,
+                      consumeAutoplay: previewRender.consumeAutoplay,
+                    }
+                  : undefined
+              }
               draftComposeState={{
                 composeMode: selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction),
                 hasLocalTarget: isLocalTargetSnapshot(sessionDraft.draft.targetSnapshot)

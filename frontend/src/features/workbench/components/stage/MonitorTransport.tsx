@@ -3,7 +3,7 @@ import type * as React from 'react'
 import { useRef, useState } from 'react'
 import { Input } from '@/shared/ui/input'
 import { parsePlaybackTime } from '@/features/workbench/model/timeRange'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { adjacentCut } from '@/features/workbench/model/timelineGroups'
 import { adjacentFrame, playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
@@ -28,9 +28,18 @@ export interface MonitorTransportProps {
   fps?: number
   disabled?: boolean
   onSeek: (seconds: number) => void
+  /** 视频预览区「渲染后播放」快速预渲染按钮状态与回调 */
+  renderPlay?: {
+    active: boolean
+    rendering: boolean
+    progressPercent: number | null
+    disabled?: boolean
+    disabledReason?: string
+    onClick: () => void
+  }
 }
 
-export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
+export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek, renderPlay }: MonitorTransportProps) {
   const off = disabled || !Number.isFinite(duration) || duration <= 0
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const clockButton = useRef<HTMLButtonElement>(null)
@@ -168,6 +177,44 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
                 aria-label="下一个切点" title="下一个切点" onClick={() => next !== null && onSeek(next)}>
           <UiIcon icon={SemIcons.skipForward} size="sm" />
         </Button>
+        {renderPlay && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="fw-transport-render-play"
+            disabled={Boolean(renderPlay.disabled)}
+            aria-pressed={renderPlay.active || renderPlay.rendering}
+            data-active={renderPlay.active || undefined}
+            data-rendering={renderPlay.rendering || undefined}
+            aria-label={
+              renderPlay.rendering
+                ? `正在快速预渲染 ${renderPlay.progressPercent ?? 0}%，点击取消`
+                : renderPlay.active
+                  ? '返回实时预览'
+                  : '渲染后播放'
+            }
+            title={
+              renderPlay.disabled && renderPlay.disabledReason
+                ? renderPlay.disabledReason
+                : renderPlay.rendering
+                  ? '正在快速预渲染当前工作稿，点击取消'
+                  : renderPlay.active
+                    ? '正在播放预渲染缓存，点击返回实时预览'
+                    : '快速预渲染当前工作稿并流畅播放（不生成正式版本）'
+            }
+            onClick={renderPlay.onClick}
+          >
+            <UiIcon icon={renderPlay.rendering ? STATUS_ICONS.running : renderPlay.active ? SemIcons.refresh : SemIcons.sparkles} size="xs" />
+            <span className="fw-transport-render-play-text">
+              {renderPlay.rendering
+                ? `渲染 ${renderPlay.progressPercent ?? 0}%`
+                : renderPlay.active
+                  ? '返回实时'
+                  : '渲染播放'}
+            </span>
+          </Button>
+        )}
       </div>
       <div className="fw-transport-side">
         {locator}

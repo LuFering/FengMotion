@@ -123,7 +123,13 @@ public class ProjectFilmRenderer {
 
     /** 只转发渲染器报告的百分比，日志与工程路径留在本机。 */
     public Result renderWithProgress(Path root, ProjectFilmConfig.FilmConfig config, Path output, IntConsumer onProgress) {
-        return run(root, config, output, null, Quality.FINAL, false, null, null, onProgress);
+        return renderWithProgress(root, config, output, Quality.FINAL, onProgress);
+    }
+
+    /** 按指定画质渲染并转发百分比进度。 */
+    public Result renderWithProgress(Path root, ProjectFilmConfig.FilmConfig config, Path output,
+                                     Quality quality, IntConsumer onProgress) {
+        return run(root, config, output, null, quality == null ? Quality.FINAL : quality, false, null, null, onProgress);
     }
 
     /**
