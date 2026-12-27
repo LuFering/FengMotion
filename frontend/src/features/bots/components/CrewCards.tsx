@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { studioHttpApi } from '@/api'
-import { resolveHarnessBrand } from '@/features/harness/model/harnesses'
 import { projectPath } from '../services/projectTasks'
 import { Button } from '@/shared/ui/button'
-import { Input } from '@/shared/ui/input'
-import { Textarea } from '@/shared/ui/textarea'
-import { MenuSelect } from '@/shared/components/MenuSelect'
 import { formatTenths } from '@/shared/lib/time'
-import { canApplyTask, canCancelTask, projectTaskState, projectTaskTitle, roleFor, roleTitle, type CrewRole, type ProjectBotTask } from '../model/projectTasks'
-import { MemberPortrait } from './BotParts'
+import { canApplyTask, canCancelTask, projectTaskState, projectTaskTitle, roleFor, type CrewRole, type ProjectBotTask } from '../model/projectTasks'
+import { useBotStore } from '../model/botStore'
+import { primaryProfile } from '../services/memberProfiles'
+import { MemberFace, MemberPortrait } from './BotParts'
 import { useCrew, useCrewAction, type Crew } from './crewContext'
 import '../styles/crew.css'
 
-export function CrewFace({ role }: { role: CrewRole }) {
+export function CrewFace({ role, botId }: { role: CrewRole; botId?: string }) {
+  const { bots } = useBotStore()
+  const bot = botId?.startsWith('member-') ? bots.find(b => 'member-' + b.id === botId) : primaryProfile(bots, role)
+  if (bot) return <MemberFace bot={bot} size={24} />
   return <MemberPortrait portrait={role} icon="bot" tone={0} size={24} />
 }
 
@@ -24,7 +25,7 @@ export function CrewCard({ task, crew }: { task: ProjectBotTask; crew: Crew }) {
   const disabled = pending || !!crew.error
   return <section className="bt-crew-card" aria-label={projectTaskTitle(task)}>
     <div className="bt-crew-line">
-      <CrewFace role={roleFor(task)} />
+      <CrewFace role={roleFor(task)} botId={task.botId} />
       <strong>{task.botName ?? projectTaskTitle(task)}</strong>
       <span className="bt-crew-state" role="status"><i className="fm-dot" data-s={status.s} />{status.label}</span>
     </div>
@@ -72,43 +73,23 @@ export function RoundCrew({ messageId, sessionId }: { messageId: string; session
     .map(task => <CrewCard key={task.taskId} task={task} crew={crew} />) ?? null
 }
 
-export function CrewWorkshop({ crew }: { crew: Crew }) {
-  const [name, setName] = useState('')
-  const [role, setRole] = useState<CrewRole>('script')
-  const [instruction, setInstruction] = useState('')
-  const [harness, setHarness] = useState('')
-  const [model, setModel] = useState('')
-  const [saved, setSaved] = useState('')
-  const { pending, run, error } = useCrewAction()
-  const text = role === 'script' || role === 'polish'
-  if (!crew.roster) return null
-  return <details className="bt-crew-form">
-    <summary>自定义轨道成员</summary>
-    <Input aria-label="成员名称" placeholder="成员名称" maxLength={32} value={name} onChange={e => setName(e.target.value)} />
-    <MenuSelect field label="专长" ariaLabel="专长" value={role} onChange={value => setRole(value as CrewRole)}
-      options={crew.roster.members.filter(m => m.role === m.botId).map(m => ({ value: m.role, label: m.name + ' · ' + roleTitle(m.role) }))} />
-    {text && <Textarea aria-label="创作偏好" placeholder="如保留品牌术语，口播用短句" maxLength={600} value={instruction} onChange={e => setInstruction(e.target.value)} />}
-    {(text || role === 'subtitle') && <>
-      <MenuSelect field label="模型引擎" ariaLabel="模型引擎" value={harness || 'inherit'} onChange={value => setHarness(value === 'inherit' ? '' : value)}
-        options={['inherit', 'codex', 'claude', 'opencode', 'dsh-sdk'].map(value => ({ value, label: value === 'inherit' ? '跟随工作台' : resolveHarnessBrand(value).name }))} />
-      {harness && <Input aria-label="模型名称" placeholder="模型名称（留空用默认）" value={model} onChange={e => setModel(e.target.value)} />}
-    </>}
-    <Button type="button" size="xs" disabled={!name.trim() || pending} onClick={() => void run(async () => {
-      const custom = text || role === 'subtitle'
-      await crew.define({ name, role, instruction: text ? instruction : '', harness: custom && harness || undefined, model: custom && harness && model || undefined })
-      setSaved(name)
-      setName('')
-    })}>添加到项目</Button>
-    {saved && <p role="status">{saved} 已可在轨头指派</p>}
-    {error && <p role="alert">{error}</p>}
-  </details>
-}
-
-export function CrewMention({ draft, change }: { draft: string; change: (text: string) => void }) {
+export function CrewMention({ draft, change, mentionedBotId, onChoose, target }: {
+  draft: string; change: (text: string) => void
+  mentionedBotId?: string; onChoose: (id?: string) => void; target?: string
+}) {
   const crew = useCrew()
-  const match = draft.match(/@([^@\s]{0,32})$/u)
-  if (!match || !crew?.roster) return null
-  return <div className="bt-crew-actions" aria-label="选择委托成员">{crew.roster.members.filter(m => m.name.startsWith(match[1])).map(m =>
-    <Button size="xs" variant="ghost" key={m.botId} onClick={() => change(draft.slice(0, match.index) + '@' + m.name + ' ')}>
-      <CrewFace role={m.role} />{m.name}</Button>)}</div>
+  const match = draft.match(/@([^@\s]{0,40})$/u)
+  const selected = crew?.roster?.members.find(m => m.botId === mentionedBotId)
+  const choices = match && crew?.roster?.members.filter(m => m.name.startsWith(match[1]))
+  if (!mentionedBotId && !choices?.length) return null
+  return <div className="bt-crew-actions bt-mention" aria-label="选择委托成员">
+    {mentionedBotId && <Button size="xs" type="button" variant="outline" aria-label="取消指定成员" onClick={() => onChoose()}>
+      {selected && <CrewFace role={selected.role} botId={selected.botId} />}
+      <span>@{selected?.name || '成员不可用'} · {target || '当前工作稿'}</span> ×
+    </Button>}
+    {match && choices?.map(m => <Button size="xs" type="button" variant="ghost" key={m.botId} onClick={() => {
+      onChoose(m.botId)
+      change(draft.slice(0, match.index))
+    }}><CrewFace role={m.role} botId={m.botId} />{m.name}</Button>)}
+  </div>
 }

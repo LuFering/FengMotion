@@ -1,8 +1,15 @@
 import { createContext, useContext, useState } from 'react'
 import { errorMessage } from '@/shared/lib/errorMessage'
+import type { ClipSelection } from '@/features/workbench/services/workbenchTargetEvaluator'
 import type { useProjectTasks } from './useProjectTasks'
 
+export type CrewClip = ClipSelection & { span: { start: number; end: number } }
+
 export type Crew = ReturnType<typeof useProjectTasks> & {
+  timeline?: { origin: 'film' | 'live'; sourceHash: string; version: number }
+  picked?: CrewClip
+  setPicked?: (clip?: CrewClip) => void
+  workflowActions?: React.ReactNode
   preflight?: boolean
   setPreflight?: (enabled: boolean) => void
   seek?: (seconds: number) => void

@@ -65,8 +65,8 @@ export interface UseWorkbenchSubmitArgs {
   /** 当前引擎是否支持只读计划 / 只讨论模式（false 时禁用 ask 并提示） */
   readOnlyPlan?: boolean
   readOnlyPlanReason?: string | null
-  submitRealModify: (prompt: string, range?: TimeSpan | TimelineBatch, previewImage?: string, target?: SourceModification, scopeHint?: Omit<ScopeInput, 'baseVersion'>, selection?: TimelineSelection, engine?: HarnessSelection) => Promise<boolean>
-  submitTimeSpan: (span: TimeSpan, requirement: string, selection?: TimelineSelection, engine?: HarnessSelection) => Promise<boolean>
+  submitRealModify: (prompt: string, range?: TimeSpan | TimelineBatch, previewImage?: string, target?: SourceModification, scopeHint?: Omit<ScopeInput, 'baseVersion'>, selection?: TimelineSelection, engine?: HarnessSelection, mentionedBotId?: string) => Promise<boolean>
+  submitTimeSpan: (span: TimeSpan, requirement: string, selection?: TimelineSelection, engine?: HarnessSelection, mentionedBotId?: string) => Promise<boolean>
   targetEpochRef?: React.RefObject<number>
   targetEvaluation: ExecutableLocalTargetResult
   tasks: WorkbenchProps['tasks']
@@ -74,6 +74,8 @@ export interface UseWorkbenchSubmitArgs {
 }
 
 export interface WorkbenchSubmitOptions {
+  mentionedBotId?: string
+  mentionedClip?: import('@/features/bots/components/crewContext').CrewClip
   /** 提问卡/线程作答等直接回复场景：跳过草稿残留的多元素/轨道批注与局部目标格式校验。 */
   skipTargetValidation?: boolean
   /** 排队、首页交接或重试时保存的原始请求选择。 */
@@ -118,10 +120,15 @@ export async function executeWorkbenchSubmit(
     return false
   }
   const submissionEngine = resolvedOverride?.submission ?? currentEngine
-  const submitRealModify: UseWorkbenchSubmitArgs['submitRealModify'] = resolvedOverride
+  const mentionedBotId = options?.mentionedBotId
+  const submitRealModify: UseWorkbenchSubmitArgs['submitRealModify'] = mentionedBotId
+    ? (text, range, image, target, scope, selection) => modify(text, range, image, target, scope, selection, submissionEngine, mentionedBotId)
+    : resolvedOverride
     ? (text, range, image, target, scope, selection) => modify(text, range, image, target, scope, selection, submissionEngine)
     : modify
-  const submitTimeSpan: UseWorkbenchSubmitArgs['submitTimeSpan'] = resolvedOverride
+  const submitTimeSpan: UseWorkbenchSubmitArgs['submitTimeSpan'] = mentionedBotId
+    ? (span, text, selection) => modifySpan(span, text, selection, submissionEngine, mentionedBotId)
+    : resolvedOverride
     ? (span, text, selection) => modifySpan(span, text, selection, submissionEngine)
     : modifySpan
 
@@ -142,7 +149,7 @@ export async function executeWorkbenchSubmit(
   /* 技能工作流绑定同步：整片修改与所有局部修改（截帧、时间段、元素批注）共用，放在分支之前统一做一次。
      以前只有整片修改同步，局部修改直接跳过 —— 会话里选的技能落不到项目绑定上，下一次又弹回旧技能。
      同步失败不阻断提交：创作请求体本身携带技能，由后端按请求体执行。 */
-  if (plan.kind === 'modify') {
+  if (plan.kind === 'modify' && !mentionedBotId) {
     const effectiveSid = boundSessionId || currentSession?.id || null
     try {
       const synced = await dispatchToMultiStepWorkflow({
@@ -423,6 +430,11 @@ export async function executeWorkbenchSubmit(
     }
     // 时间段范围已通过结构化 scope 传给后端，直接原样传用户意图，不再硬拼模板前缀
     return evaluation.selection ? submitTimeSpan(evaluation.span, prompt, evaluation.selection) : submitTimeSpan(evaluation.span, prompt)
+  }
+
+  if (mentionedBotId && options?.mentionedClip && !localSnapshot) {
+    const { span, ...selection } = options.mentionedClip
+    return submitTimeSpan(span, prompt, selection)
   }
 
   /* 4. 提交整片修改（技能工作流绑定已在进入分支前同步过了） */

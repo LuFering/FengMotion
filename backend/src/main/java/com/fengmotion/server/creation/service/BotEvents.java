@@ -35,6 +35,13 @@ final class BotEvents {
         signal(project, true, RELOAD);
     }
 
+    void profilesChanged() {
+        for (var client : clients) {
+            client.rosterDirty.set(true);
+            client.offer(RELOAD);
+        }
+    }
+
     void tasksChanged(String project, ObjectNode created) {
         signal(project, false, created == null ? RELOAD : new Change(created));
     }

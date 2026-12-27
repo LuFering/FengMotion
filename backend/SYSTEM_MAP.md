@@ -10,6 +10,8 @@
 
 ## 1. 系统定位
 
+- 明确点名经 `BotTaskController` → `BotProjectTasks` → `CreationSessionAccess` 核对消息归属，使用现有隔离工作稿与候选交付管线。全局配置经 `BotMemberController` → `BotRegistry` → `BotEvents` 刷新已连接项目，解绑仅更新对应项目的名册。技能解读沿用 `SkillIntegrationController` 与 `SkillIntegrationService`，从请求读取析木选定的引擎与偏好。
+
 - 工作台开启出片前审片后，白白以 `selection.beforeRender` 触发逐帧字幕检查。临时句表在渲染调用结束后清理，浏览器的句子序号由宿主映射回字幕轨。详见[量化验收](docs/audits/2026-12-28-工作台Bot协作.md)。
 
 - 2026-12-26 多步技能从步骤页提交后，`SkillWorkflowService` 记录最初需求，`SourceDraftService` 在打开隔离副本前按需初始化项目。步骤完成登记产物，可渲染时由工作台单独提交出片。见[两步制作验收](docs/audits/2026-12-26-多步技能真实制作与渲染验收.md)。

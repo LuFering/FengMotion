@@ -39,6 +39,8 @@ class BotCrewTest {
     private BotProjectTasks tasks;
     private BotRegistry registry;
     private CreateRequest request;
+    private final com.fengmotion.server.creation.domain.CreationSessionAccess sessions =
+            mock(com.fengmotion.server.creation.domain.CreationSessionAccess.class);
     private CountDownLatch probes = new CountDownLatch(0);
 
     @BeforeEach void setup() throws Exception {
@@ -59,7 +61,7 @@ class BotCrewTest {
         var events = new BotEvents();
         registry = new BotRegistry(documents, json, events, films, mock(BotHelpers.class));
         tasks = new BotProjectTasks(documents, projects, ops, new ProjectWorktreeService(projects, mock(ProjectSceneRepository.class), ops),
-                new ProjectSourceSnapshots(), films, json, new BotCaptionReflow(json, editor), renders, events, editor, registry);
+                new ProjectSourceSnapshots(), films, json, new BotCaptionReflow(json, editor), renders, events, editor, registry, sessions);
         request = json.readValue("""
                 {"requestId":"parent","sessionId":"chat","userMessageId":"message","intent":"修复入口","baseVersion":0,
                  "harness":"codex","outputMode":"draft","botDispatch":true,"sourceHash":"files=0;sha256=empty"}
@@ -292,6 +294,78 @@ class BotCrewTest {
         new BotCaptionReflow(json, null).review(root, report, 2);
         assertEquals(1, report.path("pins").size());
         assertEquals(0.8, report.path("pins").get(0).path("time").asDouble());
+    }
+
+    @Test void mentionedSubtitleFollowupKeepsBothPreferencesAndMessage() throws Exception {
+        var member = new BotRegistry.Definition("subtitle", "小字", "subtitle", "保留标点", null, null);
+        registry.sync(new BotRegistry.Profiles(List.of(member), List.of()));
+        Files.writeString(root.resolve("index.tsx"),
+                "staticFile('captions/main.json'); staticFile('captions/other.json'); const style = {whiteSpace: 'pre-line'};");
+        var folder = Files.createDirectories(root.resolve("public/captions"));
+        for (String name : List.of("main.json", "other.json"))
+            Files.writeString(folder.resolve(name), """
+                    [{"startMs":0,"endMs":900,"text":"第一行第二行"}]
+                    """);
+        when(editor.generate(any(), anyString(), anyString())).thenReturn(json.writeValueAsString(List.of("第一行\n第二行")));
+        var selection = json.createObjectNode().put("sourceHash", ProjectWorktreeService.fingerprint(root));
+        var queued = tasks.dispatch("p", new BotProjectTasks.Dispatch("ask", "subtitle", "title", 4, "短句优先",
+                "codex", null, null, null, selection, "subtitle", "chat", "message", null));
+        var waiting = waitFor(queued.path("taskId").asText());
+        assertEquals("awaiting_info", waiting.path("state").asText(), waiting::toString);
+        var next = tasks.dispatch("p", new BotProjectTasks.Dispatch("answer", "subtitle", null, null, null,
+                "codex", null, waiting.path("taskId").asText(), "captions/main.json", null));
+        var delivered = waitFor(next.path("taskId").asText());
+        assertEquals("delivered", delivered.path("state").asText(), delivered::toString);
+        assertEquals("message", delivered.path("userMessageId").asText());
+        assertEquals("title", delivered.path("trackId").asText());
+        assertEquals("subtitle", delivered.path("mentionedBotId").asText());
+        verify(editor).generate(any(), argThat(prompt -> prompt.contains("保留标点") && prompt.contains("短句优先")), anyString());
+    }
+
+    @Test void sharedProfilesAndMentionsKeepTrackAndSessionIsolated() throws Exception {
+        String id = "member-" + java.util.UUID.randomUUID();
+        var writer = new BotRegistry.Definition(id, "品牌文案", "polish", "短句", "dsh-sdk", "writer", "high");
+        var architect = new BotRegistry.Definition("architect", "析木", "architect", "核对依赖", "codex", "planner");
+        registry.sync(new BotRegistry.Profiles(List.of(writer, architect), List.of()));
+        assertEquals(writer, registry.member("other", id));
+        assertEquals("planner", registry.roster("other").path("architect").path("model").asText());
+        assertEquals(6, registry.roster("p").path("members").size());
+        assertThrows(ApiException.class, () -> registry.bind("p", new BotRegistry.Binding("sub", "architect", 16, "review", null)));
+        registry.bind("p", new BotRegistry.Binding("text", id, 16, "review", null));
+        registry.bind("p", new BotRegistry.Binding("audio", "review", 16, "review", null));
+        var selection = json.createObjectNode().put("clipId", "line-7").put("sourceHash", ProjectWorktreeService.fingerprint(root));
+        selection.putObject("timeRange").put("startMs", 10).put("endMs", 230);
+        var body = new BotProjectTasks.Dispatch("mention", id, "text", null, "原稿", "codex", null, null, null, selection,
+                id, "chat", "message", null);
+        when(editor.writeCopy(eq(writer), eq(new NativeHarnesses.Selection("dsh-sdk", "writer", "high")), eq("原稿"), anyString()))
+                .thenReturn(json.createObjectNode().put("copy", "短句"));
+        var job = tasks.dispatch("p", body);
+        verify(sessions).validate("p", "chat", "message");
+        String taskId = job.path("taskId").asText();
+        var result = waitFor(taskId);
+        assertEquals("短句", result.path("copy").asText(), result::toString);
+        assertEquals("message", result.path("userMessageId").asText());
+        assertEquals("chat", result.path("sessionId").asText());
+        assertEquals(id, result.path("mentionedBotId").asText());
+        assertEquals("text", result.path("trackId").asText());
+        assertEquals(selection, result.path("selection"));
+        assertEquals(taskId, tasks.dispatch("p", body).path("taskId").asText());
+        assertThrows(ApiException.class, () -> tasks.dispatch("p", new BotProjectTasks.Dispatch("bad", "polish", "text",
+                null, "原稿", "codex", null, null, null, selection, id, "chat", "message", null)));
+        assertThrows(ApiException.class, () -> registry.disconnect("p", new BotRegistry.Disconnect("audio", "review", List.of(taskId))));
+        assertThrows(ApiException.class, () -> registry.disconnect("p", new BotRegistry.Disconnect("text", "review", List.of())));
+        registry.disconnect("p", new BotRegistry.Disconnect("text", id, List.of(taskId), true));
+        assertNotNull(registry.binding("p", "text"));
+        var detached = registry.disconnect("p", new BotRegistry.Disconnect("text", id, List.of(taskId)));
+        assertNull(registry.binding("p", "text"));
+        assertNotNull(registry.binding("p", "audio"));
+        assertEquals(taskId, detached.path("detached").path(0).asText());
+        assertFalse(registry.roster("other").has("detached"));
+        registry.bind("p", new BotRegistry.Binding("text", "review", 16, "review", null));
+        assertEquals("review", registry.binding("p", "text").botId());
+        registry.sync(new BotRegistry.Profiles(List.of(), List.of(id, "architect")));
+        assertThrows(ApiException.class, () -> registry.member("p", id));
+        assertEquals("析木", registry.member("other", "architect").name());
     }
 
     @Test void registeredEnginesCanDispatchACustomWriterUsingItsOwnModel() throws Exception {

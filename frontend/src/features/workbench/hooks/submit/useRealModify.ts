@@ -18,6 +18,7 @@ import type { TimelineBatch, TimelineSelection, ScopeInput } from '@/features/wo
 
 /** 两条提交路径共用的这一次提交的输入。 */
 export interface RealModifyInput {
+  mentionedBotId?: string
   prompt: string
   span?: TimeSpan
   selection?: TimelineSelection
@@ -95,7 +96,7 @@ export function useRealModify(args: UseRealModifyArgs) {
    * @param span   只看这几秒（「按时间段修改」入口传进来）；不传就是整条片子的意见
    * @returns 是否已成功提交
    */
-  const submitRealModify = async (prompt: string, range?: TimeSpan | TimelineBatch, previewImage?: string, target?: SourceModification, scopeHintIn?: Omit<ScopeInput, 'baseVersion'>, selection?: TimelineSelection, engine?: HarnessSelection): Promise<boolean> => {
+  const submitRealModify = async (prompt: string, range?: TimeSpan | TimelineBatch, previewImage?: string, target?: SourceModification, scopeHintIn?: Omit<ScopeInput, 'baseVersion'>, selection?: TimelineSelection, engine?: HarnessSelection, mentionedBotId?: string): Promise<boolean> => {
     const batch = range && 'scope' in range ? range : undefined
     const span = range && 'start' in range ? range : undefined
     /* 画面尺寸取自同一视频元素（目标身份已由评估器核对为当前视频），是视频真实像素，不是舞台尺寸。 */
@@ -160,8 +161,8 @@ export function useRealModify(args: UseRealModifyArgs) {
       if (!baseline.scene && !context.initialized && !filmProject?.ready) {
         throw new Error(baseline.failure.message || '无法读取项目当前版本')
       }
-      if (target || selection || batch || filmProject?.ready || context.initialized || !baseline.scene?.initialized) {
-        return await submitFilmCorrection(engine ? { ...args, submissionEngine: engine } : args, { prompt, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText })
+      if (mentionedBotId || target || selection || batch || filmProject?.ready || context.initialized || !baseline.scene?.initialized) {
+        return await submitFilmCorrection(engine ? { ...args, submissionEngine: engine } : args, { prompt, mentionedBotId, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText })
       }
 
       return await submitSceneModify(args, { prompt, span })
@@ -190,9 +191,9 @@ export function useRealModify(args: UseRealModifyArgs) {
    * @param span 用户圈定的时间段（已按片长钳过）
    * @param requirement 对这几秒的要求
    */
-  const submitTimeSpan = async (span: TimeSpan, requirement: string, selection?: TimelineSelection, engine?: HarnessSelection): Promise<boolean> => {
-    if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
-    return submitRealModify(requirement, span, undefined, undefined, undefined, selection, engine)
+  const submitTimeSpan = async (span: TimeSpan, requirement: string, selection?: TimelineSelection, engine?: HarnessSelection, mentionedBotId?: string): Promise<boolean> => {
+    if (previewMediaRef.current && previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
+    return submitRealModify(requirement, span, undefined, undefined, undefined, selection, engine, mentionedBotId)
   }
   return { submitRealModify, submitTimeSpan }
 }

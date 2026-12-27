@@ -21,6 +21,7 @@ async function fixture(theme, history = false, override) {
   page.setDefaultTimeout(30000)
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(t => {
+    if (window !== window.top) return
     localStorage.setItem('fengmotion:settings', JSON.stringify({ theme: t, reduceMotion: false }))
     localStorage.setItem('fengmotion:workbench-nav-hidden', '0')
     localStorage.setItem('fengmotion:engine-selection', JSON.stringify({ harness: 'codex', model: 'gpt-5.5' }))

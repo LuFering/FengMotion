@@ -1,6 +1,8 @@
 package com.fengmotion.server.creation.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fengmotion.server.creation.domain.CreationSessionAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -53,6 +55,7 @@ public class BotProjectTasks {
     private final BotEvents events;
     private final BotTextEditor editor;
     private final BotRegistry registry;
+    private final CreationSessionAccess sessions;
     private final Map<String, Work> live = new ConcurrentHashMap<>();
     private final Semaphore capacity = new Semaphore(3, true);
 
@@ -74,7 +77,7 @@ public class BotProjectTasks {
     void discover(String project, ArrayNode list) {
         registry.roster(project).path("members").forEach(member -> {
             var card = (ObjectNode)member.deepCopy();
-            card.remove(List.of("harness", "model", "instruction"));
+            card.remove(List.of("harness", "model", "reasoningEffort", "instruction"));
             list.add(card);
         });
     }
@@ -125,14 +128,42 @@ public class BotProjectTasks {
     }
 
     public record Dispatch(String key, String botId, String trackId, Integer maxChars, String text, String harness,
-                           String model, String previousTaskId, String answer, JsonNode selection) {}
+                           String model, String previousTaskId, String answer, JsonNode selection,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String mentionedBotId,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String userMessageId,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String reasoningEffort) {
+        public Dispatch(String key, String botId, String trackId, Integer maxChars, String text, String harness,
+                        String model, String previousTaskId, String answer, JsonNode selection) {
+            this(key, botId, trackId, maxChars, text, harness, model, previousTaskId, answer, selection, null, null, null, null);
+        }
+    }
+
+    private void validateMention(String project, Dispatch body) {
+        if (body.mentionedBotId == null) {
+            if (body.sessionId != null || body.userMessageId != null) throw invalid();
+            return;
+        }
+        if (!body.mentionedBotId.equals(body.botId) || body.previousTaskId != null || body.answer != null
+                || body.sessionId == null || body.userMessageId == null || body.text == null || body.text.isBlank()
+                || body.text.length() > 8000 || body.selection == null || body.selection.path("sourceHash").asText("").isBlank()
+                || body.selection.has("reviewTaskId") || body.selection.has("workflowId")) throw invalid();
+        var time = body.selection.get("timeRange");
+        if (time != null && (!time.path("startMs").isIntegralNumber() || !time.path("endMs").isIntegralNumber()
+                || time.path("startMs").asLong() < 0 || time.path("endMs").asLong() <= time.path("startMs").asLong())) throw invalid();
+        if (body.selection.has("clipId") && (body.trackId == null || time == null
+                || body.selection.path("clipId").asText("").isBlank())) throw invalid();
+        sessions.validate(project, body.sessionId, body.userMessageId);
+    }
 
     public synchronized ObjectNode dispatch(String project, Dispatch body) {
         if (body == null || body.key == null || !body.key.matches("[a-zA-Z0-9._-]{1,64}")
                 || body.trackId != null && (body.trackId.isBlank() || body.trackId.length() > 512)
                 || body.selection != null && (!body.selection.isObject() || body.selection.toString().length() > 1024)
                 || body.harness != null && com.fengmotion.server.harness.domain.HarnessEngine.find(body.harness).isEmpty()
-                || body.model != null && !body.model.matches("[a-zA-Z0-9._:/-]{1,128}")) throw invalid();
+                || body.model != null && !body.model.matches("[a-zA-Z0-9._:/-]{1,128}")
+                || body.reasoningEffort != null && !body.reasoningEffort.matches("[a-zA-Z0-9_-]{1,32}")) throw invalid();
+        validateMention(project, body);
         try (var activity = operations.participate(project)) {
             Path root = ProjectWorktreeService.root(projects.findById(project).orElseThrow(BotProjectTasks::invalid));
             String id = UUID.nameUUIDFromBytes((project + "/manual/" + body.key).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
@@ -148,8 +179,8 @@ public class BotProjectTasks {
             var member = registry.member(project, body.botId);
             var args = json.createObjectNode().put("botId", body.botId).put("capability", capability(member.role())).put("key", body.key);
             var input = args.putObject("input");
-            String session = "crew-" + project;
-            String intent = "";
+            String session = body.sessionId == null ? "crew-" + project : body.sessionId;
+            String intent = body.mentionedBotId == null ? "" : body.text;
             String track = body.trackId;
             if (body.previousTaskId != null) {
                 var prior = read(project, body.previousTaskId).data();
@@ -168,10 +199,11 @@ public class BotProjectTasks {
                 }
             } else {
                 if (body.maxChars != null) input.put("maxChars", body.maxChars);
-                if (body.text != null) input.put("text", body.text);
+                if (body.text != null && (body.mentionedBotId == null || List.of("script", "polish").contains(member.role())))
+                    input.put("text", body.text);
             }
-            var request = new CreateRequest(intent, null, null, null, null, id, session, null,
-                    body.harness == null ? "codex" : body.harness, body.model, null, null, null, "draft",
+            var request = new CreateRequest(intent, null, null, null, null, id, session, body.userMessageId,
+                    body.harness == null ? "codex" : body.harness, body.model, body.reasoningEffort, null, null, "draft",
                     null, null, null, null, null, null, false);
             return start(root, project, request, ResourceContextBuilder.ResourceContext.EMPTY, args, List.of(), body, track).status();
         }
@@ -275,7 +307,9 @@ public class BotProjectTasks {
 
     Work start(Path root, String projectId, CreateRequest request,
                ResourceContextBuilder.ResourceContext resources, JsonNode args, Collection<Work> turnTasks) {
-        String track = request.scope() != null && request.scope().clip() != null ? request.scope().clip().trackId() : null;
+        var scope = request.scope();
+        if (scope != null && scope.items() != null && scope.items().size() == 1) scope = scope.items().getFirst().scope();
+        String track = scope != null && scope.clip() != null ? scope.clip().trackId() : null;
         return start(root, projectId, request, resources, args, turnTasks, null, track);
     }
 
@@ -308,6 +342,11 @@ public class BotProjectTasks {
         }
         if (ability.id.equals("asset.repair.v1")) BotAssetRepair.authorize(input, request.intent(), resources);
         if (ability.fields.contains("text") && !input.has("text")) throw invalid();
+        if ("subtitle".equals(member.role()) && !input.has("previousTaskId")) {
+            String preferences = member.instruction() == null ? "" : member.instruction();
+            if (manual != null && manual.mentionedBotId != null) preferences += "\n" + manual.text;
+            if (!preferences.isBlank()) input.put("captionPreference", preferences.trim());
+        }
         if (binding != null && ability.bot.equals("subtitle") && !input.has("previousTaskId")) {
             input.put("maxChars", binding.maxChars());
             if (binding.track() != null) input.put("track", binding.track());
@@ -356,6 +395,10 @@ public class BotProjectTasks {
         if (manual != null) {
             row.set("dispatch", json.valueToTree(manual));
             row.put("manual", true);
+            if (manual.mentionedBotId != null) {
+                row.put("mentionedBotId", manual.mentionedBotId).put("mode", "review");
+            }
+            if (manual.selection != null && manual.selection.path("advisory").asBoolean()) row.put("advisory", true);
             if (manual.selection != null) row.set("selection", manual.selection);
         }
         if (row.path("selection").hasNonNull("sourceHash") && !source.equals(row.path("selection").path("sourceHash").asText()))
@@ -386,6 +429,7 @@ public class BotProjectTasks {
                 if (prior.hasNonNull("selection")) row.set("selection", prior.get("selection"));
                 if (prior.hasNonNull("scope")) row.set("scope", prior.get("scope"));
                 if (prior.hasNonNull("userMessageId")) row.set("userMessageId", prior.get("userMessageId"));
+                if (prior.hasNonNull("mentionedBotId")) row.set("mentionedBotId", prior.get("mentionedBotId"));
             }
         }
         // 只接受名册里显式选择的固定修订，续答沿用原选择并重新核验。
@@ -529,7 +573,7 @@ public class BotProjectTasks {
                     Path workspace = session.path();
                     var engine = member.harness() == null
                             ? new NativeHarnesses.Selection(request.harness(), request.model(), request.reasoningEffort())
-                            : new NativeHarnesses.Selection(member.harness(), member.model(), null);
+                            : new NativeHarnesses.Selection(member.harness(), member.model(), member.reasoningEffort());
                     if (ability.fields.contains("text")) {
                         var result = editor.writeCopy(member, engine, input.path("text").asText(), id);
                         update("reviewed", result);
@@ -635,7 +679,8 @@ public class BotProjectTasks {
         var selection = row.path("selection");
         var scope = row.path("scope");
         double seconds = selection.path("span").path("start").asDouble(selection.path("atSeconds").asDouble(
-                scope.path("timeRange").path("startMs").asDouble(scope.path("atMs").asDouble(-1)) / 1000.0));
+                selection.path("timeRange").path("startMs").asDouble(
+                        scope.path("timeRange").path("startMs").asDouble(scope.path("atMs").asDouble(-1))) / 1000.0));
         if (!Double.isFinite(seconds) || seconds < 0 || seconds * meta.fps() >= meta.durationInFrames()) return;
         long frame = Math.round(seconds * meta.fps());
         if (frame >= meta.durationInFrames()) frame = meta.durationInFrames() - 1;

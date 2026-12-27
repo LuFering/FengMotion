@@ -207,3 +207,55 @@ test('连续审片保留声道幅度、短脉冲、近满幅与末窗实际时�
   assert.deepEqual(quietSpans({ levels, duration: 2.99 }), [])
   assert.equal(quietSpans({ levels: await measureLevels([left], 8000), status: 'silent', duration: 7 })[0].end, 7)
 })
+
+test('只联结准确轨道，完成、断开和已答的任务不会留下头像', () => {
+  const roster = { members: [], bindings: [{ botId: 'visual', trackId: 'persist' }], detached: ['hidden'] }
+  const links = tasks.trackLinks(roster, [
+    { ...task, state: 'running', trackId: 'a' },
+    { ...task, state: 'awaiting_info', trackId: 'b' },
+    { ...task, state: 'applied', trackId: 'c' },
+    { ...task, state: 'unchanged', trackId: 'd' },
+    { ...task, state: 'cancelled', trackId: 'e' },
+    { ...task, taskId: 'hidden', trackId: 'f' },
+    { ...task, state: 'awaiting_info', answered: true, trackId: 'g' }, task,
+  ])
+  assert.deepEqual([...links.keys()], ['persist', 'a', 'b'])
+  assert.equal(links.get('persist').tasks.length, 0)
+  assert.equal(links.get('a').tasks[0].state, 'running')
+  assert.equal(tasks.trackLinks(undefined, []).size, 0)
+})
+
+test('Bot 页配置只同步成员定义，空白成员和复制品保持独立身份', async () => {
+  const { memberProfiles } = await server.ssrLoadModule('/src/features/bots/services/memberProfiles.ts')
+  const { BOT_TEMPLATES } = await server.ssrLoadModule('/src/features/bots/model/templates.ts')
+  const author = { ...bot, id: 'primary', templateId: 'subtitle', name: '短句', instruction: '短句优先', engine: { harness: 'codex', model: 'a' } }
+  const copy = { ...author, copyOfTemplate: true, id: 'copy' }
+  const blank = { ...author, templateId: null, trackRole: 'visual', id: 'blank', threads: { secret: 's' } }
+  const architect = botModel.newBotFromTemplate(BOT_TEMPLATES.find(t => t.id === 'architect'), '2026-12-28', 'xi')
+  const profiles = memberProfiles([copy, author, blank, architect])
+  assert.deepEqual(profiles.map(p => p.id), ['member-copy', 'subtitle', 'member-blank', 'architect'])
+  assert.equal(memberProfiles([copy])[0].id, 'member-copy')
+  assert.equal(profiles[2].role, 'visual')
+  assert.equal(profiles[2].model, 'a')
+  assert.match(profiles[2].instruction, /短句优先/)
+  assert.equal(profiles[3].name, '析木')
+  assert.ok(!JSON.stringify(profiles).includes('secret'))
+  assert.equal(tasks.projectTaskAbility(architect), null)
+})
+
+test('存在普通版本或单个项目工作流不代表已绑定，未配置的节点不显示头像', async () => {
+  const { resolveProduction } = await server.ssrLoadModule('/src/features/workflow/model/production.ts')
+  const { ProductionStrip } = await server.ssrLoadModule('/src/features/workflow/components/ProductionStrip.tsx')
+  const workflow = { id: 'intro', name: '片头', projectId: project.id, path: 'prompt-first',
+    nodes: [{ id: 'start', type: 'create', params: {} }, { id: 'check', type: 'review', params: {} }] }
+  const props = { projectId: project.id, workflows: [workflow], tasks: [], version: 1, ledger: null, revision: 0 }
+  assert.equal(resolveProduction([workflow], project.id), undefined)
+  assert.equal(render(h(ProductionStrip, props)), '')
+  const visible = { ...props, bindingId: workflow.id }
+  assert.match(render(h(ProductionStrip, visible)), /项目制片线/)
+  assert.doesNotMatch(render(h(ProductionStrip, visible)), /bt-member-face/)
+  assert.match(render(h(ProductionStrip, { ...visible, tasks: [{ ...task, state: 'running',
+    selection: { workflowId: workflow.id, nodeId: 'start' } }] })), /bt-member-face/)
+  workflow.production = { stations: [], members: { start: { botId: 'subtitle', role: 'subtitle' } } }
+  assert.match(render(h(ProductionStrip, visible)), /bt-member-face/)
+})

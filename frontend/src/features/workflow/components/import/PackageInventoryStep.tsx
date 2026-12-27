@@ -6,7 +6,7 @@ import type { SkillIntegration } from '@/api/skillIntegrations'
 import { Button } from '@/shared/ui/button'
 import { formatBytes, packageLabel, shortSha } from './importDisplay'
 import { SkillArchitectureReview } from './SkillArchitectureReview'
-import { SourceEnginePicker } from '../SourceEnginePicker'
+import { ArchitectSettings } from '@/features/bots/components/ArchitectSettings'
 
 export function PackageInventoryStep({ pkg, availableSkills, skillListError, onRetrySkills, onCreateWorkflow, projects, onReviewState, onSkillsChanged }: {
   pkg: SkillPackage
@@ -57,7 +57,7 @@ export function PackageInventoryStep({ pkg, availableSkills, skillListError, onR
       )}
 
       <section className="gi-section">
-        <div className="gi-review-heading"><h4>析木 · 技能架构师</h4><SourceEnginePicker disabled={locked} /></div>
+        <ArchitectSettings disabled={locked} />
         <p className="gi-muted">析木会先读包内说明，必要时把技能文档交给所选引擎整理。审阅期间不会执行包内脚本。</p>
         {report.skills.length === 0 && <p className="gi-muted">这个包里没有技能说明。</p>}
         {skillListError && <NoticeBanner tone="error" title="技能清单暂时读不到"

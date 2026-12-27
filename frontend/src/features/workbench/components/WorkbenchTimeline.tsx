@@ -1,5 +1,4 @@
 import { useCrew } from '@/features/bots/components/crewContext'
-import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { quietSpans } from '../model/crewReview'
 import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
 import { TimelineFilmstrip } from './Filmstrip'
@@ -361,6 +360,16 @@ export function WorkbenchTimeline({
      视频不是当前时间线对应的成片时（实时模式下的「上次出片」）不解码：时长对不上，画出来会被拉伸错位。 */
   const audioPeaks = useAudioPeaks(videoUrl, filmMix && (hasAudioTrack || !!originalReview?.auditAudio) && !disabled && limit > 0 && limit <= 600)
   const crew = useCrew()
+  const setCrewPick = crew?.setPicked
+  const { sourceHash, version, origin } = crew?.timeline ?? {}
+  // 仅分享已核验的片段给显式委托。普通输入仍由原来的引用与批注决定范围。
+  useEffect(() => {
+    if (!setCrewPick || !sourceHash || version == null || !origin || !tracksVerified
+        || !picked || !pickedTrack || pickedTrack === filmMainSeq || trackClipCapability?.allowed === false) return
+    setCrewPick({ sourceHash, version, span: { start: picked.start, end: picked.start + picked.duration },
+      clip: { origin, trackId: pickedTrack.id, trackName: pickedTrack.name, clipId: picked.id, clipName: picked.name } })
+    return () => setCrewPick(undefined)
+  }, [setCrewPick, sourceHash, version, origin, tracksVerified, picked, pickedTrack, filmMainSeq, trackClipCapability?.allowed])
   const reviewCues = useMemo(() => {
     if (!originalReview) return undefined
     const cues = [...originalReview.cues, ...(originalReview.auditAudio ? quietSpans(audioPeaks) : [])]
@@ -813,13 +822,9 @@ export function WorkbenchTimeline({
 
               <div className="wb-tl-ruler-film" data-segmented={filmMainSeq ? true : undefined}>
                 <div className="wb-tl-film-gutter" title={filmMeta ? `${filmGutterTitle} · ${filmMeta}` : filmGutterTitle}>
-                  <TrackCrew id={filmMainSeq?.id ?? 'main-film'} name={filmGutterTitle} role="review" disabled={unavailable}
-                    tracks={groups.flatMap(group => group.tracks.map(t => ({ id: t.id,
-                      role: group.category === 'text' ? 'subtitle' as const : group.category === 'media' ? 'visual' as const :
-                        group.category === 'audio' ? 'polish' as const : 'review' as const })))}
-                    selection={{ atSeconds: currentTime, span }} fallback={<span className="wb-tl-gutter-icon" data-cat="scene" aria-hidden="true">
-                      <UiIcon icon={videoUrl ? SemIcons.film : SemIcons.clock} size="sm" />
-                    </span>} />
+                  <span className="wb-tl-gutter-icon" data-cat="scene" aria-hidden="true">
+                    <UiIcon icon={videoUrl ? SemIcons.film : SemIcons.clock} size="sm" />
+                  </span>
                   <span className="wb-tl-head-text">
                     <span className="wb-tl-film-gutter-title">{filmGutterTitle}</span>
                     {filmCount

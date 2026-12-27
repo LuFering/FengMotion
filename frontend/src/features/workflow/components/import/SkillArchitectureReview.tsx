@@ -5,7 +5,7 @@ import {
   prepareSkillIntegration, REQUIREMENT_KIND_LABEL, saveSkillIntegration, type SkillIntegration,
 } from '@/api/skillIntegrations'
 import type { AvailableSkill } from '@/api/skills'
-import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { architectOptions } from '@/features/bots/services/memberProfiles'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
@@ -41,15 +41,15 @@ export function SkillArchitectureReview({ skill, projects, onState, onCreateWork
       if (!current) return
       if (kind === 'open') { await onCreateWorkflow(skill, current, true); return }
       let result: SkillIntegration
-      const engine = readHarnessSelection()
+      const { engine, feedback: preferences } = architectOptions()
       const expectedRevision = current.revision
-      if (kind === 'analyse') result = await generateSkillIntegration(skill.id, expectedRevision, engine)
+      if (kind === 'analyse') result = await generateSkillIntegration(skill.id, expectedRevision, engine, preferences)
       else if (kind === 'check') result = await checkSkillIntegration(skill.id, { expectedRevision })
       else {
         const reply = (current.spec.questions ?? []).flatMap(q => answers[q.id] ? [q.label + '\n选择「' + answers[q.id] + '」'] : [])
         const draft = kind === 'save'
           ? await saveSkillIntegration(skill.id, { expectedRevision, spec: JSON.parse(json ?? '') })
-          : await prepareSkillIntegration(skill.id, { expectedRevision, engine, feedback: [...reply, feedback.trim()].filter(Boolean).join('\n') })
+          : await prepareSkillIntegration(skill.id, { expectedRevision, engine, feedback: [preferences, ...reply, feedback.trim()].filter(Boolean).join('\n') })
         setFact(draft)
         if (kind === 'save') setJson(null)
         else { setAnswers({}); setFeedback('') }

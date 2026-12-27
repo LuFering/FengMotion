@@ -1,11 +1,12 @@
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { knownProjectTask, markAnsweredTasks, type CrewDispatch, type CrewMember, type ProjectBotTask, type Roster, type TrackBinding } from '../model/projectTasks'
+import { knownProjectTask, markAnsweredTasks, trackLinks, type CrewDispatch, type ProjectBotTask, type Roster, type TrackBinding } from '../model/projectTasks'
 import { changeProjectTask, projectPath, readProjectTasks, type TaskAction } from '../services/projectTasks'
+import { useMemberSync } from '../services/memberProfiles'
 
 interface TaskSnapshot {
   projectId: string
@@ -16,6 +17,7 @@ interface TaskSnapshot {
 
 /** 每个工作台共用一个连接，重连收到整份快照，不依赖浏览器轮询或本机任务缓存。 */
 export function useProjectTasks(projectId: string | null) {
+  useMemberSync()
   const [snapshot, setSnapshot] = useState<TaskSnapshot>()
   const [refresh, setRefresh] = useState(0)
   const reload = useCallback(() => setRefresh((value) => value + 1), [])
@@ -74,13 +76,21 @@ export function useProjectTasks(projectId: string | null) {
     if (!projectId) throw new Error('请先选择项目')
     return studioHttpApi().http.post<T>(projectPath(projectId) + route, body)
   }, [projectId])
+  const updateRoster = async (route: string, body: object) => {
+    const roster = await post<Roster>(route, body)
+    // SSE 可能先于 HTTP 响应到达，不能回写较旧的名册。
+    setSnapshot(prev => prev && prev.projectId === projectId && prev.roster === snapshot?.roster ? { ...prev, roster } : prev)
+    return roster
+  }
   const current = snapshot?.projectId === projectId ? snapshot : undefined
-  return { items: current?.items ?? [], roster: current?.roster, error: current?.error, reload, change,
+  const links = useMemo(() => trackLinks(current?.roster, current?.items ?? []), [current])
+  return { links, items: current?.items ?? [], roster: current?.roster, error: current?.error, reload, change,
     dispatch: (input: CrewDispatch, key = crypto.randomUUID()) => {
       const { harness, model } = input.harness ? input : readHarnessSelection()
       return post<ProjectBotTask>('', { ...input, harness, model, key })
     },
-    define: (input: Omit<CrewMember, 'botId' | 'capability'>) => post<Roster>('/members', input),
-    bind: (input: TrackBinding) => post<Roster>('/bindings', input),
+    disconnect: (trackId: string, botId: string | undefined, taskIds: string[], keepBinding = false) =>
+      updateRoster('/bindings/disconnect', { trackId, botId, taskIds, ...(keepBinding && { keepBinding }) }),
+    bind: (input: TrackBinding) => updateRoster('/bindings', input),
   }
 }

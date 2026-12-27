@@ -221,3 +221,21 @@ test('每个技能行只有析木审阅入口，分支确认后才允许自动�
   assert.match(review, /!result.spec.questions\?\.length && !workflowGenerationIssue\(result\)/)
   assert.doesNotMatch(src, /自动启动|runScript|execute/)
 })
+
+test('GitHub 解读与成员页共用析木专属引擎、思考强度与偏好，清空后跟随全局', async () => {
+  const { architectOptions, architectTemplate } = await server.ssrLoadModule('/src/features/bots/services/memberProfiles.ts')
+  const { createBot, updateBot } = await server.ssrLoadModule('/src/features/bots/model/botStore.ts')
+  const globalEngine = architectOptions().engine
+  const member = createBot(architectTemplate, 'architect-profile')
+  assert.deepEqual(architectOptions(), { engine: globalEngine })
+  const engine = { harness: 'codex', model: 'fixture', reasoningEffort: 'medium' }
+  updateBot(member.id, { engine, instruction: '先核对依赖\n{{guide}}' })
+  const options = architectOptions()
+  assert.deepEqual(options, { engine, feedback: '先核对依赖' })
+  const sent = []
+  const resource = apiMod.createSkillIntegrationsResource({ post: (path, body) => sent.push({ path, body }) })
+  await resource.generate('import', 0, options.engine, options.feedback)
+  assert.deepEqual(sent[0].body, { expectedRevision: 0, ...options })
+  updateBot(member.id, { engine: null })
+  assert.deepEqual(architectOptions().engine, globalEngine)
+})

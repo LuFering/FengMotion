@@ -6,7 +6,7 @@ import { AnnotationBar } from '../AnnotationBar'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
-import type { LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
+import { layerClipFor, type LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
 import {
   fieldState, hexOf, joinUnit, levelName, pxOf, shortSrc, splitUnit, styleTarget, styleTargetFor, textTarget, toTimecode, type FieldState, type StyleTarget,
 } from '@/features/workbench/model/liveEdit'
@@ -98,6 +98,8 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
   const fontValue = fs.mode === 'literal' ? splitUnit(fs.value)?.n ?? fontPx : fontPx
   const colorHex = el ? hexOf(el.style.color) : null
   const hasText = Boolean(el?.text)
+  const clip = el && layerClipFor(live.tracks, el.chain.slice(el.level).map(item => item.src), live.time)
+  const role = !el ? 'review' : hasText || el.sequence?.fmNativeKind === 'text' ? 'subtitle' : 'visual'
 
   const selected = el?.chain[el.level]
   const editable = textT ?? styleT
@@ -115,8 +117,8 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
       anchor={{ left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }}
       stage={stage} disabled={disabled} close={() => { live.previewReset(); live.clearSelection() }}
       expanded={Boolean(drawer)} collapse={() => { live.previewReset(); setDrawer(null) }} tools={<>
-        <TrackCrew name={label} role={hasText ? 'polish' : 'review'} text={el?.text} disabled={disabled}
-          selection={{ frame, atSeconds: frame / live.fps, rect, src, sourceHash: state?.sourceHash }} />
+        <TrackCrew name={label} role={role} text={el?.text} disabled={disabled} dispatchTrackId={clip?.trackId}
+          selection={{ frame, atSeconds: frame / live.fps, clipId: clip?.clipId, rect, src, sourceHash: state?.sourceHash }} />
         {!el && <span className="wb-annotation-label"><UiIcon icon={SemIcons.scan} size="xs" />{name}</span>}
         {el && (
           <Tip text="选择层级">

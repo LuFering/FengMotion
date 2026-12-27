@@ -24,7 +24,7 @@ public class SkillIntegrationController {
     public SkillIntegration generate(@PathVariable String id, @RequestBody CheckRequest request) {
         if (request == null || request.expectedRevision() == null)
             throw new ApiException(HttpStatus.BAD_REQUEST, "integration_invalid", "缺少接入修订号");
-        return service.generate(id, request.expectedRevision(), request.engine());
+        return service.generate(id, request.expectedRevision(), request.engine(), request.feedback());
     }
     @PostMapping("/prepare") public SkillIntegration prepare(@PathVariable String id,@RequestBody CheckRequest request){
         if(request==null||request.expectedRevision()==null)throw new ApiException(HttpStatus.BAD_REQUEST,"integration_invalid","缺少接入修订号");return service.propose(id,request.expectedRevision(),request.engine(),request.feedback());

@@ -13,7 +13,7 @@
 | 读取失败 | 损坏或版本不符时按空列表显示，并显示 `saveError` |
 | 写入失败 | 内存态保留，显示「Bot 未能保存到本机：…」，下次成功写入后清除 |
 | 草稿 | 分配草稿、发送中状态和报错只保存在当前浏览器窗口内存，按项目与 Bot 隔离。跨 Bot / 工作台页面切换保留，刷新或关闭窗口不承诺恢复 |
-| 同步 | 不写入 `/api/local-documents`（服务端白名单无 `bots`），不跨设备 |
+| 同步 | 本机成员配置通过 `POST /api/bot-members/sync` 注册到本地服务，跨项目复用。稿件、草稿、对话线与采用记录不进入成员定义。 |
 | 角色文案 | 保留自定义 `greeting`。脚本的默认开场白结合项目名和时长展示。`ideas` 保留兼容，首屏不展示示例选题 |
 
 ## 2. 运行链路（消费的已有接口）
@@ -90,7 +90,7 @@
 
 ## 2.6 顶栏成员点名与待确认草稿
 
-顶栏可按当前项目点名五个内置成员或自定义成员。只浏览未保存模板不会写入本机；拖放或粘贴普通文本并明确选择角色后，才准备对应成员的本机窗口草稿。首轮放入主输入项，已有会话沿用文字追问草稿。项目时长保留，原有文字和选填字段保留。正文不进入顶栏节点。运行中或正在发送的成员拒绝新投递，可直接改选其他成员。草稿经导航守卫进入原有任务确认卡，由用户编辑、确认、取消或发送。顶栏不直接提交 Bot 作业，也不应用其成果。
+顶栏可按当前项目点名六个内置成员或自定义成员。只浏览未保存模板不会写入本机；拖放或粘贴普通文本并明确选择角色后，才准备对应成员的本机窗口草稿。首轮放入主输入项，已有会话沿用文字追问草稿。项目时长保留，原有文字和选填字段保留。正文不进入顶栏节点。运行中或正在发送的成员拒绝新投递，可直接改选其他成员。草稿经导航守卫进入原有任务确认卡，由用户编辑、确认、取消或发送。顶栏不直接提交 Bot 作业，也不应用其成果。
 
 拖入普通文本时锁定项目，悬停约 240ms 只预览成员。拖稿移到右岛并停留 480ms 可翻到下一组成员，提前移开取消，每次停留只翻一组。松手时才读取正文。明确横移并在已高亮的头像上松手可直接选人。原地松手、快速放下或粘贴都保留待选状态，未选成员前退出即丢弃这次临时文稿。忙碌校验按项目和成员隔离，进入任务卡前再次核验。忙碌时头像带时钟标记，松手保留该成员的焦点，仍可用方向键换人。
 
@@ -160,10 +160,11 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 | 方法与路径 | 输入和结果 |
 |---|---|
 | GET /stream | SSE 事件 bot_task.snapshot 带 {items,roster}。首次连接和变化后发送，慢连接合并中间变动，每 15 秒发送心跳注释。仅任务状态变化时复用当前连接的名册，重连或名册变动时重新读取。 |
-| GET /crew | 返回 {members,bindings,helpers}。成员包括 botId、role、name、capability。helpers 列出挂载的辅助技能及其固定修订。 |
+| GET /crew | 返回 {members,architect,bindings,helpers,detached?}。成员包括 botId、role、name、capability。helpers 列出挂载的辅助技能及其固定修订。 |
 | POST /members | {id?,name,role,instruction,harness?,model?}。名称 1–32 字符，偏好最多 600 字符，role 复用五个注册职责。可继承当前引擎或指定 codex、claude、opencode、dsh-sdk。每项目最多 100 名自定义成员，返回 roster。 |
 | POST /bindings | {trackId,botId,maxChars,mode,track?}。最多 200 条。行宽 2–80。advisory 只建议，review 人工采用，auto 仅适用于指定 captions/ 下 JSON 或 SRT 的字幕成员，返回 roster。 |
-| POST 基路径 | {key,botId,trackId?,maxChars?,text?,harness?,model?,selection?,previousTaskId?,answer?}。键格式沿用第 5 节，按项目幂等。selection 为不超过 1024 字符的对象，支持 atSeconds 和 span.start 选帧，不授予文件权限。返回任务视图。 |
+| POST /bindings/disconnect | `{trackId,botId?,taskIds?,keepBinding?}`。有绑定时须带当前成员，已改派返回 409 `binding_changed`。仅关闭结果可传 `keepBinding:true`。任务必须属于同一项目同一轨道，返回更新后的名册。 |
+| POST 基路径 | {key,botId,trackId?,maxChars?,text?,harness?,model?,reasoningEffort?,selection?,previousTaskId?,answer?,mentionedBotId?,sessionId?,userMessageId?}。键格式沿用第 5 节，按项目幂等。selection 为不超过 1024 字符的对象，支持 atSeconds 和 span.start 选帧，不授予文件权限。返回任务视图。 |
 | GET /{id}/previews | 按需返回至多三条 {frame,jpeg}，jpeg 为 Base64。无画面返回 404 preview_unavailable。 |
 
 直接委托不创建主创作业。同项目直接派单时检查在途上限 8，超限返回 429 task_budget_exceeded。引擎任务和直接委托共用三个执行名额。参数错误返回 400 invalid_arguments，未注册成员返回 422 capability_unavailable。续答以 previousTaskId 和 answer 重新派单，复核项目、成员、会话、版本、原稿和选项。同一条追问只接受一次答复，同键重试返回原任务，重复使用不同请求答复返回 409 task_already_answered。自动采用前再次检查字幕路径、行宽与规则，成功后仅更新仍指向原字幕的绑定。
@@ -174,10 +175,18 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 - 白白收到 `selection.beforeRender=true` 后，在常规抽样之外对有引用的字幕做逐帧布局检查。任务 `beforeRender` 标识该次检查。`captionFrames` 记录收到测量数据的帧数，`captionWarning` 提示覆盖缺口。越界钉沿用 `kind=subtitle` 和秒制左闭右开区间。可解码的成片混音在浏览器本地逐声道测量，不上传原始音频。
 
 - 每个当前视图共享一个订阅。断线后回读 GET 清单，暂停采用并按 1–30 秒退避重连。切换项目清理连接和计时器。顶栏、轨头和对话卡读取同一快照，按项目、会话和 userMessageId 归属消息。
-- 轨道可选成员和规则，班底模板只填空闲轨道。画布选区可附带文字与帧位置，选区指纹过期返回 source_changed。字幕核验优先抽取实际断行处。自定义角色可被 fm_bot_list 发现。本机配方与项目成员分开保存。
+- 轨道可选成员和规则，班底模板只填空闲轨道。画布选区可附带文字与帧位置，选区指纹过期返回 source_changed。字幕核验优先抽取实际断行处。自定义角色可被 fm_bot_list 发现。轨道成员列表优先使用跨项目定义，保留旧项目成员。
 - 待答卡按 choices 提交续答。已答状态由同项目、会话、成员、能力的 previousTaskId 推导。采用后工作台刷新工作稿和预览。出片前审片按项目临时开启，跟随续答，确认时重新读取版本与工作稿指纹。
 - 黑帧和低细节提示来自抽样。字幕提示基于实际引用的字幕文件、每行 16 字与两行规则。成片低音量和近满幅提示仅在有对应成片音频数据时生成。每个问题钉有独立标识，定位时将该条时间、问题与轨道放入主创草稿。字幕派修传 selection.reviewTaskId 和从零开始的 pinIndex，不带 trackId 或 previousTaskId，后端核对项目、成片版本和工作稿指纹，按记录中的字幕路径委托小字。过期返回 409 source_changed，索引无效返回 400 invalid_arguments。
 
+### 6.3 成员、联结与明确点名（2026-12-28）
+
+- `POST /api/bot-members/sync` 接收 `{members,removed}`，返回 `{saved:true}`。每个成员为 `{id,name,role,instruction,harness?,model?,reasoningEffort?}`，最多 200 名，名称 1–40 字符，偏好最多 16384 字符。内置配置按角色标识覆盖，自定义成员使用 `member-<UUID>`。仅删除显式列出的配置。内置配置移除后使用原默认值。旧的项目级 `POST /members` 保持兼容。
+- 析木单列在 `roster.architect`，不进入五种工程执行器的派单清单。Bot 页和 GitHub 导入共用模型、思考强度和解读偏好，未设置时跟随全局。
+- 时间范围与折叠组始终使用分类图标，汇总数字按已联结轨道去重。具体轨道只有持久绑定、执行中、未答追问、待采用交付或待看建议才展示联结。任务依据精确 `trackId` 匹配。已采用、停止、失败、已答复、无改动和已关闭的单次任务不保留头像。
+- 断开会撤销该轨绑定，将本次关闭的任务 ID 放入项目的 `detached` 列表，保留最近 100 个。顶栏仍能核对任务和候选，停止运行另用取消接口。已断开或规则已变的任务不再沿用旧规则自动合入。
+- 显式点名的派单要求 `mentionedBotId === botId`，`sessionId` 和 `userMessageId` 匹配本项目的用户消息。正文 `text` 最多 8000 字符。选区含 `selection.sourceHash`，可含 `clipId` 和毫秒 `timeRange`，片段必须携带顶层 `trackId`。点名与续答互斥，续答沿用原会话及选区。未经持久授权的点名默认人工采用。
+
 ## 7. 后续规划
 
-旧本机配方、对话和采用稿暂不自动迁移。后台事件触发、全片逐帧检查与真实引擎性能基准另行评估。见[工作台协作决策](../../../docs/decisions/2026-12-28-工作台Bot协作.md)。
+旧对话和采用稿暂不自动迁移。后台事件触发、全片逐帧检查与真实引擎性能基准另行评估。见[工作台协作决策](../../../docs/decisions/2026-12-28-工作台Bot协作.md)。

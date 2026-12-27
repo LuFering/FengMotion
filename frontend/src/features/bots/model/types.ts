@@ -64,6 +64,9 @@ export interface Bot {
   threads: Record<string, string>
   /** 来源模板 id；空白新建为 null */
   templateId: string | null
+  /** 空白配方可明确指定轨道执行职责。 */
+  copyOfTemplate?: boolean
+  trackRole?: import('./projectTasks').CrewRole
   inputs: BotInput[]
   /** 指令模板，`{{key}}` 运行时替换为输入值 */
   instruction: string

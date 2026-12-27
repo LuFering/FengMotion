@@ -94,6 +94,11 @@ public class SkillIntegrationService {
         return generate(skillId, expectedRevision, null);
     }
     public SkillIntegration generate(String skillId, long expectedRevision, Selection selection) {
+        return generate(skillId, expectedRevision, selection, null);
+    }
+
+    public SkillIntegration generate(String skillId, long expectedRevision, Selection selection, String preferences) {
+        if (preferences != null && preferences.length() > 4000) throw invalid("解读偏好请控制在4000字以内");
         SkillIntegration current = read(skillId);
         if (current.revision() != expectedRevision) throw conflict();
         Context context = context(skillId);
@@ -113,7 +118,7 @@ public class SkillIntegrationService {
             var guide = guide(context);
             var local = guide.remotion(json);
             draft = local != null ? save(skillId, new Save(expectedRevision, local))
-                    : propose(context, expectedRevision, guide, selection, null);
+                    : propose(context, expectedRevision, guide, selection, preferences);
         }
         return check(skillId, draft.revision());
     }

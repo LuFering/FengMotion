@@ -130,8 +130,8 @@ export function createSkillIntegrationsResource(http: HttpClient) {
     /** 静态 / 环境检查；不运行任何脚本，也不代表已试运行 */
     check: (skillId: string, input: { expectedRevision: number }) =>
       http.post<SkillIntegration>(`${path(skillId)}/check`, input),
-    generate: (skillId: string, expectedRevision: number, engine?: TextEngineSelection) =>
-      http.post<SkillIntegration>(`${path(skillId)}/generate`, { expectedRevision, ...(engine ? { engine } : {}) }, { timeoutMs: 240000 }),
+    generate: (skillId: string, expectedRevision: number, engine?: TextEngineSelection, feedback?: string) =>
+      http.post<SkillIntegration>(`${path(skillId)}/generate`, { expectedRevision, ...(engine ? { engine } : {}), ...(feedback ? { feedback } : {}) }, { timeoutMs: 240000 }),
     prepare: (skillId: string, input: { expectedRevision: number; engine?: TextEngineSelection; feedback?: string }) =>
       http.post<SkillIntegration>(`${path(skillId)}/prepare`,input,{timeoutMs:240000}),
   }
@@ -146,8 +146,8 @@ export const saveSkillIntegration = (skillId: string, input: { expectedRevision:
   createSkillIntegrationsResource(studioHttpApi().http).save(skillId, input)
 export const checkSkillIntegration = (skillId: string, input: { expectedRevision: number }) =>
   createSkillIntegrationsResource(studioHttpApi().http).check(skillId, input)
-export const generateSkillIntegration = (skillId: string, expectedRevision: number, engine?: TextEngineSelection) =>
-  createSkillIntegrationsResource(studioHttpApi().http).generate(skillId, expectedRevision, engine)
+export const generateSkillIntegration = (skillId: string, expectedRevision: number, engine?: TextEngineSelection, feedback?: string) =>
+  createSkillIntegrationsResource(studioHttpApi().http).generate(skillId, expectedRevision, engine, feedback)
 export const prepareSkillIntegration = (skillId: string, input: { expectedRevision: number; engine?: TextEngineSelection; feedback?: string }) =>
   createSkillIntegrationsResource(studioHttpApi().http).prepare(skillId, input)
 export interface ProjectSkillIntegration {

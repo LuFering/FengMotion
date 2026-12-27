@@ -9,8 +9,8 @@ export const newPreviews = () => BOT_TEMPLATES.map(t => newBotFromTemplate(t, ne
 
 /** 顶栏和成员页共用顺序、同模板替换规则。预览 id 仅在所属组件内有效。 */
 export function availableMembers(bots: Bot[], previews: Bot[]) {
-  const missing = previews.filter(p => !bots.some(b => b.templateId === p.templateId))
-  const order = ['script', 'polish', 'visual', 'review', 'subtitle']
+  const missing = previews.filter(p => !bots.some(b => b.templateId === p.templateId && !b.copyOfTemplate))
+  const order = ['script', 'polish', 'visual', 'review', 'subtitle', 'architect']
   const rank = (bot: Bot) => bot.templateId ? order.indexOf(bot.templateId) : order.length
   return [...bots, ...missing].sort((a, b) => rank(a) - rank(b))
 }
@@ -47,7 +47,7 @@ export function prepareMember(target: MemberTarget, project: Project, excerpt?: 
   let member: Bot | undefined
   if (target.view === 'template') {
     const template = BOT_TEMPLATES.find(t => t.id === target.templateId)
-    if (!template || bots.some(b => b.templateId === target.templateId)) return '成员已变化，请重新选择'
+    if (!template || bots.some(b => b.templateId === target.templateId && !b.copyOfTemplate)) return '成员已变化，请重新选择'
     if (!excerpt) return target
     member = createBot(template)
   } else member = bots.find(b => b.id === target.botId)

@@ -85,7 +85,7 @@ final class BotCaptionReflow {
         if (sentences.size() > 128 || total > 8000) throw new IOException("长句太多，请按片段拆分后再试。");
         var changed = result.putArray("changedFiles");
         if (sentences.isEmpty()) return result.put("summary", "这条字幕轨已符合行宽，原稿保持不变。");
-        JsonNode edited = semanticLines(sentences, width, engine, taskId, input.path("helperNotes").asText(""));
+        JsonNode edited = semanticLines(sentences, width, engine, taskId, (input.path("captionPreference").asText("") + "\n" + input.path("helperNotes").asText("")).strip());
         if (!edited.isArray() || edited.size() != indices.size()) throw new IOException("断行结果与原字幕条数不一致，已保留原稿。");
         int count = 0;
         for (int i=0; i<indices.size(); i++) {

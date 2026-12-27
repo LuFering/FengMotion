@@ -248,7 +248,8 @@ class SkillIntegrationServiceTest {
         proposal.putArray("questions").addObject().put("id", "frame").put("label", "选择方向").put("sourceRef", "skills/design/SKILL.md#L4-L5")
                 .putArray("options").add("横版").add("竖版");
         when(model.propose(anyString(), eq(selected))).thenReturn(proposal.toString());
-        var first = service.generate(id, 0, selected);
+        var first = service.generate(id, 0, selected, "析木偏好：先核对依赖");
+        verify(model).propose(contains("先核对依赖"), eq(selected));
         assertFalse(first.executionReady());
         assertThrows(ApiException.class, () -> service.requireExecutable(id, first.revision()));
         proposal.remove("questions");

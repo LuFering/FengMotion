@@ -3,6 +3,7 @@ import { BOT_TEMPLATES } from './templates'
 import { scriptVoiceover, threadOf } from './botModel'
 
 const roles: Record<string, { name: string; role: string; specialty: string }> = {
+  architect: { name: '析木', role: '技能架构师', specialty: '解读技能包、梳理依赖与制作步骤' },
   script: { name: '小羽', role: '创意编导', specialty: '擅长故事构思、分镜与镜头节奏' },
   polish: { name: '阿墨', role: '文案策划', specialty: '擅长润色口播、调整语气与表达节奏' },
   visual: { name: '小帧', role: '视觉导演', specialty: '擅长画面构图、光线与色彩搭配' },
@@ -17,7 +18,7 @@ export function identity(bot: Bot) {
   const title = role && name !== role.role ? name + ' · ' + role.role : name
   const specialty = role && bot.description === template.description ? role.specialty : bot.description || bot.deliverable
   // 用户手动更换图标或色标后沿用其选择。
-  const portrait = template && bot.icon === template.icon && bot.tone === template.tone ? template.id : null
+  const portrait = template && bot.icon === template.icon && bot.tone === template.tone ? template.id === 'architect' ? null : template.id : null
   return { name, title, specialty, portrait }
 }
 

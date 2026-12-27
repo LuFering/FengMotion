@@ -106,6 +106,6 @@ export function afterProductionBlock(wf: WorkflowDef | undefined, tasks: Project
 }
 export function resolveProduction(workflows: WorkflowDef[], project: string, binding?: string, chosen?: string) {
   const eligible = workflows.filter(w => w.projectId === project && w.path !== 'structured' && (!w.sourceSkillId || w.id === binding))
-  const match = eligible.find(w => w.id === chosen) ?? eligible.find(w => w.id === binding) ?? (eligible.length === 1 && !binding ? eligible[0] : undefined)
+  const match = eligible.find(w => w.id === chosen) ?? eligible.find(w => w.id === binding)
   return match && canvasDefinition(match)
 }

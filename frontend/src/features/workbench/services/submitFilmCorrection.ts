@@ -1,3 +1,5 @@
+import type { ProjectBotTask } from '@/features/bots/model/projectTasks'
+import { projectPath } from '@/features/bots/services/projectTasks'
 import { readWorktreeState } from './worktreeClient'
 import { correctionRecordKey, noteTargetedCorrection } from './correctionRecordGuard'
 import { studioHttpApi } from '@/api'
@@ -146,7 +148,7 @@ export interface FilmCorrectionBase {
  */
 export async function submitFilmCorrection(
   { onDraftEdited, buildRequest, capturedPreview, chat, constraints, correctionAttempt, ensureBoundSession, pendingSubmissionRef, projectId, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyError, setSelectedVisual, setUnsavedReplies, setUsedResources, submissionEngine, tasks, threads, updatePendingSubmission }: UseRealModifyArgs,
-  { prompt, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText }: RealModifyInput & FilmCorrectionBase,
+  { prompt, mentionedBotId, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText }: RealModifyInput & FilmCorrectionBase,
 ): Promise<boolean> {
   try {
     /* R5 F3-4：工作台的所有修改（整片 / 时间段 / 框选 / 引用帧 / 元素）一律先进工作稿：
@@ -180,6 +182,8 @@ export async function submitFilmCorrection(
       if (!built.ok) { setRealModifyError(built.reason); return false }
       scope = built.scope
     }
+    if (mentionedBotId && (scope?.items?.length ?? 0) > 1) throw new Error('请逐个选中轨道或片段委托成员')
+    if (mentionedBotId && (!threads || prompt.length > 8000)) throw new Error(!threads ? '请先连接项目会话' : '成员委托请控制在 8000 字以内')
     // 确保有绑定的服务端会话，若无则自动为当前项目创建；失败则明确报错阻断
     const sessionResult = await ensureBoundSession(prompt)
     if (sessionResult.error || !sessionResult.sessionId) {
@@ -218,7 +222,7 @@ export async function submitFilmCorrection(
     // 幂等键会暂存到本地，只保留位置与指纹，避免把 JSX 存入草稿。
     const targetKey = (target?.sourceTargets?.map(note => note.target) ?? (target?.target ? [target.target] : []))
       .map(({ file, line, column, fileHash }) => [file, line, column, fileHash])
-    const promptKey = JSON.stringify([effectiveSid,projectId,userPromptText,scopedRequestReferences,request.constraints,previewImage,baseline.scene?.version,submissionEngine,draftOnly,draftBaseline,targetKey,scope])
+    const promptKey = JSON.stringify([effectiveSid,projectId,userPromptText,scopedRequestReferences,request.constraints,previewImage,baseline.scene?.version,submissionEngine,draftOnly,draftBaseline,targetKey,scope,...(mentionedBotId ? [mentionedBotId] : [])])
     const isRetrySamePrompt = pendingSubmissionRef.current?.promptKey === promptKey
     let userMessageId = isRetrySamePrompt && pendingSubmissionRef.current?.userMessageId ? pendingSubmissionRef.current.userMessageId : null
     const idempotencyKey = isRetrySamePrompt && pendingSubmissionRef.current?.idempotencyKey ? pendingSubmissionRef.current.idempotencyKey : crypto.randomUUID()
@@ -261,6 +265,24 @@ export async function submitFilmCorrection(
         references: creationReferences,
         at: Date.now(),
       })
+    }
+
+    // 显式 @ 走同一派单器，保留回合归属与已核验选区。避免再启动一次主创、写入整片修改意见。
+    if (mentionedBotId) {
+      const selected = scope?.items?.[0]?.scope ?? scope
+      const result = await studioHttpApi().http.post<ProjectBotTask>(projectPath(projectId), {
+        key: idempotencyKey, botId: mentionedBotId, mentionedBotId, sessionId: effectiveSid, userMessageId, text: prompt,
+        harness: submissionEngine?.harness, model: submissionEngine?.model, reasoningEffort: submissionEngine?.reasoningEffort,
+        trackId: selected?.clip?.trackId,
+        selection: { sourceHash: draftBaseline.sourceHash, clipId: selected?.clip?.clipId, timeRange: selected?.timeRange,
+          atSeconds: selected?.atMs == null ? undefined : selected.atMs / 1000,
+          advisory: target || previewImage ? true : undefined },
+      })
+      if (!result?.taskId || result.botId !== mentionedBotId || result.sessionId !== effectiveSid || result.userMessageId !== userMessageId)
+        throw new Error('未收到对应成员的委托回执，请在顶栏核对后重试')
+      updatePendingSubmission(null)
+      setNotice('已委托' + (result.botName || '成员') + '，可在本轮消息和顶栏查看进度。')
+      return true
     }
 
     /* 先落盘再让 agent 改：意见写进 corrections.md 是持久依据，
@@ -515,6 +537,10 @@ export async function submitFilmCorrection(
     /* 失败必须说清是「意见没记下」还是「agent 没改出来」——
        两者下一步完全不同。 */
     const message = error instanceof Error ? error.message : String(error)
+    if (mentionedBotId) {
+      setRealModifyError('成员委托未完成，输入已保留。' + message)
+      return false
+    }
     setRealModifyError(`Agent 修改未完成：${message}。意见可能已写入项目，重试前请先检查执行记录与项目状态。`)
     setNotice(`修改未完成：${message.slice(0, 120)}`)
     return false
