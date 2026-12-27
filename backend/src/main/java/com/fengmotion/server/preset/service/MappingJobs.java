@@ -1,5 +1,7 @@
 package com.fengmotion.server.preset.service;
 
+import com.fengmotion.server.harness.client.NativeHarnesses.Selection;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -44,10 +46,13 @@ public class MappingJobs {
     }
 
     public synchronized MappingJob submit(String packageId, String skillPath) {
+        return submit(packageId, skillPath, null);
+    }
+    public synchronized MappingJob submit(String packageId, String skillPath, Selection engine) {
         generator.requireSkill(packageId, skillPath);
         var existing = store.active(packageId, skillPath);
         if (existing.isPresent()) throw inProgress(existing.get());
-        if (!generator.modelAvailable()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "model_unavailable", "模型未接入，无法生成预设草稿");
+        if (engine == null && !generator.modelAvailable()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "model_unavailable", "模型未接入，无法生成预设草稿");
         if (closed) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "mapping_unavailable", "服务正在关闭，请稍后重试");
         MappingJob job = new MappingJob(UUID.randomUUID().toString(), packageId, skillPath,
                 "queued", null, null, null, null, null, null, null);
@@ -60,7 +65,7 @@ public class MappingJobs {
         }
         Worker worker = new Worker();
         workers.put(job.id(), worker);
-        try { executor.submit(() -> execute(job, worker)); }
+        try { executor.submit(() -> execute(job, worker, engine)); }
         catch (RejectedExecutionException full) {
             workers.remove(job.id());
             store.update(job.id(), current -> current.finish("failed", null,
@@ -69,7 +74,7 @@ public class MappingJobs {
         return get(job.id());
     }
 
-    private void execute(MappingJob job, Worker worker) {
+    private void execute(MappingJob job, Worker worker, Selection engine) {
         worker.thread = Thread.currentThread();
         try {
             checkpoint(worker);
@@ -89,7 +94,7 @@ public class MappingJobs {
                     checkpoint(worker);
                     store.complete(job.id(), preset.id(), persist);
                 }
-            });
+            }, engine);
         } catch (Exception failure) {
             boolean interrupted = Thread.interrupted();
             boolean cancelled = worker.cancelRequested || interrupted || failure instanceof CancellationException;

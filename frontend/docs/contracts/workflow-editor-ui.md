@@ -4,6 +4,19 @@
 范围：只写工作流首页、GitHub 导入面板、编辑器在界面上需要、而现有接口没有提供的三件事。导入与清点见 `skill-package.md`，预设生成、审阅、启用与落地见 `workflow-preset.md`，两份文档的现有端点不变。
 路径：后端实际挂在 `/api`。
 
+## 2026-12-28 工作流目录和制片数据
+
+目录与模板预览读取已有定义，无需创建工作流或绑定项目。下列路径均相对 `/api`。
+
+| 请求 | 结果与约束 |
+|---|---|
+| `GET /production/skills` | 按包编号返回 `{total, checked, mounted}`。无法取得摘要时显示待核对。 |
+| `GET /projects/{id}/production` | 返回 `{source, turn, hasDraft, reviewed}`。turn 可空，含 requestId、state、workflowId、nodeId、updatedAt。 |
+| `POST /projects/{id}/production/extract` | 请求 `{version}` 必须匹配最新成片，版本变化返回 409 `production_version_changed`。返回 `{brief, slots, roles, skillId, integrationRevision}`，前端据此创建未绑定模板。 |
+| `POST /projects/{id}/bot-tasks/helpers` | 传 `{botId, skillId, revision, remove}` 挂载或移除辅助技能，返回项目名册。派单选用时在 selection 中携带 helperId、helperRevision。 |
+
+目录选中节点只更新界面。进入画布时普通节点传 nodeId，来源技能步骤带 step.id、skillId 和 integrationRevision。历史分阶段工作流只读查看。
+
 ## 1. 界面术语
 
 界面里每个概念只用一个叫法。契约和代码里的名字不变，下表只约束界面文案。

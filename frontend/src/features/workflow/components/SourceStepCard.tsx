@@ -58,6 +58,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
       onClick={() => onSelect(view.id)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(view.id) } }}
     >
+      {data.memberControl as React.ReactNode}
       <div className="ssw-card-heading">
         <span className="ssw-step-badge" data-s={state.s} data-current={isStartable || undefined}>
           {state.s === 'done' ? <UiIcon icon={SemIcons.check} size="xs" /> : String(view.index + 1).padStart(2, '0')}

@@ -160,7 +160,7 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 | 方法与路径 | 输入和结果 |
 |---|---|
 | GET /stream | SSE 事件 bot_task.snapshot 带 {items,roster}。首次连接和变化后发送，慢连接合并中间变动，每 15 秒发送心跳注释。仅任务状态变化时复用当前连接的名册，重连或名册变动时重新读取。 |
-| GET /crew | 返回 {members,bindings}。成员包括 botId、role、name、capability。 |
+| GET /crew | 返回 {members,bindings,helpers}。成员包括 botId、role、name、capability。helpers 列出挂载的辅助技能及其固定修订。 |
 | POST /members | {id?,name,role,instruction,harness?,model?}。名称 1–32 字符，偏好最多 600 字符，role 复用五个注册职责。可继承当前引擎或指定 codex、claude、opencode、dsh-sdk。每项目最多 100 名自定义成员，返回 roster。 |
 | POST /bindings | {trackId,botId,maxChars,mode,track?}。最多 200 条。行宽 2–80。advisory 只建议，review 人工采用，auto 仅适用于指定 captions/ 下 JSON 或 SRT 的字幕成员，返回 roster。 |
 | POST 基路径 | {key,botId,trackId?,maxChars?,text?,harness?,model?,selection?,previousTaskId?,answer?}。键格式沿用第 5 节，按项目幂等。selection 为不超过 1024 字符的对象，支持 atSeconds 和 span.start 选帧，不授予文件权限。返回任务视图。 |

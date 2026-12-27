@@ -31,6 +31,7 @@ export interface SourceRequestRecord {
   action: 'run' | 'skip'
   /** 发起时用户这一轮的原话 */
   instruction: string
+  submittedInstruction?: string
   /** 发起那一刻读到的台账 revision（后端按它做乐观锁） */
   expectedRevision: number
   /** 发起那一刻的引擎选择；重发必须原样带上，不能重新读成新值 */

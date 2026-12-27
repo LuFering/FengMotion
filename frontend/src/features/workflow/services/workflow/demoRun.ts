@@ -452,7 +452,8 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
               result = await pollCreationJob({ projectId, requestId: previous }, onState)
             } else {
               if (deliveryOnly) throw new Error('交付缺少制作记录，请核对后重新制作')
-              const selection = await prepareEngineSelection(run.engineSelection ?? readHarnessSelection())
+              const member = fixed.production?.members[nodeId]
+              const selection = await prepareEngineSelection(member?.engine ?? run.engineSelection ?? readHarnessSelection())
               checkStop()
               if (!selection || selection.blockReason) throw new Error(selection?.blockReason || '无法确认所选引擎。')
               if (resume) await assertWorkflowProjectBinding(fixed, projectId)
@@ -470,7 +471,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
               await save()
               checkStop()
               activeRequest = requestId
-              result = await submitCreation({ projectId, requestId, intent: '', outputMode: 'render', correction: input.correction,
+              result = await submitCreation({ projectId, requestId, intent: '', outputMode: 'render', correction: member && member.role !== 'director' ? [input.correction, '执行成员分工 ' + member.role + '，完成本次制片需求。'].filter(Boolean).join('\n') : input.correction,
                 references: input.references as AgentReference[], selection: selection.submission,
                 skill: fixed.omitDefaultSkill ? 'none' : fixed.sourceSkillId,
                 workflow: { id: fixed.id, revision: fixed.revision, nodeId, runId } }, onState)

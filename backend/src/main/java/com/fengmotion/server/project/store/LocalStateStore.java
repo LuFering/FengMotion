@@ -20,16 +20,26 @@ public class LocalStateStore {
     private final ObjectMapper mapper;
     @org.springframework.beans.factory.annotation.Value("${fengmotion.local-documents.max-bytes:16000000}")
     private int maxBytes;
-    private static final Set<String> NAMES = Set.of("bot-task", "bot-definition", "bot-binding", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
+    private static final Set<String> NAMES = Set.of("bot-task", "bot-definition", "bot-binding", "bot-helper", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
 
     // 内部委托沿用修订号协议，物理表名仅由固定映射决定，不向通用文档接口授权。
     private static String table(String namespace) {
         return switch (namespace) {
             case "bot-task" -> "bot_tasks";
             case "bot-definition" -> "bot_definitions";
-            case "bot-binding" -> "project_bot_bindings";
+            case "bot-binding", "bot-helper" -> "project_bot_bindings";
             default -> "local_documents";
         };
+    }
+
+    public java.util.Map<String, Integer> mountedMembersByPackage() {
+        var result = new java.util.HashMap<String, Integer>();
+        jdbc.query("""
+                SELECT json_extract(data, '$.packageId') AS pkg,
+                       count(DISTINCT project_id || ':' || json_extract(data, '$.botId')) AS members
+                FROM project_bot_bindings WHERE namespace='bot-helper' AND deleted=0 GROUP BY pkg
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> result.put(row.getString("pkg"), row.getInt("members")));
+        return result;
     }
 
     public List<Document> list(String namespace,String projectId,int limit) {

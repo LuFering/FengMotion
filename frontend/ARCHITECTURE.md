@@ -41,7 +41,7 @@
 - **对话与模型状态**　harness/hooks/useHarnesses 维护各引擎目录、单项重测和 ACP 模型选项。harness/model/selection 解析当前选择，harness/components/HarnessModelPicker 提供共享选择器。chat/services/creationTurnsStore 按项目与请求合并取消操作，chat/model/speechSummary 只将上传解析结果转为简短提示。
 - **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
 - **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
-- **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
+- **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。工作流首页由 Workflow 管理目录和选择，components/WorkflowOverview 使用 model/graphLayout 绘制只读预览。components/import/SkillImportCenter 展示导入入口与包列表，components/editor/ProductionCanvas 与 components/ProductionStrip 共享 model/production 和 hooks/useProduction 的制片状态。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
 - **项目 Bot 协作**　`features/bots/components/useProjectTasks` 订阅项目任务与班底，`crewContext` 在工作台共享连接及定位、草稿和采用操作。`ProjectBotMenu` 聚合项目委托与本机创作记录。`TrackCrew` 处理轨头和画布的成员选择、模板与规则，`CrewCards` 处理协作卡、追问、成员和点名。`useProjectTasks` 收到新任务时优先提交协作卡，历史快照和进度更新继续批处理。`live-preview/harness/audioPeaks` 每 100 毫秒汇总全部声道的均方根和接近满幅的采样比例，`workbench/model/crewReview` 按持续时间生成试听提示。原有 `model/workbench` 继续校验本机配方、会话和运行来源。
 - **工作台与引用**　workbench/model 中 homeTransfer、monitorStatus、timelineControls 分别负责首页交接、监看状态和时间线控制。hooks/stage/useStageTimeRange 处理选段，ResourcePicker 独立加载每页 40 项。
 

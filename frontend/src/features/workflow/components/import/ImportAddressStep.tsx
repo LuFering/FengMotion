@@ -1,5 +1,5 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useId, useState, useRef } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
 import { extractPresetValidationErrors, type ImportSkillPackageResponse } from '@/api/skillPresets'
@@ -19,6 +19,7 @@ export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
   const [importing, setImporting] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [errors, setErrors] = useState<string[]>([])
+  const hintId = useId()
   const addressRef = useRef<HTMLInputElement>(null)
   useEffect(() => { if (errors.length && importing === null) addressRef.current?.focus() }, [errors, importing])
 
@@ -61,8 +62,8 @@ export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
   const busy = importing !== null
   return (
     <form className="gi-address" onInput={onEdit} onSubmit={(e) => void submit(e)}>
-      <h3>导入 Skill 包</h3>
-      <p className="gi-lead">从 GitHub 下载一个 Skill 仓库，固定在当前 commit，清点里面有什么。</p>
+      <h3>从 GitHub 导入技能包</h3>
+      <p className="gi-lead">导入后会保留当前版本，并列出仓库里的技能和所需条件。</p>
 
       <label className="gi-field">
         <span>仓库地址</span>
@@ -74,10 +75,10 @@ export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
           disabled={busy}
           spellCheck={false}
           aria-invalid={invalid || undefined}
-          aria-describedby="gi-address-hint"
+          aria-describedby={hintId}
         />
       </label>
-      <p id="gi-address-hint" className="gi-address-hint" data-tone={invalid ? 'bad' : parsed ? 'ok' : undefined}>
+      <p id={hintId} className="gi-address-hint" data-tone={invalid ? 'bad' : parsed ? 'ok' : undefined}>
         {invalid ? '地址格式不对。支持 owner/repo，或 github.com 上的仓库、分支、子目录链接。'
           : parsed ? <>将导入 <b>{parsed.owner}/{parsed.repo}</b>{effectiveRef ? <> · 分支 <code>{effectiveRef}</code></> : ' · 默认分支'}{effectivePath ? <> · 子目录 <code>{effectivePath}</code></> : ''}</>
             : ' '}

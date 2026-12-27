@@ -802,6 +802,13 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
   min-height: 0;
   max-height: max(150px, 100cqh - 204px);
 }
+.fw-tl-slot > :is(.fm-state-loading, .fm-state-error) {
+  overflow: auto;
+  min-height: 0;
+  padding: 12px var(--fm-space-5);
+}
+.fw-tl-slot > .fm-state-error { justify-content: safe center; }
+.fw-tl-slot > .fm-state-error .fm-state-icon { display: none; }
 .fw-tl-slot:not([data-sized]) {
   max-height: max(156px, min(440px, 54cqh, 100cqh - 208px));
 }

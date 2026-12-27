@@ -5,16 +5,16 @@ import { defForNode, pfDefaultParams, PF_NODE_DEFS, GATE_DEFS, STRUCTURED_STAGES
 import { NODE_COPY, type FmNode } from '@/features/workflow/model/editorNodes'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { spatialLayout, type SpatialLayoutMode } from '@/features/workflow/model/graphLayout'
-import { ReactFlow, Background, BackgroundVariant, MiniMap, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
-import { FmNodeView, LaneView, ConnectMenuView, type ConnectCandidate } from '@/features/workflow/components/WorkflowNodes'
-import { ReworkEdge } from '@/features/workflow/components/editor/ReworkEdge'
-import { SignalEdge } from '@/features/workflow/components/editor/SignalEdge'
+import { MiniMap, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
+import { ConnectMenuView, type ConnectCandidate } from '@/features/workflow/components/WorkflowNodes'
+import { ProductionCanvas } from './ProductionCanvas'
+import type { Production } from '../../hooks/useProduction'
 import { canvasDuration, fitCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 import { useGraphEditing } from '@/features/workflow/hooks/editor/useGraphEditing'
 import { useDisplayedGraph } from '@/features/workflow/hooks/editor/useDisplayedGraph'
 import { useEditorHistory } from '@/features/workflow/hooks/editor/useEditorHistory'
 
-const edgeTypes = { signal: SignalEdge, rework: ReworkEdge }
+
 
 const LAYOUT_MODES: { mode: SpatialLayoutMode; label: string; title: string }[] = [
   { mode: 'stage', label: '剧场', title: '剧场汇流：左扇形供料 → 中央主监视器 → 右双翼审片闭环' },
@@ -22,9 +22,12 @@ const LAYOUT_MODES: { mode: SpatialLayoutMode; label: string; title: string }[] 
   { mode: 'layered', label: '分层', title: '经典拓扑分层：按依赖深度左至右排列' },
 ]
 
-const nodeTypes = { fm: FmNodeView, lane: LaneView }
+
 
 export interface EditorCanvasProps {
+  production: Production
+  onRework: (text: string) => void
+  onCopy: (text: string) => void
   activeStage: number | null
   addNode: ReturnType<typeof useGraphEditing>['addNode']
   compact: boolean
@@ -67,7 +70,7 @@ export interface EditorCanvasProps {
  * 全幅无界画布：整块内容区 100% 是无限编排画布，所有操作收敛为悬浮微控件；
  * 支持三种空间编排形态切换、双击空白处原地添加节点、拖线智能磁吸与按需小地图。
  */
-export function EditorCanvas({
+export function EditorCanvas({ production, onRework, onCopy,
   activeStage,
   addNode,
   compact,
@@ -282,11 +285,9 @@ export function EditorCanvas({
         </div>
       )}
 
-      <ReactFlow
+      <ProductionCanvas production={production} onRework={onRework} onCopy={onCopy}
         nodes={displayedNodes}
         edges={visibleEdges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
         onNodeDragStart={() => markDirty()}
         onMove={(_, vp) => { setCompact(vp.zoom < 0.55); setZoom(Math.round(vp.zoom * 100) / 100) }}
         onNodesChange={(changes) => {
@@ -340,7 +341,6 @@ export function EditorCanvas({
         colorMode="system"
         ariaLabelConfig={{ 'node.a11yDescription.default': '拖动节点调整位置，按 Delete 删除。', 'edge.a11yDescription.default': '连接节点的输入与输出。' }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.15} bgColor="var(--canvas)" />
         {minimapOpen && (
           <MiniMap
             className="wfe-minimap"
@@ -351,7 +351,7 @@ export function EditorCanvas({
             maskColor="color-mix(in srgb, var(--canvas) 72%, transparent)"
           />
         )}
-      </ReactFlow>
+      </ProductionCanvas>
 
       {connectMenu && (
         <ConnectMenuView

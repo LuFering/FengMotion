@@ -459,7 +459,7 @@ test('Workbench：只对绑定了可用技能工作流的项目读取步骤状�
   assert.match(wb, /worktreeDirty: Boolean\(live\.worktree\?\.dirty\)/, '工作稿是否有未出片改动传给元素编辑')
   assert.match(wb, /const skillWorkflowBound = Boolean\(workflowBinding && \(workflowBinding\.available === false \|\| workflowBinding\.integrationRevision != null\)\)/, '不可用绑定也进入阻塞状态读取')
   assert.match(wb, /if \(!skillWorkflowBound \|\| operationRunning\) return/, '未绑定（或制作进行中）时不发请求')
-  assert.match(wb, /getSkillWorkflow\(projectId\)[\s\S]*?\}, \[projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding\]\)/, '随运行记录刷新与制作结束重新读取')
+  assert.match(wb, /getSkillWorkflow\(projectId\)[\s\S]*?\}, \[projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding, appliedTaskId\]\)/, '随运行记录刷新、制作结束和成员任务采用重新读取')
   assert.doesNotMatch(wb, /skillWorkflow\/(run|skip)/, '只读：不触发步骤运行')
   assert.match(wb, /const renderBlockedReason = skillWorkflowUnavailableReason[\s\S]*?skillRenderBlockReason\(skillWorkflow, workflowBinding\)/)
   assert.match(wb, /renderBlockedReason=\{renderBlockedReason\}/, '原因交给监看器')

@@ -1,5 +1,6 @@
 package com.fengmotion.server.skill.service;
 
+import com.fengmotion.server.harness.client.NativeHarnesses.Selection;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -90,6 +91,9 @@ public class SkillIntegrationService {
     }
     /** Only the explicit generate action may propose a new spec. Never replace saved edits. */
     public SkillIntegration generate(String skillId, long expectedRevision) {
+        return generate(skillId, expectedRevision, null);
+    }
+    public SkillIntegration generate(String skillId, long expectedRevision, Selection selection) {
         SkillIntegration current = read(skillId);
         if (current.revision() != expectedRevision) throw conflict();
         Context context = context(skillId);
@@ -109,7 +113,7 @@ public class SkillIntegrationService {
             var guide = guide(context);
             var local = guide.remotion(json);
             draft = local != null ? save(skillId, new Save(expectedRevision, local))
-                    : propose(context, expectedRevision, guide);
+                    : propose(context, expectedRevision, guide, selection, null);
         }
         return check(skillId, draft.revision());
     }
@@ -124,19 +128,27 @@ public class SkillIntegrationService {
     }
 
     public SkillIntegration propose(String skillId,long expectedRevision){
+        return propose(skillId, expectedRevision, null, null);
+    }
+    public SkillIntegration propose(String skillId, long expectedRevision, Selection selection, String feedback) {
+        if (feedback != null && feedback.length() > 4000) throw invalid("补充要求请控制在4000字以内");
         Context context=context(skillId);SkillIntegration current=read(skillId);
         if(current.revision()!=expectedRevision)throw conflict();
         if(!verifyFiles(context))throw invalid("原始技能文件已变化，请重新导入");
-        return propose(context, expectedRevision, guide(context));
+        if (!context.skill().enabled()) throw invalid("技能已停用");
+        String guidance = feedback == null || feedback.isBlank() ? null :
+                "上次审阅的草稿：" + current.spec() + "\n本轮创作者确认或追问：" + feedback;
+        return propose(context, expectedRevision, guide(context), selection, guidance);
     }
 
-    private SkillIntegration propose(Context context, long expectedRevision, SkillSourceGuide guide) {
+    private SkillIntegration propose(Context context, long expectedRevision, SkillSourceGuide guide, Selection selection, String guidance) {
         String skillId = context.skill().id();
         if(draftModel==null)throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"integration_model_unavailable","接入说明整理模型未配置");
         StringBuilder text = new StringBuilder(guide.numberedText());
         text.append("\n包文件清单（仅说明存在，不代表可执行）：\n");
         for(var file:context.pkg().report().files())if(text.length()<180000)text.append(file.path()).append('\n');
-        String response = draftModel.propose(text.toString());
+        if (guidance != null) text.append("\n原文结束。\n").append(guidance);
+        String response = draftModel.propose(text.toString(), selection);
         if (response == null || response.isBlank()) throw invalid("模型未返回接入说明，原草稿未变");
         response = response.strip();
         if (response.startsWith("```") && response.endsWith("```")) {
@@ -148,13 +160,14 @@ public class SkillIntegrationService {
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                             com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
                     .readTree(response));
-            for (String field : List.of("steps", "reviewChecks")) {
+            for (String field : List.of("steps", "reviewChecks", "questions")) {
                 for (var item : spec.path(field)) {
                     if (!guide.containsReference(item.path("sourceRef").asText())
                             || !"passed".equals(referenceCheck(context, item, "").status()))
                         throw invalid("模型给出的出处未在本次读取的原文中找到，原草稿未变");
                 }
             }
+            if (!verifyFiles(context)) throw invalid("分析期间原始文件有变化，请重新导入");
             return save(skillId, new Save(expectedRevision, spec));
         } catch (IOException invalid) {
             throw invalid("模型没有返回合法接入说明，原草稿未变");
@@ -167,6 +180,7 @@ public class SkillIntegrationService {
         JsonNode spec=SkillIntegrationValidator.validate(current.spec());List<Check> checks=new ArrayList<>();
         boolean sourceOK=verifyFiles(context);
         checks.add(new Check("source","原始技能文件",sourceOK?"passed":"missing",sourceOK?"原始包文件与导入记录一致":"原始包文件缺失或已改变，请重新导入"));
+        if (spec.path("questions").size() > 0) checks.add(new Check("questions", "分支选择", "missing", "请先确认制作选项"));
         boolean helper="helper".equals(spec.path("purpose").asText());
         boolean known=helper||!"unknown".equals(spec.path("purpose").asText())&&!"unknown".equals(spec.path("execution").asText());
         if(!helper&&"tool".equals(spec.path("execution").asText()))known=false;

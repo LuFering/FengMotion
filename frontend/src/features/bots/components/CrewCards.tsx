@@ -29,6 +29,10 @@ export function CrewCard({ task, crew }: { task: ProjectBotTask; crew: Crew }) {
       <span className="bt-crew-state" role="status"><i className="fm-dot" data-s={status.s} />{status.label}</span>
     </div>
     <p>{task.summary}</p>
+    {task.helper && <small>辅助技能 · {task.helper.name} · v{task.helper.revision}</small>}
+    {task.helperAdvice && <details><summary>查看技能建议</summary><p>{task.helperAdvice}</p>
+      {crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.helperAdvice!)}>放入草稿</Button>}
+    </details>}
     {task.track && <small>{task.track} {task.maxChars && ' · 每行 ' + task.maxChars + ' 字'}</small>}
     {task.copy && <details><summary>阅读稿件</summary><p>{task.copy}</p></details>}
     {!!task.diff?.length && <details><summary>对照断行</summary>{task.diff.map((d, i) =>

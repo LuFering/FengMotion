@@ -926,7 +926,7 @@ function AppContent() {
               )}
               {view === 'methods' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作流" />}>
-                  <Workflow launch={workflowLaunch}
+                  <Workflow launch={workflowLaunch} projects={projects}
                             onLaunchConsumed={() => setWorkflowLaunch(null)}
                             onOpenProject={(id) => {
                     setBotReturnSession(null)

@@ -11,7 +11,16 @@ import org.springframework.http.HttpStatus;
 public final class SkillIntegrationValidator {
     private SkillIntegrationValidator() { }
     public static JsonNode validate(JsonNode spec) {
-        object(spec, Set.of("schemaVersion", "purpose", "execution", "driver", "inputs", "steps", "requirements", "reviewChecks", "outputs", "tracks", "roles"));
+        object(spec, Set.of("schemaVersion", "purpose", "execution", "driver", "inputs", "steps", "requirements", "reviewChecks", "outputs", "tracks", "roles", "overview", "questions"));
+        if (spec.has("overview")) text(spec, "overview", 500);
+        if (spec.has("questions")) for (var question : array(spec, "questions", 6)) {
+            object(question, Set.of("id", "label", "options", "sourceRef"));
+            id(question); text(question, "label", 200); text(question, "sourceRef", 600);
+            reference(question.path("sourceRef").asText());
+            var options = array(question, "options", 8);
+            if (options.size() < 2) fail("分支需要至少两个选项");
+            for (var option : options) if (!option.isTextual() || option.asText().isBlank() || option.asText().length() > 120) fail("分支选项无效");
+        }
         if (!spec.path("schemaVersion").isIntegralNumber() || spec.path("schemaVersion").intValue() != 1) fail("接入说明版本应为 1");
         choice(spec, "purpose", "video", "helper", "unknown");
         choice(spec, "execution", "native-page", "remotion", "tool", "unknown");
@@ -23,7 +32,8 @@ public final class SkillIntegrationValidator {
             choice(item,"kind","text","audio","video","image","file"); bool(item,"required");
         }
         for (var step : array(spec, "steps", 80)) {
-            object(step,Set.of("id","title","instruction","sourceRef","outputs","checkpoint","allowedWrites")); id(step);
+            object(step,Set.of("id","title","instruction","sourceRef","outputs","checkpoint","allowedWrites","recommendedBot")); id(step);
+            if (step.has("recommendedBot")) choice(step,"recommendedBot","script","polish","visual","subtitle","review","director");
             text(step,"title",200); text(step,"instruction",16000); text(step,"sourceRef",600); reference(step.path("sourceRef").asText());
             if (step.has("checkpoint")) bool(step,"checkpoint"); // 兼容旧接入说明，不参与执行
             for (var output : array(step,"outputs",30)) if (!output.isTextual() || output.asText().isBlank() || output.asText().length()>300) fail("步骤产物说明无效");
@@ -50,7 +60,7 @@ public final class SkillIntegrationValidator {
         for (var output : array(spec,"outputs",30)) {
             object(output,Set.of("kind","label"));choice(output,"kind","video","audio","captions","report","image","project");text(output,"label",200);
         }
-        for (String field : new String[]{"inputs","steps","reviewChecks"}) {
+        for (String field : new String[]{"inputs","steps","reviewChecks","questions"}) {
             Set<String> ids=new HashSet<>();for(var item:spec.path(field)) if(!ids.add(item.path("id").asText())) fail(field+" 中有重复标识");
         }
         return spec.deepCopy();

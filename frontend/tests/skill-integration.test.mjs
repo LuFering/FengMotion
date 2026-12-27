@@ -210,10 +210,14 @@ test('面板首屏：说明原文不改、未试运行、不显示「已检查 /
   assert.doesNotMatch(html, /已试运行/)
 })
 
-test('清点页每个技能行都有「接入说明」入口', async () => {
+test('每个技能行只有析木审阅入口，分支确认后才允许自动入库', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../src/features/workflow/components/import/PackageInventoryStep.tsx', import.meta.url), 'utf8')
-  assert.match(src, /接入说明/)
-  assert.match(src, /<SkillIntegrationPanel/)
+  assert.match(src, /请析木解读/)
+  assert.match(src, /<SkillArchitectureReview/)
+  assert.doesNotMatch(src, /<SkillIntegrationPanel|生成工作流|选做技能预设/)
+  const review = readFileSync(new URL('../src/features/workflow/components/import/SkillArchitectureReview.tsx', import.meta.url), 'utf8')
+  assert.match(review, /高级契约 JSON/)
+  assert.match(review, /!result.spec.questions\?\.length && !workflowGenerationIssue\(result\)/)
   assert.doesNotMatch(src, /自动启动|runScript|execute/)
 })

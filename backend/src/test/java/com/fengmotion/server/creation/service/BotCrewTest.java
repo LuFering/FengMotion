@@ -57,7 +57,7 @@ class BotCrewTest {
             return List.of(0);
         });
         var events = new BotEvents();
-        registry = new BotRegistry(documents, json, events, films);
+        registry = new BotRegistry(documents, json, events, films, mock(BotHelpers.class));
         tasks = new BotProjectTasks(documents, projects, ops, new ProjectWorktreeService(projects, mock(ProjectSceneRepository.class), ops),
                 new ProjectSourceSnapshots(), films, json, new BotCaptionReflow(json, editor), renders, events, editor, registry);
         request = json.readValue("""

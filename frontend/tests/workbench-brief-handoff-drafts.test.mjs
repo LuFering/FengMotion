@@ -243,7 +243,7 @@ test('Workflow.resolveWorkflowLaunchId 优先命中 workflowId / 项目绑定，
   assert.match(src('features/workbench/Workbench.tsx'), /onOpenWorkflow\(\{ projectId \}\)/)
   assert.match(wfSrc, /getProjectWorkflowBinding\(request\.projectId\)/)
   assert.match(wfSrc, /loadMissingProjectWorkflow\(request\.projectId, target\)/)
-  assert.match(wfSrc, /if\s*\(targetId\)\s*setPage\(\{\s*kind:\s*'editor',\s*id:\s*targetId,\s*step:\s*request\.step\s*\}\)/)
+  assert.match(wfSrc, /if\s*\(targetId\)\s*setPage\(\{\s*kind:\s*'editor',\s*id:\s*targetId,\s*step:\s*request\.step,\s*nodeId:\s*request\.nodeId\s*\}\)/)
   assert.match(wfSrc, /onLaunchConsumedRef\.current\?\.\(\)/)
 })
 

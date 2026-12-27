@@ -59,6 +59,7 @@ public class SkillWorkflowService {
     private final ProjectSceneRepository scenes;
     private final ObjectMapper json;
     private SkillIntegrationService integrations;
+    @Autowired private com.fengmotion.server.project.store.LocalStateStore productionDocuments;
     private org.springframework.beans.factory.ObjectProvider<CreationJobs> jobsProvider;
 
     public SkillWorkflowService(ProjectRepository projects, ProjectWorkflowBindingService bindings,
@@ -1189,7 +1190,7 @@ public class SkillWorkflowService {
                 if (!java.nio.file.Files.isRegularFile(projectRoot.resolve(com.fengmotion.server.project.service.ProjectFilmConfig.FILE_NAME))) {
                     canRender = false;
                     renderReadyReason = "所有步骤已完成；技能自己交付的成片可在工作台「更多」里直接登记为版本（需要平台重新出片时才要 film.config.json）";
-                } else if (lastSourceHash != null && !lastSourceHash.equals(contentHash(projectRoot))) {
+                } else if (lastSourceHash != null && !matchesProduction(projectId, lastSourceHash, contentHash(projectRoot))) {
                     canRender = false;
                     renderReadyReason = "最后一步完成后工作稿发生过改动，请重新运行受影响步骤后再出片";
                 }
@@ -1209,6 +1210,21 @@ public class SkillWorkflowService {
     private Path root(String projectId) {
         return ProjectWorktreeService.root(projects.findById(projectId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在")));
+    }
+
+    // 只信服务端在持有写锁并实际采用后记录的连续指纹。手改、缺记录、跨项目均不能续接。
+    boolean matchesProduction(String projectId, String expected, String current) {
+        if (current == null) return false;
+        if (expected.equals(current)) return true;
+        if (productionDocuments == null) return false;
+        for (var document : productionDocuments.list("bot-task", projectId, 200)) {
+            var row = document.data();
+            if (!"applied".equals(row.path("state").asText()) || !current.equals(row.path("afterContent").textValue())
+                    || !row.hasNonNull("beforeContent")) continue;
+            current = row.path("beforeContent").asText();
+            if (expected.equals(current)) return true;
+        }
+        return false;
     }
 
     /** 工作稿内容 hash：源码指纹 + 项目根 .md 笔记（Agent 的步骤产物常是笔记，指纹不含它们）。 */

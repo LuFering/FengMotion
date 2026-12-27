@@ -1,84 +1,50 @@
-import { navigateTabs } from './components/tabNavigation'
-import { errorMessage } from '@/shared/lib/errorMessage'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import '@/features/workflow/styles/workflow-page-chrome.css'
-/**
- * 工作流（v5 重构 · 活体蓝图展台 + 配方匣）
- *
- * 内容模型对齐 workflow-v0.1.1：Prompt-first 是默认创作路径（首页主入口），
- * Structured 是按需的阶段+Gate 协议（次级入口）；来源技能步骤流程同步后端台账只读摘要。
- * 数据经 workflowService 与 skillWorkflow.summaries。
- */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import { workflowRunStatus } from './model/editorNodes'
-import { EmptyState } from '@/shared/components/fm/EmptyState'
-import { ErrorState } from '@/shared/components/fm/ErrorState'
-import { documentsStatus, initializeDocuments, subscribeDocuments, loadMissingProjectWorkflow, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
+import { lazyView } from '@/shared/components/lazyView'
+import { documentsStatus, subscribeDocuments, loadMissingProjectWorkflow, initializeDocuments, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { toast } from '@/shared/lib/toast'
-import { WF_PRESETS, promptFirstGraph, structuredGraph, type WfPath } from './model/workflowTemplates'
-import { workflowService, type WorkflowDef, type WorkflowRun } from './services/workflowService'
-import { buildGraphFromSkillPreset } from './services/workflowPresetBinding'
-import { workflowArtifactMedia } from './services/workflow/renderEvidence'
-import { studioHttpApi } from '@/api'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import { getProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
+import { listSkillWorkflowSummaries, skillWorkflowArtifactUrl, type SkillWorkflowSummary } from '@/api/skillWorkflow'
+import { posterUrl } from '@/api/projectClient'
 import type { WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
 import type { SkillIntegration } from '@/api/skillIntegrations'
-import { getProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
-import {
-  listSkillWorkflowSummaries,
-  skillWorkflowArtifactUrl,
-  type SkillWorkflowOverallStatus,
-  type SkillWorkflowSummary,
-} from '@/api/skillWorkflow'
-import { useProjects } from '@/features/project/hooks/useProjects'
+import type { useProjects } from '@/features/project/hooks/useProjects'
+import type { ProjectSummary } from '@/features/project/model/projects'
+import { workflowService, type WorkflowDef, type WorkflowRun } from './services/workflowService'
 import { displayWorkflowName, workflowDeleteWarning, workflowBrief, workflowProjectLabel, workflowUpdatedAt } from './services/workflowPresentation'
-import { WorkflowGraphPreview } from './components/WorkflowGraphPreview'
-import {
-  WorkflowArchetypeGlyph,
-
-  type BlueprintStateKey,
-} from './components/WorkflowBlueprintStage'
-import { MenuSelect } from '@/shared/components/MenuSelect'
+import { promptFirstGraph, WF_PRESETS } from './model/workflowTemplates'
+import { refreshSkills } from '@/features/skills/model/skillChoice'
+import { ProductionFace } from './model/productionMembers'
+import { WorkflowOverview } from './components/WorkflowOverview'
+import { canvasDefinition, productionMember } from './model/production'
+import { navigateTabs } from './components/tabNavigation'
+import { SkillImportCenter } from './components/import/SkillImportCenter'
 import { GithubImportPanel } from './components/import/GithubImportPanel'
-import { LoadingState } from '@/shared/components/fm/LoadingState'
+import './styles/workflow-page-chrome.css'
 import './styles/workflow.css'
 import './styles/workflow-editor.css'
 import './styles/workflow-library.css'
 import './styles/workflow-nodes.css'
 import './styles/workflow-controls.css'
 
-// 目录只绘制静态缩略图，进入编辑时再载入画布及拖动、缩放依赖。
-const WorkflowEditor = lazy(() => import('./WorkflowEditor').then(module => ({ default: module.WorkflowEditor })))
+// 列表只绘制缩略图，进入编辑时再加载画布。
+const WorkflowEditor = lazyView('工作流画布', async () => (await import('./WorkflowEditor')).WorkflowEditor,
+  <LoadingState variant="list" rows={3} label="正在打开工作流" />)
 
-type Page = { kind: 'home' } | { kind: 'create' } | { kind: 'editor'; id: string; step?: WorkflowLaunch['step'] }
-type QuickStartKind = 'prompt-first' | 'structured' | 'blank'
-
-function fmtTime(iso: string, withSeconds = false): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '更新时间未知'
-  const now = new Date()
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  const ss = withSeconds ? `:${String(d.getSeconds()).padStart(2, '0')}` : ''
-  if (d.toDateString() === now.toDateString()) return `今天 ${hh}:${mm}${ss}`
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}${ss}`
-}
-
-function summaryBadge(summary: SkillWorkflowSummary): { text: string; s: BlueprintStateKey } | null {
-  const map: Record<SkillWorkflowOverallStatus, { text: string; s: BlueprintStateKey } | null> = {
-    running: { text: summary.currentStepIndex != null ? `进行中 · 第 ${summary.currentStepIndex + 1} 步` : '进行中', s: 'running' },
-    needs_input: { text: '等你补充', s: 'waiting' },
-    failed: { text: '步骤失败', s: 'failed' },
-    cancelled: { text: '已停止', s: 'failed' },
-    completed: { text: summary.canRender ? '可去出片' : '步骤已完成', s: 'done' },
-    idle: null,
-  }
-  return map[summary.overallStatus]
-}
+type Page = { kind: 'home' } | { kind: 'editor'; id: string; step?: WorkflowLaunch['step']; nodeId?: string }
 
 export interface WorkflowLaunch {
   projectId: string
+  templateId?: string
+  nodeId?: string
   workflowId?: string
   step?: { id: string; skillId: string; integrationRevision: number }
 }
@@ -90,6 +56,7 @@ export function resolveWorkflowLaunchId(
   bindingWorkflowId?: string | null,
 ): string | null {
   if (!launch) return null
+  if (launch.templateId) return workflows.some(w => w.id === launch.templateId && !w.projectId) ? launch.templateId : null
   const matches = workflows.filter(w => w.projectId === launch.projectId)
   const target = launch.workflowId || bindingWorkflowId
   if (target) return matches.some(w => w.id === target) ? target : null
@@ -97,20 +64,23 @@ export function resolveWorkflowLaunchId(
 }
 
 export interface WorkflowProps {
+  projects: Pick<ReturnType<typeof useProjects>, 'list' | 'loading' | 'error' | 'refresh'>
   onOpenProject?: (projectId: string) => void
   onOpenWorkbench?: (projectId: string) => void
   launch?: WorkflowLaunch | null
   onLaunchConsumed?: () => void
 }
 
-export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaunchConsumed }: WorkflowProps = {}) {
+export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = null, onLaunchConsumed }: WorkflowProps) {
   const docState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const [page, setPage] = useState<Page>({ kind: 'home' })
   const [failedLaunch, setFailedLaunch] = useState<WorkflowLaunch | null>(null)
   const [retryLaunch, setRetryLaunch] = useState<WorkflowLaunch | null>(null)
   const [revision, setRevision] = useState(0)
-  const [presetStudioOpen, setPresetStudioOpen] = useState(false)
-  const [presetsTick, setPresetsTick] = useState(0)
+  const [review, setReview] = useState<{ packageId?: string } | null>(null)
+  const [skillsTick, setSkillsTick] = useState(0)
+  const [creating, setCreating] = useState(false)
+  const [tab, setTab] = useState<'library' | 'skills'>('library')
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const library = useMemo(() => ({
     ready: docState.ready,
@@ -129,6 +99,7 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
     if (!request || handledLaunchRef.current === request || !library.ready) return
     let alive = true
     const lookup = async () => {
+      if (request.templateId) return resolveWorkflowLaunchId(request, workflowService.listWorkflows())
       const target = request.workflowId || (await getProjectWorkflowBinding(request.projectId))?.workflowId
       if (!alive) return null
       if (target && !workflowService.getWorkflow(target)) await loadMissingProjectWorkflow(request.projectId, target)
@@ -139,847 +110,344 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
       handledLaunchRef.current = request
       setRetryLaunch(null)
       setFailedLaunch(targetId ? null : request)
-      if (targetId) setPage({ kind: 'editor', id: targetId, step: request.step })
+      if (targetId) setPage({ kind: 'editor', id: targetId, step: request.step, nodeId: request.nodeId })
       if (launch) onLaunchConsumedRef.current?.()
     })
     return () => { alive = false }
   }, [launch, retryLaunch, library.ready])
 
+  const [picked, setPicked] = useState<string>()
+  const open = (id: string, nodeId?: string) => {
+    const wf = workflowService.getWorkflow(id)
+    const step = nodeId?.startsWith('skill-step:') && wf?.sourceSkillId && wf.sourceIntegrationRevision
+      ? { id: nodeId.slice('skill-step:'.length), skillId: wf.sourceSkillId, integrationRevision: wf.sourceIntegrationRevision } : undefined
+    setPicked(id)
+    setReview(null)
+    setCreating(false)
+    setPage({ kind: 'editor', id, nodeId, step })
+  }
+  const createFromSkill = async (skill: AvailableSkill, integration: SkillIntegration, enter = false) => {
+    const existing = workflowService.listWorkflows().find(w => !w.projectId && !w.production?.extracted && !w.production?.templateId && w.sourceSkillId === skill.id && w.sourceIntegrationRevision === integration.revision)
+    const wf = existing ?? workflowService.createFromSourceSkill(skill, undefined, { integration })
+    await flushLocalDocuments()
+    refresh()
+    if (!existing) toast('已加入制片工作流库')
+    if (enter) { setTab('library'); open(wf.id) }
+  }
   const usePreset = (preset: WorkflowPreset) => {
-    try {
-      const wf = workflowService.createFromSkillPreset(preset, `${preset.name || preset.mapping.name}工作流`)
-      setPresetStudioOpen(false)
-      setPage({ kind: 'editor', id: wf.id })
-    } catch (error) { toast(errorMessage(error, '工作流创建失败，请重试。')) }
+    try { open(workflowService.createFromSkillPreset(preset).id) }
+    catch (cause) { toast(errorMessage(cause, '历史预设暂时不能使用。')) }
   }
+  if (page.kind === 'editor') return <div className="wfl">
+    <WorkflowEditor workflowId={page.id} initialStep={page.step} initialNodeId={page.nodeId} onOpenCanvas={open}
+      onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
+  </div>
 
-  const createFromSkill = (skill: AvailableSkill, integration: SkillIntegration) => {
-    try {
-      const wf = workflowService.createFromSourceSkill(skill, undefined, { integration })
-      setPresetStudioOpen(false)
-      setPage({ kind: 'editor', id: wf.id })
-    } catch (error) { toast(errorMessage(error, '工作流创建失败，请重试。')) }
-  }
-
-  const quickCreate = useCallback((kind: QuickStartKind) => {
-    try {
-      const wf = kind === 'blank'
-        ? workflowService.createEmpty('未命名工作流')
-        : kind === 'structured'
-          ? workflowService.createFromPath('structured', 'general', '分阶段工作流')
-          : workflowService.createFromPath('prompt-first', 'general', '未命名工作流')
-      refresh()
-      setPage({ kind: 'editor', id: wf.id })
-    } catch (error) {
-      toast(errorMessage(error, '工作流创建失败，请重试。'))
-    }
-  }, [refresh])
-
-  const importPanel = presetStudioOpen && (
-    <GithubImportPanel
-      open={presetStudioOpen}
-      onClose={() => setPresetStudioOpen(false)}
-      onPresetsChanged={() => setPresetsTick((n) => n + 1)}
-      onUsePreset={usePreset}
-      onCreateWorkflow={createFromSkill}
-    />
-  )
-
-  if (page.kind === 'editor') {
-    return (
-      <div className="wfl">
-        <Suspense fallback={<LoadingState variant="list" rows={3} label="正在打开工作流" />}>
-          <WorkflowEditor workflowId={page.id} initialStep={page.step} onOpenCanvas={id => setPage({ kind: 'editor', id })} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
-        </Suspense>
-      </div>
-    )
-  }
-
-  if (page.kind === 'create') {
-    return (
-      <div className="wfl">
-        <CreatePage
-          presetsTick={presetsTick}
-          onBack={() => setPage({ kind: 'home' })}
-          onOpenPresets={() => setPresetStudioOpen(true)}
-          onCreated={(id) => setPage({ kind: 'editor', id })}
-        />
-        {importPanel}
-      </div>
-    )
-  }
-
-  return (
-    <div className="wfl">
-      {failedLaunch && <NoticeBanner tone="warn" title="无法定位项目工作流"
-        body="请重新读取，或从工作流库选择要打开的流程。"
+  return <div className="wfl">
+    <section className="production-library" aria-label="制片线工作室">
+      <header className="production-library-header">
+        <h1>工作流</h1>
+        <div className="production-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="制片线工作室">
+          <Button variant="ghost" type="button" role="tab" id="production-tab-library" aria-controls="production-library-panel" aria-selected={tab === 'library'} tabIndex={tab === 'library' ? 0 : -1}
+            onClick={() => setTab('library')}>我的工作流 <small>{library.workflows.filter(w => w.path !== 'structured').length}</small></Button>
+          <Button variant="ghost" type="button" role="tab" id="production-tab-skills" aria-controls="production-skills-panel" aria-selected={tab === 'skills'} tabIndex={tab === 'skills' ? 0 : -1}
+            onClick={() => setTab('skills')}><UiIcon icon={SemIcons.github} size="sm" />技能与导入</Button>
+        </div>
+        <Button className="wf-primary" disabled={!library.ready} onClick={() => setCreating(true)}><UiIcon icon={SemIcons.plus} size="sm" />新建工作流</Button>
+      </header>
+      {failedLaunch && <NoticeBanner tone="warn" title="暂时找不到这条制片线" body="可重新读取，或从工作流库选择一条流程。"
         action={{ label: '重新读取', onClick: () => { setRetryLaunch({ ...failedLaunch }); setFailedLaunch(null) } }}
         dismiss={{ label: '关闭提示', onClick: () => setFailedLaunch(null) }} />}
-      <WorkflowHome
-        workflows={library.workflows}
-        runs={library.runs}
-        backendReady={library.ready}
-        docError={library.error}
-        libraryRevision={library.revision}
-        onOpen={(id) => setPage({ kind: 'editor', id })}
-        onCreate={() => setPage({ kind: 'create' })}
-        onQuickCreate={quickCreate}
-        onOpenPresets={() => setPresetStudioOpen(true)}
-        onChanged={refresh}
-      />
-      {importPanel}
-    </div>
-  )
-}
-
-interface EnrichedWorkflow {
-  w: WorkflowDef
-  isSkillSteps: boolean
-  liveSummary?: SkillWorkflowSummary
-  count: number
-  stateKey: BlueprintStateKey
-  runLabel: string
-  shortStatus: string
-  stateSub: string
-  projectLabel: string
-  poster: { url: string; kind: 'image' | 'video' } | null
-  kind: string
-  stamp: string
-  sameMinute: boolean
-  briefText: string
-  hasBrief: boolean
-}
-
-function WorkflowHome(props: {
-  workflows: WorkflowDef[]
-  runs: WorkflowRun[]
-  libraryRevision: string
-  backendReady: boolean
-  docError: string
-  onOpen: (id: string) => void
-  onCreate: () => void
-  onQuickCreate: (kind: QuickStartKind) => void
-  onOpenPresets: () => void
-  onChanged: () => void
-}) {
-  const { list: projectList, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects()
-  const [query, setQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  const [filter, setFilter] = useState<'all' | 'skill' | 'used'>('all')
-  const [sort, setSort] = useState('updated')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [moreOpen, setMoreOpen] = useState(false)
-  const [deleting, setDeleting] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
-  const [summaryResult, setSummaryResult] = useState<{ key: string; items: Record<string, SkillWorkflowSummary>; failed: boolean }>()
-  const [summaryRetry, setSummaryRetry] = useState(0)
-  const searchInputRef = useRef<HTMLInputElement | null>(null)
-  const moreRef = useRef<HTMLDivElement | null>(null)
-
-  /* 只读步骤进度。列表变化时不让旧响应覆盖新的工作流。 */
-  const skillProjectKey = useMemo(() => {
-    const ids = props.workflows
-      .filter((w) => w.sourceSkillId && w.sourceIntegrationRevision && w.projectId)
-      .map((w) => w.projectId!)
-    return ids.length ? JSON.stringify(Array.from(new Set(ids)).sort()) : ''
-  }, [props.workflows])
-
-  const summaries = useMemo(() => summaryResult?.key === skillProjectKey ? summaryResult.items : {}, [summaryResult, skillProjectKey])
-  const summaryFailed = summaryResult?.key === skillProjectKey && summaryResult.failed
-  useEffect(() => {
-    if (!skillProjectKey) return
-    const controller = new AbortController()
-    void listSkillWorkflowSummaries(JSON.parse(skillProjectKey), { signal: controller.signal })
-      .then((res) => {
-        const next: Record<string, SkillWorkflowSummary> = {}
-        for (const item of res.items) next[item.projectId] = item
-        if (!controller.signal.aborted) setSummaryResult({ key: skillProjectKey, items: next, failed: false })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setSummaryResult({ key: skillProjectKey, items: {}, failed: true })
-      })
-    return () => controller.abort()
-  }, [skillProjectKey, summaryRetry, props.libraryRevision])
-
-  const awaitingInitialBackend = !props.workflows.length && !props.backendReady
-  const initialFailed = awaitingInitialBackend && Boolean(props.docError || projectsError)
-
-  /* 快捷键：/ 打开检索，Escape 收起检索或关闭操作菜单 */
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
-      const target = e.target as HTMLElement | null
-      if (target?.closest('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper]')) return
-      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      if (e.key === '/' && !awaitingInitialBackend && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault()
-        setSearchOpen(true)
-        requestAnimationFrame(() => searchInputRef.current?.focus())
-      } else if (e.key === 'Escape') {
-        if (moreOpen) {
-          setMoreOpen(false)
-          moreRef.current?.querySelector('button')?.focus()
-        } else if (deleting) {
-          setDeleting(null)
-          requestAnimationFrame(() => moreRef.current?.querySelector('button')?.focus())
-        } else if (searchOpen && query) {
-          e.preventDefault()
-          setQuery('')
-          searchInputRef.current?.focus()
-        } else if (searchOpen) {
-          setSearchOpen(false)
-          searchInputRef.current?.blur()
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [awaitingInitialBackend, deleting, moreOpen, query, searchOpen])
-
-  useEffect(() => {
-    if (deleting) cancelRef.current?.focus()
-  }, [deleting])
-
-  /* 点击外部关闭更多操作浮层 */
-  useEffect(() => {
-    if (!moreOpen) return
-    const menu = moreRef.current?.querySelector('[role="menu"]')
-    menu?.querySelector<HTMLButtonElement>('button:enabled')?.focus()
-    const onPointerDown = (e: PointerEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    return () => window.removeEventListener('pointerdown', onPointerDown)
-  }, [moreOpen])
-
-  const recentById = useMemo(() => {
-    const map = new Map<string, WorkflowRun>()
-    for (const run of props.runs) if (!map.has(run.workflowId)) map.set(run.workflowId, run)
-    return map
-  }, [props.runs])
-
-  const posterById = useMemo(() => {
-    const map = new Map<string, { url: string; kind: 'image' | 'video' }>()
-    for (const run of props.runs) {
-      if (run.demo || !run.projectId || map.has(run.projectId + '/' + run.workflowId)) continue
-      for (const artifact of run.artifacts) {
-        const file = workflowArtifactMedia(artifact, run)
-        if (file) { map.set(run.projectId + '/' + run.workflowId, { url: file, kind: 'video' }); break }
-      }
-    }
-    return map
-  }, [props.runs])
-
-  const skillCount = useMemo(
-    () => props.workflows.filter((w) => w.sourceGraphMode === 'steps-v1' || !!w.sourceSkillId).length,
-    [props.workflows],
-  )
-
-  const usedCount = useMemo(
-    () => props.workflows.filter((w) => {
-      const sum = w.projectId ? summaries[w.projectId] : undefined
-      const matchedSum = sum && sum.workflowId === w.id && (sum.completedCount > 0 || sum.overallStatus !== 'idle')
-      return recentById.has(w.id) || !!matchedSum
-    }).length,
-    [props.workflows, recentById, summaries],
-  )
-
-  const projectsById = useMemo(() => new Map(projectList.map(item => [item.id, item.name])), [projectList])
-  const q = query.trim().toLocaleLowerCase()
-  const filtered = useMemo(() => props.workflows.filter((w) => {
-    const isSkill = w.sourceGraphMode === 'steps-v1' || !!w.sourceSkillId
-    const searchHaystack = `${w.name} ${isSkill ? '技能流程' : w.path === 'structured' ? '分阶段评估' : '自由创作'} ${workflowBrief(w)} ${projectsById.get(w.projectId ?? '') ?? ''}`.toLocaleLowerCase()
-    if (!searchHaystack.includes(q)) return false
-    if (filter === 'skill') return isSkill
-    if (filter === 'used') {
-      const sum = w.projectId ? summaries[w.projectId] : undefined
-      const matchedSum = sum && sum.workflowId === w.id && (sum.completedCount > 0 || sum.overallStatus !== 'idle')
-      return recentById.has(w.id) || !!matchedSum
-    }
-    return true
-  }).sort((a, b) => sort === 'name'
-    ? a.name.localeCompare(b.name, 'zh-CN')
-    : filter === 'used'
-      ? (recentById.get(b.id)?.startedAt ?? workflowUpdatedAt(b)).localeCompare(recentById.get(a.id)?.startedAt ?? workflowUpdatedAt(a))
-      : workflowUpdatedAt(b).localeCompare(workflowUpdatedAt(a))), [filter, projectsById, props.workflows, q, recentById, sort, summaries])
-
-  const enriched = useMemo<EnrichedWorkflow[]>(() => {
-    const stampOf = (w: WorkflowDef) => recentById.get(w.id)?.startedAt ?? workflowUpdatedAt(w)
-    const minuteCount = new Map<string, number>()
-    for (const w of props.workflows) {
-      const k = `${displayWorkflowName(w.name)}|${fmtTime(stampOf(w))}`
-      minuteCount.set(k, (minuteCount.get(k) ?? 0) + 1)
-    }
-
-    return filtered.map((w) => {
-      const last = recentById.get(w.id)
-      const isSkillSteps = !!w.sourceIntegrationRevision && !w.skillPresetId
-      const rawSummary = w.projectId ? summaries[w.projectId] : undefined
-      const liveSummary = rawSummary && rawSummary.workflowId === w.id
-        && (w.sourceIntegrationRevision == null || rawSummary.integrationRevision === w.sourceIntegrationRevision)
-        ? rawSummary : undefined
-
-      const count = liveSummary ? liveSummary.stepsTotal : w.nodes.filter((n) => n.type !== 'lane').length
-      const brief = workflowBrief(w)
-
-      const skillBadge = liveSummary ? summaryBadge(liveSummary) : null
-      const stateKey: BlueprintStateKey = skillBadge
-        ? skillBadge.s
-        : last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : 'idle'
-      const runLabel = skillBadge
-        ? skillBadge.text
-        : last ? `${last.demo ? '演示 · ' : ''}${workflowRunStatus(last)}` : '待启动'
-      const shortStatus = last?.demo && !skillBadge ? runLabel : isSkillSteps && liveSummary
-        ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
-        : stateKey === 'running'
-          ? '制作中'
-          : stateKey === 'waiting'
-            ? '待确认'
-            : stateKey === 'done'
-              ? '已完成'
-              : stateKey === 'failed'
-                ? '异常'
-                : '待启动'
-      const stateSub = isSkillSteps && liveSummary
-        ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
-        : last
-          ? (w.projectId ? '已有真实运行记录' : '演示运行记录')
-          : '未关联项目也可直接演示'
-
-      const projectLabel = w.projectId
-        ? workflowProjectLabel(w.projectId, projectList, projectsLoading, projectsError !== null)
-        : '未关联项目'
-      const livePreview = liveSummary?.latestPreviewArtifact
-        ? {
-            url: skillWorkflowArtifactUrl(liveSummary.projectId, liveSummary.latestPreviewArtifact.stepId, liveSummary.latestPreviewArtifact.path),
-            kind: liveSummary.latestPreviewArtifact.kind,
-          }
-        : null
-      const poster = livePreview ?? posterById.get(w.projectId + '/' + w.id) ?? null
-      const kind = w.definitionKind === 'skill-reference' && !isSkillSteps
-        ? w.sourceSkillMeta?.builtin || w.sourceSkillMeta?.commitSha === 'builtin' ? '内置技能' : '来源技能'
-        : isSkillSteps
-        ? '技能步骤'
-        : w.path === 'structured'
-          ? '分阶段评估'
-          : w.skillPresetMeta?.sourceRepo
-            ? `自由创作 · ${w.skillPresetMeta.sourceRepo}`
-            : '自由创作'
-      const stamp = stampOf(w)
-      const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1
-      const briefText = brief || (w.definitionKind === 'skill-reference' ? '打开项目查看技能和制作进度' : count > 0
-          ? '还没有填写创作需求，进入画布即可编辑节点与提示词'
-          : '空白画布，进入后从底部节点库或双击空白处添加节点')
-
-      return {
-        w,
-        isSkillSteps,
-        liveSummary,
-        count,
-        stateKey,
-        runLabel,
-        shortStatus,
-        stateSub,
-        projectLabel,
-        poster,
-        kind,
-        stamp,
-        sameMinute,
-        briefText,
-        hasBrief: Boolean(brief),
-      }
-    })
-  }, [filtered, posterById, projectsError, projectList, projectsLoading, props.workflows, recentById, summaries])
-
-  const runningCount = useMemo(
-    () => enriched.filter((e) => e.stateKey === 'running' || e.stateKey === 'waiting').length,
-    [enriched],
-  )
-
-  const activeItem = useMemo(() => {
-    if (!enriched.length) return null
-    if (selectedId) {
-      const hit = enriched.find((e) => e.w.id === selectedId)
-      if (hit) return hit
-    }
-    return enriched.find((e) => e.stateKey === 'running' || e.stateKey === 'waiting') ?? enriched[0]
-  }, [enriched, selectedId])
-
-  const handleDuplicate = (wf: WorkflowDef) => {
-    try {
-      const copy = workflowService.duplicateWorkflow(wf.id)
-      props.onChanged()
-      if (copy) setSelectedId(copy.id)
-      setMoreOpen(false)
-      setNotice('')
-      toast('已复制工作流')
-    } catch (e) {
-      setNotice(errorMessage(e, '复制失败，请重试。'))
-    }
-  }
-
-  const [removing, setRemoving] = useState(false)
-  const handleDeleteConfirm = async (wf: WorkflowDef) => {
-    if (removing) return
-    setRemoving(true)
-    try {
-      await flushLocalDocuments()
-      if (wf.projectId && wf.sourceSkillId) {
-        const current = await getProjectWorkflowBinding(wf.projectId)
-        if (current?.workflowId === wf.id) {
-          await workflowService.unbindProjectWorkflow(wf.projectId, wf.id)
-          if ((await getProjectWorkflowBinding(wf.projectId))?.workflowId === wf.id) throw new Error('默认技能尚未解除，请重新核对。')
-        }
-      }
-      workflowService.deleteWorkflow(wf.id)
-      await flushLocalDocuments()
-      props.onChanged()
-      setDeleting(null)
-      setMoreOpen(false)
-      if (selectedId === wf.id) setSelectedId(null)
-      setNotice('')
-      toast('已删除工作流')
-    } catch (e) {
-      setNotice(errorMessage(e, '删除未完成，请重新核对项目默认技能。'))
-    } finally { setRemoving(false) }
-  }
-
-  const isSearchExpanded = searchOpen || Boolean(query)
-  const benchBar = (
-    <div className="wfh-bench-bar">
-      <div className="wfh-filter-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="工作流分类">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === 'all'}
-          tabIndex={filter === 'all' ? 0 : -1}
-          onClick={() => setFilter('all')}
-        >
-          全部 <span className="num">{props.workflows.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === 'used'}
-          tabIndex={filter === 'used' ? 0 : -1}
-          onClick={() => setFilter('used')}
-        >
-          最近运行{usedCount > 0 ? <span className="num"> {usedCount}</span> : null}
-        </button>
-        {skillCount > 0 && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filter === 'skill'}
-            tabIndex={filter === 'skill' ? 0 : -1}
-            onClick={() => setFilter('skill')}
-          >
-            技能流程 <span className="num">{skillCount}</span>
-          </button>
-        )}
+      {projects.error && <NoticeBanner tone="warn" title="关联项目暂时读不到" body="仍可浏览工作流库和技能包。" action={{ label: '重试读取', onClick: () => void projects.refresh() }} />}
+      <div id="production-library-panel" role="tabpanel" aria-labelledby="production-tab-library" hidden={tab !== 'library'}>
+        {!library.ready && !library.workflows.length ? (library.error ? <NoticeBanner tone="error" title="工作流库暂时读不到" body={library.error}
+          action={{ label: '重新读取', onClick: () => { void initializeDocuments().catch(() => {}); refresh() } }} /> : <LoadingState variant="list" label="正在读取工作流库" rows={3} />)
+          : <WorkflowLibrary workflows={library.workflows} projects={projects} onOpen={open} onChanged={refresh}
+              picked={picked} onPick={setPicked} onWorkbench={onOpenWorkbench ?? onOpenProject} onImport={() => setTab('skills')}>
+              <ActiveProductions workflows={library.workflows} runs={library.runs} projects={projects.list} revision={library.revision}
+                onOpen={open} onWorkbench={onOpenWorkbench ?? onOpenProject} />
+            </WorkflowLibrary>}
       </div>
-
-      <MenuSelect
-        className="wf-sort"
-        label=""
-        quiet
-        align="end"
-        ariaLabel="排序"
-        value={sort}
-        onChange={setSort}
-        options={[
-          { value: 'updated', label: '最近编辑' },
-          { value: 'name', label: '名称排序' },
-        ]}
-      />
-    </div>
-  )
-
-  return (
-    <section className="wf-library wfh" aria-label="工作流首页">
-      <div className="wfh-shell">
-        {/* 1. Quiet Floating Studio Header（初始读取中或后端读取失败时隐藏，避免顶部残留空计数与不可用操作） */}
-        {!awaitingInitialBackend && (
-          <header className="wfh-head">
-            <div className="wfh-head-left">
-              <h1>工作流</h1>
-              <span className="wfh-whisper num">
-                {props.workflows.length || props.backendReady ? props.workflows.length : '—'} 条工作流
-                {runningCount > 0 ? ` · ${runningCount} 条运转中` : ''}
-              </span>
-            </div>
-            {!!props.workflows.length && <div className="wfh-head-actions">
-              <div
-                className="wfh-search"
-                data-open={isSearchExpanded || undefined}
-                onClick={() => {
-                  if (!isSearchExpanded) {
-                    setSearchOpen(true)
-                    requestAnimationFrame(() => searchInputRef.current?.focus())
-                  }
-                }}
-              >
-                <UiIcon icon={SemIcons.search} size="xs" />
-                {!isSearchExpanded && (
-                  <span className="wfh-search-hint" aria-hidden="true">
-                    搜索 <kbd className="wfh-kbd">/</kbd>
-                  </span>
-                )}
-                <input
-                  ref={searchInputRef}
-                  className="wfh-search-input"
-                  type="search"
-                  value={query}
-                  aria-label="搜索工作流"
-                  aria-keyshortcuts="/"
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                    if (event.key !== 'Enter' && event.key !== 'ArrowDown') return
-                    const match = event.currentTarget.closest('.wfh')?.querySelector<HTMLButtonElement>('.wfh-cart')
-                    if (match) { event.preventDefault(); match.focus() }
-                  }}
-                  placeholder="名称、需求或项目"
-                  onChange={(e) => setQuery(e.target.value)}
-                  onFocus={() => setSearchOpen(true)}
-                  onBlur={() => { if (!query.trim()) setSearchOpen(false) }}
-                />
-                {query && (
-                  <button
-                    type="button"
-                    className="wfh-search-clear"
-                    aria-label="清除搜索"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setQuery('')
-                      searchInputRef.current?.focus()
-                    }}
-                  >
-                    <UiIcon icon={SemIcons.close} size="xs" />
-                  </button>
-                )}
-              </div>
-              <button className="wfh-pill" type="button" onClick={props.onOpenPresets}>
-                <UiIcon icon={SemIcons.download} size="xs" />
-                <span>导入技能</span>
-              </button>
-              <button className="wfh-pill is-primary" type="button" onClick={props.onCreate}>
-                <UiIcon icon={SemIcons.plus} size="xs" />
-                <span>新建</span>
-              </button>
-            </div>}
-          </header>
-        )}
-
-        {!!props.workflows.length && (projectsError !== null || summaryFailed) && (
-          <NoticeBanner className="wf-inline-notice" tone="warn"
-            title={projectsError !== null ? '关联项目暂时读不到' : '技能步骤进度未更新'}
-            body="可继续查看工作流。"
-            action={{ label: '重试读取', icon: 'refresh', disabled: projectsLoading, onClick: () => {
-              if (projectsError !== null) void refreshProjects()
-              if (summaryFailed) setSummaryRetry(value => value + 1)
-            } }} />
-        )}
-        {notice && (
-          <NoticeBanner
-            className="wf-inline-notice"
-            tone="error"
-            title="工作流操作失败"
-            body={notice}
-            dismiss={{ label: '关闭提示', onClick: () => setNotice('') }}
-          />
-        )}
-
-        {activeItem && (
-            <article className="wfh-stage" aria-label={`当前检视工作流：${displayWorkflowName(activeItem.w.name)}`}>
-              <div className="wfh-stage-summary">
-                <div className="wfh-stage-hud">
-                  <span className="wfh-hud-pill">
-                    <span>{activeItem.kind}</span>
-                    <span className="wfh-hud-sep">·</span>
-                    <span className="wfh-hud-proj">{activeItem.projectLabel}</span>
-                  </span>
-                  <span className="wfh-hud-pill" data-s={activeItem.stateKey}>
-                    <UiIcon
-                      icon={STATUS_ICONS[activeItem.stateKey]}
-                      size="xs"
-                      className={activeItem.stateKey === 'running' ? 'ico-spin' : undefined}
-                    />
-                    <span>{activeItem.runLabel}</span>
-                  </span>
-                </div>
-
-              </div>
-
-              {deleting === activeItem.w.id ? (
-                <div className="wfh-stage-confirm" role="alertdialog" aria-label="确认删除工作流">
-                  <p>{workflowDeleteWarning(activeItem.w, activeItem.projectLabel)}</p>
-                  <div className="wfh-stage-confirm-acts">
-                    <button type="button" className="wfh-pill" ref={cancelRef} onClick={() => {
-                      setDeleting(null)
-                      requestAnimationFrame(() => moreRef.current?.querySelector('button')?.focus())
-                    }}>取消</button>
-                    <button type="button" className="wfh-pill is-danger" disabled={removing} onClick={() => void handleDeleteConfirm(activeItem.w)}>{removing ? '删除中…' : '确认删除'}</button>
-                  </div>
-                </div>
-              ) : (
-                <div className="wfh-stage-caption">
-                  {activeItem.poster && <div className="wfh-latest">
-                    {activeItem.poster.kind === 'image'
-                      ? <img src={activeItem.poster.url} alt="最近成果" />
-                      : <video src={activeItem.poster.url} muted preload="metadata" aria-label="最近成果" />}
-                  </div>}
-                  <div className="wfh-stage-meta">
-                    <div className="wfh-stage-title-row">
-                      <h2 className="wfh-stage-title" title={activeItem.w.name}>
-                        {displayWorkflowName(activeItem.w.name)}
-                      </h2>
-                      <span className="wfh-stage-rev num">
-                        {activeItem.w.definitionKind !== 'skill-reference' && Number.isSafeInteger(activeItem.w.revision) && `v${activeItem.w.revision} · `}{activeItem.count > 0 && `${activeItem.count} ${activeItem.isSkillSteps ? '步' : '节点'} · `}{fmtTime(activeItem.stamp, activeItem.sameMinute)}
-                      </span>
-                    </div>
-                    <p className="wfh-stage-desc" data-empty={!activeItem.hasBrief || undefined} title={activeItem.briefText}>
-                      {activeItem.briefText}
-                    </p>
-                  </div>
-
-                  <div className="wfh-stage-acts" ref={moreRef}>
-                    <button
-                      type="button"
-                      className="wfh-icon-pill"
-                      aria-label="更多操作"
-                      aria-expanded={moreOpen}
-                      aria-haspopup="menu"
-                      title="更多操作"
-                      onKeyDown={event => {
-                        if (event.key === 'ArrowDown') { event.preventDefault(); setMoreOpen(true) }
-                      }}
-                      onClick={() => setMoreOpen((v) => !v)}
-                    >
-                      <UiIcon icon={SemIcons.more} size="sm" />
-                    </button>
-
-                    {moreOpen && (
-                      <div className="wfh-more-menu" role="menu" aria-label="更多操作"
-                        onBlur={(event) => {
-                          if (event.relatedTarget !== moreRef.current?.querySelector('button') && !event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false)
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-                          event.preventDefault()
-                          const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
-                          const current = options.indexOf(event.target as HTMLButtonElement)
-                          options[(current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
-                        }}>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="wfh-more-item"
-                          disabled={activeItem.w.definitionKind === 'skill-reference' && !activeItem.isSkillSteps}
-                          onClick={() => handleDuplicate(activeItem.w)}
-                        >
-                          <UiIcon icon={SemIcons.copy} size="xs" />
-                          <span>复制一条</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="wfh-more-item is-danger"
-                          onClick={() => { setMoreOpen(false); setDeleting(activeItem.w.id) }}
-                        >
-                          <UiIcon icon={SemIcons.trash} size="xs" />
-                          <span>删除工作流</span>
-                        </button>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      className="wfh-pill is-primary"
-                      onClick={() => props.onOpen(activeItem.w.id)}
-                    >
-                      <span>{activeItem.isSkillSteps ? '查看步骤' : activeItem.w.definitionKind === 'skill-reference' ? '查看技能' : '进入画布'}</span>
-                      <UiIcon icon={SemIcons.forward} size="xs" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </article>
-        )}
-
-        {!!props.workflows.length && benchBar}
-        {!activeItem ? (
-          <div className="wf-library-empty" role="status">
-            {initialFailed
-              ? <ErrorState
-                  title="工作流读取失败"
-                  body={props.docError || projectsError || '连不上本地服务，请确认后端已启动且地址正确。'}
-                  retryLabel="重试读取"
-                  onRetry={() => {
-                    void initializeDocuments().catch(() => {})
-                    void refreshProjects()
-                    props.onChanged()
-                  }}
-                />
-              : q
-                ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清除搜索', onClick: () => { setQuery(''); setSearchOpen(false) } }} secondary={{ label: '新建工作流', onClick: props.onCreate }} />
-              : !props.backendReady && !props.workflows.length
-                ? <p>正在读取工作流…</p>
-              : filter !== 'all'
-                ? <EmptyState icon="workflow" title={filter === 'used' ? '还没有运行记录' : '还没有技能工作流'} action={{ label: '查看全部工作流', onClick: () => setFilter('all') }} />
-                : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '导入技能', onClick: props.onOpenPresets }} />}
-          </div>
-        ) : (
-          <>
-            <div className="wfh-bench">
-              <ul
-                className="wfh-cart-grid"
-                data-count={enriched.length <= 2 || enriched.length === 4 ? String(enriched.length) : undefined}
-                aria-label="工作流配方匣"
-              >
-                {enriched.map((item) => {
-                  const isSelected = item.w.id === activeItem.w.id
-                  return (
-                    <li key={item.w.id}>
-                      <button
-                        type="button"
-                        className="wfh-cart"
-                        data-selected={isSelected || undefined}
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          if (isSelected) {
-                            props.onOpen(item.w.id)
-                          } else {
-                            setSelectedId(item.w.id)
-                            setDeleting(null)
-                            setMoreOpen(false)
-                          }
-                        }}
-                        onDoubleClick={() => props.onOpen(item.w.id)}
-                      >
-                        <span className="wfh-cart-glyph">
-                          <WorkflowArchetypeGlyph workflow={item.w} />
-                        </span>
-                        <span className="wfh-cart-body">
-                          <span className="wfh-cart-name-row">
-                            <span className="wfh-status-dot" data-s={item.stateKey} aria-hidden="true" />
-                            <span className="wfh-cart-name" title={item.w.name}>
-                              {displayWorkflowName(item.w.name)}
-                            </span>
-                          </span>
-                          <span className="wfh-cart-sub" title={[item.kind, item.projectLabel, fmtTime(item.stamp, item.sameMinute)].join(' · ')}>
-                            {item.kind}{item.count > 0 && ` · ${item.count} ${item.isSkillSteps ? '步' : '节点'}`}
-                            {item.w.projectId && projectsById.has(item.w.projectId) && <span> · {item.projectLabel}</span>}
-                          </span>
-                        </span>
-                        <span className="wfh-cart-tag" data-s={isSelected ? undefined : item.stateKey}>
-                          {isSelected ? '已选' : item.shortStatus}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-
-            <footer className="wfh-starters" aria-label="快速起手式">
-              <span className="wfh-starters-label">快速新建</span>
-              <div className="wfh-starters-chips">
-                <button type="button" className="wfh-starter-chip" onClick={() => props.onQuickCreate('prompt-first')}>
-                  <WorkflowArchetypeGlyph workflow={{ nodes: [{ id: '1', type: 'create', position: { x: 0, y: 0 }, params: {} }], edges: [], path: 'prompt-first' }} />
-                  <span>自由创作</span>
-                </button>
-                <button type="button" className="wfh-starter-chip" onClick={() => props.onQuickCreate('structured')}>
-                  <WorkflowArchetypeGlyph workflow={{ nodes: [{ id: '1', type: 'gate', position: { x: 0, y: 0 }, params: {} }], edges: [], path: 'structured' }} />
-                  <span>分阶段评估</span>
-                </button>
-                <button type="button" className="wfh-starter-chip" onClick={() => props.onQuickCreate('blank')}>
-                  <WorkflowArchetypeGlyph workflow={{ nodes: [], edges: [], path: 'prompt-first' }} />
-                  <span>空白画布</span>
-                </button>
-              </div>
-            </footer>
-          </>
-        )}
+      <div id="production-skills-panel" role="tabpanel" aria-labelledby="production-tab-skills" hidden={tab !== 'skills'}>
+        <SkillImportCenter workflows={library.workflows} revision={skillsTick} onOpen={packageId => setReview({ packageId })} onImported={() => setSkillsTick(n => n + 1)} />
       </div>
     </section>
-  )
+    {creating && <NewProductionDialog onClose={() => setCreating(false)} onCreated={open} />}
+    {review && <GithubImportPanel open initialPackageId={review.packageId} projects={projects.list} onClose={() => setReview(null)}
+      onSkillsChanged={() => { setSkillsTick(n => n + 1); void refreshSkills() }} onUsePreset={usePreset} onCreateWorkflow={createFromSkill} />}
+  </div>
 }
 
-function CreatePage(props: { presetsTick: number; onBack: () => void; onOpenPresets: () => void; onCreated: (id: string) => void }) {
-  const [name, setName] = useState('')
-  const [path, setPath] = useState<WfPath>('prompt-first')
-  const [creating, setCreating] = useState(false)
-  const [error, setError] = useState('')
-  const [skillPresets, setSkillPresets] = useState<WorkflowPreset[]>([])
-  const [failedTick, setFailedTick] = useState<string | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const loadKey = props.presetsTick + '/' + attempt
+function Faces({ workflow }: { workflow?: WorkflowDef }) {
+  if (!workflow) return null
+  const members = [
+    ...workflow.nodes.filter(n => !n.hidden).map(n => productionMember(workflow.production, n.id, n.type)),
+    ...(workflow.production?.stations ?? []).map(s => s.member),
+  ].filter(m => !!m)
+  const unique = [...new Map(members.map(m => [m.botId, m])).values()]
+  return <span className="production-faces">{unique.length ? unique.slice(0, 6).map(m =>
+    <ProductionFace key={m.botId} role={m.role} name={m.name} />) : '未分配'}
+    {unique.length > 6 && <small>+{unique.length - 6}</small>}
+  </span>
+}
 
+function ProductionThumbnail({ project, workflow, preview }: {
+  project?: ProjectSummary; workflow?: WorkflowDef; preview?: SkillWorkflowSummary['latestPreviewArtifact']
+}) {
+  const version = project?.workState?.latestRenderVersion
+  const still = project && (project.cover || (version ? posterUrl(project.id, version) : null))
+  const url = still || (preview?.kind === 'image' && project ? skillWorkflowArtifactUrl(project.id, preview.stepId, preview.path) : '')
+  const [failed, setFailed] = useState('')
+  return <div className="production-thumbnail" aria-hidden="true">
+    {url && url !== failed ? <img src={url} alt="" loading="lazy" onError={() => setFailed(url)} />
+      : workflow?.nodes.length ? <UiIcon icon={SemIcons.workflow} size="lg" />
+        : <span className="production-thumbnail-empty"><UiIcon icon={SemIcons.aiSpark} size="lg" /></span>}
+  </div>
+}
+
+const PHASES = ['需求', '制作', '待确认', '出片']
+
+function ActiveProductions({ projects, workflows, runs, revision, onOpen, onWorkbench }: {
+  projects: ProjectSummary[]; workflows: WorkflowDef[]; runs: WorkflowRun[]; revision: string
+  onOpen: (id: string) => void; onWorkbench?: (id: string) => void
+}) {
+  const ids = JSON.stringify([...new Set(workflows.flatMap(w => w.sourceIntegrationRevision && w.projectId ? [w.projectId] : []))].sort())
+  const [summaries, setSummaries] = useState<SkillWorkflowSummary[]>([])
   useEffect(() => {
-    let alive = true
-    void studioHttpApi().skillPresets.listPresets('active')
-      .then((list) => { if (alive) setSkillPresets(list) })
-      .catch(() => { if (alive) setFailedTick(loadKey) })
-    return () => { alive = false }
-  }, [loadKey])
-
-  const ready = WF_PRESETS.filter((p) => p.status === 'ready')
-  const create = (presetId: string | null) => {
-    if (creating) return
-    setCreating(true)
-    try {
-      const wf = presetId === null ? workflowService.createEmpty(name.trim() || '未命名工作流')
-        : workflowService.createFromPath(path, presetId, name.trim() || (path === 'structured' ? '分阶段工作流' : `${WF_PRESETS.find((p) => p.id === presetId)?.name ?? '新建'}工作流`))
-      props.onCreated(wf.id)
-    } catch (e) { setError(errorMessage(e, '创建失败，请重试。')); setCreating(false) }
-  }
-  const createFromSkill = (preset: WorkflowPreset) => {
-    if (creating) return
-    setCreating(true)
-    try {
-      const wf = workflowService.createFromSkillPreset(preset, name.trim() || `${preset.name || preset.mapping.name}工作流`)
-      props.onCreated(wf.id)
-    } catch (e) { setError(errorMessage(e, '创建失败，请重试。')); setCreating(false) }
-  }
-  return <section className="wf-new" aria-label="新建工作流">
-    <header className="wf-new-header"><button type="button" className="wf-secondary" onClick={props.onBack}><UiIcon icon={SemIcons.back} size="sm" />工作流</button><span>新建工作流</span></header>
-    <div className="wf-new-body">
-      <div className="wf-new-heading"><h1>从你的制作方式开始</h1></div>
-      <label className="wf-new-name">工作流名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="未命名工作流" maxLength={120} /></label>
-      <button type="button" className="wf-blank-start" disabled={creating} onClick={() => create(null)}><span className="wf-blank-icon"><UiIcon icon={SemIcons.plus} size="xl" /></span><span><b>空白工作流</b></span><UiIcon icon={SemIcons.forward} size="md" /></button>
-      <div className="wf-preset-heading">
-        <h2>从预设开始</h2>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button type="button" className="wf-secondary" onClick={props.onOpenPresets}><UiIcon icon={SemIcons.download} size="sm" />从 GitHub 导入</button>
-          <div className="wf-view-tabs" aria-label="预设类型"><button type="button" aria-pressed={path === 'prompt-first'} onClick={() => setPath('prompt-first')}>自由创作</button><button type="button" aria-pressed={path === 'structured'} onClick={() => setPath('structured')}>分阶段评估</button></div>
+    if (ids === '[]') return
+    const controller = new AbortController()
+    let reading = false
+    const read = () => {
+      if (reading || document.hidden || controller.signal.aborted) return
+      reading = true
+      void listSkillWorkflowSummaries(JSON.parse(ids), { signal: controller.signal }).then(result => {
+        if (!controller.signal.aborted) setSummaries(result.items)
+      }).catch(() => {}).finally(() => { reading = false })
+    }
+    read()
+    const timer = window.setInterval(read, 5000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [ids, revision])
+  const active = projects.flatMap(project => {
+    const candidates = workflows.filter(w => w.projectId === project.id && w.path !== 'structured')
+    const summary = ids !== '[]' ? summaries.find(s => s.projectId === project.id && candidates.some(w => w.id === s.workflowId && w.sourceIntegrationRevision === s.integrationRevision)) : undefined
+    const run = runs.find(r => !r.demo && r.projectId === project.id && candidates.some(w => w.id === r.workflowId))
+    const workflow = candidates.find(w => w.id === (summary?.workflowId ?? run?.workflowId)) ?? (candidates.length === 1 ? candidates[0] : undefined)
+    const state = project.workState?.state
+    const waiting = state === 'awaiting_info' || state === 'preview_ready' || summary?.overallStatus === 'needs_input' || run?.status === 'awaiting_info'
+    const working = state === 'creating' || state === 'rendering' || state === 'draft_dirty' || summary?.overallStatus === 'running' || run?.status === 'running'
+    if (!waiting && !working) return []
+    return [{ project, workflow, summary, phase: state === 'rendering' ? 3 : waiting ? 2 : 1 }]
+  })
+  if (!active.length) return null
+  return <section className="production-active" aria-label="活跃制片线"><h2>活跃制片线 <small>{active.length}</small></h2>
+    <div className="production-active-row">{active.map(({ project, workflow, summary, phase }) => <article className="production-active-card" key={project.id}>
+      <ProductionThumbnail project={project} workflow={workflow} preview={summary?.latestPreviewArtifact} />
+      <div className="production-active-copy">
+        <div className="production-active-title"><h3>{project.name}</h3><Faces workflow={workflow} /></div>
+        <ol className="production-phases" aria-label="当前制作阶段">{PHASES.map((label, i) => <li key={label} aria-current={i === phase ? 'step' : undefined} data-state={i < phase ? 'done' : i === phase ? 'now' : 'next'}>{label}</li>)}</ol>
+        {summary && <small>{summary.completedCount} / {summary.stepsTotal} 步已交付</small>}
+        <div className="production-active-actions">
+          {onWorkbench && <Button size="xs" variant="outline" onClick={() => onWorkbench(project.id)}>进入工作台</Button>}
+          {workflow && <Button size="xs" variant="ghost" onClick={() => onOpen(workflow.id)}>打开画布</Button>}
         </div>
       </div>
-      {path === 'structured' && <p className="wf-preset-note">仅评估阶段产物与检查点，不会自动制作视频。</p>}
-      {failedTick === loadKey && path === 'prompt-first' && <NoticeBanner tone="warn"
-        title="技能预设暂时读不到" body="可先使用内置预设。"
-        action={{ label: '重试读取', onClick: () => setAttempt(n => n + 1) }} />}
-      <div className="wf-preset-grid">
-        {(path === 'structured' ? ready.slice(0, 1) : ready).map((preset) => {
-          const graph = path === 'prompt-first' ? promptFirstGraph(preset.id) : structuredGraph()
-          return <button type="button" className="wf-preset" key={preset.id} disabled={creating} onClick={() => create(preset.id)}><div className="wf-preset-preview"><WorkflowGraphPreview nodes={graph.nodes} edges={graph.edges} /></div><div className="wf-preset-copy"><h3>{path === 'structured' ? '阶段检查流程' : preset.name}</h3><p>{path === 'structured' ? '按阶段核对已有产物，不会自动制作视频。' : preset.id === 'general' ? '不限定题材，直接填写你的创作需求。' : '带入已有口播科普的初始要求，所有节点均可继续修改。'}</p><span>使用预设 <UiIcon icon={SemIcons.forward} size="sm" /></span></div></button>
-        })}
-        {path === 'prompt-first' && skillPresets.map((preset) => {
-          const graph = buildGraphFromSkillPreset(preset)
-          const title = preset.name || preset.mapping.name
-          return (
-            <button type="button" className="wf-preset" key={preset.id} disabled={creating} onClick={() => createFromSkill(preset)}>
-              <div className="wf-preset-preview"><WorkflowGraphPreview nodes={graph.nodes} edges={graph.edges} /></div>
-              <div className="wf-preset-copy">
-                <h3>{title}<span className="wf-preset-tag" title={`${preset.sourceRepo}@${preset.commitSha.slice(0, 7)}`}>来自 GitHub</span></h3>
-                <p>{preset.description || preset.mapping.description || `来自 ${preset.skillPath}`}</p>
-                <span>使用预设 <UiIcon icon={SemIcons.forward} size="sm" /></span>
-              </div>
-            </button>
-          )
-        })}
-      </div>
-      {error && <NoticeBanner className="wf-inline-notice" tone="error" title="工作流创建失败" body={error} />}
-    </div>
+    </article>)}</div>
   </section>
+}
+
+const category = (wf: WorkflowDef) => wf.production?.extracted ? 'personal' : wf.sourceSkillId || wf.skillPresetId ? 'skill' : 'native'
+const CATEGORY_NAME = { personal: '个人模板', skill: '技能流程', native: '自由创作' }
+const shortDate = (iso: string) => iso ? new Date(iso).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '尚无更新记录'
+
+const starters = WF_PRESETS.filter(p => p.status === 'ready')
+const starterText = (id: string) => id === 'general' ? '从一句创作需求开始，制作、审片并交付视频。' : '使用示例文稿和参考素材制作口播视频，可在画布中修改。'
+function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, picked, onPick, onWorkbench, children }: {
+  workflows: WorkflowDef[]; projects: WorkflowProps['projects']; onOpen: (id: string, nodeId?: string) => void
+  onChanged: () => void; onImport: () => void; picked?: string; onPick: (id: string) => void
+  onWorkbench?: (id: string) => void; children: React.ReactNode
+}) {
+  const [starterId, setStarterId] = useState<string>()
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [sort, setSort] = useState('recent')
+  const [deleting, setDeleting] = useState<WorkflowDef | null>(null)
+  const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const deleteOrigin = useRef<HTMLButtonElement | null>(null)
+  const projectLabel = (w: WorkflowDef) => workflowProjectLabel(w.projectId, projects.list, projects.loading, !!projects.error)
+  const ordered = workflows.filter(w => [w.name, workflowBrief(w), projectLabel(w), w.sourceSkillMeta?.source, w.skillPresetMeta?.sourceRepo]
+    .join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : workflowUpdatedAt(b).localeCompare(workflowUpdatedAt(a)))
+  const visible = ordered.filter(w => w.path !== 'structured' && (filter === 'all' || category(w) === filter))
+  const history = ordered.filter(w => w.path === 'structured')
+  const projectCount = (w: WorkflowDef) => new Set(workflows.filter(item => item.projectId &&
+    (item.id === w.id || item.production?.templateId === w.id || (w.sourceSkillId && item.sourceSkillId === w.sourceSkillId && item.sourceIntegrationRevision === w.sourceIntegrationRevision)))
+    .map(item => item.projectId)).size
+  const handleDelete = async () => {
+    if (!deleting || removing) return
+    setRemoving(true)
+    setError('')
+    try {
+      await flushLocalDocuments()
+      if (deleting.projectId && deleting.sourceSkillId && (await getProjectWorkflowBinding(deleting.projectId))?.workflowId === deleting.id) {
+        await workflowService.unbindProjectWorkflow(deleting.projectId, deleting.id)
+        if ((await getProjectWorkflowBinding(deleting.projectId))?.workflowId === deleting.id) throw new Error('项目默认技能尚未解除。')
+      }
+      workflowService.deleteWorkflow(deleting.id)
+      await flushLocalDocuments()
+      setDeleting(null)
+      onChanged()
+      toast('已删除工作流')
+    } catch (cause) { setError(errorMessage(cause, '删除未完成，请重新核对。')) }
+    finally { setRemoving(false) }
+  }
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !search.current?.getClientRects().length) return
+      if (e.target instanceof HTMLElement && e.target.closest('input,textarea,[contenteditable=true],[role=dialog],[role=listbox]')) return
+      e.preventDefault()
+      search.current.focus()
+    }
+    window.addEventListener('keydown', listen)
+    return () => window.removeEventListener('keydown', listen)
+  }, [])
+  const filtered = !!query.trim() || filter !== 'all'
+  const w = starterId && !filtered ? undefined : visible.find(row => row.id === picked) ?? visible[0]
+  const preset = starters.find(p => p.id === starterId) ?? starters[0]
+  const project = projects.list.find(p => p.id === w?.projectId)
+  const pick = (id: string) => { setStarterId(undefined); onPick(id) }
+  const reset = () => { setFilter('all'); setQuery(''); setStarterId(undefined) }
+  const duplicate = (item: WorkflowDef, enter: boolean) => {
+    try {
+      const copy = workflowService.duplicateWorkflow(item.id)
+      if (!copy) throw new Error('工作流已移除，请重新选择。')
+      if (enter) onOpen(copy.id)
+      else { reset(); pick(copy.id); onChanged(); toast('已复制工作流') }
+    } catch (cause) { toast(errorMessage(cause, '暂时不能复制工作流。')) }
+  }
+  const title = w && displayWorkflowName(w.name)
+  const graph = w && canvasDefinition(w)
+  return <div className="production-library-body">
+    <div className="flow-index">
+      <div className="production-tools">
+        <div className="flow-search"><UiIcon icon={SemIcons.search} size="sm" />
+          <Input onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); e.currentTarget.closest('.flow-index')?.querySelector<HTMLElement>('.flow-choice')?.focus() }
+            if (e.key === 'Escape') setQuery('')
+          }} ref={search} type="search" aria-label="查找工作流" placeholder="搜索工作流或项目" value={query} onChange={e => { setStarterId(undefined); setQuery(e.target.value) }} />
+          {!query && <kbd>/</kbd>}
+        </div>
+        <div className="flow-filters">
+          <MenuSelect quiet ariaLabel="筛选类别" label="" value={filter} onChange={value => { setStarterId(undefined); setFilter(value) }}
+            options={[{ value: 'all', label: '全部类别' }, ...Object.entries(CATEGORY_NAME).map(([value, label]) => ({ value, label }))]} />
+          <MenuSelect quiet align="end" ariaLabel="排序方式" label="" icon={<UiIcon icon={SemIcons.sort} size="sm" />} value={sort} onChange={setSort}
+            options={[{ value: 'recent', label: '最近更新' }, { value: 'name', label: '按名称' }]} />
+        </div>
+      </div>
+      <div className="flow-choices" aria-label="工作流列表">
+        {visible.map(row => <Button variant="ghost" key={row.id} className="flow-choice" data-kind={category(row)} aria-pressed={w?.id === row.id}
+          onClick={() => pick(row.id)} onDoubleClick={() => onOpen(row.id)} onKeyDown={e => {
+            if (e.key === 'Enter' && w?.id === row.id) { e.preventDefault(); onOpen(row.id) }
+            if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+            e.preventDefault()
+            const next = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling
+            if (next instanceof HTMLButtonElement) { next.focus(); next.click() }
+          }}>
+          <span className="flow-choice-icon"><UiIcon icon={row.production?.extracted ? SemIcons.layers : category(row) === 'skill' ? SemIcons.puzzle : SemIcons.workflow} size="md" /></span>
+          <span><b>{displayWorkflowName(row.name)}</b><small>{CATEGORY_NAME[category(row)]} · {shortDate(workflowUpdatedAt(row))}</small></span>
+          {w?.id === row.id && <UiIcon icon={SemIcons.chevronRight} size="sm" />}
+        </Button>)}
+        {!visible.length && <p className="flow-no-items">{filtered ? '没有匹配项' : '工作流库还空着'}</p>}
+      </div>
+      {!filtered && <section className="flow-starters"><h2>从模板开始</h2>
+        {starters.map(p => <Button key={p.id} variant="ghost" aria-pressed={!w && preset.id === p.id} onClick={() => setStarterId(p.id)}>
+          <UiIcon icon={p.id === 'general' ? SemIcons.creations : SemIcons.waveform} size="md" />{p.name}<UiIcon icon={SemIcons.chevronRight} size="sm" />
+        </Button>)}
+        <Button variant="ghost" onClick={onImport}><UiIcon icon={SemIcons.github} size="md" />从 GitHub 导入<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+      </section>}
+      {!!history.length && <details className="production-history"><summary>历史 · 分阶段评估 <small>{history.length}</small></summary>
+        <p>这些流程用于回看阶段和检查点，只读查看，不会制作视频。</p>
+        {history.map(w => <div className="production-history-item" key={w.id}><span>{displayWorkflowName(w.name)} · {shortDate(workflowUpdatedAt(w))}</span>
+          <Button size="sm" variant="outline" onClick={() => onOpen(w.id)}>查看</Button>
+          <Button size="icon-xs" variant="ghost" aria-label={'删除 ' + displayWorkflowName(w.name)} onClick={event => { deleteOrigin.current = event.currentTarget; setError(''); setDeleting(w) }}><UiIcon icon={SemIcons.trash} size="sm" /></Button>
+        </div>)}
+      </details>}
+    </div>
+    <div className="flow-detail">
+      {children}
+      {w && graph ? <article key={w.id}>
+        <div className="flow-heading">
+          <span className="flow-kind" data-kind={category(w)}>{CATEGORY_NAME[category(w)]}</span>
+          <div className="flow-actions">
+            <Button size="icon-sm" variant="ghost" title="复制工作流" aria-label={'复制 ' + title} onClick={() => duplicate(w, false)}><UiIcon icon={SemIcons.copy} size="sm" /></Button>
+            <Button size="icon-sm" variant="ghost" title="删除工作流" aria-label={'删除 ' + title} onClick={event => { deleteOrigin.current = event.currentTarget; setError(''); setDeleting(w) }}><UiIcon icon={SemIcons.trash} size="sm" /></Button>
+            <Button size="sm" className="wf-primary" aria-label={'打开 ' + title} onClick={() => onOpen(w.id)}>打开画布<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+          </div>
+        </div>
+        <h2>{title}</h2>
+        <p className="flow-brief">{workflowBrief(w) || (w.sourceSkillId ? '使用技能提供的制作步骤。' : '打开画布，编辑创作需求和制作节点。')}</p>
+        <WorkflowOverview graph={graph} plan={w.production} onLocate={nodeId => onOpen(w.id, nodeId)} />
+        <div className="flow-attributes">
+          <div><small>关联项目</small><b>{projectLabel(w)}</b></div>
+          <div><small>制作成员</small><Faces workflow={graph} /></div>
+          <div><small>最近更新</small><b>{shortDate(workflowUpdatedAt(w))}</b></div>
+          {project && onWorkbench && <Button variant="outline" size="sm" onClick={() => onWorkbench(project.id)}>进入工作台<UiIcon icon={SemIcons.external} size="sm" /></Button>}
+          {!w.projectId && <small>{projectCount(w)} 个项目使用</small>}
+          {!w.projectId && !w.production?.templateId && (w.production?.extracted || w.sourceIntegrationRevision) &&
+            <Button size="sm" variant="outline" onClick={() => duplicate(w, true)}>用副本制作</Button>}
+        </div>
+      </article> : filtered ? <div className="production-empty">
+        <UiIcon icon={SemIcons.search} size="lg" /><b>没有找到符合条件的工作流</b>
+        <Button size="sm" variant="outline" onClick={reset}>清除筛选</Button>
+      </div> : <article key={preset.id}>
+        <div className="flow-heading"><span className="flow-kind">内置模板</span>
+          <Button className="wf-primary" onClick={() => {
+            try { onOpen(workflowService.createFromPath('prompt-first', preset.id).id) }
+            catch (cause) { toast(errorMessage(cause, '无法从模板新建工作流。')) }
+          }}>使用模板<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+        </div>
+        <h2>{preset.name}</h2><p className="flow-brief">{starterText(preset.id)}</p>
+        <WorkflowOverview graph={promptFirstGraph(preset.id)} />
+      </article>}
+    </div>
+    <Dialog open={!!deleting} onOpenChange={open => { if (!open && !removing) setDeleting(null) }}>
+      <DialogContent showCloseButton={!removing} onCloseAutoFocus={event => {
+          event.preventDefault()
+          if (deleteOrigin.current?.isConnected) deleteOrigin.current.focus()
+          else search.current?.focus()
+        }}>
+        <DialogTitle>删除工作流</DialogTitle><DialogDescription>{deleting && workflowDeleteWarning(deleting, projectLabel(deleting))}</DialogDescription>
+        {error && <NoticeBanner tone="error" title="删除未完成" body={error} />}
+        <div className="production-dialog-actions"><Button variant="outline" onClick={() => setDeleting(null)} disabled={removing}>取消</Button>
+          <Button variant="destructive" disabled={removing} onClick={() => void handleDelete()}>{removing ? '正在删除…' : '删除工作流'}</Button></div>
+      </DialogContent>
+    </Dialog>
+  </div>
+}
+
+function NewProductionDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const create = (preset?: string) => {
+    try {
+      const wf = preset ? workflowService.createFromPath('prompt-first', preset, name.trim() || undefined) : workflowService.createEmpty(name.trim() || undefined)
+      onCreated(wf.id)
+    } catch (cause) { setError(errorMessage(cause, '暂时不能创建工作流。')) }
+  }
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="production-new-dialog">
+      <DialogTitle>新建工作流</DialogTitle><DialogDescription>选一个可制作视频的模板，或从空白画布开始。</DialogDescription>
+      <Input aria-label="工作流名称" placeholder="工作流名称（可选）" value={name} maxLength={120} onChange={e => setName(e.target.value)} />
+      <div className="production-template-grid">
+        {starters.map(p => <Button variant="ghost" type="button" key={p.id} className="production-template" onClick={() => create(p.id)}>
+          <UiIcon icon={p.id === 'general' ? SemIcons.creations : SemIcons.waveform} size="lg" />
+          <span><b>{p.name}</b><small>{starterText(p.id)}</small></span><UiIcon icon={SemIcons.forward} size="sm" />
+        </Button>)}
+        <Button variant="ghost" type="button" className="production-template" onClick={() => create()}><UiIcon icon={SemIcons.plus} size="lg" /><span><b>空白画布</b><small>自行组合制作节点。</small></span><UiIcon icon={SemIcons.forward} size="sm" /></Button>
+      </div>
+      {error && <NoticeBanner tone="error" title="新建未完成" body={error} />}
+    </DialogContent>
+  </Dialog>
 }

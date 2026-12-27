@@ -57,15 +57,15 @@ test('#23 来源技能步骤工作流：确认文案同时披露技能工作流�
   assert.doesNotMatch(skillOnly, /已关联项目/)
 })
 
-test('#23 未绑定工作流保持简洁提示，删除入口使用该文案且保留 STATUS_ICONS', () => {
+test('#23 未绑定工作流保持简洁提示，删除对话框使用对应项目文案且阶段可读', () => {
   assert.equal(
     workflowMod.workflowDeleteWarning({ name: '  空白  ', projectId: null }, '未关联项目'),
     '删除「空白」？此操作不可撤销。',
   )
   const code = src('features/workflow/Workflow.tsx')
-  assert.match(code, /<p>\{workflowDeleteWarning\(activeItem\.w, activeItem\.projectLabel\)\}<\/p>/)
-  assert.match(code, /import \{ UiIcon, SemIcons, STATUS_ICONS \} from '@\/shared\/icons\/UiIcon'/)
-  assert.match(code, /STATUS_ICONS\[activeItem\.stateKey\]/)
+  assert.match(code, /<DialogDescription>\{deleting && workflowDeleteWarning\(deleting, projectLabel\(deleting\)\)/)
+  assert.match(code, /aria-current=\{i === phase \? 'step'/)
+  assert.match(code, /aria-label="当前制作阶段"/)
 })
 
 /* ------------------------------------------------------------------ */

@@ -239,4 +239,23 @@ class SkillIntegrationServiceTest {
         assertThrows(ApiException.class, () -> service.generate(id, 0));
         assertEquals(0, service.read(id).revision());
     }
+    @Test void selectedEngineAndAnswersStayOnTheReviewedRevision() throws Exception {
+        var selected = new com.fengmotion.server.harness.client.NativeHarnesses.Selection("codex", "fixture", null);
+        var model = mock(SkillIntegrationDraftModel.class);
+        service.setDraftModel(model);
+        var proposal = spec("video", "remotion");
+        proposal.put("overview", "示例制作步骤");
+        proposal.putArray("questions").addObject().put("id", "frame").put("label", "选择方向").put("sourceRef", "skills/design/SKILL.md#L4-L5")
+                .putArray("options").add("横版").add("竖版");
+        when(model.propose(anyString(), eq(selected))).thenReturn(proposal.toString());
+        var first = service.generate(id, 0, selected);
+        assertFalse(first.executionReady());
+        assertThrows(ApiException.class, () -> service.requireExecutable(id, first.revision()));
+        proposal.remove("questions");
+        when(model.propose(contains("选择竖版"), eq(selected))).thenReturn(proposal.toString());
+        var revised = service.propose(id, first.revision(), selected, "选择竖版");
+        assertFalse(revised.executionReady());
+        assertTrue(service.check(id, revised.revision()).executionReady());
+        verify(model, never()).propose(anyString());
+    }
 }

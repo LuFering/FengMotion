@@ -47,10 +47,13 @@ function TrackForm({ target, crew, binding }: { target: Target; crew: Crew; bind
   const [mode, setMode] = useState<TrackBinding['mode']>(binding?.mode ?? 'review')
   const [maxChars, setWidth] = useState(binding?.maxChars ?? 16)
   const [track, setTrack] = useState(binding?.track ?? '')
+  const [helperId, setHelperId] = useState('')
   const [text, setText] = useState(target.text ?? '')
   const [notice, setNotice] = useState('')
   const { pending, run, error } = useCrewAction()
   const member = crew.roster!.members.find(m => m.botId === botId)!
+  const helpers = crew.roster?.helpers?.filter(m => m.botId === botId) ?? []
+  const helper = helpers.find(m => m.skillId === helperId)
   const copy = member.role === 'script' || member.role === 'polish'
   const caption = member.role === 'subtitle'
   const invalid = caption && (!Number.isInteger(maxChars) || maxChars < 2 || maxChars > 80 || mode === 'auto' && !track)
@@ -72,8 +75,11 @@ function TrackForm({ target, crew, binding }: { target: Target; crew: Crew; bind
       </div>
     </details>}
     <MenuSelect field label="成员" ariaLabel="选择轨道成员" value={botId} options={crew.roster!.members.map(m => ({ value: m.botId, label: m.name }))}
-      onChange={value => { setBot(value); setMode('review'); setNotice('') }} />
+      onChange={value => { setBot(value); setHelperId(''); setMode('review'); setNotice('') }} />
     <small>{member.instruction || member.description || roleTitle(member.role)}</small>
+    {helpers.length > 0 && <MenuSelect field label="辅助技能" ariaLabel="选择已挂载技能" value={helper?.skillId ?? ''} onChange={setHelperId}
+      options={[{ value: '', label: '这次不用' }, ...helpers.map(m => ({ value: m.skillId, label: m.name + ' · v' + m.revision }))]} />}
+    {helper && <small>用已核对的说明辅助断行或提出视觉建议，需调用所选模型。不会运行包内脚本。</small>}
     {copy && <Textarea value={text} aria-label="原稿或要求" placeholder="原稿或要求" maxLength={8000} onChange={e => setText(e.target.value)} />}
     {caption && <>
       <label>每行字数<Input type="number" value={maxChars || ''} min={2} max={80} onChange={e => setWidth(Number(e.target.value))} /></label>
@@ -88,7 +94,8 @@ function TrackForm({ target, crew, binding }: { target: Target; crew: Crew; bind
       {target.id && <Button size="xs" variant="outline" disabled={pending || invalid} onClick={() => void run(save)}>保存规则</Button>}
       <Button size="xs" disabled={pending || invalid || copy && !text.trim() || !!crew.error} onClick={() => void run(async () => {
         if (target.id) await save()
-        await crew.dispatch({ botId, trackId: target.id, maxChars: caption ? maxChars : undefined, text: copy ? text : undefined, selection: target.selection })
+        await crew.dispatch({ botId, trackId: target.id, maxChars: caption ? maxChars : undefined, text: copy ? text : undefined, selection: helper
+          ? { ...target.selection, helperId: helper.skillId, helperRevision: helper.revision } : target.selection })
         setNotice('已委托' + member.name + '，可在顶栏查看进度')
       })}>{target.id ? '保存并委托' : '委托' + member.name}</Button>
     </div>

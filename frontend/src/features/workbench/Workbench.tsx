@@ -34,6 +34,8 @@ import type { ModificationConstraints } from '@/api/studioApi'
 import { workflowService } from '@/features/workflow/services/workflowService'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { matchesLedger } from './model/creatorSheet'
+import { afterProductionBlock, resolveProduction } from '@/features/workflow/model/production'
+import { ProductionStrip } from '@/features/workflow/components/ProductionStrip'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { getSkillWorkflow, type SkillWorkflowState } from '@/api/skillWorkflow'
 import { skillRenderBlockReason } from '@/features/workbench/services/directorWorkflowDispatch'
@@ -569,7 +571,12 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
      普通项目不发这个请求。只读，不会触发步骤运行；随运行记录刷新与每轮制作结束重新读取。 */
   const projectBinding = useProjectWorkflowBinding(projectId)
   const delegated = useProjectTasks(projectId)
+  const appliedTaskId = delegated.items.find(task => task.state === 'applied')?.taskId
+  const [selectedLine, setSelectedLine] = useState<{ project: string; id: string }>()
+  const chosenLine = selectedLine?.project === projectId ? selectedLine.id : undefined
   const workflowBinding = projectBinding.error || projectBinding.loading ? null : projectBinding.binding
+  const activeLine = resolveProduction(workflowsSnapshot, projectId, workflowBinding?.workflowId, chosenLine)
+  const requiredLine = resolveProduction(workflowsSnapshot, projectId, workflowBinding?.workflowId) ?? activeLine
   const skillWorkflowBound = Boolean(workflowBinding && (workflowBinding.available === false || workflowBinding.integrationRevision != null))
   // 刷新、同项目重新绑定或切换项目时，上一轮回执和错误均失效。
   const [skillWorkflowRead, setSkillWorkflowRead] = useState<{
@@ -593,7 +600,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
       .catch(() => { if (alive) setSkillWorkflowRead({ projectId, binding: workflowBinding, runsTick, state: null }) })
     void read()
     return () => { alive = false; window.clearTimeout(timer) }
-  }, [projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding])
+  }, [projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding, appliedTaskId])
   const read = skillWorkflowBound && skillWorkflowRead?.projectId === projectId
     && skillWorkflowRead.binding === workflowBinding && skillWorkflowRead.runsTick === runsTick ? skillWorkflowRead : null
   const skillWorkflow = read?.state ?? null
@@ -605,6 +612,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const workflowLoading = projectBinding.loading || (skillWorkflowBound && !read && !skillWorkflowUnavailableReason)
   const renderBlockedReason = skillWorkflowUnavailableReason
     ?? (workflowLoading ? '正在核对项目工作流' : skillRenderBlockReason(skillWorkflow, workflowBinding))
+    ?? afterProductionBlock(requiredLine, delegated.items, live.worktree ?? undefined)
+    ?? afterProductionBlock(activeLine, delegated.items, live.worktree ?? undefined)
   useLayoutEffect(() => {
     refreshWorktreeAfterRestoreRef.current = () => { void refreshWorktree().catch(() => undefined) }
     return () => { refreshWorktreeAfterRestoreRef.current = null }
@@ -870,7 +879,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
         setNotice('审片后工作稿已变化，请重新审片。')
         return
       }
-      if (renderBlockedReason) { setNotice(renderBlockedReason); return }
+      const blocked = renderBlockedReason ?? afterProductionBlock(requiredLine, delegated.items, current) ?? afterProductionBlock(activeLine, delegated.items, current)
+      if (blocked) { setNotice(blocked); return }
       setReviewDialog(undefined)
       await submitProjectRender()
     } catch { setNotice('无法核对工作稿，请稍后重试。') }
@@ -878,6 +888,11 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   }
   const renderWithReview = async (resumeOnly = false) => {
     if (!resumeOnly && renderBlockedReason) { setNotice(renderBlockedReason); return false }
+    if (!resumeOnly && [requiredLine, activeLine].some(line => line?.production?.stations.some(item => item.side === 'after'))) {
+      const current = await readWorktreeState(projectId).catch(() => undefined)
+      const blocked = afterProductionBlock(requiredLine, delegated.items, current) ?? afterProductionBlock(activeLine, delegated.items, current)
+      if (blocked) { setNotice(blocked); return false }
+    }
     if (resumeOnly || preflightProject !== projectId) return submitProjectRender(resumeOnly)
     try {
       const task = await delegated.dispatch({ botId: 'review', selection: { beforeRender: true } })
@@ -1335,6 +1350,10 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             onOpenWorkflowPage={onOpenWorkflow ? () => onOpenWorkflow({ projectId }) : () => onNavigate('methods')}
           />
 
+          {!immersive && onOpenWorkflow && <ProductionStrip key={projectId} projectId={projectId} workflows={workflowsSnapshot} bindingId={workflowBinding?.workflowId}
+            chosen={chosenLine} onChoose={id => setSelectedLine({ project: projectId, id })}
+            ledger={skillWorkflow} tasks={delegated.items} onOpen={onOpenWorkflow} revision={runsTick} busy={operationRunning}
+            version={projectVersion.authoritative && stageDeliverable ? projectVersionNumber ?? 0 : 0} />}
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
             {/* 画面区只有监视器：项目要求是居中悬浮弹窗（BriefDrawer），「记录」页签不再替换画面（R6-G1 删 TaskDetailWorkspace） */}
               <>

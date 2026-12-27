@@ -129,6 +129,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
     if (data.defType === 'create') {
       return (
         <>
+          {!data.renderFile && data.monitor && <div className="wfn-stage-frame"><img className="production-still" src={data.monitor.url} alt={data.monitor.label} /><small>{data.monitor.label}</small></div>}
           {data.renderFile && <div className="wfn-stage-frame">
             <video className="wfn-output-video nodrag nowheel" src={data.renderFile} controls preload="metadata" aria-label="这个节点最近一次真实渲染的成片" />
           </div>}
@@ -136,7 +137,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
             <span className="wfn-title-inline"><NodeMark type={data.defType} /><b>{title}</b></span>
             {data.status !== 'idle' && <NodeState status={data.status} label={data.executionLabel} />}
           </div>
-          {!data.renderFile && <p className="wfn-stage-empty">{data.preparation}</p>}
+          {!data.renderFile && !data.monitor && <p className="wfn-stage-empty">{data.preparation}</p>}
         </>
       )
     }
@@ -319,6 +320,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
       data-multi-in={def.inputs.length > 1 || undefined}
     >
       {toolbar}
+      {data.memberControl}
       {renderContent()}
       {mappedSteps.length > 0 && (
         <ul className="wfn-steps" aria-label="来自技能的步骤">

@@ -5,11 +5,15 @@ import type { Bot } from './types'
 export type CrewRole = 'subtitle' | 'visual' | 'review' | 'script' | 'polish'
 export type CrewMember = { botId: string; role: CrewRole; name: string; capability: string; description?: string; instruction?: string; harness?: string; model?: string }
 export type TrackBinding = { trackId: string; botId: string; mode: 'advisory' | 'review' | 'auto'; maxChars: number; track?: string }
-export type Roster = { members: CrewMember[]; bindings: TrackBinding[] }
+export type HelperMount = { botId: string; skillId: string; revision: number; name: string; packageId: string }
+export type Roster = { helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
 export type CrewDispatch = { botId: string; trackId?: string; maxChars?: number; text?: string; harness?: string; model?: string
   answer?: string; previousTaskId?: string; selection?: object }
 
 export interface ProjectBotTask {
+  selection?: { workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number }
+  helper?: HelperMount
+  helperAdvice?: string
   taskId: string
   projectId: string
   sessionId: string
@@ -51,6 +55,7 @@ export interface ProjectBotTask {
   sourceHash?: string | null
   candidateHash?: string | null
   afterHash?: string | null
+  appliedFromHash?: string | null
   previousTaskId?: string | null
   /** 当前项目的同源后续任务已经带回答案，由列表关系推导，服务端原状态不变。 */
   answered?: boolean

@@ -21,6 +21,7 @@ public class BotRegistry {
     private final ObjectMapper json;
     private final BotEvents events;
     private final ProjectFilmRenderService projects;
+    private final BotHelpers helpers;
     private static final List<String> ROLES = List.of("review", "visual", "subtitle", "script", "polish");
     public record Definition(String id, String name, String role, String instruction, String harness, String model) {}
     public record Binding(String trackId, String botId, int maxChars, String mode, String track) {}
@@ -43,6 +44,8 @@ public class BotRegistry {
             members.add(definition.deepCopy().put("botId", definition.path("id").asText())
                     .put("capability", BotProjectTasks.capability(definition.path("role").asText())));
         }
+        var mounted = result.putArray("helpers");
+        for (var doc : documents.list("bot-helper", project, 200)) mounted.add(doc.data());
         var bindings = result.putArray("bindings");
         for (var doc : documents.list("bot-binding", project, 200)) bindings.add(doc.data());
         return result;
@@ -60,6 +63,40 @@ public class BotRegistry {
         if (track == null) return null;
         return documents.find("bot-binding", key(project, track)).filter(d -> project.equals(d.projectId()) && !d.deleted())
                 .map(d -> json.convertValue(d.data(), Binding.class)).orElse(null);
+    }
+
+    public record Mount(String botId, String skillId, long revision, boolean remove) {}
+
+    public synchronized ObjectNode mount(String project, Mount body) {
+        projects.requireProject(project);
+        if (body == null || body.skillId == null || body.skillId.isBlank() || body.revision < 1) throw invalid();
+        var member = member(project, body.botId);
+        String id = member.id() + "/" + body.skillId;
+        var previous = documents.find("bot-helper", key(project, id)).filter(d -> project.equals(d.projectId()) && !d.deleted());
+        if (body.remove) {
+            previous.ifPresent(doc -> {
+                if (doc.data().path("revision").asLong() != body.revision) throw invalid();
+                documents.put("bot-helper", doc.id(), project, doc.revision(), doc.data(), true);
+                events.changed(project);
+            });
+        } else {
+            var helper = helpers.resolve(member, body.skillId, body.revision);
+            save(project, "bot-helper", id, json.valueToTree(helper.mount()), 200);
+        }
+        return roster(project);
+    }
+
+    BotHelpers.Resolved helper(String project, Definition member, JsonNode selection) {
+        if (!selection.has("helperId") && !selection.has("helperRevision")) return null;
+        String skillId = selection.path("helperId").asText("");
+        if (skillId.isBlank() || !selection.path("helperRevision").isIntegralNumber()) throw invalid();
+        long revision = selection.get("helperRevision").longValue();
+        var saved = documents.find("bot-helper", key(project, member.id() + "/" + skillId))
+                .filter(d -> project.equals(d.projectId()) && !d.deleted() && revision == d.data().path("revision").asLong())
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "helper_changed", "成员技能挂载已变化，请重新选择。"));
+        var resolved = helpers.resolve(member, skillId, revision);
+        if (!saved.data().path("packageId").asText().equals(resolved.mount().packageId())) throw invalid();
+        return resolved;
     }
 
     public synchronized ObjectNode define(String project, Definition body) {

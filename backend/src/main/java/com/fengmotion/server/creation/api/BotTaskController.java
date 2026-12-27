@@ -43,6 +43,11 @@ public class BotTaskController {
         return registry.define(projectId, member);
     }
 
+    @PostMapping("/helpers")
+    public ObjectNode mount(@PathVariable String projectId, @RequestBody BotRegistry.Mount body) {
+        return registry.mount(projectId, body);
+    }
+
     @PostMapping("/bindings")
     public ObjectNode bind(@PathVariable String projectId, @RequestBody BotRegistry.Binding binding) {
         return registry.bind(projectId, binding);

@@ -59,7 +59,7 @@ export function useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, s
   const markDirty = useCallback(() => {
     const previous = snapshot()
     if (previous) {
-      const key = JSON.stringify([previous.name, previous.nodes, previous.edges])
+      const key = JSON.stringify([previous.name, previous.nodes, previous.edges, previous.production])
       if (key !== lastHistoryKey.current) {
         undoStack.current.push(structuredClone(previous))
         if (undoStack.current.length > 60) undoStack.current.shift()
@@ -71,13 +71,13 @@ export function useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, s
     setDirty(true)
   }, [snapshot, setDirty, setHistoryVersion])
   const restoreSnapshot = useCallback((value: WorkflowDef) => {
-    setWorkflow((prev) => prev ? { ...prev, projectId: value.projectId } : prev)
+    setWorkflow((prev) => prev ? { ...prev, projectId: value.projectId, production: value.production } : prev)
     setName(value.name)
     setNodes(mapNodes(value))
     setEdges(value.edges.map((edge) => toRfEdge(edge, value.nodes)))
     lastHistoryKey.current = ''
     const saved = workflowService.getWorkflow(value.id)
-    const content = (wf: WorkflowDef) => JSON.stringify([wf.name, wf.projectId, wf.nodes, wf.edges, wf.legacyDrafts ?? null])
+    const content = (wf: WorkflowDef) => JSON.stringify([wf.name, wf.projectId, wf.nodes, wf.edges, wf.legacyDrafts ?? null, wf.production])
     setDirty(!saved || content(saved) !== content(value))
     setHistoryVersion((v) => v + 1)
     // mapNodes 是 WorkflowEditor 的模块级函数，setter 来自 useState：均为稳定引用，列进依赖不会让撤销/重做重建
