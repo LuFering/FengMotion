@@ -33,20 +33,19 @@ const MIST_PHRASES = [
 
 /**
  * 右侧首屏轮转：文案模块 → 视频，共 3 轮。
- * 每轮只换文案与强调色；视频先放占位片段（public/media/home），后续换品牌片即可。
+ * 每轮只换文案、强调色与对应演示视频及真实时长。
  */
-type HeroCycle = { l1: string; l2a: string; kw: string; accent: string; reel: string }
+type HeroCycle = { l1: string; l2a: string; kw: string; accent: string; reel: string; durationSec: number }
 
 const HERO_CYCLES: HeroCycle[] = [
-  { l1: '从一句话，', l2a: '到一条', kw: '片子', accent: '#3B8CF8', reel: './media/home/reel-1.mp4' },
-  { l1: '从一个念头，', l2a: '到一场', kw: '好戏', accent: '#39B7A8', reel: './media/home/reel-2.mp4' },
-  { l1: '从一段故事，', l2a: '到一部', kw: '作品', accent: '#E08A3C', reel: './media/home/reel-3.mp4' },
+  { l1: '从一句话，', l2a: '到一条', kw: '片子', accent: '#3B8CF8', reel: './media/home/reel-1.mp4', durationSec: 9 },
+  { l1: '从一个念头，', l2a: '到一场', kw: '好戏', accent: '#39B7A8', reel: './media/home/reel-2.mp4', durationSec: 15 },
+  { l1: '从一段故事，', l2a: '到一部', kw: '作品', accent: '#E08A3C', reel: './media/home/reel-3.mp4', durationSec: 6 },
 ]
 
 const HERO_LEAD = '让 AI agent 用一行行代码，重新定义你内心的小巧思。'
 const TEXT_HOLD = 4600
 const FLIP_MS = 620
-const VIDEO_HOLD = 10000
 
 type HeroPhase = 'text' | 'textOut' | 'video' | 'videoOut'
 
@@ -298,10 +297,10 @@ export function Home(props: {
     return () => { mq.removeEventListener('change', sync); observer.disconnect() }
   }, [])
 
-  // 右侧轮转：文案完整展示后 3D 翻出 → 10s 视频翻入 → 翻出 → 下一轮文案
+  // 右侧轮转：文案完整展示后 3D 翻出 → 按当前视频实际时长播放 → 翻出 → 下一轮文案
   useEffect(() => {
     if (reduced || hidden) return
-    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FLIP_MS
+    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? HERO_CYCLES[cycle].durationSec * 1000 : FLIP_MS
     const id = window.setTimeout(() => {
       if (phase === 'text') setPhase('textOut')
       else if (phase === 'textOut') setPhase('video')
@@ -309,7 +308,7 @@ export function Home(props: {
       else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
     }, hold)
     return () => window.clearTimeout(id)
-  }, [phase, reduced, hidden])
+  }, [phase, cycle, reduced, hidden])
 
   /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
@@ -539,8 +538,8 @@ export function Home(props: {
                    className={`hf-panel hf-video-panel${phase === 'videoOut' ? ' is-out' : ''}`} aria-hidden="true">
                 <div className="hf-reel-frame">
                   <video className="hf-reel" src={HERO_CYCLES[cycle].reel}
+                         style={{ animationDuration: `${HERO_CYCLES[cycle].durationSec}s` }}
                          autoPlay muted loop playsInline preload="auto" />
-                  <span className="hf-reel-tag">演示片段 · 10s</span>
                 </div>
               </div>
             )}
