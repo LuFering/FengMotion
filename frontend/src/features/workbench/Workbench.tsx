@@ -139,6 +139,9 @@ export interface WorkbenchProps {
   threads?: SessionsState
   /** 切换或新建当前会话时的通知回调 */
   onSelectSession?: (id: string) => void
+  /** 待发送清单确认或查看草稿，普通进入工作台时沿用默认面板布局。 */
+  pendingFocus?: { project: string; session: string | null } | null
+  onPendingFocusConsumed?: () => void
   /** 从顶栏动态回到该项目下的原对话轮次。 */
   activityRound?: { projectId: string; sessionId: string; messageId: string } | null
   onActivityConsumed?: () => void
@@ -184,7 +187,7 @@ function stripOneShotQuery(href: string, keys: string[] = ONE_SHOT_QUERY_KEYS): 
   }
 }
 
-export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
+export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, pendingFocus, onPendingFocusConsumed, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
   // 本机文档在首屏之后才可能就绪。同步完成时一起刷新关联画布和真实运行。
   const { epoch } = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const workflowsSnapshot = useMemo(() => {
@@ -935,6 +938,16 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     setPanelOpen(true)
     selectSideTab('chat')
   }
+
+  const revealPending = useEffectEvent(() => {
+    focusFeedback()
+    onPendingFocusConsumed?.()
+  })
+  useEffect(() => {
+    if (!pendingFocus || pendingFocus.project !== projectId || pendingFocus.session !== boundSessionId) return
+    const frame = requestAnimationFrame(revealPending)
+    return () => cancelAnimationFrame(frame)
+  }, [pendingFocus, projectId, boundSessionId])
 
   const revealActivity = useEffectEvent((target: NonNullable<WorkbenchProps['activityRound']>) => {
     revealRound(target.messageId, target.sessionId)

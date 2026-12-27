@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { NavigationDivider } from './NavigationDivider'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
 import { AppTitleBar } from '@/app/AppTitleBar'
-import { PendingAssetsButton, PendingAssetsDrawer, type PendingCapacity } from '@/features/assets/components/PendingAssets'
+import { PendingAssetsButton, PendingAssetsDrawer, type PendingDestination } from '@/features/assets/components/PendingAssets'
 import { PendingDrawerContext } from '@/features/assets/hooks/usePendingDrawer'
 import { LibraryDrawer } from '@/app/LibraryDrawer'
 import { deliverToComposer, usePendingAssets, type DeliverableAsset, type PendingFxCard, type PendingRefCard } from '@/features/assets/hooks/usePendingAssets'
@@ -119,7 +119,7 @@ function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProper
  */
 export function AppShell({
   view, onNavigate, onOpenLibrary, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
-  onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
+  onDeliverPending, returnToCreation, destination,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
   activities = [], onOpenActivity, onActivitySettled, memberProjectId, onOpenMember,
   children,
@@ -133,8 +133,7 @@ export function AppShell({
   settingsOpen?: boolean
   onToggleNav: () => void
   returnToCreation?: { label: string; onReturn: () => void }
-  deliveryTargetLabel?: string
-  deliveryCapacity?: PendingCapacity
+  destination?: PendingDestination
   onDeliverPending?: (list: DeliverableAsset[]) => boolean
   projects?: ProjectSummary[]
   projectStatus?: 'loading' | 'failed' | 'ready'
@@ -525,9 +524,8 @@ export function AppShell({
         <PendingAssetsDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
-          targetLabel={deliveryTargetLabel}
-          capacity={deliveryCapacity}
-          onChooseProject={view === 'production' || deliveryCapacity ? undefined : () => {
+          destination={destination}
+          onChooseProject={destination ? undefined : () => {
             setDrawerOpen(false)
             onNavigate('conversation')
           }}

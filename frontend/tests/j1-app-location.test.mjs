@@ -50,3 +50,17 @@ test('结构：App 不再在首屏后清掉 view/project/session，并监听 pop
   assert.match(app, /addEventListener\('popstate', onPop\)/)
   assert.match(app, /navigation\.hasUnsaved\(\)/)
 })
+
+test('资源库返回按实际入口，列表保留项目焦点但不选择草稿，三库互切不覆盖来路', () => {
+  assert.deepEqual(m.creationOrigin('home', 'p', 's'), { view: 'home', project: null, session: null })
+  assert.deepEqual(m.creationOrigin('conversation', 'p', 's'), { view: 'conversation', project: 'p', session: null })
+  assert.equal(m.creationReturnLabel('conversation', '样片'), '返回我的创作')
+  for (const view of ['assets', 'reference', 'knowledge', 'bots', 'methods']) assert.equal(m.creationOrigin(view, 'p', 's'), null)
+  for (const view of ['render', 'production']) {
+    assert.deepEqual(m.creationOrigin(view, 'p', 's'), { view, project: 'p', session: 's' })
+    assert.equal(m.creationOrigin(view, null, 's').session, null)
+  }
+  assert.equal(m.creationReturnLabel('production', '样片'), '回工作台 · 样片')
+  assert.equal(m.creationReturnLabel('render', '样片'), '回成片交付 · 样片')
+  assert.equal(m.creationReturnLabel('home', '样片'), '返回首页')
+})

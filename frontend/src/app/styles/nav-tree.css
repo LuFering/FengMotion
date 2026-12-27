@@ -762,6 +762,8 @@ body.studio-shell .hm-rail-footer-btn .hm-nav-text {
   min-width: 0;
   opacity: 1;
   max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 将 PendingAssetsButton（.hm-pending）与底部「设置」完全对齐为 MailX 32px 菜单行 */

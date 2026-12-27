@@ -9,6 +9,7 @@ import { PROJECT_SUBVIEWS, STAGE_LABEL, type ProjectSummary } from '@/features/p
 import { useHarnesses, availabilityOf, AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
 import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
 /** 历史雪碧图名 → 统一 UiIcon */
@@ -40,25 +41,27 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
 
   return (
     <div className="pj-bar">
-      <Button variant="ghost" className="pj-bar-back" type="button" onClick={onBack} title="回我的创作">
-        <Icon name="arrow-left" />我的创作
+      <Button variant="ghost" size="sm" className="pj-bar-back" type="button" onClick={onBack}>
+        <Icon name="arrow-left" />返回我的创作
       </Button>
-      <span className="pj-bar-name" title={p.name}>{p.name}</span>
+      <HintTooltip label={p.name} side="bottom">
+        <span className="pj-bar-name">{p.name}</span>
+      </HintTooltip>
       {view !== 'render' && <span className="pj-stage" data-s={p.stage}>{STAGE_LABEL[p.stage]}</span>}
-      <span className="spacer" />
       <nav className="pj-tabs" aria-label="项目子视图">
         {PROJECT_SUBVIEWS.map((v) => (
-          <button key={v.id} type="button" aria-pressed={view === v.id}
-                  onClick={() => onNav(v.id)}>
-            {v.label}{v.state === 'todo' && <i title="未实现">·</i>}
-          </button>
+          <Button key={v.id} variant="ghost" size="sm" type="button"
+            aria-current={view === v.id ? 'page' : undefined} disabled={v.state === 'todo'}
+            onClick={() => { if (view !== v.id) onNav(v.id) }}>
+            <Icon name={v.icon} />{v.label}
+          </Button>
         ))}
       </nav>
       {/* Agent 状态读真实探测。原先固定「离线」，在 DSH 已接入后会误导用户。 */}
       {view !== 'render' && <span className="chip" title={agentReady ? 'Agent 已接入' : `Agent ${agentLabel}`}>
         <span className={agentReady ? 'dot ok' : 'dot off'} />{agentReady ? '已接入' : agentLabel}
       </span>}
-      <Button variant="outline" className="mini" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
+      <Button variant="outline" size="sm" className="pj-bar-workbench" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
         <Icon name="clapperboard" />返回工作台
       </Button>
     </div>

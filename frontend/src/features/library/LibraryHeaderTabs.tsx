@@ -1,5 +1,6 @@
 import type { ViewId } from '@/shared/navigation/views'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { usePendingDrawer } from '@/features/assets/hooks/usePendingDrawer'
 import { usePendingAssets } from '@/features/assets/hooks/usePendingAssets'
@@ -38,27 +39,32 @@ export function LibraryHeaderTabs({
       </nav>
       <div className="lib-top-right">
         {onBack && (
-          <Button variant="ghost" size="sm" type="button" className="lib-back-btn" onClick={onBack}
-            aria-label={backLabel} title={backLabel}>
-            <UiIcon icon={SemIcons.back} size="sm" />
-            <span>{backLabel}</span>
-          </Button>
+          <HintTooltip label={backLabel} side="bottom">
+            <Button variant="ghost" size="sm" type="button" className="lib-back-btn" onClick={onBack}
+              aria-label={backLabel}>
+              <UiIcon icon={SemIcons.back} size="sm" />
+              <span>{backLabel}</span>
+            </Button>
+          </HintTooltip>
         )}
         {openPending && (
-          <Button variant="ghost" size="sm" type="button" className="lib-pending-btn" onClick={openPending}
-            aria-label={pendingItems.length > 0 ? `待发送，${pendingItems.length} 个素材` : '待发送'}
-            title="查看待发送，也可以把资源拖到这里">
-            <UiIcon icon={SemIcons.pendingBox} size="sm" />
-            <span>待发送</span>
-            {pendingItems.length > 0 && <em className="num">{pendingItems.length}</em>}
-          </Button>
+          <HintTooltip label="查看待发送清单" side="bottom">
+            <Button variant="ghost" size="sm" type="button" className="lib-pending-btn" onClick={openPending}
+              aria-label={pendingItems.length > 0 ? `待发送，${pendingItems.length} 个素材` : '待发送'}>
+              <UiIcon icon={SemIcons.pendingBox} size="sm" />
+              <span>待发送</span>
+              {pendingItems.length > 0 && <em className="num">{pendingItems.length}</em>}
+            </Button>
+          </HintTooltip>
         )}
         {importAction && (
-          <Button size="sm" type="button" className="lib-import-btn" disabled={importAction.disabled}
-            title={importAction.title ?? importAction.label} aria-label={importAction.label} onClick={importAction.onClick}>
-            <UiIcon icon={active === 'knowledge' ? SemIcons.github : SemIcons.upload} size="sm" />
-            <span>{importAction.label}</span>
-          </Button>
+          <HintTooltip label={importAction.title ?? importAction.label} side="bottom">
+            <Button size="sm" type="button" className="lib-import-btn" disabled={importAction.disabled}
+              aria-label={importAction.label} onClick={importAction.onClick}>
+              <UiIcon icon={active === 'knowledge' ? SemIcons.github : SemIcons.upload} size="sm" />
+              <span>{importAction.label}</span>
+            </Button>
+          </HintTooltip>
         )}
       </div>
     </header>

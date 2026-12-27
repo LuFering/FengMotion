@@ -64,3 +64,18 @@ export function resolveStartView(raw: string | null, hasProject: boolean, known:
   if (known(v)) return { view: v, unknown: null }
   return { view: hasProject ? 'production' : fallback, unknown: raw }
 }
+
+/** 记住进入资源库前的页面。列表只留项目焦点，交付页的会话只供确认草稿，均不改地址规则。 */
+export function creationOrigin(view: string, project: string | null, session: string | null): AppLocation | null {
+  if (view === 'home') return { view, project: null, session: null }
+  if (view === 'conversation') return { view, project, session: null }
+  if (view === 'production' || view === 'render') return { view, project, session: project ? session : null }
+  return null
+}
+
+export function creationReturnLabel(view: string, projectName?: string): string {
+  if (view === 'home') return '返回首页'
+  if (view === 'conversation') return '返回我的创作'
+  const page = view === 'render' ? '成片交付' : '工作台'
+  return projectName ? `回${page} · ${projectName}` : `返回${page}`
+}

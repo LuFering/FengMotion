@@ -8,6 +8,8 @@
 
 ## 加载与交互边界
 
+- **资源库往返**　`app/appLocation.ts` 区分创作来处和地址参数。`app/App.tsx` 核对项目与会话，向清单提供目标和容量。`features/assets/model/pendingDelivery.ts` 计算本次选择，`app/pendingDelivery.ts` 在写入草稿前重新校验。工作台负责展开对话与聚焦，用已有输入框接收直接引用。
+
 - **局部搜索**　`shared/hooks/useSearchShortcut.ts` 接收页面的聚焦回调。项目页可先打开目录，工作流和三库直接聚焦。输入框、菜单与弹层自行处理按键。`shared/components/SearchField.tsx` 处理组字保护、清词与首项定位，结果选择和筛选仍由各页维护。
 - **状态与反馈**　未开始的制作单元、项目和步骤共用 `shared/lib/status.ts` 的初始标签。工作流编辑器分别读取画布修改标记和本机文档同步状态。参考片与特效的操作提示经 `shared/lib/toast.ts` 发给 `app/AppToast.tsx`。非必要滚动和高亮读取 `shared/hooks/useReducedMotion.ts`。
 

@@ -147,29 +147,47 @@
 
 /* ── 项目条：子视图顶上的上下文条 ───────────────────────────── */
 .pj-bar {
-  display: flex; align-items: center; gap: 9px;
-  margin: 0 0 18px; padding: 0 0 12px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 14px clamp(14px, 2vw, 32px);
   border-bottom: 1px solid var(--line);
 }
-.pj-bar-back, .pj-bar-name {
-  display: flex; align-items: center; gap: 5px;
-  padding: 0; border: 0; background: 0 0; font: inherit; cursor: pointer;
-  color: var(--dim); font-size: 11.5px; transition: color .14s;
+.pj-bar .pj-bar-back { padding-inline: 4px 8px; color: var(--dim); }
+.pj-bar-name {
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--line);
+  font: 600 13px/1.5 var(--font-sans);
+  color: var(--fg);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.pj-bar-name { color: var(--fg); font-size: 13px; font-weight: 600 }
-.pj-bar-back:hover { color: var(--fg) }
-.pj-bar-name:hover { color: var(--acc-fg, var(--acc)) }
-.pj-bar-back .ui-icon { width: 14px; height: 14px }
-.pj-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px }
-.pj-tabs > button {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 5px 10px; border: 0; border-radius: 4px; background: 0 0;
-  color: var(--dim); font: inherit; font-size: 11.5px; cursor: pointer;
-  transition: background-color .14s, color .14s;
+.pj-tabs { display: flex; align-items: center; gap: 4px; background: var(--hole); padding: 3px; border-radius: 10px; }
+.pj-bar button { gap: 6px; height: 32px; font: 500 12.5px/1 var(--font-sans); border-radius: var(--fm-radius-ctl); }
+.pj-tabs button { color: var(--dim); }
+.pj-tabs button:hover, .pj-bar .pj-bar-back:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.pj-tabs button[aria-current] {
+  background: var(--surf);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line), 0 1px 3px color-mix(in srgb, var(--fg) 10%, transparent);
 }
-.pj-tabs > button:hover { color: var(--fg) }
-.pj-tabs > button[aria-pressed="true"] { background: var(--hole); color: var(--fg); font-weight: 600 }
-.pj-tabs > button > i { font-style: normal; color: var(--ph) }
+.pj-tabs button[aria-current] svg { color: var(--acc-fg, var(--acc)); }
+html[data-theme='tactile'] .pj-tabs button[aria-current] { box-shadow: 0 0 0 1.5px var(--fg), 2px 2px var(--fg); }
+@media (max-width: 760px) {
+  .pj-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; }
+  .pj-bar-name { grid-column: 2 / -1; padding-inline-start: 8px; }
+  .pj-tabs { grid-column: 1 / 3; justify-self: start; }
+  .pj-bar .pj-tabs button, .pj-bar .pj-bar-workbench { padding-inline: 8px; }
+}
+@media (max-width: 430px) {
+  .pj-tabs button svg, .pj-bar-workbench svg { display: none; }
+  .pj-bar .pj-tabs button, .pj-bar .pj-bar-workbench { padding-inline: 6px; font-size: 12px; }
+}
 
 /* ── 没选项目时的兜底 ───────────────────────────────────────── */
 .pj-pick { display: grid; place-items: center; gap: 6px; padding: 64px 0; text-align: center }

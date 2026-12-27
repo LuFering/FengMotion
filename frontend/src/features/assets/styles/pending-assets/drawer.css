@@ -35,15 +35,13 @@
 
 .fmp-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 18px 20px 14px;
   flex: none;
-  border-bottom: 1px solid var(--line);
 }
-.fmp-head h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
-.fmp-head p { margin: 0; font-size: 11px; line-height: 1.55; color: var(--hint); max-width: 300px; }
+.fmp-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 .fmp-x {
   flex: none;
   display: grid; place-items: center;
@@ -55,6 +53,57 @@
   cursor: pointer;
 }
 .fmp-x:hover { color: var(--fg); border-color: var(--hint); }
+
+.fmp-target {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 16px;
+  padding: 11px 14px;
+  margin: 0 20px;
+  border-radius: var(--fm-radius-ctl);
+  background: var(--hole);
+  color: var(--dim);
+  font: 500 12px/1.5 var(--font-sans);
+}
+.fmp-target dl {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: center;
+  margin: 0;
+}
+.fmp-target dt, .fmp-existing { display: flex; align-items: center; gap: 5px; }
+.fmp-target dd {
+  margin: 0;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  max-height: 3em;
+  overflow-y: auto;
+}
+.fmp-capacity {
+  display: grid;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+.fmp-capacity b { color: var(--fg); margin-left: 6px; font-weight: 600; }
+.fmp-slots { display: flex; gap: 3px; }
+.fmp-slots i { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 14%, transparent); }
+.fmp-slots i[data-used] { background: var(--fg); }
+.fmp-no-target { gap: 10px; margin-bottom: 12px; }
+.fmp-no-target b { color: var(--fg); font-size: 13px; }
+.fmp-no-target p { margin: 2px 0 0; }
+.fmp-existing { grid-column: 3; font-size: 11.5px; color: var(--dim); }
+.fmp-list[data-choosing] .fmp-item { grid-template-columns: 0 64px minmax(0, 1fr) 28px; padding-left: 0; }
+.fmp-list[data-choosing] .fmp-thumb { grid-column: 2; }
+.fmp-item .fmp-rm { grid-column: 4; grid-row: 1; }
 
 .fmp-empty {
   flex: 1;
@@ -105,7 +154,6 @@
 .fmp-undo { display: flex; align-items: center; flex: none; gap: 8px; padding: 3px 12px 3px 16px; background: var(--hole); font-size: 12px; }
 .fmp-undo [role='status'] { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fmp-total { display: inline-grid; min-width: 22px; place-items: center; padding: 1px 6px; background: var(--hole); border-radius: 6px; }
-.fmp > .fmp-head .fmp-target { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.5; }
 
 .fmp-thumb {
   flex: none;
@@ -188,8 +236,6 @@
 
 /* 待发送使用共享 Dialog：键盘焦点封闭、Esc退出与来源焦点归还。 */
 .fmp[data-slot='dialog-content'] { width: min(626px, calc(100vw - 24px)); max-width: none; padding: 0; gap: 0; max-height: min(780px, calc(100dvh - 48px)); font-size: 13px; }
-.fmp-head > div { min-width: 0; }
-.fmp-head .fmp-target { max-width: 100%; overflow-wrap: anywhere; color: var(--dim); }
 .fmp .fmp-rm { min-width: 28px; min-height: 28px; }
 .fmp .fmp-x { width: 30px; height: 30px; }
 .fmp .fmp-send { background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); border-radius: 9px; }
@@ -206,6 +252,13 @@ html[data-theme='tactile'] .fmp .fmp-send { background: var(--acc); color: var(-
 .fmp [data-slot='button']:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
 @media (max-width: 590px) {
   .fmp-head { padding: 14px 14px 12px; }
+  .fmp-target { flex-direction: column; align-items: stretch; margin-inline: 14px; padding: 10px 12px; gap: 9px; }
+  .fmp-no-target { flex-direction: row; align-items: center; }
+  .fmp-target dl { gap: 4px 10px; }
+  .fmp-capacity { display: flex; align-items: center; gap: 8px; padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
+  .fmp-slots { flex: 1; }
+  .fmp-existing { grid-column: 3 / -1; }
+  .fmp-list[data-choosing] .fmp-item { grid-template-columns: 0 46px minmax(0, 1fr) 28px; }
   .fmp-selection { padding-inline: 14px 8px; }
   .fmp-foot { flex-wrap: wrap; gap: 7px; padding: 12px; }
   .fmp-foot-note { order: -1; flex-basis: 100%; }
@@ -224,5 +277,10 @@ html[data-theme='tactile'] .fmp .fmp-send { background: var(--acc); color: var(-
   .fmp-head, .fmp-foot { padding-block: 7px; }
   .fmp-selection { min-height: 34px; padding-block: 0; }
   .fmp-head h2 { margin: 0; font-size: 15px; }
+  .fmp-target { padding-block: 5px; gap: 4px; }
+  .fmp-target dd { max-height: 1.5em; }
+  .fmp-target dl { row-gap: 1px; }
+  .fmp-capacity { gap: 4px; }
+  .fmp-foot { padding-block: 6px; gap: 4px; }
   .fmp .fm-state, .fmp .fmp-empty { min-height: 0; overflow-y: auto; justify-content: safe center; }
 }

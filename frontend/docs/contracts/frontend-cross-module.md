@@ -110,9 +110,11 @@
 - 工作台：`useWorkbenchSubmit` 分流 → `submitFilmCorrection`（`POST /projects/{projectId}/creation-jobs`，`CreationInput`）或 `submitSceneModify`。我的创作：`sendToServerSteps` → `submitCreation`。
 - 本轮规则：提交前界面展示的目标（项目、会话、版本、时间段、区域）必须与发出的载荷同源；载荷结构本轮不改。
 
-### 6.5 跨库资源返回
-- 结构：`usePendingAssets.ts` 的 `DeliverableAsset`，经 `registerComposer` / `deliverToComposer` 投到当前注册的输入框（模块级单例，最后注册者生效）。
-- 本轮规则：投递失败（无输入框）时清单原样保留并提示，不得假装成功。
+### 6.5 跨库资源返回（2026-12-27）
+
+- `App` 通过 `AppShell` 把返回位置和清单目标分开传递。页头与侧栏使用同一 `returnToCreation`。列表的项目焦点不指定会话，三库互切保留来路。
+- `PendingAssetsDrawer` 用可选 `destination` 描述目标。工作台内的 `DeliverableAsset` 仍由 `registerComposer` / `deliverToComposer` 交给当前输入框。跨页添加经项目与会话校验后写入目标草稿，见[素材界面契约](assets-ui.md)。失败时保留清单。
+- `WorkbenchProps` 可选 `pendingFocus`、`onPendingFocusConsumed` 只用于展开对话和聚焦。按项目、会话核对并消费一次，与首页自动发送分开。
 
 ## 7. 已知缺口（本轮不改，记入后续）
 

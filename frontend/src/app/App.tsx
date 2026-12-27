@@ -12,7 +12,7 @@ import { errorMessage } from '@/shared/lib/errorMessage'
 import { CreationGate, runCreationFlow, suggestProjectName, useProjects } from '@/features/project/hooks/useProjects'
 import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
-import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
+import { buildAppSearch, creationOrigin, creationReturnLabel, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
 import { localActivities, type IslandTarget } from './islandActivity'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
@@ -230,8 +230,9 @@ function AppContent() {
   const activeSessionProject = threads.sessions.find((s) => s.id === threads.activeId)?.projectId ?? null
   const urlProject = useRef(initialQuery.get('project'))
   const alignSessionProject = useEffectEvent((owner: string | null | undefined) => {
-    // 交付页只认用户指定的项目。列表重试后，后台恢复的最近会话不能改变交付对象。
-    if (view === 'render' || !owner || owner === openProject) return
+    // 后台恢复最近会话不能改变交付对象，也不能给全局资源库补上项目深链。
+    if (view === 'render' || view === 'assets' || view === 'reference' || view === 'knowledge') return
+    if (!owner || owner === openProject) return
     /* 地址栏指定了项目（调试直达）时，首次不覆盖它 */
     if (urlProject.current && openProject === urlProject.current) { urlProject.current = null; return }
     setOpenProject(owner)
@@ -485,66 +486,58 @@ function AppContent() {
   const sessionInUrl = view === 'production' ? activeWorkbenchSessionId : threads.activeId
   // 从资源库返回具体创作位置，而不是再次寻找项目与会话。仅记录真实创作页。
   const [creationReturn, setCreationReturn] = useState<AppLocation | null>(null)
-  if (view === 'home' || view === 'conversation' || view === 'production') {
-    const here = locationFor({ view, project: openProject, session: sessionInUrl ?? null })
-    if (creationReturn?.view !== here.view || creationReturn.project !== here.project || creationReturn.session !== here.session) {
-      setCreationReturn(here)
-    }
+  const here = creationOrigin(view, openProject, activeWorkbenchSessionId)
+  if (here && (creationReturn?.view !== here.view || creationReturn.project !== here.project || creationReturn.session !== here.session)) {
+    setCreationReturn(here)
   }
-  const returnLocation = creationReturn ?? (current
-    ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
   const resourceView = ['assets', 'knowledge', 'reference', 'methods', 'bots'].includes(view)
-  const returnProject = returnLocation?.project ? projects.list.find(project => project.id === returnLocation.project) : undefined
-  const returnToCreation = resourceView && returnLocation ? {
-    label: returnLocation.view === 'home' ? '首页'
-      : returnProject?.name ?? '我的创作',
+  // 直达全局资源库时，后台恢复的最近会话不代表用户选择了投递目标。
+  const returnLocation = creationReturn ?? (current && current.id === initialQuery.get('project')
+    ? { view: 'production', project: current.id, session: activeWorkbenchSessionId }
+    : { view: 'home', project: null, session: null })
+  const returnProject = projects.list.find(project => project.id === returnLocation.project)
+  const returnSession = threads.sessions.find(session => session.id === returnLocation.session
+    && session.projectId === returnProject?.id && !session.archived)
+  const returnToCreation = resourceView ? {
+    label: creationReturnLabel(returnLocation.view, returnProject?.name),
     onReturn: () => navigation.request(() => {
       if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
       setOpenProject(returnLocation.project)
       if (view === 'bots' && returnLocation.view === 'production' && returnLocation.project) {
         setBotReturnSession({ projectId: returnLocation.project, sessionId: returnLocation.session })
       } else setBotReturnSession(null)
-      if (returnLocation.session) threads.setActiveId(returnLocation.session)
-      const nextView = returnLocation.view === 'conversation' && returnLocation.project ? 'production' : returnLocation.view
-      setView(nextView as View)
+      if (returnSession && returnLocation.view === 'production') threads.setActiveId(returnSession.id)
+      setView(returnLocation.view as View)
     }),
   } : undefined
-  const libraryBackLabel = !returnToCreation || returnLocation?.view === 'home' ? '返回首页'
-    : returnLocation?.view === 'conversation' && !returnLocation.project ? '返回我的创作'
-    : returnProject ? `回工作台 · ${returnProject.name}` : '回工作台'
-  const deliveryTarget = resourceView && returnLocation?.project && returnLocation.session
-    && threads.sessions.some((session) => session.id === returnLocation.session && session.projectId === returnLocation.project)
-    && projects.list.some((project) => project.id === returnLocation.project) ? returnLocation : null
+  const deliveryTarget = resourceView && returnProject && returnSession
+    ? { project: returnProject.id, session: returnSession.id } : null
   const { draft: targetDraft } = useSessionDraft(deliveryTarget?.project, deliveryTarget?.session)
-  const deliveryCapacity = deliveryTarget ? {
-    limit: DRAFT_ATTACHMENT_LIMIT, existing: targetDraft.attachments.map((a) => a.assetId),
+  // 工作台自行打开对话并定位输入框。切走或切换会话时不再抢焦点。
+  const [pendingFocus, setPendingFocus] = useState<{ project: string; session: string | null } | null>(null)
+  if (pendingFocus && (view !== 'production' || pendingFocus.project !== openProject || pendingFocus.session !== activeWorkbenchSessionId)) {
+    setPendingFocus(null)
+  }
+  const openDraft = (target: { project: string; session: string }) => {
+    setPendingFocus(target)
+    setOpenProject(target.project)
+    threads.setActiveId(target.session)
+    setView('production')
+  }
+  const destination = deliveryTarget && returnProject && returnSession ? {
+    project: returnProject.name, session: returnSession.title,
+    draft: {
+      limit: DRAFT_ATTACHMENT_LIMIT, existing: targetDraft.attachments.map(a => a.assetId),
+      onOpen: () => navigation.request(() => openDraft(deliveryTarget)),
+    },
+  } : view === 'production' && current ? {
+    project: current.name,
+    session: threads.sessions.find(s => s.projectId === current.id && s.id === activeWorkbenchSessionId)?.title,
   } : undefined
-  const deliveryProjectName = projects.list.find((project) => project.id === deliveryTarget?.project)?.name
-  const deliverySessionName = threads.sessions.find((session) => session.id === deliveryTarget?.session)?.title
-  const deliveryTargetLabel = deliveryTarget ? (deliveryProjectName === deliverySessionName
-    ? deliveryProjectName : [deliveryProjectName, deliverySessionName].filter(Boolean).join(' / ')) : undefined
-  const focusDeliveredDraft = useRef(false)
-  useEffect(() => {
-    if (view !== 'production' || !focusDeliveredDraft.current) return
-    const startedAt = performance.now()
-    let frame = 0
-    const focus = () => {
-      // 输入组件异步挂在 Shadow DOM；等待真实 textarea 就绪再交还焦点。
-      const surface = document.querySelector<HTMLElement>('.fw-compose [data-motion-surface]')
-      const input = surface?.shadowRoot?.querySelector<HTMLTextAreaElement>('textarea')
-        ?? document.querySelector<HTMLTextAreaElement>('.fw-compose textarea')
-      if (input && !input.disabled && !document.querySelector('[aria-modal="true"]')) {
-        input.focus()
-        focusDeliveredDraft.current = false
-      } else if (performance.now() - startedAt < 2000) frame = window.requestAnimationFrame(focus)
-      else focusDeliveredDraft.current = false
-    }
-    frame = window.requestAnimationFrame(focus)
-    return () => window.cancelAnimationFrame(frame)
-  }, [view, threads.activeId])
   const deliverPending = (items: DeliverableAsset[]): boolean => {
     if (!deliveryTarget) {
       const delivered = deliverToComposer(items)
+      if (delivered && current) setPendingFocus({ project: current.id, session: activeWorkbenchSessionId })
       if (!delivered) toast('请先在「我的创作」打开一个项目，再添加资源。待发送清单已保留。')
       return delivered
     }
@@ -556,10 +549,7 @@ function AppContent() {
     const merged = mergePendingDelivery(existing.attachments, items)
     if (!merged.ok) { toast(merged.reason); return false }
     setSessionDraft(deliveryTarget.project, deliveryTarget.session, { attachments: merged.attachments })
-    focusDeliveredDraft.current = true
-    setOpenProject(deliveryTarget.project)
-    threads.setActiveId(deliveryTarget.session)
-    setView('production')
+    openDraft(deliveryTarget)
     toast(merged.added ? `已添加 ${merged.added} 项到输入框，尚未发送` : '所选资源已在输入框中，尚未发送')
     return true
   }
@@ -703,8 +693,7 @@ function AppContent() {
                 settingsOpen={settingsOpen}
                 returnToCreation={returnToCreation}
                 onDeliverPending={deliverPending}
-                deliveryTargetLabel={deliveryTargetLabel}
-                deliveryCapacity={deliveryCapacity}
+                destination={destination}
                 onToggleNav={toggleNav}
                 projects={projects.list}
                 projectStatus={projects.loading ? 'loading' : projects.error ? 'failed' : 'ready'}
@@ -836,6 +825,8 @@ function AppContent() {
               ? <span className="sr-only" role="status">正在打开工作台对话</span>
               : <LoadingState rows={4} variant="list" label="正在加载工作台" />}>
             <Workbench key={openProject!} chat={chat} tasks={tasks}
+                       pendingFocus={pendingFocus}
+                       onPendingFocusConsumed={() => setPendingFocus(null)}
                        activityRound={activityRound}
                        onActivityConsumed={() => setActivityRound(null)}
                        threads={threads}
@@ -901,8 +892,8 @@ function AppContent() {
                   <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
                           projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
                           onSwitchLibrary={(id) => go(id)}
-                          onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                          backLabel={libraryBackLabel} />
+                          onBack={returnToCreation?.onReturn}
+                          backLabel={returnToCreation?.label} />
                 </Suspense>
               )}
               {isSub && current && view === 'render' && (
@@ -912,15 +903,15 @@ function AppContent() {
                 <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
                   <FxLibrary projects={projects}
                              onSwitchLibrary={(id) => go(id)}
-                             onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                             backLabel={libraryBackLabel} />
+                             onBack={returnToCreation?.onReturn}
+                             backLabel={returnToCreation?.label} />
                 </Suspense>
               )}
               {view === 'reference' && (
                 <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
                   <RefLibrary onSwitchLibrary={(id) => go(id)}
-                              onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                              backLabel={libraryBackLabel} />
+                              onBack={returnToCreation?.onReturn}
+                              backLabel={returnToCreation?.label} />
                 </Suspense>
               )}
               {view === 'methods' && (
@@ -944,7 +935,7 @@ function AppContent() {
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
                   <Bots projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
                         launch={botLaunch} onProjectChange={setBotProject}
-                        workbench={returnLocation?.view === 'production' && returnLocation.project && returnToCreation
+                        workbench={returnLocation.view === 'production' && returnLocation.project && returnToCreation
                           ? { projectId: returnLocation.project, onReturn: returnToCreation.onReturn } : undefined}
                         onRetryProjects={() => void projects.refresh()} onHome={() => go('home')}
                         onOpenSettings={openSettings}

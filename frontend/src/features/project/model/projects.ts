@@ -100,7 +100,7 @@ export interface ProjectSubView {
   hint: string
 }
 export const PROJECT_SUBVIEWS: ProjectSubView[] = [
-  { id: 'assets', label: '创作资产',   icon: 'image',       state: 'ready', hint: '素材、出处、许可、关联' },
+  { id: 'assets', label: '我的素材', icon: 'image',       state: 'ready', hint: '素材、出处、许可、关联' },
   { id: 'render', label: '成片交付', icon: 'upload',      state: 'ready', hint: '交付物、渲染任务、合成清单' },
 ]
 

@@ -90,19 +90,28 @@ export interface PendingCapacity {
   existing: (string | undefined)[]
 }
 
+export interface PendingDestination {
+  project: string
+  session?: string
+  /** 工作台中直接添加引用，无需经由会话草稿。 */
+  draft?: PendingCapacity & { onOpen: () => void }
+}
+
 export function pendingBatch(resolved: Resolved[], selected: Set<string> | null, capacity?: PendingCapacity) {
   const available = resolved.filter((entry) => !entry.missing && !entry.blocked)
   const chosen = selected ? available.filter((item) => selected.has(item.assetId)) : available
-  if (!capacity) return { available, chosen, fitting: available, overLimit: false }
+  if (!capacity) return { available, chosen, fitting: available, overLimit: false, free: null, newCount: chosen.length }
   const seen = new Set(capacity.existing)
   const free = Math.max(0, capacity.limit - capacity.existing.length)
   const newCount = chosen.filter((entry) => !seen.has(entry.assetId)).length
   let remaining = free
-  const fitting = available.filter((entry) => {
+  // 超量时只缩减当前勾选，避免把用户明确取消的素材重新选回来。
+  const overLimit = newCount > free
+  const fitting = (overLimit ? chosen : available).filter((entry) => {
     if (seen.has(entry.assetId)) return true
     if (!remaining) return false
     remaining--
     return true
   })
-  return { available, chosen, fitting, overLimit: newCount > free }
+  return { available, chosen, fitting, overLimit, free, newCount }
 }

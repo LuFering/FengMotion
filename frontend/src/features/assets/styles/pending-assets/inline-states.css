@@ -42,7 +42,6 @@
 
 /* Warm Folio 触感主题：与全站统一的暖麻纸面柔影 */
 html[data-theme="tactile"] .fmp { border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float); }
-html[data-theme="tactile"] .fmp-item,
 html[data-theme="tactile"] .fmp-x { border-color: var(--line); box-shadow: var(--fm-shadow-card); }
 html[data-theme="tactile"] .fmp-send { border-color: transparent; box-shadow: 0 1px 3px rgba(31, 30, 26, .12); }
 html[data-theme="tactile"] .hm-pending[data-over] { border-color: var(--acc); background: var(--soft); }

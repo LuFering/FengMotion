@@ -8,8 +8,8 @@
  * 素材库的导入监听，这里如果也接受，同一个动作会既导入又加入待发送 —— 所以
  * isAssetDrag() 只认 PENDING_DRAG_TYPE，其余一律不接管、不 preventDefault。
  */
-import { fmtRange, pendingBatch, toDeliverable, restorePendingFocus, type Resolved, type PendingCapacity } from '../model/pendingDelivery'
-export type { PendingCapacity, Resolved } from '../model/pendingDelivery'
+import { fmtRange, pendingBatch, toDeliverable, restorePendingFocus, type Resolved, type PendingDestination } from '../model/pendingDelivery'
+export type { PendingCapacity, PendingDestination, Resolved } from '../model/pendingDelivery'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -167,8 +167,7 @@ function PendingThumb({ entry }: { entry: Resolved }) {
 interface DrawerProps {
   open: boolean
   onClose: () => void
-  targetLabel?: string
-  capacity?: PendingCapacity
+  destination?: PendingDestination
   onChooseProject?: () => void
   /** 交给对话输入框；返回 true 表示已放入，可以据此清理本次发送项 */
   onSend: (list: DeliverableAsset[]) => boolean
@@ -203,7 +202,37 @@ export function PendingAssetsDrawer(props: DrawerProps) {
   )
 }
 
-function PendingList({ open, onClose, onSend, targetLabel, capacity, onChooseProject }: DrawerProps) {
+function PendingTarget({ destination, free }: { destination?: PendingDestination; free: number | null }) {
+  if (!destination) return (
+    <div className="fmp-target fmp-no-target">
+      <UiIcon icon={SemIcons.folder} size="md" />
+      <div><b>先选择一个项目</b><p>打开工作台后，可从「待发送」继续添加。</p></div>
+    </div>
+  )
+  const { project, session, draft } = destination
+  return (
+    <div className="fmp-target">
+      <dl>
+        <dt><UiIcon icon={SemIcons.folder} size="sm" />项目</dt>
+        <dd>{project}</dd>
+        <dt><UiIcon icon={SemIcons.chat} size="sm" />会话</dt>
+        <dd>{session || '当前工作台'}</dd>
+      </dl>
+      {draft && free !== null && (
+        <div className="fmp-capacity num">
+          <span>草稿附件 <b>{draft.existing.length} / {draft.limit}</b></span>
+          <span className="fmp-slots" aria-hidden="true">
+            {Array.from({ length: draft.limit }, (_, i) => <i key={i} data-used={i < draft.existing.length || undefined} />)}
+          </span>
+          <span>{free ? '还可添加 ' + free + ' 项' : '附件已满'}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PendingList({ open, onClose, onSend, destination, onChooseProject }: DrawerProps) {
+  const capacity = destination?.draft
   const { items, removeMany, restore, patch, saveFailed, retrySave } = usePendingAssets()
 
   /* 移除 / 清空都可撤销：误点后不用再回各库重新找（打磨方案 §3.11）。
@@ -258,12 +287,26 @@ function PendingList({ open, onClose, onSend, targetLabel, capacity, onChoosePro
     })
   }, [items, library])
 
-  const { available, chosen, fitting, overLimit } = useMemo(() => pendingBatch(resolved, selection, capacity), [resolved, selection, capacity])
+  const { available, chosen, fitting, overLimit, free, newCount } = useMemo(() => pendingBatch(resolved, selection, capacity), [resolved, selection, capacity])
   const unavailable = resolved.length - available.length
+  const duplicates = chosen.length - newCount
+  const canDrag = !!destination && !capacity
+  const full = free === 0 && (newCount > 0 || !chosen.length)
+  const clearSelection = chosen.length > 0 && !overLimit
+  const selectionLabel = clearSelection ? '取消选择' : free === 0 ? '只选草稿已有项'
+    : available.length > fitting.length ? '选择可添加的 ' + fitting.length + ' 项' : '全选'
+  const note = onChooseProject ? '清单会保留，原文件不受影响'
+    : full ? '先移除草稿中的附件，清单会保留'
+    : overLimit && free !== null ? '请少选 ' + (newCount - free) + ' 项，未选的会留在清单中'
+    : !chosen.length ? available.length ? '请选择要添加的内容' : '暂无可添加的内容'
+    : !newCount ? '所选项已在草稿中，确认后移出清单'
+    : duplicates ? duplicates + ' 项已在草稿中，仅添加 ' + newCount + ' 项'
+    : chosen.length < available.length ? '未选的会留在清单中，不会自动发送'
+    : '添加后可继续编辑，不会自动发送'
   const choose = (entries: Resolved[]) => setSelection(new Set(entries.map((item) => item.assetId)))
 
   useEffect(() => {
-    if (!open || loading || loadError) return
+    if (!open || loading || loadError || !canDrag) return
     const overComposer = (event: DragEvent) => Array.from(document.querySelectorAll('.cv3-compose, .fw-compose')).some(element => {
       const box = element.getBoundingClientRect()
       return box.width > 0 && box.height > 0 && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom
@@ -283,17 +326,15 @@ function PendingList({ open, onClose, onSend, targetLabel, capacity, onChoosePro
     window.addEventListener('dragover', over, true)
     window.addEventListener('drop', drop, true)
     return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', drop, true) }
-  }, [open, loading, loadError, available, onSend, removeMany, onClose])
+  }, [open, loading, loadError, canDrag, available, onSend, removeMany, onClose])
 
   return (
     <>
         <header className="fmp-head">
-          <div>
-            <DialogTitle>待发送 <span className="num fmp-total">{items.length}</span></DialogTitle>
-            <p className="fmp-target" title={targetLabel}>{targetLabel ? '添加到「' + targetLabel + '」的输入框' : onChooseProject ? '打开项目后添加到对话，清单会保留' : '添加到输入框后，可继续编辑再发送'}</p>
-          </div>
+          <DialogTitle>待发送 <span className="num fmp-total">{items.length}</span></DialogTitle>
           <Button variant="ghost" type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></Button>
         </header>
+        {items.length > 0 && !loading && !loadError && <PendingTarget destination={destination} free={free} />}
         {undo && <div className="fmp-undo">
           <span role="status" title={undo.text}>{undo.text}</span>
           <Button variant="ghost" type="button" size="sm" ref={undoButton} onClick={() => {
@@ -316,26 +357,24 @@ function PendingList({ open, onClose, onSend, targetLabel, capacity, onChoosePro
           </div>
         ) : (
           <>
-          <div className="fmp-selection">
+          {destination && <div className="fmp-selection">
             <span role="status" className="num">已选 {chosen.length} 项{unavailable > 0 && ' · ' + unavailable + ' 项不可用'}</span>
-            {fitting.length > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => {
-              if (chosen.length && !overLimit) choose([])
-              else choose(fitting)
-            }}>{chosen.length && !overLimit ? '取消选择' : available.length > fitting.length ? '选择可添加的 ' + fitting.length + ' 项' : '全选'}</Button>}
-          </div>
-          <ul ref={listRef} className="fmp-list" aria-label="待发送清单">
+            {fitting.length > 0 && <Button type="button" variant="ghost" size="sm"
+              onClick={() => choose(clearSelection ? [] : fitting)}>{selectionLabel}</Button>}
+          </div>}
+          <ul ref={listRef} className="fmp-list" data-choosing={!destination || undefined} aria-label="待发送清单">
             {resolved.map((r) => (
               <li key={r.assetId} className="fmp-item" data-missing={r.missing || !!r.blocked || undefined}
                   data-kind={r.kind === 'ref' ? 'ref' : r.kind === 'fx' ? 'fx' : undefined}>
-                <Checkbox className="fmp-check" disabled={r.missing || !!r.blocked}
+                {destination && <Checkbox className="fmp-check" disabled={r.missing || !!r.blocked}
                           aria-label={'选择 ' + (r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? r.assetId)}
                           checked={chosen.includes(r)} onCheckedChange={(checked) => {
                             choose(checked ? [...chosen, r] : chosen.filter((item) => item !== r))
-                          }} />
-                <span className="fmp-thumb" draggable={!r.missing && !r.blocked}
-                      title={r.missing || r.blocked ? undefined : '拖到对话输入框'}
+                          }} />}
+                <span className="fmp-thumb" draggable={canDrag && !r.missing && !r.blocked}
+                      title={!canDrag || r.missing || r.blocked ? undefined : '拖到对话输入框'}
                       onDragStart={(e) => {
-                        if (r.missing || r.blocked) { e.preventDefault(); return }
+                        if (!canDrag || r.missing || r.blocked) { e.preventDefault(); return }
                         e.dataTransfer.setData(PENDING_ITEM_DRAG, r.assetId)
                         e.dataTransfer.effectAllowed = 'copy'
                       }}>
@@ -388,7 +427,7 @@ function PendingList({ open, onClose, onSend, targetLabel, capacity, onChoosePro
                         </>}
                   </span>
 
-                  {!r.missing && !r.blocked && (
+                  {!r.missing && !r.blocked && !capacity?.existing.includes(r.assetId) && (
                     <>
                       <div className="fmp-ctl">
                         <MenuSelect
@@ -410,6 +449,9 @@ function PendingList({ open, onClose, onSend, targetLabel, capacity, onChoosePro
                 </div>
                 )}
 
+                {capacity?.existing.includes(r.assetId) && !r.missing && !r.blocked && (
+                  <span className="fmp-existing"><UiIcon icon={SemIcons.check} size="xs" />已在草稿中，沿用原设置</span>
+                )}
                 <Button variant="ghost" type="button" className="fmp-rm" aria-label={`从待发送移除 ${r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? r.assetId}`}
                         onClick={() => removeWithUndo([r.assetId], `已移除「${r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? '素材'}」`)}><UiIcon icon={SemIcons.close} size="sm" /></Button>
               </li>
@@ -425,23 +467,27 @@ function PendingList({ open, onClose, onSend, targetLabel, capacity, onChoosePro
             <UiIcon icon={SemIcons.trash} size="sm" /> 清空
           </Button>
           <span className="fmp-foot-note" role="status" data-warn={overLimit || undefined}>
-            {overLimit && capacity ? '草稿已有 ' + capacity.existing.length + ' 个附件，最多容纳 ' + capacity.limit + ' 个' : onChooseProject ? '清空不会删除原文件' : chosen.length ? '未选的内容会留在清单中' : available.length ? '请选择要添加的内容' : '暂无可添加的内容'}
+            {note}
           </span>
           {onChooseProject ? (
-            <Button type="button" className="fmp-send" onClick={onChooseProject}>打开我的创作</Button>
-          ) : <Button variant="ghost" type="button" className="fmp-send" disabled={!chosen.length || overLimit || sending}
+            <Button type="button" className="fmp-send" onClick={onChooseProject}>打开我的创作<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+          ) : full && capacity ? (
+            <Button type="button" className="fmp-send" onClick={() => { onClose(); capacity.onOpen() }}>
+              查看草稿<UiIcon icon={SemIcons.forward} size="sm" />
+            </Button>
+          ) : <Button type="button" className="fmp-send" disabled={!chosen.length || overLimit || sending}
                   onClick={() => {
                     setSending(true)
-                    /* 只有真的放进了输入框才清理清单；放不进去（没有当前对话）就原样留着 */
-                    /* 三种资源分别构造。
-                       原实现读 `r.asset!.name`，而参考片与特效的 asset 恒为 null ——
-                       点「添加到对话」时必然抛错，等于这两个库的东西送不进创作。 */
+                    // 成功后只移出本次确认的条目，未选项和失败时的原清单都保留。
                     const ok = onSend(chosen.map(toDeliverable))
                     if (ok) removeMany(chosen.map((r) => r.assetId))
                     setSending(false)
                     if (ok) onClose()
                   }}>
-            <UiIcon icon={SemIcons.send} size="sm" /> 添加到对话{chosen.length > 0 && !overLimit && <span className="num">{chosen.length}</span>}
+            {chosen.length > 0 && !newCount ? '确认并查看草稿' : <>
+              <UiIcon icon={SemIcons.attach} size="sm" />添加到输入框
+              {newCount > 0 && !overLimit && <span className="num">{newCount}</span>}
+            </>}
           </Button>}
         </footer>}
     </>

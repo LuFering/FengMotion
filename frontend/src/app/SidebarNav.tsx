@@ -154,15 +154,15 @@ export function SidebarFooter({
   return (
     <div className="hm-sidebar-bottom">
       {returnToCreation && (
-        <HintTooltip enabled={collapsed} label="返回创作" meta={returnToCreation.label}>
+        <HintTooltip label={returnToCreation.label}>
           <Button
             variant="ghost"
             className="hm-rail-footer-btn nav-return"
             onClick={returnToCreation.onReturn}
-            aria-label={`返回创作：${returnToCreation.label}`}
+            aria-label={returnToCreation.label}
           >
             <UiIcon icon={SemIcons.back} size="md" />
-            <span className="hm-nav-text">返回创作</span>
+            <span className="hm-nav-text">{returnToCreation.label}</span>
           </Button>
         </HintTooltip>
       )}

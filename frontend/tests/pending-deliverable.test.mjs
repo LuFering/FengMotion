@@ -138,3 +138,20 @@ test('投递按目标草稿剩余空间分批，跳过重复项且直接引用�
   assert.equal(pendingBatch(entries, null).fitting.length, 7)
   assert.equal(pendingBatch(entries, null, { limit: 1, existing: [undefined] }).fitting.length, 0)
 })
+
+test('缩减超量选择不捡回取消的条目，重复资源不占新附件位', () => {
+  const entries = ['a', 'b', 'c', 'd'].map(assetId => ({ assetId }))
+  const capacity = { limit: 3, existing: ['c', undefined] }
+  const batch = pendingBatch(entries, new Set(['b', 'c', 'd']), capacity)
+  assert.equal(batch.free, 1)
+  assert.equal(batch.newCount, 2)
+  assert.equal(batch.overLimit, true)
+  assert.deepEqual(batch.fitting.map(item => item.assetId), ['b', 'c'])
+  const full = pendingBatch(entries, new Set(['c']), { limit: 1, existing: ['c'] })
+  assert.equal(full.free, 0)
+  assert.equal(full.newCount, 0)
+  assert.equal(full.overLimit, false)
+  const live = pendingBatch(entries, null)
+  assert.equal(live.free, null)
+  assert.equal(live.newCount, 4)
+})
