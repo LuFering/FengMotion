@@ -6,7 +6,9 @@
   - **A（单画布与固定时间线骨架槽）**：移除主舞台 QA 过程图片画廊（`ProgressFrameStage`）与右下角 `wb-making-preview` 悬浮抽屉，制作期间已有 `LiveStage` 或成片保持前台稳定显示（`awaitingSketch` 显式样图确认流保留）；有 `framing` 时，空态、`running`、`liveStarting` 全程复用同一 `.wb-framing-paper` 画布并在制作中锁定画幅规格条；`WorkbenchMonitor` 常驻 `.fw-tl-split` / `.fw-tl-slot` 骨架槽（无媒体时渲染禁用 `MonitorTransport` 与空轨道床），消除首版画面/实时预览到达时的纵向跳动；统一 `.fw-live` 与 `.wb-videojs-skin` 圆角描边并增加 180ms 舞台淡入。
   - **B（多轨时间线对齐 `feat/workbench-preview-timeline`）**：恢复 `WorkbenchTimeline` → `TimelineRows` 的 `videoUrl` 与 `useFilmstripFrames` 胶片帧带（无成片时优雅回退图层样本缩略图/图标）；修复音频片段同时渲染 `AudioWaveform` 与 `SoundRibbon` 的双波形叠加问题；清理 `groups.css` 死代码 `.wb-tl-clip-progress*` 与冲突的 `[data-picked]` 重复规则，恢复 `[data-film]::after` 描边环。
   - **C（细节打磨）**：`MonitorTransport` 常驻「循环整片」与「静音」按钮槽位，实时/选区循环/空态下改为禁用并提示原因；`AiMessageBlock` 将 `turn.awaitingInfo` / `m.render?.state === 'asked'` 纳入 `asksUser`，避免寒暄或待补充轮次误显「本轮没有改动工程」分隔线；`WorkbenchMonitor` 仅在 `opening.reason === 'subject'` 时自动跳过空白片头，取消武断的 40% 位置跳转。
-- **测试与部署状态**：待前端编译、 lint、全量单测、`verify-docs-sync` 以及本机桌面端 `dist` 同步与 Electron 实机截图验收完成后回填。
+- **已通过**。前端 `npx tsc -b`（0 错）、`npm run lint`（`oxlint` 0 error / 1 既有 warning：`src/api/sourceRender.ts:351`）、`npm run build`、全量单元测试 1,193 项（1,183 首轮通过，2 项新测试正则/属性顺序修正后重跑 `workbench-preview-ux.test.mjs` 5/5 通过，合计 1,185 通过 / 8 跳过 / 0 失败；既有 1,188 项零回归）及 `node scripts/verify-docs-sync.mjs --working-tree`。
+- **已查验 / 本机已部署**。已提交至本地分支 `feat/workbench-preview-ux`（未推送），旧 `dist` 备份于 `~/.local/opt/fengmotion-desktop-v0.2.0/backups/dist-pre-workbench-preview-ux`，新 `frontend/dist/.` 已同步至 `~/.local/opt/fengmotion-desktop-v0.2.0/app/dist/` 并核对 `index.html` SHA256 一致（`7332aeb3...`）。隔离启动真实 Electron 45.2.3 + CDP 实机验收空工程工作台：`CONSOLE_ERRORS: []`、`PAGE_ERRORS: []`、`hasPaper: true`、`hasSlot: true`（`data-empty="true"`, `h=176px`）、`overlap: false`、`qaGallery: false`、循环/静音禁用槽位稳定，`16:9` → `9:16` 切换前后 `paperRect.bottom=619` 与 `slotRect.top=715` 纹丝不动；逐张目视核对 `light` / `dark` / `tactile` 三主题与 `9:16` 竖屏截图，无重叠溢出。临时测试项目与验证进程均已清理（`ZERO LEFTOVER`）。
+- **未执行**。真实模型完整创作轮次（空态 → 制作中 → 实时预览切换）与带多轨音频/已渲染 MP4 的 Electron 实机胶片条/单波形回放验收；推送远程与公开发布。
 
 ## 2026-12-27 · 修复桌面顶栏左上角窗口控制栏被拖拽层覆盖
 
