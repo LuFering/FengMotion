@@ -211,12 +211,12 @@ export function TimelineRows(props: TimelineRowsProps) {
     const room = pixels - CLIP_GAP - (category === 'audio' ? 100 : category === 'shape' ? 86 : category === 'text' ? 84 : 60)
     const nameW = textWidth(lead, 13)
     const durW = textWidth(durText, 11, true) + 12
-    const showDuration = nameW + durW <= room && !media
     const fileW = category === 'audio' && lead !== clip.name ? textWidth(clip.name, 11, true) + 6 : 0
     const fileShown = !!fileW && nameW + fileW + durW <= room
     /* 贯穿全片（≥ 90%）的底板 / 配乐永远在播，不标，免得「在播」失去意义 */
     const live = !clip.hidden && !track.hidden && clip.duration < duration * 0.9 && currentTime >= clip.start && currentTime < end
     const film = media && preview !== undefined && !failed
+    const showDuration = nameW + durW <= room && !film
     const hasSourceWave = category === 'audio' && Boolean(clip.audio?.peaks) && pixels > nameW + 110
     return (
       <button

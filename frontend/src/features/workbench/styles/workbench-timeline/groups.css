@@ -1,5 +1,6 @@
 /* 轨头与片段使用同一套影棚色标，轮廓也能区分媒介。 */
 .wb-tl-group { --track-ink: var(--tx2); }
+.wb-tl-group[data-cat='scene'] { --track-ink: var(--fm-studio-ochre); }
 .wb-tl-group[data-cat='shape'] { --track-ink: var(--fm-studio-iris); }
 .wb-tl-group[data-cat='audio'], .wb-tl-mix { --track-ink: var(--fm-studio-jade); }
 .wb-tl-group[data-cat='media'] { --track-ink: var(--fm-studio-ochre); }
@@ -195,7 +196,7 @@
 .wb-tl-group .wb-tl-lane {
   min-height: var(--wb-tl-lane-h);
   border-radius: var(--p-r-slot);
-  background: transparent;
+  background: var(--c-lane);
 }
 .wb-tl-group[data-cat='audio'] :is(.wb-tl-group-label, .wb-tl-lane-label, .wb-tl-lane) { min-height: var(--wb-tl-audio-h); }
 .wb-tl-group[data-cat='background'] :is(.wb-tl-group-label, .wb-tl-lane-label, .wb-tl-lane) { min-height: var(--wb-tl-bg-h); }
@@ -303,16 +304,35 @@
   background: var(--panel);
 }
 
-/* 底图为印刷网点。媒体无成片帧时用斜纹保留范围，不补占位图片。 */
+/* 底图为印刷网点。未出片的场景/媒体改为干净圆角片段卡片，不再铺满斜线纹理。 */
 .wb-tl-clip[data-cat='background'] .wb-tl-continuation {
   height: 14px;
   background: radial-gradient(circle, currentColor .85px, transparent 1px) center / 4px 4px;
   opacity: .45;
 }
 .wb-tl-clip:is([data-cat='scene'], [data-cat='media']):not([data-film]) .wb-tl-continuation {
-  height: 14px;
-  background: repeating-linear-gradient(-55deg, currentColor 0 1px, transparent 1px 5px);
-  opacity: .45;
+  height: 0;
+  background: none;
+}
+.wb-tl-group .wb-tl-clip:is([data-cat='scene'], [data-cat='media']):not([data-film], [data-tiny], [data-picked]) {
+  background: color-mix(in srgb, var(--track-ink) 8%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--track-ink) 22%, var(--line)), 0 1px 1.5px rgba(15, 18, 24, .04);
+}
+.wb-tl-group .wb-tl-clip:is([data-cat='scene'], [data-cat='media']):not([data-film], [data-tiny], [data-picked]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--track-ink) 14%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--track-ink) 32%, var(--line)), 0 1px 2px rgba(15, 18, 24, .06);
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip:is([data-cat='scene'], [data-cat='media']):not([data-film], [data-tiny], [data-picked]) {
+  background: color-mix(in srgb, var(--track-ink) 14%, var(--panel2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--track-ink) 28%, var(--line));
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip:is([data-cat='scene'], [data-cat='media']):not([data-film], [data-tiny], [data-picked]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--track-ink) 21%, var(--panel2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--track-ink) 38%, var(--line));
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip:is([data-cat='scene'], [data-cat='media']):not([data-film], [data-tiny], [data-picked]) {
+  background: color-mix(in srgb, var(--track-ink) 12%, var(--raised));
+  box-shadow: inset 0 0 0 1.25px #22231f, 1.5px 1.5px 0 rgba(34, 35, 31, .35);
 }
 
 .wb-tl-clip[data-cat='shape'][data-cut-out] .wb-tl-continuation::after { content: none; }
@@ -354,14 +374,15 @@
 .wb-tl-clip[data-cut-in] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .wb-tl-clip[data-cut-out] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 
-/* 一张真实图层样本配片名，整片帧带只在主画面显示。 */
+/* 一张真实图层样本配片名，使用暗监看底色保证透明/暗景图层清晰可读。 */
 .wb-tl-layer-sample {
   flex: none;
-  width: 40px;
+  width: 42px;
   height: 22px;
-  object-fit: contain;
+  object-fit: cover;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--tx) 20%, var(--p-bed));
+  background: var(--wb-tl-film-bg, #12151b);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tx) 14%, transparent);
   pointer-events: none;
 }
 

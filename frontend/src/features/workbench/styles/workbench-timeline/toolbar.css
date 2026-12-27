@@ -69,6 +69,10 @@
   --wb-tl-film-h: 56px;
   --p-band: 0px;
 }
+#pane-flow .wb-a2 .wb-tl[data-preview='range']:has(.wb-tl-ruler-film:not([data-segmented])) {
+  --wb-tl-film-h: 28px;
+  --p-band: 0px;
+}
 
 html[data-theme='light'] #pane-flow .wb-a2 .wb-tl { --fm-playhead: var(--tx); }
 html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl { --fm-playhead: var(--brand-sky); }

@@ -168,3 +168,52 @@ test('C2：AiMessageBlock 在 awaiting_info 寒暄回复下不显示「本轮没
   }))
   assert.match(editedNoChangeHtml, /本轮没有改动工程/)
 })
+
+test('B2：实时草稿无成片时场景片段显示时长，消除斜线纹理、灰块缩略底并收敛空范围条高度', () => {
+  const html = renderToStaticMarkup(createElement(TimelineRows, {
+    videoUrl: '',
+    duration: 12,
+    ticks: [0, 6, 12],
+    laneWidth: 800,
+    isCollapsed: () => false,
+    onToggleGroup: () => {},
+    fps: 30,
+    pct: (t) => (t / 12) * 100,
+    pickedId: null,
+    pickedSrc: null,
+    onClipActivate: () => {},
+    onClipZoom: () => {},
+    onGroupPick: () => {},
+    matches: null,
+    focusKey: null,
+    changed: undefined,
+    onJumpChange: () => {},
+    playhead: null,
+    header: null,
+    span: null,
+    spanEnd: 0,
+    spanStart: 0,
+    trackStatus: undefined,
+    unavailable: false,
+    viewStart: 0,
+    viewEnd: 12,
+    groups: [{
+      category: 'scene',
+      label: '场景',
+      tracks: [{
+        id: 'live:scene:1',
+        name: '天光映照与海面碎光',
+        category: 'scene',
+        clips: [{ id: 's1', name: '天光映照与海面碎光', kind: 'shape', start: 0, duration: 12 }],
+      }],
+    }],
+  }))
+  assert.match(html, /wb-tl-clip-meta[^>]*>12s</)
+
+  const groupsCss = readFileSync(new URL('../src/features/workbench/styles/workbench-timeline/groups.css', import.meta.url), 'utf8')
+  const toolbarCss = readFileSync(new URL('../src/features/workbench/styles/workbench-timeline/toolbar.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(groupsCss, /repeating-linear-gradient\(-55deg/)
+  assert.match(groupsCss, /\.wb-tl-group\[data-cat='scene'\]\s*\{\s*--track-ink:\s*var\(--fm-studio-ochre\)/)
+  assert.match(groupsCss, /\.wb-tl-layer-sample[\s\S]*?background:\s*var\(--wb-tl-film-bg/)
+  assert.match(toolbarCss, /\[data-preview='range'\]:has\(\.wb-tl-ruler-film:not\(\[data-segmented\]\)\)[\s\S]*?--wb-tl-film-h:\s*28px/)
+})
