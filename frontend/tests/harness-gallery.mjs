@@ -23,19 +23,15 @@ const override = async ({ path, reply }) => {
 }
 
 async function openPicker(page, view, size) {
-  if (view === 'home') {
-    await page.locator('.hf-harness-model').waitFor()
-    await page.locator('.hf-harness').click()
-    await page.getByRole('option', { name: /Codex/ }).click()
-  } else if (view === 'settings') {
+  if (view === 'settings') {
     await page.getByRole('button', { name: '设置', exact: true }).click()
-    await page.locator('.set-nav-item').filter({ hasText: 'AI 与模型' }).click()
+    await page.locator('.set-nav-item').filter({ hasText: 'AI 引擎' }).click()
     await page.locator('.set-hcard .set-agent-pick:not(:disabled)').nth(3).waitFor()
-  } else {
-    if (size === 'narrow') await page.getByRole('button', { name: '显示控制台' }).click()
-    await page.locator('.fm-hp-trigger--square').waitFor({ timeout: 30000 })
-    await page.locator('.fm-hp-trigger--square').click()
+    return
   }
+  if (view === 'workbench' && size === 'narrow') await page.getByRole('button', { name: '显示控制台' }).click()
+  await page.locator('.wc-model-trigger').click()
+  await page.locator('.wc-model-dialog [data-harness="codex"]').click()
 }
 
 export async function harnessGallery({ fixture, capture, layout }) {
@@ -45,17 +41,20 @@ export async function harnessGallery({ fixture, capture, layout }) {
         const name = [view, theme, size].join('-')
         const { page, posts } = await fixture({ view: view === 'workbench' ? 'production' : 'home', theme, width, height, override, selection, defaults: selection })
         try {
-          const panel = page.locator({ home: '.hf-harness-pop', settings: '.set-engine-group', workbench: '.fm-hp-pop' }[view])
+          const settings = view === 'settings'
+          const panel = page.locator(settings ? '.set-engine-group' : '.wc-model-dialog')
           await openPicker(page, view, size)
-          const high = panel.getByRole('radio', { name: '高', exact: true, checked: true })
+          const stops = settings ? panel.getByRole('radio') : panel.locator('.wc-reasoning-stops button')
+          const high = settings ? panel.getByRole('radio', { name: '高', exact: true, checked: true })
+            : panel.getByRole('button', { name: '高', exact: true, pressed: true })
           await high.waitFor()
           await page.clock.fastForward(800)
           await page.evaluate(() => document.fonts.ready)
           await capture(page, name)
-          assert.equal(await panel.getByRole('radio').count(), 8)
-          await layout(page, '.fm-efforts, .fm-efforts button, .set-hcard, .fm-hp-pop, .hf-hp-modelwrap[data-open]')
+          assert.equal(await stops.count(), 8)
+          await layout(page, '.fm-efforts, .fm-efforts button, .set-hcard, .wc-model-dialog, .wc-reasoning-stops')
           const model = panel.locator(view === 'settings' ? '.set-hcard[data-on] .set-agent-pick' : '[role="option"][aria-selected="true"]').last()
-          for (const node of [model, high, panel.getByRole('radio').last()]) {
+          for (const node of [model, high, stops.last()]) {
             assert.ok(await node.evaluate(el => {
               const box = el.getBoundingClientRect()
               return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && box.top >= 0 && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
@@ -65,16 +64,21 @@ export async function harnessGallery({ fixture, capture, layout }) {
             await layout(page, '.set-nav')
           }
           if (view === 'workbench') {
-            await panel.getByText('8 个模型 · 可滚动').waitFor()
-            assert.equal(await panel.locator('.fm-hp-model-copy small').count(), 0)
-            const search = panel.getByRole('textbox')
+            assert.equal(await panel.getByRole('option').count(), 8)
+            assert.equal(await panel.locator('[role=option] .wc-model-id').count(), 0)
+            await panel.getByRole('button', { name: '返回引擎列表' }).click()
+            const search = panel.getByRole('searchbox')
             await search.fill('long-namespace')
             await search.press('ArrowDown')
             await page.keyboard.press('Enter')
-            await panel.getByRole('radio', { name: '默认', checked: true }).waitFor()
-            await panel.getByRole('radio', { name: '默认' }).press('ArrowLeft')
-            assert.equal(await panel.getByRole('radio', { name: '高', checked: true }).count(), 1)
-            await layout(page, '.fm-hp-effort, .fm-hp-model-copy, .fm-hp-effort-model')
+            await panel.waitFor({ state: 'hidden' })
+            await page.locator('.wc-model-trigger').click()
+            const slider = panel.getByRole('slider', { name: '思考强度' })
+            await slider.waitFor()
+            assert.equal(await slider.getAttribute('aria-valuetext'), '默认')
+            await slider.press('End')
+            assert.equal(await slider.getAttribute('aria-valuetext'), '高')
+            await layout(page, '.wc-model-dialog, .wc-reasoning')
             if (size === 'narrow') await capture(page, 'long-' + theme)
           }
           assert.deepEqual(posts.filter(path => !path.endsWith('/options')), [])
@@ -100,24 +104,24 @@ export async function harnessGallery({ fixture, capture, layout }) {
       if (view === 'home') {
         const composer = page.locator('.hf-composer textarea')
         await composer.fill(draft)
-        await page.locator('.hf-harness[data-off]').waitFor()
+        await page.locator('.wc-model-trigger[data-warning]').waitFor()
         assert(await page.locator('button.hf-send').isDisabled())
         await composer.press('Enter')
         assert.equal(await composer.inputValue(), draft)
       }
       await openPicker(page, view, 'narrow')
-      const restore = page.getByRole('button', { name: '恢复默认强度' })
+      const restore = page.locator(view === 'settings' ? '.set-engine-group' : '.wc-model-dialog').getByRole('button', { name: '恢复默认强度' })
       await restore.waitFor()
       await page.clock.fastForward(800)
       assert.equal(await page.locator('.fm-efforts [aria-checked=true]').count(), 0)
       await layout(page, '.fm-effort-warning, .fm-efforts')
       if (view === 'home') {
-        const trigger = page.locator('.hf-harness[data-off]')
+        const trigger = page.locator('.wc-model-trigger[data-warning]')
         assert.match(await trigger.innerText(), /强度失效/)
-        await layout(page, '.hf-harness-summary > span:last-child')
+        await layout(page, '.wc-model-trigger')
       }
       if (view === 'workbench') {
-        const trigger = page.locator('.fm-hp-trigger--square[data-off]')
+        const trigger = page.locator('.wc-model-trigger[data-warning]')
         assert.match(await trigger.getAttribute('aria-label'), /强度失效/)
       }
       await capture(page, 'retired-' + view)

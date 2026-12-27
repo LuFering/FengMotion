@@ -56,9 +56,6 @@ function navigateModels(event: KeyboardEvent<HTMLDivElement>) {
 export interface HarnessModelPickerProps {
   selection: HarnessSelection
   onSelect: (next: HarnessSelection) => void
-  /** 可选：Bot 场景支持「跟随全局 / 固定模型」切换 */
-  followsGlobal?: boolean
-  onFollowGlobal?: () => void
   /** 触发按钮形态：pill（完整胶囊）/ square（工作台窄栏方形）/ compact（工作流紧凑） */
   variant?: 'pill' | 'square' | 'compact'
   disabled?: boolean
@@ -69,7 +66,7 @@ export interface HarnessModelPickerProps {
 }
 
 /**
- * 共享引擎与模型选择器（Bot 和工作流共用）：
+ * 工作流画布的紧凑模型选择器：
  * - 按后端目录动态分组（支持 dsh-sdk / codex / claude / opencode 及任意未知品牌）；
  * - 支持按模型名 / id / provider / 引擎名搜索；
  * - 显式模型失效时保留原值并要求重选，不静默换首项；
@@ -79,8 +76,6 @@ export interface HarnessModelPickerProps {
 export function HarnessModelPicker({
   selection,
   onSelect,
-  followsGlobal,
-  onFollowGlobal,
   variant = 'pill',
   disabled = false,
   align = 'end',
@@ -124,8 +119,7 @@ export function HarnessModelPicker({
   const tooltipText = resolved.effortInvalid ? fullSummary : resolved.modelInvalidReason
     ?? (hasWarning ? (resolved.availability.note || fullSummary) : fullSummary)
 
-  const scope = onFollowGlobal ? (followsGlobal ? '跟随全局' : '仅此 Bot') : '全局模型'
-  const settingsLabel = onFollowGlobal ? '输出方式与 Bot 设置' : '引擎设置'
+  const scope = '全局模型'
   const efforts = resolved.availableEfforts
   const ready = filteredGroups.filter(g => ['available', 'checking'].includes(g.avail.state))
   const unavailable = filteredGroups.filter(g => !ready.includes(g))
@@ -178,7 +172,6 @@ export function HarnessModelPicker({
           <span className="fm-hp-model">{compactSummary}</span>
         </span>
       )}
-      {onFollowGlobal && variant !== 'square' && <span className="fm-hp-badge">{scope}</span>}
       {variant !== 'square' && <UiIcon icon={SemIcons.chevronDown} size="xs" className="fm-hp-chev" />}
     </Button>
   )
@@ -207,8 +200,8 @@ export function HarnessModelPicker({
         <div className="fm-hp-top">
           <b>执行引擎</b>
           {onOpenSettings && (
-            <HintTooltip label={settingsLabel} side="top">
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={settingsLabel} onClick={() => {
+            <HintTooltip label="引擎设置" side="top">
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="引擎设置" onClick={() => {
                 changeOpen(false)
                 onOpenSettings()
               }}>
@@ -217,18 +210,7 @@ export function HarnessModelPicker({
             </HintTooltip>
           )}
         </div>
-        <div className="fm-hp-follow">
-          <span>{!onFollowGlobal ? GLOBAL_MODEL_SCOPE
-            : followsGlobal ? '跟随全局 · 改选后为此 Bot 固定模型' : '仅此 Bot · 跨项目生效'}</span>
-          {onFollowGlobal && !followsGlobal && (
-            <Button type="button" variant="ghost" size="xs" onClick={() => {
-              onFollowGlobal()
-              changeOpen(false)
-            }}>
-              恢复跟随全局
-            </Button>
-          )}
-        </div>
+        <div className="fm-hp-follow">{GLOBAL_MODEL_SCOPE}</div>
         <SearchField {...search.field} />
 
         {resolved.modelInvalid && (

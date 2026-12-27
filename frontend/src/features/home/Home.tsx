@@ -1,9 +1,7 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { useHarnessSelection, setHarnessSelection, readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
-import { isSameHarnessId } from '@/features/harness/model/harnesses'
-import { modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { prepareEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
@@ -187,20 +185,6 @@ export interface StartPayload {
   harness: { id: string; name: string; model: string; reasoningEffort?: string }
 }
 
-/** 结合后端模型目录的 reasoningEfforts 收敛档位：新模型明确不支持时清空。 */
-// oxlint-disable-next-line react/only-export-components
-export function resolveEffectiveReasoningEffort(
-  effort: string | undefined,
-  models: ReadonlyArray<{ id: string; reasoningEfforts?: string[] }>,
-  modelId: string,
-): string | undefined {
-  const trimmed = effort?.trim()
-  if (!trimmed) return undefined
-  const target = models.find((m) => m.id === modelId)
-  if (!target || target.reasoningEfforts === undefined) return trimmed
-  return target.reasoningEfforts.includes(trimmed) ? trimmed : undefined
-}
-
 export function Home(props: {
   onStart?: (payload: StartPayload) => Promise<void | false>
   /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应 */
@@ -275,28 +259,8 @@ export function Home(props: {
   /** 统一引擎解析 + ACP 懒加载模型强度。 */
   const { probe, resolved } = useResolvedEngineSelection(engineSelection)
 
-  // 浏览目录不写入全局选择。跨引擎选用模型时一次性切换，并清除旧引擎的强度。
-  const setModel = (targetId: string, nextModel: string) => {
-    const current = readHarnessSelection()
-    if (!isSameHarnessId(current.harness, targetId)) {
-      setHarnessSelection({ harness: targetId, model: nextModel, reasoningEffort: undefined })
-      return
-    }
-    const nextEffort = resolveEffectiveReasoningEffort(
-      current.reasoningEffort,
-      modelsOf(probe, targetId).models,
-      nextModel,
-    )
-    setHarnessSelection({ model: nextModel, reasoningEffort: nextEffort })
-  }
-
-  const setReasoningEffort = (effort: string) => {
-    setHarnessSelection({ ...resolved.submission, reasoningEffort: effort || undefined })
-  }
-
   const [phraseIndex, setPhraseIndex] = useState(0)
   const taRef = useRef<HTMLTextAreaElement>(null)
-  const moduleRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const imageRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLInputElement>(null)
@@ -374,23 +338,6 @@ export function Home(props: {
     observer.observe(el.parentElement)
     return () => observer.disconnect()
   }, [draft])
-
-  // 点击当前菜单及其触发器以外的区域即关闭，Esc 归焦到原按钮。
-  useEffect(() => {
-    // 附件、项目和技能由共享下拉菜单管理焦点及关闭行为。
-    if (menu !== 'harness') return
-    const trigger = '.hf-harness'
-    const dismissOutside = (event: Event) => {
-      const wrapper = moduleRef.current?.querySelector(trigger)?.parentElement
-      if (event.target instanceof Node && !wrapper?.contains(event.target)) setMenu(null)
-    }
-    document.addEventListener('pointerdown', dismissOutside)
-    document.addEventListener('focusin', dismissOutside)
-    return () => {
-      document.removeEventListener('pointerdown', dismissOutside)
-      document.removeEventListener('focusin', dismissOutside)
-    }
-  }, [menu])
 
   const [dragging, setDragging] = useState(false)
   /* 按 MIME 判类型：拖放和粘贴拿不到 input 的 accept，只能看 File.type */
@@ -520,7 +467,7 @@ export function Home(props: {
 
       <section className="hf-hero">
         <div className="hf-media">
-          <div className="hf-left-module" ref={moduleRef}>
+          <div className="hf-left-module">
             <input ref={fileRef} type="file" multiple hidden onChange={pickFiles('file')} />
             {/* 选文件夹：浏览器里 webkitdirectory 拿不到绝对路径（这是 Electron 主进程
                 dialog.showOpenDialog 才有的能力，见 DSH dsh-desktop:directory-pick）。
@@ -569,8 +516,6 @@ export function Home(props: {
               setDraft={setDraft}
               setDragging={setDragging}
               setMenu={setMenu}
-              setModel={setModel}
-              setReasoningEffort={setReasoningEffort}
               setWorkdirPath={setWorkdirPath}
               startError={startError}
               starting={starting}

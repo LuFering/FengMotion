@@ -1,24 +1,24 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { identity } from '../model/team'
 import { LeiBoxComposer, type ComposerAddMenuItem } from '@/features/chat/components/LeiBoxComposer'
 import { AVAILABILITY_LABEL, ensureModelOptions, matchHarness, modelsOf, type HarnessProbe } from '@/features/harness/hooks/useHarnesses'
 import { toComposerHarnesses } from '@/features/harness/model/selection'
-import { HarnessModelPicker } from '@/features/harness/components/HarnessModelPicker'
 import { setBotDraftText } from '../model/botDrafts'
 import { updateBot } from '../model/botStore'
 import type { Bot } from '../model/types'
 import type { BotEngineView } from './useBotEngine'
 
 /**
- * 输入区：工作台同款 LeiBoxComposer + 共享 HarnessModelPicker（支持固定/跟随当前选择、搜索、ACP 懒加载强度与失效模型保护）。
+ * 输入区：工作台同款 LeiBoxComposer + 共享 ModelCapsule（支持固定/跟随当前选择、搜索、ACP 懒加载强度与失效模型保护）。
  * 选择写回 Bot 自己的 engine（每个 Bot 可固定引擎或恢复跟随全局），不改全局选择。
  */
-export function BotComposer({ bot, draftKey, text, probe, engine, running, canStop, stopping, sendDisabled, block, onSubmit, onStop, focusKey, addMenu }: {
+export function BotComposer({ bot, draftKey, text, probe, engine, modelPicker, running, canStop, stopping, sendDisabled, block, onSubmit, onStop, focusKey, addMenu }: {
   bot: Bot
   draftKey: string
   text: string
   probe: HarnessProbe
   engine: BotEngineView
+  modelPicker: ReactNode
   running: boolean
   canStop: boolean
   stopping: boolean
@@ -69,16 +69,7 @@ export function BotComposer({ bot, draftKey, text, probe, engine, running, canSt
           onThinkingChange={(level) => updateBot(bot.id, { engine: { ...engine.resolved.submission, reasoningEffort: level || undefined } })}
           selectedEffort={engine.resolved.effectiveEffort ?? null}
           modelTrigger="pill"
-          modelPicker={
-            <HarnessModelPicker
-              selection={engine.selection}
-              followsGlobal={engine.followsGlobal}
-              onFollowGlobal={() => updateBot(bot.id, { engine: null })}
-              onSelect={(next) => updateBot(bot.id, { engine: next })}
-              variant="pill"
-              disabled={running}
-            />
-          }
+          modelPicker={modelPicker}
           showContextRing={false}
           busy={running}
           canStop={canStop}

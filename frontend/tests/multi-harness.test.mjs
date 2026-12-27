@@ -418,7 +418,7 @@ test('结构卫生：无硬编码 deepseek 状态栏、无静态白名单、首�
   assert.doesNotMatch(src('features/workbench/components/BottomTray.tsx'), /availabilityOf\([^,]+,\s*'deepseek'\)/)
   assert.doesNotMatch(src('features/project/components/ProjectBar.tsx'), /availabilityOf\([^,]+,\s*'deepseek'\)/)
   assert.doesNotMatch(src('features/harness/hooks/useHarnessSelection.ts'), /\['deepseek',\s*'dsh-sdk',\s*'codex',\s*'claude'\]/)
-  const homeComposer = src('features/home/components/HomeComposer.tsx') + src('features/home/components/HomeEnginePicker.tsx')
+  const homeComposer = src('features/home/components/HomeComposer.tsx') + src('features/harness/components/ModelCapsule.tsx')
   assert.doesNotMatch(homeComposer, /最大上下文/)
   assert.doesNotMatch(homeComposer, /\[\['off', '关闭'\], \['standard', '标准'\], \['enhanced', '增强'\]\]/)
 })

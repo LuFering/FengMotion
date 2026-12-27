@@ -37,6 +37,7 @@ import { BotHandoff } from './components/BotHandoff'
 import { BotOverview } from './components/BotOverview'
 import { BotExecution } from './components/BotExecution'
 import { BotThread } from './components/BotThread'
+import { ModelCapsule } from '@/features/harness/components/ModelCapsule'
 import { BotComposer } from './components/BotComposer'
 import { BotProfile, type ProfileSection } from './components/BotProfile'
 import { useBotEngine } from './components/useBotEngine'
@@ -632,6 +633,17 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
     return () => document.removeEventListener('keydown', handleKey)
   }, [view])
 
+  const modelPicker = (inProfile = false) => (
+    <ModelCapsule
+      key={bot.id}
+      probe={probe}
+      resolved={engine.resolved}
+      disabled={running}
+      bot={{ followsGlobal: engine.followsGlobal, onFollowGlobal: () => onEngineChange(null) }}
+      onSelect={onEngineChange}
+      onOpenSettings={inProfile ? undefined : () => onProfile('how')}
+    />
+  )
   const role = (
     <div className="bt-identity" data-live={running && sessionId ? true : undefined}>
       <Button type="button" variant="ghost" className="bt-who" ref={profileButton}
@@ -723,7 +735,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
             <div className="bt-welcome">
               {role}
               <BotBrief recent={recent} delegated={!!highlighted} idPrefix={pair ? panelId + '-' : undefined} bot={bot} project={project} draft={draft} onDraft={onDraft} sources={sources}
-                        note={note} notice={notice} engine={engine} onEngineChange={onEngineChange} onEngineSettings={() => onProfile('how')}
+                        note={note} notice={notice} modelPicker={modelPicker()}
                         disabled={sendDisabled} running={running} block={block} onStart={startBrief} focusKey={focusKey} />
             </div>
           </div>
@@ -746,7 +758,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
                 <FollowupAssignment bot={bot} project={project} draft={draft} onDraft={onDraft}
                   disabled={sendDisabled || !draft.text.trim()} running={running} onConfirm={startBrief} />
               ) : (
-                <BotComposer bot={bot} draftKey={taskKey(projectId, bot.id)} text={draft.text} probe={probe} engine={engine}
+                <BotComposer bot={bot} draftKey={taskKey(projectId, bot.id)} text={draft.text} probe={probe} engine={engine} modelPicker={modelPicker()}
                              running={running} canStop={isActiveRun(latest)} stopping={stopping}
                              sendDisabled={sendDisabled} block={block}
                              onSubmit={submit} onStop={stop}
@@ -784,7 +796,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
           )}
           {view === 'edit' && panel?.view === 'edit' && (
             <BotProfile key={panel.focus} focus={panel.focus} bot={bot} issues={issues} saveError={saveError}
-                        probe={probe} engine={engine} values={draft.values} extra={[draft.intent, draft.text].filter(Boolean).join('\n')}
+                        modelPicker={modelPicker(true)} engine={engine} values={draft.values} extra={[draft.intent, draft.text].filter(Boolean).join('\n')}
                         onPatch={(patch) => updateBot(bot.id, patch)} onBack={showOverview} onClose={closePanel}
                         onDuplicate={onDuplicate} onDelete={onDelete} />
           )}

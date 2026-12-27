@@ -36,6 +36,11 @@ page.on('pageerror', error => errors.push(error.message))
 page.setDefaultTimeout(15000)
 await page.addInitScript(initial => {
   localStorage.clear()
+  const thread = sessionStorage.getItem('followup-fixture')
+  if (thread) {
+    localStorage.setItem('fengmotion:bots:v1', thread)
+    sessionStorage.removeItem('followup-fixture')
+  }
   const theme = new URLSearchParams(location.search).get('theme')
   localStorage.setItem('fengmotion:settings', JSON.stringify({ theme, reduceMotion: true }))
   localStorage.setItem('fengmotion:engine-selection', JSON.stringify(initial))
@@ -58,6 +63,10 @@ await page.route('**/*', async route => {
     writes.push(path)
     return route.fulfill({ status: 503, json: {} })
   }
+  if (path === '/chat-sessions/existing/messages') return reply({ items: [
+    { id: 'answer', sessionId: 'existing', projectId: project.id, createdAt: now,
+      role: 'assistant', text: '先从海面上的晨光开始。', content: '先从海面上的晨光开始。' },
+  ] })
   if (path === '/projects') return reply({ items: [project] })
   if (path === '/projects/coast') return reply(project)
   if (path.endsWith('/workflow-binding')) return reply(null)
@@ -80,7 +89,7 @@ await page.route('**/*', async route => {
 const readGlobal = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
 const readBots = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:bots:v1'))?.bots ?? [])
 const key = value => page.keyboard.press(value)
-const trigger = { home: '.hf-harness', production: '.wc-model-trigger', bots: '.bt-brief-tools .bt-engine', methods: '.ssw-engine .fm-hp-trigger' }
+const trigger = { home: '.hf-send-group .wc-model-trigger', production: '.wc-model-trigger', bots: '.bt-brief-tools .wc-model-trigger', methods: '.ssw-engine .fm-hp-trigger' }
 async function visit(view, theme, width = 1440) {
   await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 680 })
   await page.goto(origin + '/?view=' + view + '&project=coast&theme=' + theme)
@@ -100,7 +109,7 @@ async function shot(name) {
 }
 
 const search = page.getByRole('searchbox', { name: '搜索引擎、模型或服务商' })
-const dialog = page.locator('[role="dialog"]').filter({ has: search })
+const dialog = page.locator('.wc-model-dialog, .fm-hp-pop')
 const focus = async locator => page.waitForFunction(el => el === document.activeElement, await locator.elementHandle())
 async function checkBounds() {
   const rect = await dialog.boundingBox()
@@ -110,16 +119,48 @@ async function checkBounds() {
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
 }
 
+async function openFollowup() {
+  await page.evaluate(() => {
+    const doc = JSON.parse(localStorage.getItem('fengmotion:bots:v1'))
+    doc.bots[0].threads = { coast: 'existing' }
+    sessionStorage.setItem('followup-fixture', JSON.stringify(doc))
+  })
+  await page.reload()
+  await page.getByText('先从海面上的晨光开始。', { exact: true }).first().waitFor()
+  const followup = page.locator('.bt-lbx .wc-model-trigger')
+  await followup.waitFor()
+  await shot('followup-closed')
+  await followup.click()
+  await search.waitFor()
+  await shot('followup-open')
+}
+
 try {
   for (const theme of ['light', 'dark', 'tactile']) {
     for (const view of Object.keys(trigger)) {
       const button = await visit(view, theme)
       await search.waitFor()
-      if (view === 'bots' || view === 'methods') await focus(search)
+      if (view === 'methods') await focus(search)
+      else {
+        await focus(dialog.locator('[data-harness=codex]'))
+        assert.equal((await dialog.boundingBox()).width, 264)
+        assert.equal((await button.boundingBox()).height, 32)
+        assert.equal(await dialog.getByRole('group', { name: '运行模式' }).count(), view === 'production' ? 1 : 0)
+        const slider = dialog.getByRole('slider', { name: '思考强度' })
+        assert.equal(await slider.getAttribute('aria-valuetext'), '高')
+        await key('ArrowRight')
+        const selected = dialog.getByRole('option', { selected: true })
+        await focus(selected)
+        assert.equal(await selected.innerText(), 'GPT-5.5')
+        await key('Escape')
+        await focus(dialog.locator('[data-harness=codex]'))
+        assert.deepEqual(await readGlobal(), initial)
+        assert.deepEqual(await readBots(), [])
+      }
       await shot(view + '-' + theme)
       await checkBounds()
       assert.match(await dialog.innerText(), view === 'bots' ? /跟随全局/ : /全局模型/)
-      if (view === 'home' || view === 'production') {
+      if (view !== 'methods') {
         await dialog.getByText('暂未开放', { exact: true }).waitFor()
         assert.ok(await dialog.locator('button').filter({ hasText: 'Antigravity' }).isDisabled())
       }
@@ -166,7 +207,7 @@ try {
         const read = key => JSON.parse(localStorage.getItem('fengmotion:' + key))
         return (view === 'bots' ? read('bots:v1')?.bots[0].engine : read('engine-selection'))?.model === 'studio/glm'
       }, view)
-      if (view === 'production') {
+      if (view !== 'methods') {
         await dialog.waitFor({ state: 'hidden' })
         await button.click()
         await page.getByRole('slider').first().waitFor()
@@ -174,17 +215,37 @@ try {
       assert.deepEqual(optionReads.splice(0), ['/harnesses/opencode/options'])
       if (view === 'bots') {
         assert.deepEqual((await readBots())[0].engine, expected)
-        await dialog.getByRole('radio', { name: '高', exact: true }).click()
+        await dialog.getByRole('slider').press('End')
         assert.deepEqual((await readBots())[0].engine, { ...expected, reasoningEffort: 'high' })
-        assert.match(await button.innerText(), /仅此 Bot/)
+        assert.match(await button.getAttribute('aria-label'), /仅此 Bot/)
         await dialog.getByRole('button', { name: '恢复跟随全局' }).click()
         assert.equal((await readBots())[0].engine, null)
         assert.deepEqual(await readGlobal(), initial)
         await button.click()
         await dialog.getByRole('button', { name: '输出方式与 Bot 设置' }).click()
         await page.locator('[data-section=how]').waitFor()
-        await page.getByRole('button', { name: '引擎：跟随全局' }).waitFor()
-        assert.ok(await page.getByRole('button', { name: '模型：GPT-5.5' }).isDisabled())
+        const profile = page.locator('[data-section=how] .wc-model-trigger')
+        await profile.waitFor()
+        await page.waitForFunction(() => document.activeElement?.closest('.bt-sheet, .bt-side'))
+        await profile.click()
+        await dialog.getByRole('slider').press('ArrowLeft')
+        assert.deepEqual((await readBots())[0].engine, { ...initial, reasoningEffort: 'medium' })
+        await dialog.locator('[data-harness=codex]').click()
+        await page.getByRole('option', { name: '引擎默认模型' }).click()
+        assert.deepEqual((await readBots())[0].engine, { harness: 'codex' })
+        await profile.click()
+        await dialog.getByRole('button', { name: '恢复跟随全局' }).click()
+        assert.equal((await readBots())[0].engine, null)
+        assert.deepEqual(await readGlobal(), initial)
+        if (theme === 'light') {
+          await openFollowup()
+          await dialog.getByRole('slider').press('Home')
+          assert.deepEqual((await readBots())[0].engine, { harness: 'codex', model: 'gpt-5.5' })
+          await dialog.getByRole('button', { name: '恢复跟随全局' }).click()
+          assert.equal((await readBots())[0].engine, null)
+          assert.deepEqual(await readGlobal(), initial)
+          console.log('通过 Bot 追问选择和恢复跟随')
+        }
       } else {
         assert.deepEqual(await readGlobal(), expected)
         await key('Escape')
@@ -194,7 +255,11 @@ try {
     }
   }
   for (const [view, width] of [['home', 390], ['bots', 390], ['production', 1024], ['methods', 1024]]) {
-    await visit(view, 'light', width)
+    const trigger = await visit(view, 'light', width)
+    if (view === 'bots' || view === 'home') {
+      assert.ok(await trigger.locator('.wc-model-name').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+        '窄窗应完整显示当前短型号')
+    }
     await shot('narrow-' + view)
     await checkBounds()
     await search.fill('opencode glm')

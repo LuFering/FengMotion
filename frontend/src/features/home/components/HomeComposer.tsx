@@ -6,7 +6,8 @@ import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
 import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
 import type { useResolvedEngineSelection } from '@/features/harness/model/selection'
-import { HomeEnginePicker } from './HomeEnginePicker'
+import { ModelCapsule } from '@/features/harness/components/ModelCapsule'
+import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import type { Attachment, Workdir } from '@/features/home/Home'
 import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
@@ -52,8 +53,6 @@ export interface HomeComposerProps extends ReturnType<typeof useResolvedEngineSe
   setDraft: React.Dispatch<React.SetStateAction<string>>
   setDragging: React.Dispatch<React.SetStateAction<boolean>>
   setMenu: React.Dispatch<React.SetStateAction<'workdir' | 'add' | 'harness' | null>>
-  setModel: (targetId: string, model: string) => void
-  setReasoningEffort: (effort: string) => void
   setWorkdirPath: React.Dispatch<React.SetStateAction<string | null>>
   startError: string
   starting: boolean
@@ -63,7 +62,7 @@ export interface HomeComposerProps extends ReturnType<typeof useResolvedEngineSe
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirs }: HomeComposerProps) {
+export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setWorkdirPath, startError, starting, taRef, videoRef, workdirs }: HomeComposerProps) {
   const { compositionProps, onSendKeyDown, sendKey, modifier, shortcut } = useSendShortcut()
   const [preview, setPreview] = useState('')
   const [harnessPane, setHarnessPane] = useState<string | null>(null)
@@ -261,18 +260,17 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
           <div className="hf-send-group">
             <span className="hf-count" data-show={draft.length >= 1 ? '' : undefined}>{Array.from(draft).length} 字</span>
-            <HomeEnginePicker
+            <ModelCapsule
               open={menu === 'harness'}
               onOpenChange={open => {
                 if (open) setHarnessPane(null)
                 setMenu(open ? 'harness' : null)
               }}
-              paneId={harnessPane}
-              onPaneChange={setHarnessPane}
+              initialHarness={harnessPane}
+              disabled={starting}
               probe={probe}
               resolved={resolved}
-              onModelChange={setModel}
-              onEffortChange={setReasoningEffort}
+              onSelect={setHarnessSelection}
             />
             <HintTooltip side="top" label={<span className="hf-action-hint">{sendHint}</span>}
                          kbd={sendDisabled ? undefined : shortcut}>
@@ -337,7 +335,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
         <p className="fm-hint hf-entry-blocked" data-tone="warn" role="status">
           <UiIcon icon={SemIcons[NOTICE_ICONS.warn]} size="sm" />
           <span>当前模型无法使用强度「{resolved.requestedEffort}」{hasInput ? '，草稿已保留' : ''}</span>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setReasoningEffort('')}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setHarnessSelection({ reasoningEffort: undefined })}>
             恢复默认强度
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => { setHarnessPane(harnessId); setMenu('harness') }}>

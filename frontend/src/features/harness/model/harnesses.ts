@@ -160,6 +160,13 @@ export function filterHarnessModels(models: HarnessModel[], brand: Harness, name
   }
 }
 
+/** 同引擎切换时只保留支持的档位。ACP 的选项尚未返回时，留待参数校验。 */
+export function effortForModel(effort: string | undefined, model: Pick<HarnessModel, 'reasoningEfforts'>, isAcp: boolean) {
+  if (!effort) return undefined
+  if (isAcp && !model.reasoningEfforts) return effort
+  return model.reasoningEfforts?.includes(effort) ? effort : undefined
+}
+
 /** 仅在 ID 含有额外信息时另起一行。选择和搜索始终使用原始 ID。 */
 export function showModelId(model: { id: string; label?: string }): boolean {
   const normalize = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '-')

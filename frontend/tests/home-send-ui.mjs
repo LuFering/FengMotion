@@ -23,8 +23,8 @@ const errors = []
 async function checkToolbar(page, width) {
   const layout = await page.locator('.hf-toolbar').evaluate(bar => {
     const rect = selector => bar.querySelector(selector).getBoundingClientRect()
-    const buttons = ['.hf-ibtn', '.hf-workdir-chip', '.fm-skill-picker', '.hf-harness', '.hf-send'].map(rect)
-    const model = bar.querySelector('.hf-harness-model')
+    const buttons = ['.hf-ibtn', '.hf-workdir-chip', '.fm-skill-picker', '.wc-model-trigger', '.hf-send'].map(rect)
+    const model = bar.querySelector('.hf-send-group .wc-model-name')
     return {
       centers: buttons.map(b => b.y + b.height / 2),
       overflow: bar.scrollWidth > bar.clientWidth + 1,
@@ -117,7 +117,7 @@ async function scenario(theme, width, { reduce = false, fail = false, attachment
   })
   try {
     await page.goto(origin + '/?view=home')
-    await page.locator('.hf-harness-model').filter({ hasText: '本地测试模型' }).waitFor()
+    await page.locator('.hf-send-group .wc-model-name').filter({ hasText: '本地测试模型' }).waitFor()
     const add = page.getByRole('button', { name: '添加附件' })
     const send = page.locator('.hf-send')
     const draft = page.locator('.hf-ta textarea')

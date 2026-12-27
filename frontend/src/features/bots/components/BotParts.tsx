@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { UiIcon } from '@/shared/icons/UiIcon'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import type { StatusKey } from '@/shared/lib/status'
-import type { Harness } from '@/features/harness/model/harnesses'
 import { identity } from '../model/team'
 import companion from './companion.webp'
 import '../styles/member-face.css'
@@ -28,15 +27,6 @@ export function BotAvatar({ icon, tone, size = 32, badge }: {
   )
   if (!badge) return face
   return <HintTooltip label={badge.label} side="right">{face}</HintTooltip>
-}
-
-/** 品牌图标（CSS mask，按当前文字色上色，三主题一致）。 */
-export function BrandMark({ harness }: { harness: Harness | null }) {
-  if (!harness) return <span className="bt-brand" data-empty="" aria-hidden="true" />
-  return (
-    <span className="bt-brand" aria-hidden="true"
-          style={{ maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` }} />
-  )
 }
 
 /** 资料卡分组：外置小标题 + 单层卡，行间发丝线。 */

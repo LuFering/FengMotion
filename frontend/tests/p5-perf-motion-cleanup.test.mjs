@@ -4,27 +4,8 @@
  * 首页 ObjectURL 释放、Markdown 图片 CLS 预留，以及工程清理。
  */
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { test } from 'node:test'
 import { existsSync, readFileSync } from 'node:fs'
-import { createServer } from 'vite'
-import { fileURLToPath } from 'node:url'
-
-let server, morphMod
-
-before(async () => {
-  server = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true },
-    appType: 'custom',
-    logLevel: 'silent',
-  })
-  morphMod = await server.ssrLoadModule('/src/features/home/hooks/useHomeMorphMenu.ts')
-})
-
-after(async () => {
-  await server?.close()
-})
-
 const readRel = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
 const existsRel = (p) => existsSync(new URL(`../${p}`, import.meta.url))
 
@@ -58,7 +39,7 @@ test('AssetCanvas 与 FxContent：卡片项渲染器均使用 React.memo 隔离�
 })
 
 /* ------------------------------------------------------------------ */
-/* 3. Unified Reduced Motion: tokens.css + useHomeMorphMenu.ts         */
+/* 3. Unified Reduced Motion: tokens.css + model-capsule.css         */
 /* ------------------------------------------------------------------ */
 
 test('tokens.css：同时定义 html[data-motion="reduce"] 与 prefers-reduced-motion 统一归零动效变量与过渡', () => {
@@ -68,26 +49,20 @@ test('tokens.css：同时定义 html[data-motion="reduce"] 与 prefers-reduced-m
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
 })
 
-test('首页两级菜单始终向下，短窗口为目录让出空间且不把按钮移出视口', () => {
-  const place = morphMod.homeMenuPlacement
-  const viewport = { top: 40, bottom: 872 }
-  assert.deepEqual(place({ top: 480, bottom: 512 }, viewport), { side: 'bottom', available: 341, scrollBy: 0 })
-  assert.deepEqual(place({ top: 190.2, bottom: 222.2 }, { top: 40, bottom: 490 }), { side: 'bottom', available: 248, scrollBy: 0 })
-  assert.deepEqual(place({ top: 220, bottom: 252 }, { top: 40, bottom: 400 }), { side: 'bottom', available: 129, scrollBy: 95 })
-  assert.deepEqual(place({ top: 80, bottom: 112 }, { top: 40, bottom: 128 }), { side: 'bottom', available: 0, scrollBy: 40 })
+test('三个入口共用工作台模型弹层，空间不足时交给 Popover 避让视口', () => {
+  const capsule = readRel('src/features/harness/components/ModelCapsule.tsx')
+  assert.match(capsule, /<PopoverContent[\s\S]*collisionPadding=/)
+  const css = readRel('src/features/harness/components/model-capsule.css')
+  assert.match(css, /max-height: var\(--radix-popover-content-available-height\)/)
+  for (const entry of ['home/components/HomeComposer.tsx', 'workbench/components/RightPanel.tsx', 'bots/Bots.tsx']) {
+    assert.match(readRel('src/features/' + entry), /<ModelCapsule/)
+  }
 })
 
-test('useHomeMorphMenu：prefersReducedMotion 同时识别系统偏好与 data-motion="reduce"', () => {
-  const code = readRel('src/features/home/hooks/useHomeMorphMenu.ts')
-  assert.match(code, /document\.documentElement\.dataset\.motion === 'reduce'/)
-  assert.match(code, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches/)
-
-  const osOff = () => ({ matches: false })
-  const osOn = () => ({ matches: true })
-  assert.equal(morphMod.prefersReducedMotion({ matchMedia: osOff, motionAttr: 'normal' }), false)
-  assert.equal(morphMod.prefersReducedMotion({ matchMedia: osOff, motionAttr: 'reduce' }), true)
-  assert.equal(morphMod.prefersReducedMotion({ matchMedia: osOn, motionAttr: 'normal' }), true)
-  assert.equal(morphMod.prefersReducedMotion({ matchMedia: osOn, motionAttr: 'reduce' }), true)
+test('模型胶囊禁用减弱动效下的边框、展开和滑轨动画', () => {
+  const css = readRel('src/features/harness/components/model-capsule.css')
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.wc-model-dialog[\s\S]*\.wc-model-trigger::before[\s\S]*animation: none !important/)
+  assert.match(readRel('src/styles/tokens.css'), /html\[data-motion="reduce"\] \*[\s\S]*animation-iteration-count: 1 !important/)
 })
 
 /* ------------------------------------------------------------------ */

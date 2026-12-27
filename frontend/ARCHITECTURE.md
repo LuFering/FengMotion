@@ -25,7 +25,7 @@
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
-- **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 LeiBox 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。`rightpanel/WorkbenchModelCapsule` 负责引擎与模型两级浏览、跨引擎搜索和运行模式选择。`rightpanel/ReasoningSlider` 用共享滑轨呈现当前模型的推理档位。
+- **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 LeiBox 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。仅工作台向模型选择器传入运行模式回调。
 - **顶栏创作动态**　`app/DynamicIsland.tsx` 负责标题栏单行交互与主岛宽度。`app/IslandSatellite.tsx` 负责右岛分合与悬停预览，`app/useIslandSwipe.ts` 处理横拖、触控板惯性与点击隔离。`app/islandActivity.ts` 负责状态映射、去重、排序和终态筛选，`app/useIslandActivities.ts` 负责窗口内订阅和完成提示过期，IslandCrew 与 useIslandCrew 负责按项目点名 Bot 与拖放文稿入口。Bot 身份与草稿规则统一放在 features/bots/model/members.ts。工作台工具阶段由 features/chat/services/botProgress.ts 从现有进度流解析。创作、出片客户端通过 `shared/lib/jobUpdates.ts` 转发已校验的回执。应用壳经导航守卫定位项目、会话、Bot 或工作流。观察通道不发请求、不存历史，也不负责取消或重试。
 - **轨道样本**　`live-preview/harness/trackSamples.ts` 使用离屏画面单独登记片段，`capture.ts` 克隆单个图层，`audioPeaks.ts` 与成片混音共用解码算法。`features/workbench/model/trackSamples.ts` 仅装饰同项目、同指纹的渲染清单，`TimelineRows` 只展示各轨自身样本。
 
@@ -48,9 +48,9 @@
 - **应用外壳**　App 按视图加载 Workbench 和 ProjectsHome。导航消息和场景文件校验分别在 app/navigationMessage、features/scene-editor/model/sceneFile。图标入口仍是 shared/icons/UiIcon，渲染器与映射分开。shared/hooks/useReducedMotion 同时订阅系统和应用设置。
 - **构建与实时预览**　live-preview/harness/entry 挂载 LivePreview。chat/services/codeHighlighter 缓存已加载的语法。build/packAudioWorker 仅压缩媒体库的内联 Worker，仍由上游创建 Blob。依赖升级后运行 tests/production-modules.mjs。
 - **对话与模型状态**　`harness/hooks/useHarnesses` 维护各引擎目录、单项重测和 ACP 模型选项。`harness/model/selection` 解析当前选择，`harness/hooks/useHarnessSelection` 保存全局模型。`chat/services/creationTurnsStore` 按项目与请求合并取消操作，`chat/model/speechSummary` 只将上传解析结果转为简短提示。
-- **模型查找与切换**　`harness/hooks/useModelSearch` 为 `SearchField` 提供菜单内的键盘操作，`harness/model/harnesses` 的 `filterHarnessModels` 组合匹配目录字段。Bot 首轮、追问与工作流共用 `harness/components/HarnessModelPicker`。Bot 写入成员配置，工作流写入全局选择。`HarnessEffort` 负责首页、Bot、工作流和设置页的档位与失效恢复，工作台使用 `ReasoningSlider`。
+- **模型查找与切换**　`harness/hooks/useModelSearch` 为 `SearchField` 提供菜单内的键盘操作，`harness/model/harnesses` 的 `filterHarnessModels` 组合匹配目录字段。`harness/components/ModelCapsule` 和 `ReasoningSlider` 承载首页、工作台与 Bot 的两级菜单及强度滑轨。Bot 首轮、追问和资料卡由 `bots/Bots` 传入同一成员的选择与恢复回调。工作流保留紧凑的 `HarnessModelPicker`，与设置页共用 `HarnessEffort`。
 - **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
-- **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
+- **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单，失效提示可直接打开当前引擎目录。`ModelCapsule` 通过共享 `Popover` 处理避让、关闭和焦点归还，选择模型或强度时调用 `setHarnessSelection`。
 - **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。shared/lib/tabNavigation 处理工作流和参考片库的页签组焦点，WorkflowEditor 仅在进入画布时加载。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
 - **工作台 Bot 入口**　features/bots/components/ProjectBotMenu 只读取当前项目的本机任务与采用快照，任务行通过 model/workbench 的精确项目、Bot、会话和运行校验返回 Bot 对话、并肩镜头或执行流。采用稿通过 adoptedReference 取出全文或标准分镜口播，手动追加到当前工作台会话草稿；已包含相同引用时不重复添加。model/botDrafts 的确认草稿只存在当前窗口内存，页面切换保留，刷新不持久化。
 - **工作台与引用**　workbench/model 中 homeTransfer、monitorStatus、timelineControls 分别负责首页交接、监看状态和时间线控制。hooks/stage/useStageTimeRange 处理选段，ResourcePicker 独立加载每页 40 项。

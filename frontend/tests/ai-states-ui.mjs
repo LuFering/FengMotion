@@ -123,7 +123,7 @@ async function homeStates(size) {
   await capture(page, 'offline-' + size.theme)
   await layout(page, '.hf-page, .hf-entry-blocked, .hf-composer')
   await retry(page).click()
-  await page.locator('.hf-harness-model').filter({ hasText: models[0].label }).waitFor()
+  await page.locator('.hf-send-group .wc-model-name').filter({ hasText: models[0].label }).waitFor()
   assert.equal(await draft(page).inputValue(), text)
   assert.equal(await page.locator('.hf-entry-blocked').count(), 0)
   assert.equal(attempts, 2)
@@ -147,7 +147,7 @@ async function cancelBeforeSend() {
   await draft(page).fill('等检测时改写的草稿')
   await page.locator('.hf-entry-queued').waitFor({ state: 'detached' })
   gate.resolve()
-  await page.locator('.hf-harness-model').filter({ hasText: models[0].label }).waitFor()
+  await page.locator('.hf-send-group .wc-model-name').filter({ hasText: models[0].label }).waitFor()
   assert.equal(await draft(page).inputValue(), '等检测时改写的草稿')
   assert.deepEqual(posts, [], '迟到的成功响应不能复活已取消的发送')
   await page.close()
@@ -168,7 +168,7 @@ async function waitTimeout() {
   await page.getByText(/引擎检测超时/).waitFor()
   await capture(page, 'probe-timeout')
   await retry(page).click()
-  const selected = page.locator('.hf-harness-model').filter({ hasText: models[0].label })
+  const selected = page.locator('.hf-send-group .wc-model-name').filter({ hasText: models[0].label })
   await selected.waitFor()
   gate.resolve()
   await page.clock.fastForward(1000)
@@ -215,7 +215,7 @@ async function harnessSelection(size) {
     return true
   } })
   await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.locator('.set-nav-item').filter({ hasText: 'AI 与模型' }).click()
+  await page.locator('.set-nav-item').filter({ hasText: 'AI 引擎' }).click()
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
   const effort = page.locator('[aria-label="默认思考强度"]')
   // 当前引擎与设置默认值不同。只改默认强度时必须同时切回该默认引擎和模型。
@@ -237,7 +237,7 @@ async function harnessSelection(size) {
   await page.getByText('需登录', { exact: true }).waitFor()
   await capture(page, 'auth-' + size.theme)
   await page.reload()
-  await page.locator('.hf-harness-model').filter({ hasText: 'glm-5.4' }).waitFor()
+  await page.locator('.hf-send-group .wc-model-name').filter({ hasText: 'glm-5.4' }).waitFor()
   assert.equal((await read()).reasoningEffort, 'high')
   await page.close()
 }
@@ -258,7 +258,7 @@ async function modelCheck(size) {
     }
   } })
   await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.locator('.set-nav-item').filter({ hasText: 'AI 与模型' }).click()
+  await page.locator('.set-nav-item').filter({ hasText: 'AI 引擎' }).click()
   await page.locator('.set-agent-pick').filter({ hasText: '正在读取模型' }).waitFor()
   gate.resolve()
   const retryModel = page.locator('.set-hcard-stale').getByRole('button', { name: '重试' })
@@ -295,7 +295,7 @@ async function selectionHistory(size) {
   assert.equal(await selection.textContent(), detail)
   await layout(page, '.cv3-divider-text:has(.cv3-diagnostic), .cv3-diagnostic, .cv3-diagnostic [data-kind="selection"]')
   if (size.width < 640) {
-    await page.locator('.lbx-addbtn').waitFor()
+    await page.locator('.wc-plus').waitFor()
     assert.ok(await page.locator('.open-workbench-conversation').evaluate(panel => {
       const rect = panel.getBoundingClientRect()
       return panel.contains(document.elementFromPoint(rect.left + 12, rect.top + rect.height / 2))
@@ -359,9 +359,11 @@ async function queueCancel(size) {
 
 async function composerDraft(size) {
   let calls = 0
+  // 原脚本缺失、返回空内容或超时，都不应影响当前工作台的输入与模型操作。
   const { page } = await workspace({ ...size, savedText: text, script: async route => {
     calls++
-    await route.abort()
+    if (size === narrow) await route.fulfill({ body: '' })
+    else await route.abort(size === tactile ? 'timedout' : 'failed')
     return true
   } })
   const input = page.locator('.wc-text')
@@ -384,7 +386,7 @@ async function contextMenu(size) {
     await reply({ hasSession: true, harness: engine.id, promptTokens: 39762, cacheReadTokens: 13720, contextWindow: 128000 })
     return true
   })
-  await page.locator('textarea.composer-textarea').waitFor()
+  await page.locator('.wc-text').waitFor()
   // 用量慢于输入框时也要更新上下文按钮，且不能挤压主操作栏。
   gate.resolve()
   const ring = page.getByRole('button', { name: '上下文占用 31%' })
@@ -449,21 +451,19 @@ async function compactContext(size) {
   })
   const panel = page.getByRole('dialog', { name: '上下文组成' })
   const ring = page.getByRole('button', { name: '上下文占用 31%' })
-  await ring.hover()
-  await panel.waitFor()
   await ring.click()
+  await panel.waitFor()
   await page.mouse.move(5, 5)
   await page.clock.fastForward(500)
   assert.ok(await panel.isVisible())
   await panel.locator('.ctx-title').click()
   assert.ok(await panel.isVisible())
   await page.keyboard.press('Escape')
-  await page.locator('.lbx-addbtn').click()
-  await page.getByRole('menuitem', { name: /压缩上下文/ }).click()
+  await panel.waitFor({ state: 'detached' })
+  await ring.press('Enter')
   await panel.waitFor()
   assert.equal(attempts, 0)
   await capture(page, 'compact-ready-' + size.theme)
-  await page.keyboard.press('Tab')
   const action = panel.getByRole('button', { name: '压缩上下文' })
   assert.ok(await action.evaluate(node => document.activeElement === node))
   await action.press('Enter')
@@ -471,7 +471,8 @@ async function compactContext(size) {
   await pending.waitFor()
   assert.ok(await pending.isDisabled())
   await pending.press('Enter')
-  assert.equal(await panel.evaluate(node => getComputedStyle(node.closest('.lbx-host')).opacity), '1')
+  assert.equal(await panel.evaluate(node => getComputedStyle(node).opacity), '1')
+  assert.ok(await page.locator('.wc-model-trigger').isDisabled())
   await page.clock.fastForward(3500)
   await page.waitForFunction(() => {
     const [minutes, seconds] = (document.querySelector('.ctx-elapsed')?.textContent || '').split(':').map(Number)
@@ -479,9 +480,9 @@ async function compactContext(size) {
   })
   assert.equal(await page.locator('.fm-tooltip:visible').count(), 0)
   await capture(page, 'compact-busy-' + size.theme)
-  await panel.getByRole('button', { name: '收起用量面板' }).click()
+  await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: '正在压缩上下文' }).click()
+  await page.locator('.wc-usage[aria-busy=true]').click()
   await pending.waitFor()
   gate.resolve()
   const retry = panel.getByRole('button', { name: '重试压缩' })
@@ -493,9 +494,9 @@ async function compactContext(size) {
   await panel.getByText(/释放 27,162/).waitFor()
   await page.getByRole('button', { name: '上下文占用 10%' }).waitFor()
   await panel.getByRole('button', { name: '再次压缩' }).waitFor()
-  assert.equal(await page.locator('textarea.composer-textarea').inputValue(), text)
+  assert.equal(await page.locator('.wc-text').inputValue(), text)
   assert.equal(posts.filter(path => path.endsWith('/narration/compact')).length, 2)
-  await layout(page, '.lbx-ctxpop, .ctx-action, .ctx-detail')
+  await layout(page, '.wc-context, .ctx-action, .ctx-detail')
   await capture(page, 'compact-done-' + size.theme)
   await page.close()
 }
@@ -510,7 +511,7 @@ async function compactWithoutUsage() {
     } else return
     return true
   })
-  await page.locator('.lbx-ctxring').click()
+  await page.locator('.wc-usage').click()
   const panel = page.getByRole('dialog', { name: '上下文组成' })
   await panel.getByRole('button', { name: '重新加载' }).waitFor()
   loaded = true
@@ -546,10 +547,6 @@ async function runStates() {
   for (const check of [cancelBeforeSend, waitTimeout, demoOnly, agentTimeout, compactWithoutUsage]) {
     console.log(check.name)
     await check()
-  }
-  for (const [size, problem] of [[desktop, 'missing'], [narrow, 'empty'], [tactile, 'timeout']]) {
-    console.log('composerRetry', size.theme, problem)
-    await composerRetry(size, problem)
   }
 }
 

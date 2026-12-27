@@ -8,7 +8,7 @@ let apiMod
 let errorsMod
 let draftsPanelMod
 let uploadsMod
-let homeMod
+let harnessMod
 let workflowMod
 let botRunnerMod
 
@@ -19,7 +19,7 @@ before(async () => {
   errorsMod = await server.ssrLoadModule('/src/api/errors.ts')
   draftsPanelMod = await server.ssrLoadModule('/src/features/workflow/components/WorkflowDraftsPanel.tsx')
   uploadsMod = await server.ssrLoadModule('/src/features/workbench/hooks/rightpanel/useWorkbenchUploads.ts')
-  homeMod = await server.ssrLoadModule('/src/features/home/Home.tsx')
+  harnessMod = await server.ssrLoadModule('/src/features/harness/model/harnesses.ts')
   workflowMod = await server.ssrLoadModule('/src/features/workflow/Workflow.tsx')
   botRunnerMod = await server.ssrLoadModule('/src/features/bots/services/botRunner.ts')
 })
@@ -196,23 +196,19 @@ test('RightPanel 首页交接处理 failed/dropped、纯附件提示与 .catch �
 /* 5. Home / App / Workflow: reasoningEffort、homeTransfer 与 workflowLaunch */
 /* ------------------------------------------------------------------ */
 
-test('Home.resolveEffectiveReasoningEffort 按模型目录收敛档位，不支持时清空', () => {
-  const { resolveEffectiveReasoningEffort } = homeMod
-  const models = [
-    { id: 'm-tiered', reasoningEfforts: ['medium', 'high'] },
-    { id: 'm-none', reasoningEfforts: [] },
-    { id: 'm-unknown' },
-  ]
-  assert.equal(resolveEffectiveReasoningEffort('high', models, 'm-tiered'), 'high')
-  assert.equal(resolveEffectiveReasoningEffort('low', models, 'm-tiered'), undefined)
-  assert.equal(resolveEffectiveReasoningEffort('high', models, 'm-none'), undefined)
-  assert.equal(resolveEffectiveReasoningEffort('high', models, 'm-unknown'), 'high')
-  assert.equal(resolveEffectiveReasoningEffort('high', [], 'm-tiered'), 'high')
-  assert.equal(resolveEffectiveReasoningEffort('', models, 'm-tiered'), undefined)
+test('切换模型按目录收敛档位，只有 ACP 在参数未返回时保留待确认值', () => {
+  const { effortForModel } = harnessMod
+  const tiered = { reasoningEfforts: ['medium', 'high'] }
+  assert.equal(effortForModel('high', tiered, false), 'high')
+  assert.equal(effortForModel('low', tiered, true), undefined)
+  assert.equal(effortForModel('high', { reasoningEfforts: [] }, true), undefined)
+  assert.equal(effortForModel('high', {}, true), 'high')
+  assert.equal(effortForModel('high', {}, false), undefined)
+  assert.equal(effortForModel('', tiered, false), undefined)
 
   const homeSrc = src('features/home/Home.tsx')
   assert.match(homeSrc, /harness:\s*\{\s*id:\s*string;\s*name:\s*string;\s*model:\s*string;\s*reasoningEffort\?:\s*string\s*\}/)
-  assert.match(homeSrc, /setHarnessSelection\(\{\s*model:\s*nextModel,\s*reasoningEffort:\s*nextEffort\s*\}\)/)
+  assert.match(src('features/home/components/HomeComposer.tsx'), /onSelect=\{setHarnessSelection\}/)
 })
 
 test('Workflow.resolveWorkflowLaunchId 优先命中 workflowId / 项目绑定，未命中留首页', () => {

@@ -35,7 +35,7 @@ import { type TimeSpan } from '@/features/workbench/model/timeRange'
 import { type SideTab, quickActions } from '@/features/workbench/model/workbenchConsole'
 import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop'
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
-import { WorkbenchModelCapsule } from './rightpanel/WorkbenchModelCapsule'
+import { ModelCapsule } from '@/features/harness/components/ModelCapsule'
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { isHarnessPlaceholder, isSameHarnessId, resolveHarnessBrand, formatEffortLabel } from '@/features/harness/model/harnesses'
 import type { WorkbenchSubmitOptions } from '@/features/workbench/hooks/submit/useWorkbenchSubmit'
@@ -1045,7 +1045,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               placeholder={starting && composeMode === 'modify' ? '描述主题、画面或风格…' : composerPlaceholderFor(composeMode)}
               engineStatusLabel={engineStatusLabel}
               modelPicker={
-                <WorkbenchModelCapsule
+                <ModelCapsule
                   probe={probe}
                   resolved={resolved}
                   onSelect={setSelection}

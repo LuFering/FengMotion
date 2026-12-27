@@ -27,17 +27,6 @@ html[data-theme="light"] .bt { --bt-ink-acc: var(--brand-deep); }
 .bt .sr-only, .bt-sheet .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bt .bt-mono, .bt-sheet .bt-mono { font-family: var(--font-mono); font-size: 11px; }
 
-.bt-brand {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  flex: none;
-  background-color: currentColor;
-  mask: center / contain no-repeat;
-  -webkit-mask: center / contain no-repeat;
-}
-.bt-brand[data-empty] { border-radius: 50%; background: var(--line2); }
-
 /* 通用安静按钮 */
 .bt .bt-quiet-btn, .bt-sheet .bt-quiet-btn {
   height: 24px;
@@ -210,8 +199,6 @@ html[data-theme="dark"] .bt-pg-card { background: var(--hole); }
 .bt-pf-label em { font-style: normal; font-size: 11px; line-height: 16px; color: var(--hint); }
 .bt-pf-control { min-width: 0; display: flex; align-items: center; }
 .bt-pf:not([data-inline]) .bt-pf-control { flex-direction: column; align-items: stretch; }
-.bt-pf-aside { display: flex; justify-content: flex-end; padding: 4px 0; }
-.bt-pg-card > .bt-pf-aside { border-top: 0; margin-top: -8px; }
 .bt-sheet .bt-field { height: 32px; font-size: 13px; background: var(--bg); border-color: var(--line); }
 html[data-theme="dark"] .bt-sheet .bt-field { background: var(--bg); border-color: var(--line2); }
 .bt-sheet textarea.bt-field { height: auto; min-height: 56px; line-height: 20px; resize: vertical; }
@@ -428,8 +415,7 @@ html[data-theme="light"] .bt-sheet .bt-field { background: var(--surf); border-c
 }
 .bt-entry-foot { min-width: 0; gap: 8px; flex-wrap: wrap; }
 .bt-brief-tools { margin-right: auto; gap: 4px; min-width: 0; max-width: 100%; flex: 1; }
-.bt .bt-brief-tools button { color: var(--dim); font-size: 12px; font-weight: 450; min-width: 0; padding: 0 6px; gap: 6px; height: 28px; flex-shrink: 1; }
-.bt .bt-brief-tools .bt-settings { max-width: 54%; }
+.bt .bt-brief-tools .bt-settings { color: var(--dim); font-size: 12px; font-weight: 450; min-width: 0; padding: 0 6px; gap: 6px; height: 28px; flex-shrink: 1; max-width: 54%; }
 .bt-settings span { overflow: hidden; text-overflow: ellipsis; }
 .bt .bt-entry .bt-assign { height: 32px; padding: 0 8px; font-size: 12px; gap: 6px; color: var(--bt-ink-acc); }
 .bt .bt-entry .bt-assign:hover { background: var(--bt-sel); }
@@ -514,10 +500,14 @@ html[data-theme="tactile"] .bt { --bt-sel: var(--soft); --bt-ink-acc: var(--acc-
   .bt-welcome .bt-identity { --face-size: 72px; }
   .bt-fields { grid-template-columns: minmax(0,1fr); }
   .bt-paper-scroll { padding: 12px; }
-  .bt .bt-brief-tools .bt-engine :is(.fm-hp-text, .fm-hp-dot) { display: none; }
-  .bt .bt-brief-tools .bt-settings { max-width: calc(100% - 52px); }
+  .bt-brief-tools .wc-model-trigger { padding-inline: 8px; gap: 4px; }
+  .bt .bt-brief-tools .bt-settings { max-width: 42%; }
   .bt-brief { gap: 16px; }
   .bt-faces { display: none; }
+}
+@container (max-width: 420px) {
+  .bt-entry-foot { justify-content: flex-end; }
+  .bt-brief-tools { flex-basis: 100%; justify-content: space-between; }
 }
 @media (max-height: 800px) {
   .bt-opening { padding-bottom: 64px; }

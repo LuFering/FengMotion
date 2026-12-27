@@ -179,8 +179,6 @@ html[data-theme='tactile'] .fm-hp-trigger:not(.fm-hp-trigger--square) {
 .fm-hp-top button { margin-right: -5px; }
 .fm-hp-pop .fm-searchfield { flex: none; height: 32px; }
 .fm-hp-follow { margin-top: -4px; font-size: var(--fm-text-meta); color: var(--dim); }
-.fm-hp-follow button { color: var(--acc-fg, var(--acc)); }
-.fm-hp-badge { flex: none; font-size: var(--fm-text-meta); color: var(--dim); }
 
 .fm-hp-alert,
 .fm-hp-note-bar {
