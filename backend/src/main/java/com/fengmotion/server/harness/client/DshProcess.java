@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fengmotion.server.common.ProcessTree;
 
 /**
  * 一个 {@code dsh --profile sdk} 子进程的 JSON-RPC 通道。
@@ -244,7 +245,7 @@ public final class DshProcess {
      * 靠 GC 回收会积压 FD。</p>
      */
     public void close() {
-        var children = closeDescendants ? process.descendants().toList() : java.util.List.<ProcessHandle>of();
+        var children = closeDescendants ? ProcessTree.descendants(process) : List.<ProcessHandle>of();
         children.forEach(ProcessHandle::destroy);
         try {
             stdin.close();

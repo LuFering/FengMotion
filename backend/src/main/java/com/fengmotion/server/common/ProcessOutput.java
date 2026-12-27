@@ -48,7 +48,7 @@ public final class ProcessOutput {
         if (process == null) return;
         List<ProcessHandle> descendants = List.of();
         try {
-            descendants = process.descendants().toList();
+            descendants = ProcessTree.descendants(process);
         } catch (RuntimeException ignored) { }
         boolean interrupted = Thread.interrupted();
         try {
@@ -63,7 +63,7 @@ public final class ProcessOutput {
                 }
                 // 渲染器在等待期间可能重建了工作进程。
                 if (process.isAlive()) {
-                    try { process.descendants().forEach(ProcessHandle::destroyForcibly); }
+                    try { ProcessTree.descendants(process).forEach(ProcessHandle::destroyForcibly); }
                     catch (RuntimeException ignored) { }
                 }
             }

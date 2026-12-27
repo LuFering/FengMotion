@@ -48,7 +48,8 @@ class LivePreviewApiTest {
         when(projects.findById("project")).thenReturn(Optional.of(new Project("project", "sample", null, null, root.toString(), Instant.now())));
         var launcher = new LivePreviewLauncher(json, Path.of("src/test/resources/live-preview").toAbsolutePath().toString(),
                 "", temporary.toString(), "node", temporary.resolve("data").toString());
-        service = new LivePreviewService(projects, new ProjectFilmConfig(json), launcher, Duration.ofMillis(500),
+        // 真实进程还要完成 Node 冷启动和监听。500 ms 无信号超时由 LivePreviewRuntimeTest 单独验证。
+        service = new LivePreviewService(projects, new ProjectFilmConfig(json), launcher, Duration.ofSeconds(5),
                 Duration.ofMinutes(10), Clock.systemUTC());
         mvc = MockMvcBuilders.standaloneSetup(new LivePreviewController(service))
                 .setControllerAdvice(new ApiExceptionHandler()).build();

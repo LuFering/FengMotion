@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.common.ProcessTree;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
 
 @Component
@@ -77,7 +78,7 @@ public class LivePreviewLauncher {
                     pruneLogs();
                 });
             } catch (IOException | RuntimeException failure) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                ProcessTree.descendants(process).forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
                 if (stdoutSink != null) stdoutSink.close();
                 if (stderrSink != null) stderrSink.close();

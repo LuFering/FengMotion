@@ -152,6 +152,7 @@ for line in sys.stdin:
  if m=='turn/start':
   print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-xyz'}}}),flush=True)
   print(json.dumps({'method':'turn/started','params':{'turn':{'id':'turn-xyz'}}}),flush=True)
+  print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':'thr-int','turnId':'turn-xyz','delta':'ready'}}),flush=True)
  if m=='turn/interrupt':
   assert p.get('threadId')=='thr-int' and p.get('turnId')=='turn-xyz', f'bad interrupt params: {p}'
   print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'interrupted','error':{'message':'interrupted-with-turnId'}}}}),flush=True)
@@ -162,14 +163,17 @@ for line in sys.stdin:
         var codex = new NativeHarnesses(new ObjectMapper(), hp, new LocalApiUrl(), fakeFfmpeg.toString());
         var exec = java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
+            // 取消回调比 turn/start 回执更早登记，收到本轮文本后才能确认 turnId 已绑定。
+            var turnReady = new java.util.concurrent.CountDownLatch(1);
+            var listener = new Listener(new StringBuilder()) {
+                @Override public void onTextDelta(String text) {
+                    if ("ready".equals(text)) turnReady.countDown();
+                }
+            };
             var future = exec.submit(() -> codex.runCreationSession(
                     new NativeHarnesses.Selection("codex", "a", null), dir,
-                    "long task", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, null, "req-cx-int"));
-            long deadline = System.currentTimeMillis() + 3000;
-            while (!ActiveProcessRegistry.isRegistered("req-cx-int") && System.currentTimeMillis() < deadline) {
-                Thread.sleep(20);
-            }
-            Thread.sleep(120);
+                    "long task", null, List.of(), listener, Duration.ofSeconds(10), p -> {}, null, "req-cx-int"));
+            assertTrue(turnReady.await(3, java.util.concurrent.TimeUnit.SECONDS), "未收到本轮就绪通知");
             assertTrue(ActiveProcessRegistry.cancel("req-cx-int", 500L));
             var ex = assertThrows(java.util.concurrent.ExecutionException.class, () -> future.get(3, java.util.concurrent.TimeUnit.SECONDS));
             assertTrue(ex.getCause() instanceof java.io.IOException);

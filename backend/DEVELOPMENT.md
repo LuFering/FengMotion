@@ -73,6 +73,7 @@
 | Skill / 预设 | skill、preset、MappingResponsibilities | `SkillPackageApiTest,SkillArchiveExtractorTest,SkillInventoryScannerTest,PresetMappingValidatorTest,MappingResponsibilitiesTest,WorkflowPresetApiTest,ProjectPresetApiTest` |
 | 素材/参考/技法/检索 | asset、reference、fx、retrieval | 对应模块现有 *Test；检索重点 `RetrievalStatusTest,LiteralFallbackTermTest` |
 | 数据库升级 | schema.sql、DatabaseMigration、LocalStateStore.init | `DatabaseMigrationTest,LocalStateStoreTest` + 受影响仓储测试 |
+| 工具超时、引擎中断与预览停止 | common.ProcessTree、ProcessOutput、harness.client.DshProcess、render.service.LivePreviewProcess | `ProcessOutputTest,ThumbnailCancellationTest,DshLauncherTest,NativeHarnessesTest,LivePreviewApiTest,LivePreviewRuntimeTest` |
 | 包归属与依赖 | 任何跨模块改动 | `ModuleLayoutTest` |
 
 测试命名与路径随代码调整时，本表也应更新。确认名称可用：

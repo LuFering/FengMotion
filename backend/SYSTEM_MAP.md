@@ -92,7 +92,7 @@ flowchart LR
 | `preset` | 映射草稿、职责校验、启用/归档、项目落地 | `WorkflowPresetService`、`PresetMappingValidator`、`MappingResponsibilities`、`PresetApplyService` | 校验通过不证明全部语义正确 |
 | `upload` | 对话附件验证、保存、解析 | `UploadService` | 与素材库上传不同 |
 | `system` | 健康和能力声明 | `SystemController` | health 不是完整链路就绪证明 |
-| `common` | 业务异常、错误映射、分页 | `ApiException`、`ApiExceptionHandler` | 不承载业务任务状态 |
+| `common` | 业务异常、错误映射、分页、工具进程清理 | `ApiException`、`ApiExceptionHandler`、`ProcessOutput`、`ProcessTree` | 工具终止、引擎关闭、实时预览回收共用后代查找逻辑，不保存任务状态 |
 | `config` | 启动目录、数据库兼容、CORS、静态资源 | `StartupDirectories`、`DatabaseMigration`、`WebConfig` | 需核对配置的实际调用点 |
 
 ### 依赖方向

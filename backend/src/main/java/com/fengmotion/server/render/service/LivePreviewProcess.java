@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.http.HttpStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.common.ProcessTree;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -106,7 +107,7 @@ class LivePreviewProcess {
     }
 
     synchronized void stop() {
-        if (stopped.compareAndSet(false, true)) stoppingChildren = process.descendants().toList();
+        if (stopped.compareAndSet(false, true)) stoppingChildren = ProcessTree.descendants(process);
         boolean interrupted = false;
         try {
             // 就绪前可能还没安装退出处理器。先通知子进程，留出让父进程回收它们的时间。

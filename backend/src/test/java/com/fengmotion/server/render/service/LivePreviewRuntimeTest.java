@@ -2,6 +2,7 @@ package com.fengmotion.server.render.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.*;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,6 +17,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
 import com.fengmotion.server.project.service.SourceWriteGuard;
 
@@ -23,6 +25,22 @@ class LivePreviewRuntimeTest {
     @TempDir Path temporary;
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test void missingReadySignalTimesOutIndependentlyOfNodeStartup() throws Exception {
+        Process process = mock(Process.class);
+        when(process.isAlive()).thenReturn(true);
+        Path stdout = Files.createFile(temporary.resolve("silent.log"));
+        var preview = new LivePreviewProcess(process, stdout, temporary.resolve("stderr.log"), json);
+
+        var failure = assertTimeoutPreemptively(Duration.ofSeconds(2), () ->
+                assertThrows(ApiException.class, () -> preview.awaitReady(Duration.ofMillis(500))));
+        assertEquals("live_preview_start_timeout", failure.getCode());
+
+        // 预览在超时与清理之间自行退出时，不再扫描系统进程。
+        when(process.isAlive()).thenReturn(false);
+        preview.stop();
+        verify(process, never()).descendants();
+    }
 
     @Test void onlyADeadChildCanReleaseThePreviewLease() {
         assertTrue(LivePreviewProcess.exitedChild("123 (esbuild) Z 1 123 123 0"));

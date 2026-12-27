@@ -71,7 +71,7 @@ backend/
 | `retrieval` | 语义索引、语料和召回结果 | `SemanticIndex`、`RetrievalCorpus` |
 | `upload` | 会话附件的临时上传与读取 | `UploadService` |
 | `system` | 健康与真实能力声明 | `SystemController` |
-| `common` / `config` | 通用错误、分页、Spring 配置及数据库兼容迁移 | `ApiExceptionHandler`、`DatabaseMigration` |
+| `common` / `config` | 通用错误、分页、工具进程清理、Spring 配置及数据库兼容迁移 | `ApiExceptionHandler`、`ProcessOutput`、`ProcessTree`、`DatabaseMigration` |
 
 `workspace` 的空占位包已经移除。原 `catalog` 的产物和渲染职责分别归入 `artifact`、`render`，不保留转发包。
 

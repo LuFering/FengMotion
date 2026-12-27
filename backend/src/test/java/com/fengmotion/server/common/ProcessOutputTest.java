@@ -1,10 +1,14 @@
 package com.fengmotion.server.common;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +29,67 @@ class ProcessOutputTest {
         assertTrue(masked.contains("渲染失败：文件 ./src/index.tsx 缺少导出"));
         assertNull(ProcessOutput.redact(null));
         assertEquals("", ProcessOutput.redact(""));
+    }
+
+    @Test
+    void alreadyExitedToolDoesNotScanSystemProcesses() {
+        Process completed = mock(Process.class);
+        ProcessOutput.terminate(completed);
+        verify(completed, never()).descendants();
+        verify(completed, never()).destroyForcibly();
+    }
+
+    @Test
+    void linuxLeafCancellationDoesNotScanSystemProcesses() throws Exception {
+        Process tool = new ProcessBuilder("sleep", "30").start();
+        try {
+            String pid = Long.toString(tool.pid());
+            org.junit.jupiter.api.Assumptions.assumeTrue(Files.isReadable(Path.of("/proc", pid, "task", pid, "children")));
+            Process probe = mock(Process.class, delegatesTo(tool));
+            ProcessOutput.terminate(probe);
+            assertFalse(tool.isAlive());
+            verify(probe, never()).descendants();
+        } finally {
+            tool.destroyForcibly().waitFor();
+        }
+    }
+
+    @Test
+    void fallsBackToJavaWhenNativeHandleIsUnavailable() {
+        Process process = mock(Process.class);
+        ProcessHandle child = mock(ProcessHandle.class);
+        when(process.isAlive()).thenReturn(true);
+        when(process.toHandle()).thenThrow(new UnsupportedOperationException());
+        when(process.descendants()).thenReturn(Stream.of(child));
+        assertEquals(List.of(child), ProcessTree.descendants(process));
+    }
+
+    @Test
+    void discoversGrandchildrenSpawnedFromWorkerThreads() throws Exception {
+        Process root = new ProcessBuilder("python3", "-c", """
+                import subprocess, threading
+                def worker():
+                    with subprocess.Popen(["sh", "-c", "sleep 30 & echo $!; wait"], stdout=subprocess.PIPE) as child:
+                        print(child.pid, int(child.stdout.readline()), flush=True)
+                thread = threading.Thread(target=worker)
+                thread.start()
+                thread.join()
+                """).start();
+        try {
+            String[] pids = root.inputReader().readLine().split(" ");
+            var child = ProcessHandle.of(Long.parseLong(pids[0])).orElseThrow();
+            var grandchild = ProcessHandle.of(Long.parseLong(pids[1])).orElseThrow();
+            try {
+                var found = ProcessTree.descendants(root);
+                assertEquals(2, found.size());
+                assertTrue(found.containsAll(List.of(child, grandchild)));
+            } finally {
+                grandchild.destroyForcibly();
+                root.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            ProcessOutput.terminate(root);
+        }
     }
 
     @Test
