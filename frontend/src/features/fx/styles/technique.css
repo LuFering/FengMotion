@@ -4,7 +4,7 @@
 @import "./technique/command-filters.css";   /* 命令条、筛选浮层、元信息行 */
 @import "./technique/content-wall.css";      /* 内容区与海报墙 */
 @import "./technique/detail-dialog.css";     /* 详情弹窗 */
-@import "./technique/workflow-toast.css";    /* 用于工作流的目标选择、吐司、响应式 */
+@import "./technique/workflow-toast.css";    /* 特效网格窄窗布局 */
 @import "./technique/drawer-body.css";       /* 详情抽屉正文 */
 @import "./technique/detail-typography.css"; /* 技法详情弹窗排版、内容分节、技术细节 */
 @import "./technique/preview-render.css";    /* 后台渲染预览：卡片排队/进度层与页头面板 */

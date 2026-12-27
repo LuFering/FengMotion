@@ -1,5 +1,5 @@
 /**
- * 发布与验收。
+ * 成片交付。
  *
  * <p>上半部分是本项目的真实交付：可交付整片（最新、未过期的整片档）与局部试片分开列出，
  * 导出只认整片，试片明确标为不在交付范围。判定口径与工作台顶栏「导出最新版本」一致。</p>
@@ -162,7 +162,7 @@ export function RenderDelivery({
               </details>
             </div>
           </div> : <EmptyState icon="film" title="还没有可交付的整片" body={disabledReason}
-            action={onOpenWorkbench ? { label: '回工作台出片', onClick: onOpenWorkbench } : undefined} />}
+            action={onOpenWorkbench ? { label: '去工作台', onClick: onOpenWorkbench } : undefined} />}
         {proofs.length > 0 && <details className="delivery-proofs"><summary>局部试片 {proofs.length} 条 · 不作为整片交付</summary>
           {proofs.map(row => <p key={row.visual.id}>{versionItemLabel(row.visual)} · {row.visual.tierLabel}</p>)}
         </details>}

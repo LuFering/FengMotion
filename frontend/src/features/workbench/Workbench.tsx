@@ -1,3 +1,4 @@
+import { prefersReducedMotion, scrollBehavior } from '@/shared/hooks/useReducedMotion'
 import type { AgentReference } from '@/api/studioApi'
 import type { BotLaunch } from '@/features/bots/model/types'
 import { ProjectBotMenu } from '@/features/bots/components/ProjectBotMenu'
@@ -913,7 +914,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
         if (!target) return
         target.scrollIntoView({ block: 'center', behavior: 'instant' })
         target.focus({ preventScroll: true })
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (!prefersReducedMotion()) {
           target.querySelector('.cm-user')?.animate([{ outline: '2px solid var(--acc)' }, { outline: '2px solid transparent' }], 1350)
         }
         setPendingReveal((current) => current?.messageId === activePendingReveal.messageId && current.sessionId === activePendingReveal.sessionId ? null : current)
@@ -965,7 +966,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const form = layoutRef.current?.querySelector<HTMLElement>('[data-question-form-interactive="true"]')
       if (form) {
-        form.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        form.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
         const firstControl = form.querySelector<HTMLElement>('button, input, textarea, [tabindex="0"]')
         ;(firstControl ?? form).focus({ preventScroll: true })
       } else {

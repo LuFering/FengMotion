@@ -2,6 +2,7 @@
 
 
 import { useEffect, useState } from "react";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import type { CSSProperties } from "react";
 import { cn as cx } from "cn";
 import "@/features/chat/styles/agent-thinking.css";
@@ -91,17 +92,18 @@ function dotOpacities(variant: "wave" | "spin", phase: number) {
 }
 
 function DotsIndicator({ variant }: { variant: "wave" | "spin" }) {
-    const [opacities, setOpacities] = useState<number[]>(DOTS_SEED);
+  const reduced = useReducedMotion();
+  const [opacities, setOpacities] = useState<number[]>(DOTS_SEED);
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reduced) return;
     let phase = 0;
     const id = window.setInterval(() => {
       phase = (phase + DOTS_PHASE_STEP) % 1;
       setOpacities(dotOpacities(variant, phase));
     }, DOTS_TICK_MS);
     return () => window.clearInterval(id);
-  }, [variant]);
+  }, [variant, reduced]);
 
   return (
     <span

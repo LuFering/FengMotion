@@ -1,3 +1,4 @@
+import { toast as showToast } from '@/shared/lib/toast'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import '@/features/fx/styles/technique/page-chrome.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -76,7 +77,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const { addFxToPending, stashFxCard } = useFxPending({ pendingStore })
   const [copyResult, setCopyResult] = useState<{ status: 'ok' | 'fail' } | null>(null)
   const [workflowFor, setWorkflowFor] = useState<FxTechnique | null>(null)
-  const [toast, setToast] = useState<{ message: string } | null>(null)
   const [lib, setLib] = useState<FxLibState>(loadLibState)
   /* 技法目录与用户状态都来自服务端（原先是静态常量 + localStorage）。
      分开两个 state：目录加载失败时，界面仍可以显示「读取失败」而不是把
@@ -105,10 +105,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
      旧版收藏存在 localStorage，先批量推到服务端再清空本地标记 ——
      用户收藏过的技法不该因为换存储而消失。 */
   const { reload: reloadCatalog } = useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, setTechniques })
-
-  function showToast(msg: string) {
-    setToast({ message: msg })
-  }
 
   /**
    * 切换收藏。
@@ -171,11 +167,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
 
   const { openDrawer, closeDrawer } = useFxDrawer({ pushRecent, selectedId, setDrawerOpen, setSelectedId })
 
-  useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(() => setToast(null), 2600)
-    return () => window.clearTimeout(timer)
-  }, [toast])
   useEffect(() => {
     if (!copyResult) return
     const timer = window.setTimeout(() => setCopyResult(null), 1800)
@@ -406,12 +397,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           )}
         </DialogContent>
       </Dialog>
-
-      {toast && (
-        <div className="fx-toast" role="status">
-          {toast.message}
-        </div>
-      )}
     </div>
   )
 }

@@ -126,7 +126,7 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
       </div>
       {away ? (
         <Button variant="ghost" size="sm" type="button" className="bt-to-bottom" aria-label="回到最新"
-                onClick={() => toBottom(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')}>
+                onClick={() => toBottom('smooth')}>
           <UiIcon icon={SemIcons.collapse} size="sm" />回到最新
         </Button>
       ) : null}

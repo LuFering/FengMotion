@@ -26,7 +26,10 @@ let listError = false, versionsError = false, delayList
 await page.addInitScript(() => {
   localStorage.clear()
   sessionStorage.clear()
-  localStorage.setItem('fengmotion:settings', JSON.stringify({ sendKey: new URLSearchParams(location.search).get('mode') || 'enter' }))
+  const params = new URLSearchParams(location.search)
+  localStorage.setItem('fengmotion:settings', JSON.stringify({
+    sendKey: params.get('mode') || 'enter', reduceMotion: params.has('reduce'),
+  }))
 })
 await page.route('**/*', async route => {
   const { pathname, origin: host } = new URL(route.request().url())
@@ -162,7 +165,13 @@ try {
   versionsError = false
   await pane.getByRole('button', { name: '重试' }).click()
   await pane.getByText('还没有可交付的整片').waitFor()
+  assert.equal(await page.title(), project.name + ' · 成片交付 · FengMotion')
   assert.equal(new URL(page.url()).searchParams.get('project'), project.id)
+  const priorWrites = writes.length
+  await pane.getByRole('button', { name: '去工作台', exact: true }).click()
+  await page.locator('.wb-a2').waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('project'), project.id)
+  assert.equal(writes.length, priorWrites, '去工作台不应直接发起制作')
   await open('render&project=absent')
   await pane.getByText('这个项目暂时不在列表中').waitFor()
   await open('render')
@@ -209,6 +218,51 @@ try {
       console.log('✓', view, mode, '换行零写入，发送只触发一次')
     }
   }
+  for (const os of [false, true]) for (const app of [false, true]) {
+    await page.emulateMedia({ reducedMotion: os ? 'reduce' : 'no-preference' })
+    await open('conversation' + (app ? '&reduce=1' : ''))
+    await page.locator('.pj-create-btn').waitFor()
+    assert.equal(await page.locator('html').getAttribute('data-motion'), app ? 'reduce' : 'normal')
+    await page.setViewportSize({ width: 390, height: 700 })
+    // 从全局通知总线注入超长服务错误，检验布局、滚动与关闭。不向服务端发送请求。
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fm-toast', {
+      detail: { id: 888, text: '无法保存工作流。' + '长文件名'.repeat(100), duration: 10000 },
+    })))
+    const msg = page.locator('.fm-toast')
+    await msg.waitFor()
+    const layout = await msg.evaluate(node => {
+      const text = node.querySelector('[role=status]')
+      const bounds = node.getBoundingClientRect()
+      return {
+        visible: bounds.left >= 0 && bounds.right <= innerWidth && bounds.height < innerHeight / 2,
+        wraps: text.scrollWidth <= text.clientWidth + 1 && text.scrollHeight > text.clientHeight,
+        animated: getComputedStyle(node).animationName !== 'none',
+      }
+    })
+    assert.deepEqual(layout, { visible: true, wraps: true, animated: !(os || app) })
+    await msg.getByLabel('关闭提示').click()
+    await msg.waitFor({ state: 'hidden' })
+  }
+  console.log('✓ 窄窗长通知及系统 / 应用减弱动效四种组合')
+  // 两个位置分别计时。使用虚拟时钟，避免机器负载影响定时断言。
+  await page.mouse.move(0, 0)
+  const start = new Date('2026-12-27T08:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 60000))
+  const notify = detail => page.evaluate(detail => window.dispatchEvent(new CustomEvent('fm-toast', { detail })), detail)
+  const top = page.locator('.fm-toast[data-placement="top-center"]')
+  const bottom = page.locator('.fm-toast[data-placement="bottom-right"]')
+  await notify({ id: 890, text: '任务提醒', duration: 6000, placement: 'bottom-right' })
+  await bottom.waitFor()
+  await page.clock.fastForward(4000)
+  await notify({ id: 891, text: '收藏失败', duration: 3200 })
+  await top.waitFor()
+  await page.clock.fastForward(2100)
+  await bottom.waitFor({ state: 'hidden' })
+  assert.equal(await top.isVisible(), true)
+  await page.clock.fastForward(1200)
+  await top.waitFor({ state: 'hidden' })
+  console.log('✓ 顶部通知和右下提醒独立计时')
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

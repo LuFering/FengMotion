@@ -159,8 +159,9 @@ test('#28 SearchField：组合中的 Escape / Enter 不清空、不提交', () =
   assert.match(s, /const composing = e\.nativeEvent\.isComposing \|\| e\.keyCode === 229\n\s+if \(composing\) return/, 'IME 判定在所有键处理之前')
   const guardAt = s.indexOf('if (composing) return')
   const escapeAt = s.indexOf("if (e.key === 'Escape' && value)")
-  const enterAt = s.indexOf('onKeyDown?.(e)')
-  assert.ok(guardAt > 0 && guardAt < escapeAt && guardAt < enterAt, '守卫必须先于 Escape 清空与 Enter 透传')
+  const enterAt = s.indexOf("e.key === 'Enter' || e.key === 'ArrowDown'")
+  const resultAt = s.indexOf('firstResult(e.currentTarget)')
+  assert.ok(guardAt > 0 && guardAt < escapeAt && guardAt < enterAt && enterAt < resultAt, '守卫必须先于 Escape 清空与 Enter / ↓ 定位结果')
 })
 
 /* ------------------------------------------------------------------ */

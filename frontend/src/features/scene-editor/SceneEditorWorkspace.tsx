@@ -616,11 +616,15 @@ export function SceneEditorWorkspace({
           <p>
             {message || '可以新建一个图层场景，或导入已保存的场景 JSON。已渲染的 MP4 无法还原成原始图层。'}
           </p>
-          <Button type="button" className="se-primary" onClick={() => load(createNativeDocument(projectId))}>
-            新建图层场景
-          </Button>
-          <Button variant="ghost" onClick={() => importInput.current?.click()}>导入场景文档或工程包</Button>
-          <Button variant="ghost" onClick={() => requestLeave()}>返回工作台</Button>
+          <div className="se-empty-actions">
+            <Button type="button" className="se-primary" onClick={() => load(createNativeDocument(projectId))}>
+              <UiIcon icon={SemIcons.plus} size="sm" />新建图层场景
+            </Button>
+            <Button variant="outline" onClick={() => importInput.current?.click()}>
+              <UiIcon icon={SemIcons.upload} size="sm" />导入场景文档或工程包
+            </Button>
+          </div>
+          <Button variant="ghost" onClick={() => requestLeave()}><UiIcon icon={SemIcons.back} size="sm" />返回工作台</Button>
         </div>
       )}
       {assetPicker && (

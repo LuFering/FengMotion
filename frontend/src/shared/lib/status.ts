@@ -35,7 +35,7 @@ const MAP: Record<AnyStatus, StatusStyle> = {
   running:   { label: '进行中',     s: 'running' },
   waiting:   { label: '等你选',     s: 'waiting' },
   failed:    { label: '需处理',     s: 'failed' },
-  idle:      { label: '待做',       s: 'idle' },
+  idle:      { label: '未开始',     s: 'idle' },
   pending:   { label: '未开始',     s: 'idle' },
   /** 有合成文件但未列入 PROGRESS.md —— 既不是待做，也不该算完成。 */
   untracked: { label: '未列入进度', s: 'idle' },

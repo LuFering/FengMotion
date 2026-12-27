@@ -8,7 +8,10 @@
 
 ## 加载与交互边界
 
-- **资源库工具栏**　`features/library/LibraryHeaderTabs.tsx` 负责库切换、返回、待发送和导入。`LibraryToolbar.tsx` 排布范围、搜索、筛选、操作和结果提示，管理局部快捷键。各库传入首项焦点目标并保留自己的数据、筛选与排序逻辑。特效与参考片段的选择由 `shared/pick-mode/` 维护，素材库沿用服务端分页与引用保护。
+- **局部搜索**　`shared/hooks/useSearchShortcut.ts` 接收页面的聚焦回调。项目页可先打开目录，工作流和三库直接聚焦。输入框、菜单与弹层自行处理按键。`shared/components/SearchField.tsx` 处理组字保护、清词与首项定位，结果选择和筛选仍由各页维护。
+- **状态与反馈**　未开始的制作单元、项目和步骤共用 `shared/lib/status.ts` 的初始标签。工作流编辑器分别读取画布修改标记和本机文档同步状态。参考片与特效的操作提示经 `shared/lib/toast.ts` 发给 `app/AppToast.tsx`。非必要滚动和高亮读取 `shared/hooks/useReducedMotion.ts`。
+
+- **资源库工具栏**　`features/library/LibraryHeaderTabs.tsx` 负责库切换、返回、待发送和导入。`LibraryToolbar.tsx` 排布范围、搜索、筛选、操作和结果提示。各库传入首项焦点目标并保留自己的数据、筛选与排序逻辑。特效与参考片段的选择由 `shared/pick-mode/` 维护，素材库沿用服务端分页与引用保护。
 
 - **危险操作**　`shared/components/fm/DeleteDialog.tsx` 复用 `shared/ui/dialog.tsx` 的焦点循环，统一取消、归还焦点、防重复提交与失败提示。窄窗的素材详情把确认框挂到原生对话框内。各功能保留自己的业务操作，`useAssetActions.ts` 负责素材删除范围和逐项结果，工作流仍在删除前核对默认绑定。
 

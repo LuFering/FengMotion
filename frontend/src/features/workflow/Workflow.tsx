@@ -1,3 +1,7 @@
+import { Button } from '@/shared/ui/button'
+import { SearchField } from '@/shared/components/SearchField'
+import { useSearchShortcut } from '@/shared/hooks/useSearchShortcut'
+import { statusOf } from '@/shared/lib/status'
 import { DeleteDialog } from '@/shared/components/fm/DeleteDialog'
 import { navigateTabs } from '@/shared/lib/tabNavigation'
 import { errorMessage } from '@/shared/lib/errorMessage'
@@ -213,8 +217,8 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
   return (
     <div className="wfl">
       {failedLaunch && <NoticeBanner tone="warn" title="无法定位项目工作流"
-        body="请重新读取，或从工作流库选择要打开的流程。"
-        action={{ label: '重新读取', onClick: () => { setRetryLaunch({ ...failedLaunch }); setFailedLaunch(null) } }}
+        body="请重试，或从工作流库选择要打开的流程。"
+        action={{ label: '重试', onClick: () => { setRetryLaunch({ ...failedLaunch }); setFailedLaunch(null) } }}
         dismiss={{ label: '关闭提示', onClick: () => setFailedLaunch(null) }} />}
       <WorkflowHome
         workflows={library.workflows}
@@ -265,7 +269,6 @@ function WorkflowHome(props: {
 }) {
   const { list: projectList, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects()
   const [query, setQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
   const deleteTrigger = useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState<'all' | 'skill' | 'used'>('all')
   const [sort, setSort] = useState('updated')
@@ -306,34 +309,7 @@ function WorkflowHome(props: {
   const awaitingInitialBackend = !props.workflows.length && !props.backendReady
   const initialFailed = awaitingInitialBackend && Boolean(props.docError || projectsError)
 
-  /* 快捷键：/ 打开检索，Escape 收起检索或关闭操作菜单 */
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
-      const target = e.target as HTMLElement | null
-      if (target?.closest('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper]')) return
-      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      if (e.key === '/' && !awaitingInitialBackend && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault()
-        setSearchOpen(true)
-        requestAnimationFrame(() => searchInputRef.current?.focus())
-      } else if (e.key === 'Escape') {
-        if (moreOpen) {
-          setMoreOpen(false)
-          moreRef.current?.querySelector('button')?.focus()
-        } else if (searchOpen && query) {
-          e.preventDefault()
-          setQuery('')
-          searchInputRef.current?.focus()
-        } else if (searchOpen) {
-          setSearchOpen(false)
-          searchInputRef.current?.blur()
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [awaitingInitialBackend, moreOpen, query, searchOpen])
+  useSearchShortcut(!!props.workflows.length && !moreOpen, () => searchInputRef.current?.focus())
 
   /* 点击外部关闭更多操作浮层 */
   useEffect(() => {
@@ -423,7 +399,7 @@ function WorkflowHome(props: {
         : last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : 'idle'
       const runLabel = skillBadge
         ? skillBadge.text
-        : last ? `${last.demo ? '演示 · ' : ''}${workflowRunStatus(last)}` : '待启动'
+        : last ? `${last.demo ? '演示 · ' : ''}${workflowRunStatus(last)}` : statusOf('idle').label
       const shortStatus = last?.demo && !skillBadge ? runLabel : isSkillSteps && liveSummary
         ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
         : stateKey === 'running'
@@ -434,7 +410,7 @@ function WorkflowHome(props: {
               ? '已完成'
               : stateKey === 'failed'
                 ? '异常'
-                : '待启动'
+                : runLabel
       const stateSub = isSkillSteps && liveSummary
         ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
         : last
@@ -531,11 +507,10 @@ function WorkflowHome(props: {
     toast('已删除工作流')
   }
 
-  const isSearchExpanded = searchOpen || Boolean(query)
   const benchBar = (
     <div className="wfh-bench-bar">
       <div className="wfh-filter-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="工作流分类">
-        <button
+        <Button variant="ghost" size="sm"
           type="button"
           role="tab"
           aria-selected={filter === 'all'}
@@ -543,8 +518,8 @@ function WorkflowHome(props: {
           onClick={() => setFilter('all')}
         >
           全部 <span className="num">{props.workflows.length}</span>
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost" size="sm"
           type="button"
           role="tab"
           aria-selected={filter === 'used'}
@@ -552,9 +527,9 @@ function WorkflowHome(props: {
           onClick={() => setFilter('used')}
         >
           最近运行{usedCount > 0 ? <span className="num"> {usedCount}</span> : null}
-        </button>
+        </Button>
         {skillCount > 0 && (
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             role="tab"
             aria-selected={filter === 'skill'}
@@ -562,10 +537,14 @@ function WorkflowHome(props: {
             onClick={() => setFilter('skill')}
           >
             技能流程 <span className="num">{skillCount}</span>
-          </button>
+          </Button>
         )}
       </div>
 
+      <SearchField inputRef={searchInputRef} shortcutHint="/" value={query} onChange={setQuery}
+        ariaLabel="搜索工作流" placeholder="搜索名称、需求或项目" onClear={() => setQuery('')}
+        resultCount={enriched.length}
+        firstResult={input => input.closest('.wfh')?.querySelector<HTMLButtonElement>('.wfh-cart')} />
       <MenuSelect
         className="wf-sort"
         label=""
@@ -585,7 +564,7 @@ function WorkflowHome(props: {
   return (
     <section className="wf-library wfh" aria-label="工作流首页">
       <div className="wfh-shell">
-        {/* 1. Quiet Floating Studio Header（初始读取中或后端读取失败时隐藏，避免顶部残留空计数与不可用操作） */}
+        {/* 初次读取完成后再显示页头与可用操作。 */}
         {!awaitingInitialBackend && (
           <header className="wfh-head">
             <div className="wfh-head-left">
@@ -596,63 +575,14 @@ function WorkflowHome(props: {
               </span>
             </div>
             {!!props.workflows.length && <div className="wfh-head-actions">
-              <div
-                className="wfh-search"
-                data-open={isSearchExpanded || undefined}
-                onClick={() => {
-                  if (!isSearchExpanded) {
-                    setSearchOpen(true)
-                    requestAnimationFrame(() => searchInputRef.current?.focus())
-                  }
-                }}
-              >
-                <UiIcon icon={SemIcons.search} size="xs" />
-                {!isSearchExpanded && (
-                  <span className="wfh-search-hint" aria-hidden="true">
-                    搜索 <kbd className="wfh-kbd">/</kbd>
-                  </span>
-                )}
-                <input
-                  ref={searchInputRef}
-                  className="wfh-search-input"
-                  type="search"
-                  value={query}
-                  aria-label="搜索工作流"
-                  aria-keyshortcuts="/"
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                    if (event.key !== 'Enter' && event.key !== 'ArrowDown') return
-                    const match = event.currentTarget.closest('.wfh')?.querySelector<HTMLButtonElement>('.wfh-cart')
-                    if (match) { event.preventDefault(); match.focus() }
-                  }}
-                  placeholder="名称、需求或项目"
-                  onChange={(e) => setQuery(e.target.value)}
-                  onFocus={() => setSearchOpen(true)}
-                  onBlur={() => { if (!query.trim()) setSearchOpen(false) }}
-                />
-                {query && (
-                  <button
-                    type="button"
-                    className="wfh-search-clear"
-                    aria-label="清除搜索"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setQuery('')
-                      searchInputRef.current?.focus()
-                    }}
-                  >
-                    <UiIcon icon={SemIcons.close} size="xs" />
-                  </button>
-                )}
-              </div>
-              <button className="wfh-pill" type="button" onClick={props.onOpenPresets}>
+              <Button variant="ghost" size="sm" className="wfh-pill" type="button" onClick={props.onOpenPresets}>
                 <UiIcon icon={SemIcons.download} size="xs" />
                 <span>导入技能</span>
-              </button>
-              <button className="wfh-pill is-primary" type="button" onClick={props.onCreate}>
+              </Button>
+              <Button variant="ghost" size="sm" className="wfh-pill" type="button" onClick={props.onCreate}>
                 <UiIcon icon={SemIcons.plus} size="xs" />
-                <span>新建</span>
-              </button>
+                <span>新建工作流</span>
+              </Button>
             </div>}
           </header>
         )}
@@ -661,7 +591,7 @@ function WorkflowHome(props: {
           <NoticeBanner className="wf-inline-notice" tone="warn"
             title={projectsError !== null ? '关联项目暂时读不到' : '技能步骤进度未更新'}
             body="可继续查看工作流。"
-            action={{ label: '重试读取', icon: 'refresh', disabled: projectsLoading, onClick: () => {
+            action={{ label: '重试', icon: 'refresh', disabled: projectsLoading, onClick: () => {
               if (projectsError !== null) void refreshProjects()
               if (summaryFailed) setSummaryRetry(value => value + 1)
             } }} />
@@ -676,6 +606,7 @@ function WorkflowHome(props: {
           />
         )}
 
+        {!!props.workflows.length && benchBar}
         {activeItem && (
             <article className="wfh-stage" aria-label={`当前检视工作流：${displayWorkflowName(activeItem.w.name)}`}>
               <div className="wfh-stage-summary">
@@ -728,7 +659,7 @@ function WorkflowHome(props: {
                 </div>
 
                 <div className="wfh-stage-acts" ref={moreRef}>
-                  <button
+                  <Button variant="outline" size="icon"
                     type="button"
                     ref={deleteTrigger}
                     className="wfh-icon-pill"
@@ -742,7 +673,7 @@ function WorkflowHome(props: {
                     onClick={() => setMoreOpen((v) => !v)}
                   >
                     <UiIcon icon={SemIcons.more} size="sm" />
-                  </button>
+                  </Button>
 
                   {moreOpen && (
                     <div className="wfh-more-menu" role="menu" aria-label="更多操作"
@@ -750,13 +681,20 @@ function WorkflowHome(props: {
                         if (event.relatedTarget !== moreRef.current?.querySelector('button') && !event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false)
                       }}
                       onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          setMoreOpen(false)
+                          deleteTrigger.current?.focus()
+                          return
+                        }
                         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
                         event.preventDefault()
                         const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
                         const current = options.indexOf(event.target as HTMLButtonElement)
                         options[(current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
                       }}>
-                      <button
+                      <Button variant="ghost" size="sm"
                         type="button"
                         role="menuitem"
                         className="wfh-more-item"
@@ -765,8 +703,8 @@ function WorkflowHome(props: {
                       >
                         <UiIcon icon={SemIcons.copy} size="xs" />
                         <span>复制一条</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost" size="sm"
                         type="button"
                         role="menuitem"
                         className="wfh-more-item is-danger"
@@ -774,31 +712,29 @@ function WorkflowHome(props: {
                       >
                         <UiIcon icon={SemIcons.trash} size="xs" />
                         <span>删除工作流</span>
-                      </button>
+                      </Button>
                     </div>
                   )}
 
-                  <button
+                  <Button
                     type="button"
                     className="wfh-pill is-primary"
                     onClick={() => props.onOpen(activeItem.w.id)}
                   >
                     <span>{activeItem.isSkillSteps ? '查看步骤' : activeItem.w.definitionKind === 'skill-reference' ? '查看技能' : '进入画布'}</span>
                     <UiIcon icon={SemIcons.forward} size="xs" />
-                  </button>
+                  </Button>
                 </div>
               </div>
             </article>
         )}
 
-        {!!props.workflows.length && benchBar}
         {!activeItem ? (
           <div className="wf-library-empty" role="status">
             {initialFailed
               ? <ErrorState
                   title="工作流读取失败"
                   body={props.docError || projectsError || '连不上本地服务，请确认后端已启动且地址正确。'}
-                  retryLabel="重试读取"
                   onRetry={() => {
                     void initializeDocuments().catch(() => {})
                     void refreshProjects()
@@ -806,7 +742,7 @@ function WorkflowHome(props: {
                   }}
                 />
               : q
-                ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清除搜索', onClick: () => { setQuery(''); setSearchOpen(false) } }} secondary={{ label: '新建工作流', onClick: props.onCreate }} />
+                ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清空搜索', onClick: () => { setQuery(''); searchInputRef.current?.focus() } }} />
               : !props.backendReady && !props.workflows.length
                 ? <p>正在读取工作流…</p>
               : filter !== 'all'
@@ -927,7 +863,7 @@ function CreatePage(props: { presetsTick: number; onBack: () => void; onOpenPres
     } catch (e) { setError(errorMessage(e, '创建失败，请重试。')); setCreating(false) }
   }
   return <section className="wf-new" aria-label="新建工作流">
-    <header className="wf-new-header"><button type="button" className="wf-secondary" onClick={props.onBack}><UiIcon icon={SemIcons.back} size="sm" />工作流</button><span>新建工作流</span></header>
+    <header className="wf-new-header"><Button type="button" variant="ghost" className="wf-back" onClick={props.onBack}><UiIcon icon={SemIcons.back} size="sm" />返回工作流</Button><span>新建工作流</span></header>
     <div className="wf-new-body">
       <div className="wf-new-heading"><h1>从你的制作方式开始</h1></div>
       <label className="wf-new-name">工作流名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="未命名工作流" maxLength={120} /></label>
@@ -942,7 +878,7 @@ function CreatePage(props: { presetsTick: number; onBack: () => void; onOpenPres
       {path === 'structured' && <p className="wf-preset-note">仅评估阶段产物与检查点，不会自动制作视频。</p>}
       {failedTick === loadKey && path === 'prompt-first' && <NoticeBanner tone="warn"
         title="技能预设暂时读不到" body="可先使用内置预设。"
-        action={{ label: '重试读取', onClick: () => setAttempt(n => n + 1) }} />}
+        action={{ label: '重试', onClick: () => setAttempt(n => n + 1) }} />}
       <div className="wf-preset-grid">
         {(path === 'structured' ? ready.slice(0, 1) : ready).map((preset) => {
           const graph = path === 'prompt-first' ? promptFirstGraph(preset.id) : structuredGraph()

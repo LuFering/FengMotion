@@ -23,6 +23,7 @@
   background: var(--panel);
   position: relative;
 }
+.se-main { container: scene-main / inline-size; }
 .se-header {
   display: flex;
   align-items: center;
@@ -32,59 +33,40 @@
   flex: none;
 }
 .se-title {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: none;
-}
-.se-title strong {
-  display: block;
-  font-weight: 550;
-  font-size: 13px;
-}
-.se-title small {
-  display: block;
-  font-size: 10.5px;
-  color: var(--tx3);
-  margin-top: 4px;
-}
-.se-editor-symbol {
   display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--line2);
-  border-radius: 10px;
-  color: var(--acc-tx);
-  background: var(--panel2);
+  gap: 2px;
+  flex: none;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
 }
+.se-title strong { font-size: var(--fm-text-body); font-weight: 600; }
+.se-title small { font-size: var(--fm-text-meta); color: var(--tx2); }
 .se-header > .se-scene-menu {
+  flex: 1 1 150px;
+  min-width: 72px;
   max-width: 230px;
-  min-width: 80px;
-  border: 1px solid var(--line2);
-  background: var(--panel2);
-  color: var(--tx2);
-  border-radius: 6px;
-  padding: 7px 9px;
-  font-size: 11px;
-}
-.se-header-spacer {
-  flex: 1;
-}
-.se-header-action,
-.se-exit {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  font-size: 10.5px;
-  color: var(--tx2);
-  padding: 7px 9px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  background: var(--panel2);
 }
-.se-exit {
-  border-color: var(--line2);
+.se-header-spacer { flex: 1; }
+.se-header :is(.se-header-action, .se-exit, .se-scene-menu) {
+  gap: 6px;
+  height: var(--fm-control-sm);
+  border-radius: var(--fm-radius-ctl);
+  padding: 0 10px;
+  font-size: var(--fm-text-sub);
+  color: var(--tx);
+}
+.se-header .se-header-action { background: var(--panel); border: 1px solid var(--line); }
+.se-header .se-exit { color: var(--tx2); }
+@container scene-main (width < 680px) {
+  .se-header { gap: 6px; padding-inline: 8px; }
+  .se-header .se-title, .se-header-spacer { display: none; }
+  .se-header > .se-scene-menu { max-width: none; }
+}
+@container scene-main (width < 460px) {
+  .se-header { flex-wrap: wrap; }
+  .se-header > .se-scene-menu { flex-basis: 45%; }
 }
 .se-icon {
   display: inline-grid;
@@ -96,7 +78,7 @@
   flex: none;
 }
 .se-icon:hover,
-.se-header-action:hover {
+.se-header .se-header-action:hover {
   color: var(--tx);
   background: var(--hover);
 }

@@ -380,7 +380,7 @@ function AppContent() {
   const locationRef = useRef({ view, openProject })
   useLayoutEffect(() => { locationRef.current = { view, openProject } }, [view, openProject])
   /**
-   * 侧栏「新建创作」与项目列表「新建项目」共用的创建流程（#12 / #24）：
+   * 侧栏「新建项目」与项目列表「新建项目」共用的创建流程（#12 / #24）：
    * 同步锁保证至多一个在途创建；项目建好但会话失败时保留 projectId 供重试；
    * 用户在等待期间切走则只建不导航。
    */

@@ -211,7 +211,7 @@ export function Bots(props: BotsPageProps) {
             ? <LoadingState rows={3} variant="list" label="正在读取项目" />
             : props.projectError
               ? <EmptyState tone="error" title="暂时读不到项目" body="请检查本机服务后重试。"
-                            action={{ label: '重新读取', onClick: props.onRetryProjects }} />
+                            action={{ label: '重试', onClick: props.onRetryProjects }} />
               : <EmptyState icon="folder" title="先建一个视频项目" body="建好项目后，就能在这里写分镜、润色口播或排字幕。"
                             action={{ label: '去首页新建', onClick: props.onHome }} />}
         </div>

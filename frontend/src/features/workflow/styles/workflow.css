@@ -26,7 +26,6 @@
   --dim: var(--tx2);
   --soft: var(--sel);
   --on-accent: var(--acc-ink);
-  --acc-d: color-mix(in srgb, var(--acc) 86%, #000);
   /* 节点类别色（model/nodeCategories.ts）：只用在色条、图标和缩略图上，不铺满卡片 */
   --cat-input: #6ea8ff;
   --cat-make: #a98bff;

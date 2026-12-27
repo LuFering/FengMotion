@@ -11,6 +11,10 @@ export function prefersReducedMotion(): boolean {
   return media?.matches ?? (typeof window !== 'undefined' && !!window.matchMedia?.(query).matches)
 }
 
+export function scrollBehavior(): ScrollBehavior {
+  return prefersReducedMotion() ? 'instant' : 'smooth'
+}
+
 function notify() {
   for (const listener of listeners) listener()
 }

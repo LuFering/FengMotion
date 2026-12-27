@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { onToast, onToastDismiss, toastDuration, toastPlacement, type ToastMessage, type ToastPlacement } from '@/shared/lib/toast'
@@ -25,13 +25,13 @@ export function AppToast() {
     }))
   }), [])
 
-  const clearSlot = (placement: ToastPlacement, id?: number) => {
+  const clearSlot = useCallback((placement: ToastPlacement, id: number) => {
     setSlots((current) => {
       const existing = current[placement]
-      if (!existing || (id !== undefined && existing.id !== id)) return current
+      if (existing?.id !== id) return current
       return { ...current, [placement]: null }
     })
-  }
+  }, [])
 
   return (
     <>
@@ -40,7 +40,7 @@ export function AppToast() {
           key={`top-center:${slots['top-center'].id}`}
           message={slots['top-center']}
           placement="top-center"
-          onDismiss={(id) => clearSlot('top-center', id)}
+          onDismiss={clearSlot}
         />
       )}
       {slots['bottom-right'] && (
@@ -48,7 +48,7 @@ export function AppToast() {
           key={`bottom-right:${slots['bottom-right'].id}`}
           message={slots['bottom-right']}
           placement="bottom-right"
-          onDismiss={(id) => clearSlot('bottom-right', id)}
+          onDismiss={clearSlot}
         />
       )}
     </>
@@ -58,19 +58,19 @@ export function AppToast() {
 function ToastSlot({ message, placement, onDismiss }: {
   message: ToastMessage
   placement: ToastPlacement
-  onDismiss: (id: number) => void
+  onDismiss: (placement: ToastPlacement, id: number) => void
 }) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   useEffect(() => {
     if (hovered || focused) return
-    const timer = window.setTimeout(() => onDismiss(message.id), toastDuration(message))
+    const timer = window.setTimeout(() => onDismiss(placement, message.id), toastDuration(message))
     return () => window.clearTimeout(timer)
-  }, [message, hovered, focused, onDismiss])
+  }, [message, placement, hovered, focused, onDismiss])
   const dismiss = () => {
     setHovered(false)
     setFocused(false)
-    onDismiss(message.id)
+    onDismiss(placement, message.id)
   }
   return (
     <div

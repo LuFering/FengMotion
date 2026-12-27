@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
  * 高度走 --fm-topbar（56px），不写死数值；颜色只用语义变量。
  *
  * 不负责：面包屑（项目内用 ProjectBar）、搜索框（用 SearchField 传进 actions）、
- *        全幅页的顶部（工作流/发布与验收/项目总览/首页/工作台都不渲染本组件）。
+ *        全幅页的顶部（工作流/成片交付/项目总览/首页/工作台都不渲染本组件）。
  */
 export function PageHeader({
   title, meta, actions, id,

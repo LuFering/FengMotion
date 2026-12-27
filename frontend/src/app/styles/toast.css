@@ -23,7 +23,7 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   line-height: 1.5;
   font-weight: 500;
   white-space: normal;
@@ -75,7 +75,13 @@ html[data-theme="tactile"] .fm-toast {
   box-shadow: 3px 3px 0 #22231f;
 }
 
-.fm-toast-text { min-width: 0; overflow-wrap: anywhere; }
+.fm-toast-text {
+  min-width: 0;
+  max-height: min(12em, 24vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
 .fm-toast-close { flex: none; color: inherit; opacity: .72; }
 .fm-toast-close:hover { color: inherit; opacity: 1; background: color-mix(in srgb, var(--fg) 8%, transparent); }
 

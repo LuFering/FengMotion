@@ -47,10 +47,35 @@ test('通知定位规范：纯响应信息居于界面中上方，待用户点�
   const readRel = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
   const toastCss = readRel('src/app/styles/toast.css')
   const fmCss = readRel('src/styles/fm-components.css')
-  const fxToastCss = readRel('src/features/fx/styles/technique/workflow-toast.css')
 
   assert.match(toastCss, /\.fm-toast\s*\{[\s\S]*top:\s*68px;[\s\S]*left:\s*50%;[\s\S]*transform:\s*translateX\(-50%\);/)
   assert.match(toastCss, /\.fm-toast\[data-placement="bottom-right"\]\s*\{[\s\S]*right:\s*16px;[\s\S]*bottom:\s*16px;/)
-  assert.match(fxToastCss, /\.fx-toast\s*\{[\s\S]*top:\s*68px;[\s\S]*left:\s*50%;[\s\S]*transform:\s*translateX\(-50%\);/)
+  for (const path of ['fx/FxLibrary', 'reference/RefLibrary']) {
+    const library = readRel('src/features/' + path + '.tsx')
+    assert.match(library, /toast as showToast.*shared\/lib\/toast/)
+    assert.doesNotMatch(library, /className="(?:fx|rfc)-toast"/)
+  }
   assert.match(fmCss, /\.fm-notice-floating\s*\{[\s\S]*right:\s*16px;[\s\S]*bottom:\s*16px;/)
+})
+
+test('系统和应用任一要求减弱动效时，定位滚动与消息高亮都应静止', async t => {
+  const motion = await server.ssrLoadModule('/src/shared/hooks/useReducedMotion.ts')
+  const dataset = {}
+  const media = { matches: false }
+  const oldWindow = globalThis.window
+  const oldDocument = globalThis.document
+  t.after(() => {
+    if (oldWindow === undefined) delete globalThis.window
+    else globalThis.window = oldWindow
+    if (oldDocument === undefined) delete globalThis.document
+    else globalThis.document = oldDocument
+  })
+  globalThis.document = { documentElement: { dataset } }
+  globalThis.window = { matchMedia: () => media }
+  for (const os of [false, true]) for (const app of [false, true]) {
+    media.matches = os
+    dataset.motion = app ? 'reduce' : 'normal'
+    assert.equal(motion.prefersReducedMotion(), os || app)
+    assert.equal(motion.scrollBehavior(), os || app ? 'instant' : 'smooth')
+  }
 })

@@ -28,7 +28,7 @@ export function exportWhereNote(): string {
 }
 
 /**
- * 下载一条整片（工作台顶栏与「发布与验收」共用同一套行为与文案）。
+ * 下载一条整片（工作台顶栏与「成片交付」共用同一套行为与文案）。
  *
  * <p>先取字节、校验类型与大小，再用 blob: 地址发起下载：产物地址与页面不同源，
  * 直接 <a download> 会被浏览器当页面打开；取字节也能据此判断成败。
@@ -138,7 +138,7 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
     inFlightRef.current = true
     setExporting(true)
     try {
-      /* 取字节、校验、发起下载统一走 downloadDeliverable（与「发布与验收」同一套行为与文案）。 */
+      /* 取字节、校验、发起下载统一走 downloadDeliverable（与「成片交付」同一套行为与文案）。 */
       const result = await downloadDeliverable(target, exportFileName(projectName, target.revision, target.file))
       if (!result.ok) { setNotice(result.message); return }
       /* 正在看的不是整片（实时画面 / 试片）时，说明导出的是最新整片哪一版 */

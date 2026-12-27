@@ -58,7 +58,7 @@ function takeRefCards(ids: string[]): PendingRefCard[] {
   }
 }
 
-/** 侧栏顶部「新建创作」与最近创作的加号共用命名入口 */
+/** 侧栏顶部「新建项目」与最近创作的加号共用命名入口 */
 function SidebarComposeButton({
   onNewProject,
   compact = false,
@@ -74,7 +74,7 @@ function SidebarComposeButton({
         variant="ghost"
         type="button"
         className="hm-rail-recent-add"
-        aria-label="新建创作"
+        aria-label="新建项目"
         aria-haspopup="dialog"
         onClick={onNewProject}
       >
@@ -84,17 +84,17 @@ function SidebarComposeButton({
   }
 
   return (
-    <HintTooltip enabled={collapsed} label="新建创作">
+    <HintTooltip enabled={collapsed} label="新建项目">
       <Button
         variant="ghost"
         type="button"
         className="hm-rail-compose"
-        aria-label="新建创作"
+        aria-label="新建项目"
         aria-haspopup="dialog"
         onClick={onNewProject}
       >
         <UiIcon icon={SemIcons.edit} size="md" strokeWidth={1.5} />
-        <span className="hm-nav-text">新建创作</span>
+        <span className="hm-nav-text">新建项目</span>
       </Button>
     </HintTooltip>
   )

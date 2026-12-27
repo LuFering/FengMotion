@@ -1,3 +1,5 @@
+import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -40,16 +42,19 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
   return (
     <div className="se-main">
       <header className="se-header">
+        <Button type="button" variant="ghost" disabled={busy} className="se-exit"
+          onClick={() => {
+            if (onRequestClose) { onRequestClose(); return }
+            persist(current.current)
+            setPlaying(false)
+            onClose()
+          }}>
+          <UiIcon icon={SemIcons.back} size="sm" />
+          返回工作台
+        </Button>
         <div className="se-title">
-          <span className="se-editor-symbol">
-            <UiIcon icon={SemIcons.film} size="md" />
-          </span>
-          <div>
-            <strong>场景编辑器</strong>
-            <small>
-              {document?.engine === 'html-gsap' ? 'HTML 动画源工程' : '图层场景'}
-            </small>
-          </div>
+          <strong>场景编辑器</strong>
+          <small>{document.engine === 'html-gsap' ? 'HTML 动画源工程' : '图层场景'}</small>
         </div>
         <MenuSelect
           className="se-scene-menu"
@@ -72,40 +77,19 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
             ].map((d) => ({ value: d.id, label: d.name, group: '本项目图层场景' })),
           ]}
         />
-        <button
-          type="button"
-          className="se-header-action"
-          disabled={busy}
-          onClick={() => load(createNativeDocument(projectId))}
-        >
+        <span className="se-header-spacer" />
+        <HintTooltip label="导入场景文档（.json）或工程包（.zip）">
+          <Button type="button" variant="outline" disabled={busy} className="se-header-action"
+            aria-label="导入场景文档或工程包" onClick={() => importInput.current?.click()}>
+            <UiIcon icon={SemIcons.upload} size="sm" />
+            <span>导入场景</span>
+          </Button>
+        </HintTooltip>
+        <Button type="button" variant="outline" className="se-header-action" disabled={busy}
+          onClick={() => load(createNativeDocument(projectId))}>
           <UiIcon icon={SemIcons.plus} size="sm" />
           新建场景
-        </button>
-        <span className="se-header-spacer" />
-        <button
-          type="button"
-          disabled={busy}
-          className="se-icon"
-          aria-label="导入场景文档或工程包"
-          title="导入场景文档（.json）或工程包（.zip）"
-          onClick={() => importInput.current?.click()}
-        >
-          <UiIcon icon={SemIcons.upload} size="sm" />
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className="se-exit"
-          onClick={() => {
-            if (onRequestClose) { onRequestClose(); return }
-            persist(current.current)
-            setPlaying(false)
-            onClose()
-          }}
-        >
-          <UiIcon icon={SemIcons.back} size="xs" />
-          返回工作台
-        </button>
+        </Button>
       </header>
       <div className="se-stage" style={busy ? { pointerEvents: 'none' } : undefined}>
                 {document.engine === 'html-gsap' ? (

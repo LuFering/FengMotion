@@ -230,9 +230,9 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
               : '选择项目'}>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="ghost" className="hf-workdir-chip" data-on={currentWorkdir ? '' : undefined}
-                        aria-label={`选择项目：${currentWorkdir?.label ?? '新建项目'}`}>
+                        aria-label={`选择项目：${currentWorkdir?.label ?? '发送时新建项目'}`}>
                   <UiIcon icon={currentWorkdir ? SemIcons.folderOpen : SemIcons.folderPlus} />
-                  <span>{currentWorkdir ? shortenDir(currentWorkdir.label) : '新建项目'}</span>
+                  <span>{currentWorkdir ? shortenDir(currentWorkdir.label) : '项目 · 新建'}</span>
                   <UiIcon icon={SemIcons.chevronDown} size="xs" className="hf-chev" />
                 </Button>
               </DropdownMenuTrigger>

@@ -1,3 +1,4 @@
+import { toast as showToast } from '@/shared/lib/toast'
 import '@/features/reference/styles/reference/page-chrome.css'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
@@ -88,7 +89,6 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
   }, [panelOpen])
   const [browseOpen, setBrowseOpen] = useState(false)
   const [collMenuOpen, setCollMenuOpen] = useState(false)
-  const [toast, setToast] = useState('')
   const [idle, setIdle] = useState(false)
   const [tab, setTab] = useState<BrowseTab>('all')
   const [collId, setCollId] = useState('')
@@ -97,7 +97,6 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Filters>({ cameraMove: 'all', transition: 'all', status: 'all' })
   const [sortKey, setSortKey] = useState<SortKey>('source')
-  const toastTimer = useRef<number | undefined>(undefined)
   const videoRef = useRef<HTMLVideoElement>(null)
   const [mediaError, setMediaError] = useState<string | null>(null)
   const filmsRef = useRef<HTMLDivElement>(null)
@@ -128,12 +127,6 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
 
   /** 影院态控件闲置淡出：3 秒无鼠标/键盘活动后淡出头部与操作控件，活动即恢复 */
   useIdleFade({ setIdle })
-
-  const showToast = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(''), 2600)
-  }
 
   const { playableFilms, advanceFilm, stepSegment, selectFilm, selectSegment } = usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled: viewMode !== 'cinema' })
 
@@ -436,7 +429,6 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
           </RefBrowseDialog>
         )}
 
-        {toast && <div className="rfc-toast">{toast}</div>}
         </div>
       </div>
     </div>

@@ -282,14 +282,14 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
               </Button>}
               {pager}
               {memberProject && <CrewButton project={memberProject} onOpen={() => picker.open()} />}
-              {newInMain ? <Button variant="ghost" aria-label="新建创作" className="fm-island-new" onClick={() => choose(newInMain)}>
-                <UiIcon icon={SemIcons.plus} size="sm" /><span>新建创作</span>
+              {newInMain ? <Button variant="ghost" aria-label="新建项目" className="fm-island-new" onClick={() => choose(newInMain)}>
+                <UiIcon icon={SemIcons.plus} size="sm" /><span>新建项目</span>
               </Button> : <Button variant="ghost" aria-label="全局搜索" className="fm-island-search" onClick={() => choose(onOpenSearch)}><UiIcon icon={SemIcons.search} size="sm" /></Button>}
             </>}
           </div>
         </motion.div>
         <IslandSatellite open={split} reduced={reduced}
-          label={crew ? crewAction : next ? '切换到下一项' : newInMain ? '全局搜索' : '新建创作'}
+          label={crew ? crewAction : next ? '切换到下一项' : newInMain ? '全局搜索' : '新建项目'}
           description={!crew && next ? [person(next), projectName(projects, next), stageLabel(next)].filter(Boolean).join('，') : undefined}
           onPreview={!crew && next ? peek => setPreviewId(peek ? next.id : undefined) : undefined}
           onActivate={activateSatellite}>

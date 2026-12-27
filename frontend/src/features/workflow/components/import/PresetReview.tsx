@@ -1,3 +1,4 @@
+import { scrollBehavior } from '@/shared/hooks/useReducedMotion'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -112,7 +113,7 @@ export function PresetReview(props: {
 
   const jump = (id: ReviewSectionId) => {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-section='${id}']`)
-    el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    el?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
   }
 
   const setInput = (idx: number, patch: Partial<MappingRequiredInput>) =>

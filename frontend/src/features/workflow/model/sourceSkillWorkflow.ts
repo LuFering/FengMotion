@@ -6,11 +6,12 @@
  * 2. 后端状态 `GET /projects/{pid}/skill-workflow` —— 这一步现在跑到哪、已经有哪个真实文件、给你留了什么话。
  *
  * 所以「步骤数」永远以接入说明为准（10 / 11 / 15 步就是 10 / 11 / 15 步），
- * 后端状态只按 `stepId` 对齐；后端没有这份状态时，每一步都是「尚未开始」，而不是失败，
+ * 后端状态只按 `stepId` 对齐；后端没有这份状态时，每一步都是「未开始」，而不是失败，
  * 更不是把旧的四节点运行当成「这些步骤完成了」。
  *
  * 这里只放纯函数：不请求、不读写存储、不碰 React。动作身份（持久化 requestId）在 sourceSkillRequests.ts。
  */
+import { statusOf } from '@/shared/lib/status'
 import type { SkillIntegration, SkillIntegrationStep } from '@/api/skillIntegrations'
 import type { SkillWorkflowState, SkillWorkflowStep, SkillWorkflowStepStatus } from '@/api/skillWorkflow'
 
@@ -57,7 +58,7 @@ export function stepViewStatus(status: SourceStepViewStatus): { label: string; s
     case 'failed': return { label: '没做成', s: 'failed' }
     case 'cancelled': return { label: '已停止', s: 'failed' }
     case 'stale': return { label: '需要重做', s: 'failed' }
-    default: return { label: '尚未开始', s: 'idle' }
+    default: return statusOf('idle')
   }
 }
 
@@ -123,7 +124,7 @@ function mismatchText(state: SkillWorkflowState, expect: NonNullable<Parameters<
 /* ── 顺序与可用动作 ─────────────────────────────────────────────
    后端会严检顺序；界面提前把不该点的动作关掉，并把原因说清楚，避免用户白点一次再看到 409。 */
 
-/** 只有接入说明、还没有后端状态时的视图：每一步都是「尚未开始」（旧的四节点运行不算完成）。 */
+/** 只有接入说明、还没有后端状态时的视图：每一步都是「未开始」（旧的四节点运行不算完成）。 */
 export function placeholderStepViews(steps: SkillIntegrationStep[]): SourceStepView[] {
   return buildSourceStepView({ steps, state: null }).steps
 }

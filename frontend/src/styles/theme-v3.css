@@ -31,7 +31,7 @@
   --tx2: #a1a1aa;
   --tx3: #7c7c86;
   --acc: #3B8CF8;
-  --acc-ink: #ffffff;
+  --acc-ink: #060606; /* 与品牌蓝上的 --on-accent 一致，白字对比度仅 3.34∶1 */
   --acc-tx: #8AB4FF;
   --sel: rgba(59, 140, 248, .16);
   --hover: rgba(255, 255, 255, .04);

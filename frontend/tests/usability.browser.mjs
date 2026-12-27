@@ -164,7 +164,12 @@ async function checkTypography() {
     await page.waitForTimeout(350)
     values.push(await contrast(create))
     assert.ok(values.every(n => n >= 4.5), theme + ' ' + values)
-    console.log('✓', theme, '新建项目默认、悬停、焦点对比度', values.map(n => n.toFixed(2)))
+    await open('production&project=coffee&edit=1&theme=' + theme)
+    const scene = button('新建图层场景')
+    await reachable(scene)
+    const ratio = await contrast(scene)
+    assert.ok(ratio >= 4.5, theme + ' 新建场景 ' + ratio)
+    console.log('✓', theme, '新建项目默认、悬停、焦点对比度', values.map(n => n.toFixed(2)), '新建场景', ratio.toFixed(2))
   }
   let previous
   for (const size of ['compact', 'normal', 'large']) {
@@ -201,7 +206,8 @@ async function checkWindows() {
         await reachable(page.locator('.bt-task-trigger').first())
         await reachable(page.locator('.bt-main-input').first())
       } else if (view.endsWith('edit=1')) {
-        for (const target of [button('立即保存场景'), button('直接编辑场景 JSON'), ...await page.locator('.se-add-tools button').all()]) {
+        for (const target of [button('返回工作台'), button('新建场景'), button('导入场景文档或工程包'),
+          button('立即保存场景'), button('直接编辑场景 JSON'), ...await page.locator('.se-add-tools button').all()]) {
           await reachable(target)
           const box = await target.boundingBox()
           assert.ok(box.width >= 32 && box.height >= 32, JSON.stringify(box))

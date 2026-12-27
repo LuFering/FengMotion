@@ -4,8 +4,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 17px;
-  padding: 40px;
+  gap: 12px;
+  padding: 24px;
+  overflow: auto;
   color: var(--tx2);
 }
 .se-empty h2 {
@@ -14,11 +15,17 @@
   margin: 0;
 }
 .se-empty p {
-  font-size: 12px;
+  font-size: var(--fm-text-body);
   max-width: 400px;
   line-height: 1.8;
   text-align: center;
   margin: 0;
+}
+.se-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.se-empty .se-empty-actions button {
+  height: var(--fm-control-sm);
+  border-radius: var(--fm-radius-ctl);
+  font-size: var(--fm-text-sub);
 }
 .se-modal-backdrop {
   position: absolute;
@@ -125,12 +132,6 @@
   .se-header {
     gap: 8px;
   }
-  .se-header > .se-scene-menu {
-    max-width: 180px;
-  }
-  .se-header-action {
-    font-size: 10.5px;
-  }
   .se-transport > small {
     display: none;
   }
@@ -151,16 +152,6 @@
   }
 }
 @media (max-width: 760px) {
-  .se-header {
-    flex-wrap: wrap;
-  }
-  .se-title {
-    flex: 1;
-  }
-  .se-header > .se-scene-menu {
-    max-width: 100%;
-    flex: 1;
-  }
   .se-body {
     grid-template-columns: minmax(0, 1fr) 250px;
   }

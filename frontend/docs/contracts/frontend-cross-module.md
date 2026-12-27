@@ -59,7 +59,8 @@
 - 跳转只经 `App.tsx` 注入的回调（`onNavigate`、`onOpenWorkbench(sessionId?)`、`onBack`、`onSwitchProject`），子任务不得直接改 `view` 或写 `body` 视图类名。
 - 项目会话选择规则（`App.tsx` 的 `sessionForProject`）：当前激活且属于该项目 → 该项目上次工作台会话 → 该项目最新一条。子任务不得另写「回退到最新一条」的逻辑覆盖用户当前会话。
 - 侧栏选中归属：`shared/navigation/views.ts` 的 `navOwnerOf`。
-- 轻提示：只用 `shared/lib/toast.ts` 的 `toast(text, options?)`；禁止直接 `dispatchEvent('fm-toast', …)`（全局渲染点要 `{ id, text }`，裸字符串会显示空白）。
+- 轻提示使用 `shared/lib/toast.ts` 的 `toast(text, options?)`。参考片和特效也使用同一入口。普通回执在中上方，带操作的通知在右下方。两个位置独立计时，悬停或聚焦暂停关闭，超长正文可滚动。
+- 项目目录、工作流与三库使用 `SearchField`。按 `/` 聚焦，Esc 清词，Enter 或 ↓ 聚焦首项。中文组字期间保留候选操作。目录页的版本条件与工作流分类独立于搜索词。
 - 空 / 错 / 加载状态：`shared/components/fm/{EmptyState,ErrorState,LoadingState}`。`EmptyState` 的 `action` 为主动作，`secondary` 为次动作（灰阶），不要反过来用。
 - 侧栏收起：`body.hm-nav-hidden`。窄于 1024px 由壳层自动收起；功能目录只有工作台全屏（`wb-fullscreen-active`）既有逻辑可以切换它。
 - **工作台两个独立状态（Phase 1 后语义）**：`panelOpen` 只表示左侧控制台开合（setter 仍以 `setPanelOpen` 传给 S3 的 `useWorkbenchExport` 等，签名不变）；`immersive` 只表示用户显式进入的沉浸全屏。窄窗（≤ 900px）初始与跨过 900px 时由 S2 自动开合 `panelOpen`，**不会**进入 `immersive`。需要「把画面让出来」的功能调用 `setPanelOpen(false)`，不得自行挂全屏类名。

@@ -1,17 +1,10 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
-/**
- * 搜索框 —— 三个库页共用的唯一实现（01 期 P0）。
- *
- * 宽度由容器决定（默认 flex:1 1 180px），不写死像素：
- * 现状是三库各自 190 / 300 / 320 / 360 四套宽度，正是这个组件要消掉的差异。
- *
- * 不负责：筛选、排序、视图切换（放 Toolbar）；搜索什么字段由页面决定。
- */
+/** 局部搜索只定位结果，预览、选择和投递由结果控件负责。 */
 export function SearchField({
-  value, onChange, placeholder = '搜索', ariaLabel, onClear, inputRef, shortcutHint, onKeyDown,
+  value, onChange, placeholder = '搜索', ariaLabel, onClear, inputRef, shortcutHint, firstResult, resultCount, className,
 }: {
   value: string
   onChange: (v: string) => void
@@ -22,13 +15,15 @@ export function SearchField({
   inputRef?: RefObject<HTMLInputElement | null>
   /** 空输入时在右侧显示的快捷键提示（如「/」）；有内容时让位给清除按钮 */
   shortcutHint?: string
-  /** 页面要响应 Enter（如跳到第一个结果）时传进来；Escape 清空由本组件处理 */
-  onKeyDown?: (e: ReactKeyboardEvent<HTMLInputElement>) => void
+  /** 提供时 Enter / ↓ 定位首项，空搜索框按 Escape 退出。 */
+  firstResult?: (input: HTMLInputElement) => HTMLElement | null | undefined
+  resultCount?: number | '…'
+  className?: string
 }) {
   const ownRef = useRef<HTMLInputElement | null>(null)
   const ref = inputRef ?? ownRef
   return (
-    <div className="fm-searchfield" role="search">
+    <div className={className ? `fm-searchfield ${className}` : 'fm-searchfield'} role="search">
       <UiIcon icon={SemIcons.search} size="sm" className="fm-searchfield-icon" />
       <input
         ref={ref}
@@ -48,13 +43,26 @@ export function SearchField({
           if (e.key === 'Escape' && value) {
             e.preventDefault()
             e.stopPropagation()
-            onChange('')
-            onClear?.()
+            if (onClear) onClear()
+            else onChange('')
             return
           }
-          onKeyDown?.(e)
+          if (!firstResult || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            e.currentTarget.blur()
+          } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+            const item = firstResult(e.currentTarget)
+            if (item) {
+              e.preventDefault()
+              item.focus()
+            }
+          }
         }}
       />
+      {value && resultCount !== undefined && (
+        <span className="fm-searchfield-count num" role="status">{resultCount === '…' ? resultCount : `${resultCount} 项`}</span>
+      )}
       {value && onClear ? (
         <Button variant="ghost" size="icon-sm" className="fm-searchfield-clear" type="button" aria-label="清空搜索" onClick={() => { onClear(); ref.current?.focus() }}>
           <UiIcon icon={SemIcons.close} size="xs" />

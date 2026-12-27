@@ -1,28 +1,9 @@
-.se-title strong {
-  white-space: nowrap;
-}
-.se-title {
-  min-width: 130px;
-}
 @media (max-width: 1000px) {
   #pane-flow .wb-a2[data-editor='true'] .wb-top-actions > *:not(.wb-remotion-entry) {
     display: none;
   }
 }
 @media (max-width: 760px) {
-  .se-header .se-title {
-    flex: 0 0 140px;
-    min-width: 140px;
-  }
-  .se-header > .se-scene-menu {
-    flex: 1 1 160px;
-    max-width: none;
-  }
-  .se-header-action,
-  .se-header .se-exit,
-  .se-header > .se-icon {
-    order: 3;
-  }
   .se-body {
     grid-template-columns: minmax(0, 1fr) 240px;
   }

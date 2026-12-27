@@ -309,9 +309,9 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
     return (
       <section className="wfe wfe-missing">
         <div className="wfe-pill wfe-pill-left">
-          <button type="button" className="wfe-micro-btn" onClick={onBack} aria-label="返回工作流首页">
+          <Button variant="ghost" size="icon-sm" type="button" className="wfe-micro-btn" onClick={onBack} aria-label="返回工作流首页">
             <UiIcon icon={SemIcons.back} size="sm" />
-          </button>
+          </Button>
           <b>工作流不存在或已被删除</b>
         </div>
       </section>
@@ -338,8 +338,10 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
     : !createCount ? '检查输入' : bindingBlocked ? '核对项目' : needsEngineCheck ? '检查引擎' : createCount > 1 ? `制作并渲染 × ${createCount}` : '制作并渲染'
   const reviewChecks = displayedNodes.find(n => n.id === awaitingDelivery?.reviewId)?.data.params.checks as Record<string, unknown> | undefined
   const reviewAction = reviewChecks?.rework ? null : awaitingDelivery
-  const saveError = !!savingState.error
-  const savePending = !!savingState.pending
+  // 同步队列属于全部本机文档。其他文档有待写入项时，不能断言当前版本已落盘。
+  const saveStatus = savingState.error || savingState.initError ? 'error' : dirty ? 'dirty'
+    : savingState.pending || !savingState.ready ? 'pending' : 'saved'
+  const saveLabel = { dirty: '未保存', error: dirty ? '未保存 · 同步异常' : '同步异常', pending: '同步中…', saved: '已保存' }[saveStatus]
   const eventsToShow = running || liveEvents.length > 0 ? liveEvents : (lastRun?.events ?? [])
   const artifactsToShow = running ? [] : lastRun?.artifacts ?? []
   const locateNode = (id: string) => {
@@ -439,7 +441,7 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
         {/* 左上身份微岛：返回 · 行内改名 · 版本/保存点 · 关联项目胶囊 */}
         <div className="wfe-hud-cluster">
           <div className="wfe-pill wfe-pill-left">
-            <button
+            <Button variant="ghost" size="icon-sm"
               type="button"
               className="wfe-micro-btn"
               onClick={() => navigation.request(onBack)}
@@ -447,7 +449,7 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
               aria-label="返回工作流首页"
             >
               <UiIcon icon={SemIcons.back} size="sm" />
-            </button>
+            </Button>
             <input
               className="wfe-name"
               value={name}
@@ -458,11 +460,13 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
             />
             <span
               className="wfe-savestate"
-              data-state={saveError ? 'error' : dirty ? 'dirty' : savePending ? 'pending' : 'saved'}
-              title={saveError ? '本机保存失败' : dirty ? '有未保存的更改（Ctrl+S 保存）' : savePending ? '正在保存…' : `v${workflow.revision} · 已保存`}
+              role="status"
+              data-state={saveStatus}
+              title={savingState.error || savingState.initError || (dirty ? '有未保存的更改（Ctrl+S 保存）' : `v${workflow.revision} · ${saveLabel}`)}
             >
-              {saveError ? '保存失败' : dirty ? '未保存' : <span className="wfe-revision">v{workflow.revision}</span>}
+              <span className="wfe-revision">v{workflow.revision}</span>
               <i aria-hidden="true" />
+              {saveLabel}
             </span>
             <i className="wfe-pill-sep" aria-hidden="true" />
             {!needsProject && <button
@@ -484,9 +488,9 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
             <div className="wfe-float-popover" role="region" aria-label="项目与技能关联">
               <div className="wfe-float-popover-head">
                 <span>{workflow.sourceSkillId || workflow.skillPresetId ? '项目默认技能' : '关联制作项目'}</span>
-                <button type="button" className="wfe-micro-btn" aria-label="关闭项目关联" onClick={() => setProjectOpen(false)}>
+                <Button variant="ghost" size="icon-sm" type="button" className="wfe-micro-btn" aria-label="关闭项目关联" onClick={() => setProjectOpen(false)}>
                     <UiIcon icon={SemIcons.close} size="xs" />
-                </button>
+                </Button>
               </div>
               <WorkflowProjectApplication
                 key={workflow.id}
@@ -521,7 +525,7 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
               重试失败
             </button>
           )}
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             className="wfe-micro-pill-btn wfe-save"
             data-dirty={dirty || undefined}
@@ -529,9 +533,9 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
             onClick={doSave}
             disabled={!dirty || running || runStarting}
           >
-            保存
-          </button>
-          <button
+            <UiIcon icon={SemIcons.save} size="xs" />保存
+          </Button>
+          <Button variant="ghost" size="icon-sm"
             type="button"
             className="wfe-micro-btn"
             aria-label="运行记录"
@@ -545,7 +549,7 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
           >
             <UiIcon icon={SemIcons.clock} size="sm" />
             {running && <i className="wfe-live-dot" aria-hidden="true" />}
-          </button>
+          </Button>
           <EditorMoreMenu
             onDemo={needsProject && !running && !runStarting ? doRun : undefined}
             showDrafts={!isStructured}

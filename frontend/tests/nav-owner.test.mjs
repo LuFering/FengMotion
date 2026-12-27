@@ -10,7 +10,7 @@ before(async () => {
 })
 after(async () => { await server?.close() })
 
-test('工作台与发布与验收归「我的创作」高亮', () => {
+test('工作台与成片交付归「我的创作」高亮', () => {
   assert.equal(navOwnerOf('production'), 'conversation')
   assert.equal(navOwnerOf('render'), 'conversation')
 })

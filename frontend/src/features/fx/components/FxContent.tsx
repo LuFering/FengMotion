@@ -286,7 +286,7 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
         <div className="fx-loading"><LoadingState rows={10} /></div>
       ) : catalogError ? (
         <ErrorState title="特效库暂时无法读取" body={catalogError}
-          retryLabel="重新读取" onRetry={onRetryCatalog} />
+          onRetry={onRetryCatalog} />
       ) : catalogEmpty ? (
         <EmptyState icon="sparkles" title="导入第一组特效"
           body="从 GitHub 导入来源，浏览特效、镜头和创作风格。"

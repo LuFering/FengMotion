@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useSearchShortcut } from '@/shared/hooks/useSearchShortcut'
+import { useRef, type ReactNode } from 'react'
 import { SearchField } from '@/shared/components/SearchField'
 import { Button } from '@/shared/ui/button'
 import './library-tabs.css'
@@ -21,21 +22,10 @@ export function LibraryToolbar({
   scope, query, setQuery, searchLabel, placeholder, resultSelector, filters, actions, summary, shortcutDisabled,
 }: LibraryToolbarProps) {
   const search = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (shortcutDisabled) return
-    const focusSearch = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.defaultPrevented || event.isComposing || event.keyCode === 229
-        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-      if (event.target instanceof HTMLElement && (event.target.isContentEditable
-        || event.target.closest('input, textarea, select, [role="textbox"], [role="menu"], [role="listbox"], [role="dialog"], dialog'))) return
-      const input = search.current
-      if (!input || !input.getClientRects().length || input.closest('[inert], [aria-hidden="true"]')) return
-      event.preventDefault()
-      input.focus()
-    }
-    window.addEventListener('keydown', focusSearch)
-    return () => window.removeEventListener('keydown', focusSearch)
-  }, [shortcutDisabled])
+  useSearchShortcut(!shortcutDisabled, () => {
+    const input = search.current
+    if (input?.getClientRects().length && !input.closest('[inert], [aria-hidden="true"]')) input.focus()
+  })
 
   return (
     <div className="lib-tools">
@@ -43,20 +33,7 @@ export function LibraryToolbar({
         <div className="lib-scope">{scope}</div>
         <SearchField inputRef={search} shortcutHint="/" value={query} onChange={setQuery}
           ariaLabel={searchLabel} placeholder={placeholder} onClear={() => setQuery('')}
-          onKeyDown={event => {
-            if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-            if (event.key === 'Escape') {
-              event.stopPropagation()
-              event.currentTarget.blur()
-            } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
-              const root = event.currentTarget.closest('.lib-tools')?.parentElement
-              const first = root?.querySelector<HTMLElement>(resultSelector)
-              if (first) {
-                event.preventDefault()
-                first.focus()
-              }
-            }
-          }}
+          firstResult={input => input.closest('.lib-tools')?.parentElement?.querySelector<HTMLElement>(resultSelector)}
         />
         {filters && <div className="lib-filters">{filters}</div>}
         {actions && <div className="lib-actions">{actions}</div>}

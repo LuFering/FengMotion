@@ -101,7 +101,7 @@ export interface ProjectSubView {
 }
 export const PROJECT_SUBVIEWS: ProjectSubView[] = [
   { id: 'assets', label: '创作资产',   icon: 'image',       state: 'ready', hint: '素材、出处、许可、关联' },
-  { id: 'render', label: '发布与验收', icon: 'upload',      state: 'ready', hint: '交付物、渲染任务、合成清单' },
+  { id: 'render', label: '成片交付', icon: 'upload',      state: 'ready', hint: '交付物、渲染任务、合成清单' },
 ]
 
 /** 总览页头上那排数 —— 每个都能追到真实来源（PRODUCTION_FACTS / 成片时间轴）。

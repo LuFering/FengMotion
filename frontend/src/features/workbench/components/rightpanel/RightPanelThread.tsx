@@ -557,7 +557,7 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
         )}
       </div>
       {away ? (
-        <Button variant="secondary" size="sm" type="button" className="cv3-to-bottom wb-to-bottom" aria-label="回到最新" onClick={() => toBottom(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')}>
+        <Button variant="secondary" size="sm" type="button" className="cv3-to-bottom wb-to-bottom" aria-label="回到最新" onClick={() => toBottom('smooth')}>
           <UiIcon icon={SemIcons.collapse} size="sm" />回到最新
         </Button>
       ) : null}

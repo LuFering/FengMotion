@@ -1,3 +1,5 @@
+import { SearchField } from '@/shared/components/SearchField'
+import { useSearchShortcut } from '@/shared/hooks/useSearchShortcut'
 import { DeleteDialog } from '@/shared/components/fm/DeleteDialog'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS, type StatusIconKey } from '@/shared/icons/UiIcon'
@@ -307,23 +309,15 @@ export function ProjectsHome({
     }
   }, [pageMode])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || !projects.length) return
-      const target = e.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable], [role=dialog], [role=menu], [role=alertdialog]')) return
-      e.preventDefault()
-      if (pageMode !== 'directory') {
-        pendingFocusSearch.current = true
-        setPageMode('directory')
-      } else {
-        searchRef.current?.focus()
-        searchRef.current?.select()
-      }
+  useSearchShortcut(projects.length > 0, () => {
+    if (pageMode !== 'directory') {
+      pendingFocusSearch.current = true
+      setPageMode('directory')
+    } else {
+      searchRef.current?.focus()
+      searchRef.current?.select()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [projects.length, pageMode])
+  })
 
   useEffect(() => {
     const results = resultsRef.current
@@ -402,23 +396,29 @@ export function ProjectsHome({
     () => recentSorted.filter((p) => p.stage === 'done').length,
     [recentSorted],
   )
+  // 制作完成后原先的快筛可能已消失，及时回到仍有结果的列表。
+  if ((streamChip === 'attention' && !streamAttentionCount)
+    || (streamChip === 'running' && !streamRunningCount)
+    || (streamChip === 'done' && !streamDoneCount)) setStreamChip('all')
   const streamItems = useMemo(() => {
     const pool = recentSorted.filter((p) => {
       if (streamChip === 'attention') return isAwaitingJob(states[p.id]?.job) || isFailedJob(states[p.id]?.job)
       if (streamChip === 'running') return isActiveJob(states[p.id]?.job) || p.stage === 'rendering'
       if (streamChip === 'done') return p.stage === 'done'
-      return true
+      return p.id !== focusProject?.id
     })
     return pool.slice(0, 6)
-  }, [recentSorted, states, streamChip])
+  }, [focusProject?.id, recentSorted, states, streamChip])
 
   const renderedCount = projects.filter((p) => projectHasRender(p, states)).length
   const draftCount = Math.max(0, projects.length - renderedCount)
   const missingSnapshots = projects.filter(p => !states[p.id]).length
   const failedSnapshots = projects.filter(p => states[p.id]?.error).length
   const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
-  const hasInsights = !noSnapshots || contactItems.length >= 2
-  const hasBothPanels = hasInsights && projects.length > 0
+  // 草稿也能查看画幅和阶段。等有制作记录或版本后，再默认并排显示概览。
+  const hasInsights = projects.length > 0 && (!noSnapshots || contactItems.length >= 2)
+  const showOverview = projects.some(p => p.duration > 0 || projectHasRender(p, states) || states[p.id]?.job)
+  const draftsOnly = !showOverview && !missingSnapshots && !failedSnapshots
   const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
   const visible = queryProjects(projects, { q, filter, sort }, states)
 
@@ -553,7 +553,7 @@ export function ProjectsHome({
       tone="warn"
       title={noSnapshots ? '暂时读不到制作记录' : String(failedSnapshots) + ' 部作品的制作记录未更新'}
       body={noSnapshots ? '仍可打开项目，稍后再试。' : '汇总仅包含已读取的记录。'}
-      action={{ label: '重试读取', icon: 'refresh', onClick: refresh, disabled: loading }}
+      action={{ label: '重试', icon: 'refresh', onClick: refresh, disabled: loading }}
     />
   )
 
@@ -585,12 +585,10 @@ export function ProjectsHome({
             title="项目列表读取失败"
             body={readError ?? undefined}
             onRetry={refresh}
-            retryLabel="重试读取"
           />
         </div>
       ) : isChronicle ? (
         <div className="pj-chronicle" key="chronicle">
-          {/* 1. 时序开场 */}
           <header className="pj-opening">
             <div className="pj-opening-bar">
               <div className="pj-opening-date">
@@ -624,19 +622,23 @@ export function ProjectsHome({
                     <span>目录管理 · {projects.length}</span>
                   </Button>
                 )}
-                {createButton}
+                {!emptyLibrary && createButton}
               </div>
             </div>
 
-            <div className="pj-opening-title">
-              <h1>{buildGreetingTitle(now, projects.length)}</h1>
-            </div>
-
-            <p className="pj-poetic">
-              <UiIcon icon={SemIcons.sparkles} size="xs" className="pj-poetic-ico" />
-              <span>{missingSnapshots ? '正在读取制作记录…' : failedSnapshots
-                ? '最近更新的作品仍可继续编辑。' : chronicle.poeticLine}</span>
-            </p>
+            {!emptyLibrary && (
+              <>
+                <div className="pj-opening-title">
+                  <h1>{buildGreetingTitle(now, projects.length)}</h1>
+                </div>
+                <p className="pj-poetic">
+                  <UiIcon icon={SemIcons.sparkles} size="xs" className="pj-poetic-ico" />
+                  <span>{missingSnapshots ? '正在读取制作记录…' : failedSnapshots
+                    ? '最近更新的作品仍可继续编辑。' : draftsOnly
+                      ? '打开项目，在工作台写下创作需求或添加素材。' : chronicle.poeticLine}</span>
+                </p>
+              </>
+            )}
           </header>
 
           {readError && (
@@ -644,13 +646,24 @@ export function ProjectsHome({
               tone="error"
               title="刷新项目失败"
               body={readError}
-              action={{ label: '重试读取', onClick: refresh, icon: 'refresh', disabled: loading }}
+              action={{ label: '重试', onClick: refresh, icon: 'refresh', disabled: loading }}
             />
           )}
           {statusWarning}
 
-          {hasBothPanels && (
-            <div className="pj-panel-switch pj-seg" role="group" aria-label="创作首页视图">
+          {emptyLibrary && (
+            <div className="pj-welcome">
+              <div className="pj-opening-title">
+                <UiIcon icon={SemIcons.film} size="xl" />
+                <h1>{buildGreetingTitle(now, 0)}</h1>
+                <p>给项目取个名字，进入工作台写下你的想法或添加素材。</p>
+                {createButton}
+              </div>
+            </div>
+          )}
+
+          {hasInsights && (
+            <div className="pj-panel-switch pj-seg" data-split={showOverview || undefined} role="group" aria-label="创作首页视图">
               <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'works'}
                 onClick={() => setPanel('works')}>近期作品</Button>
               <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'insights'}
@@ -658,7 +671,7 @@ export function ProjectsHome({
             </div>
           )}
 
-          <div className="pj-dashboard" data-panel={hasBothPanels ? panel : undefined}>
+          {!emptyLibrary && <div className="pj-dashboard" data-panel={hasInsights ? panel : undefined} data-split={showOverview || undefined}>
             {hasInsights && <div className="pj-insights">
               {!noSnapshots && <StudioChronicleBoard
                 loading={missingSnapshots > 0}
@@ -798,7 +811,7 @@ export function ProjectsHome({
                 )
               })()}
 
-              <section className="pj-stream" aria-label="近期创作脉络">
+              {projects.length > 1 && <section className="pj-stream" aria-label="近期创作脉络">
                 <div className="pj-stream-head">
                   <div className="pj-chips" role="group" aria-label="脉络状态快筛">
                     <button
@@ -807,7 +820,7 @@ export function ProjectsHome({
                       aria-pressed={streamChip === 'all'}
                       onClick={() => setStreamChip('all')}
                     >
-                      近期脉络
+                      其他近期作品
                     </button>
                     {streamAttentionCount > 0 && (
                       <button
@@ -908,9 +921,9 @@ export function ProjectsHome({
                   </button>
                   <span className="pj-mono-meta">左侧导航栏可随时直达工作台</span>
                 </div>
-              </section>
+              </section>}
             </div>}
-          </div>
+          </div>}
         </div>
       ) : (
         /* 按需展开的完整目录管理视图（及 embedded 嵌入态） */
@@ -933,122 +946,77 @@ export function ProjectsHome({
                 </Button>
               )}
               <h1>{embedded ? '全部项目' : '我的创作'}</h1>
-              {projects.length > 0 && (
-                <MenuSelect
-                  className="pj-filter"
-                  label=""
-                  quiet
-                  alwaysShowValue
-                  allValue="all"
-                  ariaLabel="筛选项目"
-                  title="按工程版本筛选"
-                  options={filters}
-                  value={filter}
-                  onChange={(v) => setFilter(v === 'draft' || v === 'rendered' ? v : 'all')}
-                />
-              )}
             </div>
-            {projects.length > 0 && (
-              <div className="pj-actions">
-                <div className="pj-search" role="search" aria-label="查找项目">
-                  <UiIcon icon={SemIcons.search} size="sm" />
-                  <Input
-                    ref={searchRef}
-                    aria-keyshortcuts="/"
-                    aria-label="搜索项目"
-                    placeholder="搜索项目或简介"
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                      if (e.key === 'Escape') {
-                        e.stopPropagation()
-                        if (q) setQ('')
-                        else e.currentTarget.blur()
-                      }
-                      if (e.key === 'ArrowDown' || (e.key === 'Enter' && q.trim())) {
-                        const first = resultsRef.current?.querySelector<HTMLButtonElement>('button.pj-open')
-                        if (first) {
-                          e.preventDefault()
-                          first.focus()
-                        }
-                      }
-                    }}
-                  />
-                  {q ? (
-                    <>
-                      <span className="pj-matches" role="status">
-                        {waitingForVersions ? '…' : `${visible.length} 项`}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label="清空搜索词"
-                        onClick={() => {
-                          setQ('')
-                          searchRef.current?.focus()
-                        }}
-                      >
-                        <UiIcon icon={SemIcons.close} size="xs" />
-                      </Button>
-                    </>
-                  ) : (
-                    <kbd aria-hidden="true">/</kbd>
-                  )}
-                </div>
-                <MenuSelect
-                  className="pj-sort"
-                  label=""
-                  quiet
-                  align="end"
-                  title="排序方式"
-                  ariaLabel="项目排序"
-                  icon={<UiIcon icon={SemIcons.sort} size="sm" />}
-                  value={sort}
-                  options={PROJECT_SORT_OPTIONS}
-                  onChange={(v) => setSort(v === 'name' ? 'name' : 'updated')}
-                />
-                <Button
-                  className="pj-refresh"
-                  variant="ghost"
-                  size="icon"
-                  onClick={refresh}
-                  disabled={loading}
-                  aria-label="刷新项目"
-                  title="刷新项目"
-                >
-                  <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'ico-spin' : undefined} />
-                </Button>
-                <div className="pj-view" role="group" aria-label="项目展示方式">
-                  {(['gallery', 'list'] as const).map((mode) => {
-                    const label = mode === 'gallery' ? '画廊视图' : '列表视图'
-                    return (
-                      <Button
-                        key={mode}
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-pressed={viewMode === mode}
-                        onClick={() => setViewMode(mode)}
-                        aria-label={label}
-                        title={label}
-                      >
-                        <UiIcon icon={mode === 'gallery' ? SemIcons.gridView : SemIcons.listView} size="sm" />
-                      </Button>
-                    )
-                  })}
-                </div>
-                {createButton}
-              </div>
-            )}
-            {!projects.length && createButton}
+            {createButton}
           </header>
+          {projects.length > 0 && (
+            <div className="pj-actions">
+              <MenuSelect
+                className="pj-filter"
+                label=""
+                quiet
+                alwaysShowValue
+                allValue="all"
+                ariaLabel="筛选项目"
+                title="按工程版本筛选"
+                options={filters}
+                value={filter}
+                onChange={(v) => setFilter(v === 'draft' || v === 'rendered' ? v : 'all')}
+              />
+              <SearchField className="pj-search" inputRef={searchRef} shortcutHint="/" ariaLabel="搜索项目"
+                placeholder="搜索项目或简介" value={q} onChange={setQ} onClear={() => setQ('')}
+                resultCount={waitingForVersions ? '…' : visible.length}
+                firstResult={() => resultsRef.current?.querySelector<HTMLButtonElement>('button.pj-open')} />
+              <MenuSelect
+                className="pj-sort"
+                label=""
+                quiet
+                align="end"
+                title="排序方式"
+                ariaLabel="项目排序"
+                icon={<UiIcon icon={SemIcons.sort} size="sm" />}
+                value={sort}
+                options={PROJECT_SORT_OPTIONS}
+                onChange={(v) => setSort(v === 'name' ? 'name' : 'updated')}
+              />
+              <Button
+                className="pj-refresh"
+                variant="ghost"
+                size="icon"
+                onClick={refresh}
+                disabled={loading}
+                aria-label="刷新项目"
+                title="刷新项目"
+              >
+                <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'ico-spin' : undefined} />
+              </Button>
+              <div className="pj-view" role="group" aria-label="项目展示方式">
+                {(['gallery', 'list'] as const).map((mode) => {
+                  const label = mode === 'gallery' ? '画廊视图' : '列表视图'
+                  return (
+                    <Button
+                      key={mode}
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-pressed={viewMode === mode}
+                      onClick={() => setViewMode(mode)}
+                      aria-label={label}
+                      title={label}
+                    >
+                      <UiIcon icon={mode === 'gallery' ? SemIcons.gridView : SemIcons.listView} size="sm" />
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {readError && (
             <NoticeBanner
               tone="error"
               title="刷新项目失败"
               body={readError}
-              action={{ label: '重试读取', onClick: refresh, icon: 'refresh', disabled: loading }}
+              action={{ label: '重试', onClick: refresh, icon: 'refresh', disabled: loading }}
             />
           )}
           {statusWarning}
@@ -1075,8 +1043,10 @@ export function ProjectsHome({
                 <EmptyState
                   icon="search"
                   title="没有匹配的项目"
-                  body="换个关键词，或清空筛选查看全部项目。"
-                  action={{ label: '清空筛选', onClick: clearFilters }}
+                  body={q.trim() ? '换个关键词，或清空搜索查看当前范围内的项目。' : '换个筛选条件，或查看全部项目。'}
+                  action={q.trim()
+                    ? { label: '清空搜索', onClick: () => { setQ(''); searchRef.current?.focus() } }
+                    : { label: '重置筛选', onClick: clearFilters }}
                 />
               </div>
             ) : (

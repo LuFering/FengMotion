@@ -126,6 +126,11 @@
 .fm-searchfield-clear:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; color: var(--fg) }
 .fm-searchfield-clear .ui-icon { width: 12px; height: 12px }
 
+.fm-searchfield-count {
+  font-size: var(--fm-text-meta);
+  color: var(--dim);
+  white-space: nowrap;
+}
 .fm-searchfield-kbd {
   flex: 0 0 auto;
   padding: 1px 5px;

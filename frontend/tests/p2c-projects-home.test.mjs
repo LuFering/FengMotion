@@ -295,7 +295,8 @@ test('侧栏和项目页共用命名入口，确认时由 App 同步互斥', () 
   assert.match(app, /creationGate\.tryAcquire\(\)/)
   assert.match(app, /creationGate\.release\(\)/)
   assert.match(tsx, /onClick=\{onCreate\}/)
-  assert.match(tsx, /清空筛选/)
+  assert.match(tsx, /清空搜索/)
+  assert.match(tsx, /重置筛选/)
   assert.match(tsx, /setFilter\('all'\)/)
 })
 
@@ -389,18 +390,25 @@ test('真实封面优先，无图用取景框片名板，零时长不显示，�
   assert.match(html, /class="pj-duration">1:00</)
 })
 
-test('零项目直接显示完整创作首页，只有一个新建入口，不展示虚假作品或目录筛选', () => {
+test('零项目只有一个建项入口，不展示空统计、虚假作品或目录筛选', () => {
   const empty = render({ projects: [] })
   assert.match(empty, /data-mode="chronicle"/)
   assert.match(empty, /开始你的第一部作品/)
-  assert.match(empty, /aria-label="创作时间汇总"/)
-  assert.match(empty, /创作光场/)
-  assert.match(empty, /画幅与阶段/)
+  assert.match(empty, /进入工作台写下你的想法/)
+  assert.doesNotMatch(empty, /创作时间汇总|创作光场|画幅与阶段/)
   assert.equal((empty.match(/新建项目/g) || []).length, 1)
-  assert.doesNotMatch(empty, /还没有项目|没有匹配|清空筛选|搜索项目|手头作品|近期创作脉络|目录管理/)
+  assert.doesNotMatch(empty, /还没有项目|没有匹配|重置筛选|搜索项目|手头作品|近期创作脉络|目录管理/)
   const embedded = render({ projects: [], embedded: true })
   assert.match(embedded, /新建的项目会显示在这里/)
   assert.doesNotMatch(embedded, /没有匹配|创作时间汇总/)
+})
+
+test('单部草稿只显示一次作品，概览按需打开，已有成片时保留双栏', () => {
+  const draft = render({ projects: [project('only')] })
+  assert.match(draft, /aria-label="手头作品"/)
+  assert.match(draft, /class="pj-dashboard" data-panel="works"/)
+  assert.doesNotMatch(draft, /近期创作脉络|data-split=/)
+  assert.match(render(), /class="pj-dashboard" data-panel="works" data-split="true"/)
 })
 
 test('首次加载与读取错误可区分，刷新失败仍可打开原项目', () => {
@@ -408,7 +416,7 @@ test('首次加载与读取错误可区分，刷新失败仍可打开原项目',
   assert.match(loading, /aria-label="正在读取项目"/)
   assert.doesNotMatch(loading, /还没有项目|没有匹配|创作时间汇总/)
   const error = render({ projects: [], error: '读取失败' })
-  assert.match(error, /role="alert".*项目列表读取失败.*读取失败.*重试读取/)
+  assert.match(error, /role="alert".*项目列表读取失败.*读取失败.*重试/)
   assert.doesNotMatch(error, /还没有项目|没有匹配|创作时间汇总/)
   const refreshFail = render({ error: '读取失败' })
   assert.match(refreshFail, /刷新项目失败/)

@@ -1,6 +1,6 @@
 .delivery-main { padding: 28px 32px; color: var(--fg); }
 .delivery-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:24px; }
-.delivery-heading h1 { font-size:22px; margin:0; font-weight:600; }
+.delivery-heading h1 { font-size:20px; margin:0; font-weight:600; }
 .delivery-heading p { color:var(--dim); font-size:13px; margin:7px 0 0; }
 .delivery-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(270px,.8fr); gap:36px; max-width:1200px; }
 .delivery-preview { min-width:0; }

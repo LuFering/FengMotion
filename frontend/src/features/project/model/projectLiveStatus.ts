@@ -1,3 +1,4 @@
+import { statusOf } from '@/shared/lib/status'
 import type { Activity } from '@/app/islandActivity'
 import { STAGE_LABEL, type ProjectSummary } from './projects'
 
@@ -104,7 +105,7 @@ export function resolveProjectStatus(
       case 'preview_ready':
         return { label: '可预览', tone: 'preview', activityAt: baseAt, live: false }
       case 'idle':
-        return { label: '未开始', tone: 'idle', activityAt: baseAt, live: false }
+        return { label: statusOf('idle').label, tone: 'idle', activityAt: baseAt, live: false }
     }
   }
 
@@ -115,7 +116,7 @@ export function resolveProjectStatus(
     return { label: '已出片', tone: 'done', activityAt: baseAt, live: false }
   }
   if (project.stage === 'idea') {
-    return { label: '未开始', tone: 'idle', activityAt: baseAt, live: false }
+    return { label: statusOf('idle').label, tone: 'idle', activityAt: baseAt, live: false }
   }
   return {
     label: STAGE_LABEL[project.stage] ?? '状态未确认',
