@@ -360,7 +360,7 @@ export function WorkbenchTimeline({
   const hitCats = useMemo(() => new Set(hits?.map((h) => categoryOf(h.track)) ?? []), [hits])
   const isCollapsed = (g: TrackGroup) =>
     !hitCats.has(g.category) && !g.tracks.some(track => track === pickedTrack) &&
-    (groupCollapsed[g.category] ?? (tracks.length > 8 && defaultCollapsed(g)))
+    (groupCollapsed[g.category] ?? (tracks.length > 8 && rowGroups.length > 2 && defaultCollapsed(g)))
   const layersRequired = !!hits || !!changed?.size || (!!pickedTrack && pickedTrack !== filmMainSeq)
   const compactFilm = tracks.length > 0 && !showLayers && !layersRequired
 

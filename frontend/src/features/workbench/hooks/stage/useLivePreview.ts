@@ -4,6 +4,7 @@ import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import { captureWorktreeFrame } from '@/api/sourceRender'
 import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
+import { categoryOf } from '@/features/workbench/model/timelineGroups'
 import { diffLayers } from '@/features/workbench/model/layerChanges'
 import { useWorktreeState } from './useWorktreeState'
 import {
@@ -512,7 +513,10 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     counts.set(lane.p.group, n)
     const many = groupSizes.get(lane.p.group)! > 1
     const namedLayer = many && lane.p.group.startsWith('场景层 ') && lane.clips.length === 1 && cleanTrackText(lane.clips[0].name, 60, '')
-    return { id: `live:${lane.p.group}:${n}`, name: namedLayer || (many ? `${lane.p.label} ${n}` : lane.p.label), category: lane.p.category, clips: lane.clips }
+    const name = namedLayer || (many ? `${lane.p.label} ${n}` : lane.p.label)
+    const id = `live:${lane.p.group}:${n}`
+    const category = namedLayer && !lane.clips[0].mediaName ? categoryOf({ id, name: namedLayer, clips: lane.clips }) : lane.p.category
+    return { id, name, category, clips: lane.clips }
   })
   // 先分配稳定 ID 再按画面顺序展示，样本到达时不能把选区换到另一条轨。
   const drawingOrder = new Map(tracks.map((track, i) => [track, lanes[i].p]))

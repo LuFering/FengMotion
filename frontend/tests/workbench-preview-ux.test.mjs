@@ -169,7 +169,32 @@ test('C2：AiMessageBlock 在 awaiting_info 寒暄回复下不显示「本轮没
   assert.match(editedNoChangeHtml, /本轮没有改动工程/)
 })
 
-test('B2：实时草稿无成片时场景片段显示时长，消除斜线纹理、灰块缩略底并收敛空范围条高度', () => {
+test('B2：方案 1 打通实时图层分类并还原图一无卡片媒介视觉（去斜线与旧缩略块）', async () => {
+  const { liveTracks } = await server.ssrLoadModule('/src/features/workbench/hooks/stage/useLivePreview.ts')
+  const whaleSeqs = [
+    { id: 'bg1', parent: null, name: '暮色天空与深海', type: 'sequence', from: 0, duration: 360 },
+    { id: 'bg2', parent: null, name: '远方薄雾与天际', type: 'sequence', from: 0, duration: 360 },
+    { id: 'sh1', parent: null, name: '鲸鱼跃出与俯冲', type: 'sequence', from: 0, duration: 360 },
+    { id: 'sh2', parent: null, name: '入水弧形水花', type: 'sequence', from: 0, duration: 360 },
+    { id: 'sh3', parent: null, name: '远海细浪', type: 'sequence', from: 0, duration: 360 },
+    { id: 'sh4', parent: null, name: '水下光束与微粒', type: 'sequence', from: 0, duration: 360 },
+  ]
+  const whaleTracks = liveTracks(whaleSeqs, 30)
+  const catByName = Object.fromEntries(whaleTracks.map(t => [t.name, t.category]))
+  assert.equal(catByName['暮色天空与深海'], 'background')
+  assert.equal(catByName['远方薄雾与天际'], 'background')
+  assert.equal(catByName['鲸鱼跃出与俯冲'], 'shape')
+  assert.equal(catByName['入水弧形水花'], 'shape')
+  assert.equal(catByName['远海细浪'], 'shape')
+  assert.equal(catByName['水下光束与微粒'], 'shape')
+
+  const seqTracks = liveTracks([
+    { id: 'b', parent: null, name: 'BarChart', type: 'sequence', from: 90, duration: 240 },
+    { id: 'a', parent: null, name: 'Hook', type: 'sequence', from: 0, duration: 90 },
+  ], 30)
+  assert.equal(seqTracks.length, 1)
+  assert.equal(seqTracks[0].category, 'scene')
+
   const html = renderToStaticMarkup(createElement(TimelineRows, {
     videoUrl: '',
     duration: 12,
@@ -202,18 +227,19 @@ test('B2：实时草稿无成片时场景片段显示时长，消除斜线纹理
       label: '场景',
       tracks: [{
         id: 'live:scene:1',
-        name: '天光映照与海面碎光',
+        name: '场景层 1',
         category: 'scene',
-        clips: [{ id: 's1', name: '天光映照与海面碎光', kind: 'shape', start: 0, duration: 12 }],
+        clips: [{ id: 's1', name: 'Hook', kind: 'shape', start: 0, duration: 12, thumbnail: 'data:image/png;base64,AAA' }],
       }],
     }],
   }))
   assert.match(html, /wb-tl-clip-meta[^>]*>12s</)
+  assert.doesNotMatch(html, /wb-tl-layer-sample/, '不再混入旧分支方形缩略块')
 
   const groupsCss = readFileSync(new URL('../src/features/workbench/styles/workbench-timeline/groups.css', import.meta.url), 'utf8')
   const toolbarCss = readFileSync(new URL('../src/features/workbench/styles/workbench-timeline/toolbar.css', import.meta.url), 'utf8')
   assert.doesNotMatch(groupsCss, /repeating-linear-gradient\(-55deg/)
-  assert.match(groupsCss, /\.wb-tl-group\[data-cat='scene'\]\s*\{\s*--track-ink:\s*var\(--fm-studio-ochre\)/)
-  assert.match(groupsCss, /\.wb-tl-layer-sample[\s\S]*?background:\s*var\(--wb-tl-film-bg/)
+  assert.doesNotMatch(groupsCss, /\.wb-tl-layer-sample/)
+  assert.match(groupsCss, /\.wb-tl-group \.wb-tl-lane\s*\{[\s\S]*?background:\s*transparent/)
   assert.match(toolbarCss, /\[data-preview='range'\]:has\(\.wb-tl-ruler-film:not\(\[data-segmented\]\)\)[\s\S]*?--wb-tl-film-h:\s*28px/)
 })

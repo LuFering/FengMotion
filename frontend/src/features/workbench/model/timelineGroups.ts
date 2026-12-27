@@ -27,7 +27,7 @@ export function categoryOf(track: SequenceTrack): TrackCategory {
   const name = track.name
   if (/场景|scene|成片|composition/i.test(name)) return 'scene'
   if (/音频|音乐|配音|audio|music|sound|voice/i.test(name)) return 'audio'
-  if (/背景|底图|background/i.test(name)) return 'background'
+  if (/背景|底图|底板|天空|天际|薄雾|深海|夜空|星空|background|backdrop|sky/i.test(name)) return 'background'
   if (/字幕|文字|标题|caption|subtitle|text/i.test(name)) return 'text'
   if (/视频|图片|画面|素材|video|image/i.test(name)) return 'media'
   const kind = track.clips[0]?.kind

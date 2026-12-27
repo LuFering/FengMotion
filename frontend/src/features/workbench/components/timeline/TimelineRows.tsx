@@ -198,8 +198,6 @@ export function TimelineRows(props: TimelineRowsProps) {
     const pixels = widthPct * laneWidth / 100
     const tiny = pixels < 32
     const preview = previews.indices.get(clip)
-    const thumbnail = pixels >= 92 && !track.hidden && !clip.hidden &&
-      clip.thumbnail?.startsWith('data:image/png;base64,') ? clip.thumbnail : null
     const picked = pickedId === key
     const shown = displayClip(clip.displayName ? { ...clip, name: clip.displayName } : clip, index)
     const { lead } = clipLabel(shown)
@@ -265,8 +263,7 @@ export function TimelineRows(props: TimelineRowsProps) {
         {!tiny && <span className="wb-tl-clip-row">
           {category === 'shape' && <ShapeMark />}
           {category === 'text' && <span className="wb-tl-quote" aria-hidden="true">“</span>}
-          {!film && thumbnail && <img src={thumbnail} className="wb-tl-layer-sample" alt="" draggable={false} />}
-          {media && !film && !thumbnail && (
+          {media && !film && (
             <UiIcon icon={clip.kind === 'image' ? SemIcons.image : SemIcons.film} size="sm" />
           )}
           {category === 'audio' && <UiIcon icon={track.muted ? SemIcons.mute : SemIcons.audio} size="xs" className="wb-tl-clip-glyph" />}

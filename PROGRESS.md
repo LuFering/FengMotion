@@ -2,7 +2,7 @@
 
 ## 2026-12-27 · 工作台单画布预览、多轨对齐与体验打磨（A + B + C）
 
-- **实时草稿多轨视觉修复（第二轮）**：针对用户实机截图暴露的「满屏斜线、缩略图灰块、空范围条过高、无时长」四项问题，在 `groups.css` 为 `scene` 补齐影棚色标（`--fm-studio-ochre`）、恢复 `--c-lane` 泳道凹槽底色、移除未出片 `scene` / `media` 的 `-55deg` 斜线纹理并改为三主题圆角片段卡片、将 `.wb-tl-layer-sample` 改为暗监看画布底（`var(--wb-tl-film-bg)` + `cover`）；在 `TimelineRows.tsx` 将 `showDuration` 放宽为 `!film`，实时草稿场景卡片右侧正常显示时长；在 `toolbar.css` 将无成片胶片的「拖动选择时间范围」空白条从 `56px` 收紧为 `28px`。
+- **方案 1（打通底层分类并还原 `876df651` 纯正媒介视觉）**：`timelineGroups.ts` 扩展背景语义词（`底板|天空|天际|薄雾|深海|夜空|星空|backdrop|sky`），`useLivePreview.ts` 对同层并行命名的 `<Sequence>` 图层改用 `categoryOf` 与后端渲染清单保持同源分类（背景 → `background` 网点，鲸鱼/水花/海浪等动效 → `shape` 紫色几何+曲线，顺序拼接镜头保持 `scene`）；`WorkbenchTimeline.tsx` 仅在类别 > 2 且总轨数 > 8 时默认折叠繁忙组；`TimelineRows.tsx` 与 `groups.css` 移除旧分支 `workbench-closure` 残留的 `.wb-tl-layer-sample` 方形缩略块与上轮临时卡片框/凹槽泳道，恢复透明无卡片媒介视觉（未出片 `scene/media` 用克制细线延续，保留 `28px` 紧凑范围条与时长显示）。
 - **源码已改**。在分支 `feat/workbench-preview-ux` 落地全部三组改进：
   - **A（单画布与固定时间线骨架槽）**：移除主舞台 QA 过程图片画廊（`ProgressFrameStage`）与右下角 `wb-making-preview` 悬浮抽屉，制作期间已有 `LiveStage` 或成片保持前台稳定显示（`awaitingSketch` 显式样图确认流保留）；有 `framing` 时，空态、`running`、`liveStarting` 全程复用同一 `.wb-framing-paper` 画布并在制作中锁定画幅规格条；`WorkbenchMonitor` 常驻 `.fw-tl-split` / `.fw-tl-slot` 骨架槽（无媒体时渲染禁用 `MonitorTransport` 与空轨道床），消除首版画面/实时预览到达时的纵向跳动；统一 `.fw-live` 与 `.wb-videojs-skin` 圆角描边并增加 180ms 舞台淡入。
   - **B（多轨时间线对齐 `feat/workbench-preview-timeline`）**：恢复 `WorkbenchTimeline` → `TimelineRows` 的 `videoUrl` 与 `useFilmstripFrames` 胶片帧带（无成片时优雅回退图层样本缩略图/图标）；修复音频片段同时渲染 `AudioWaveform` 与 `SoundRibbon` 的双波形叠加问题；清理 `groups.css` 死代码 `.wb-tl-clip-progress*` 与冲突的 `[data-picked]` 重复规则，恢复 `[data-film]::after` 描边环。
