@@ -479,6 +479,9 @@ html[data-theme='tactile'] :is(#pane-flow .wb-a2, .bt-flow) .wb-thread-col .cm-u
   mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
 }
 
+/* 输入区会随草稿、引用和附件增高。悬浮与停靠状态都让操作通知避开整个输入区。 */
+.open-workbench-conversation:not([data-collapsed]) .fw-compose { anchor-name: --wb-composer; }
+
 /* 桌面端右侧内边距镜像左侧导航栏（左距画布 10px，右靠外壳 8px 留边 → 内容实宽 234px 与左侧完全一致）。 */
 #pane-flow .wb-a2.wb-studio .fw-panel .fw-compose { padding: 6px 0 0 10px; }
 @media (min-width: 961px) and (max-width: 1023px) {

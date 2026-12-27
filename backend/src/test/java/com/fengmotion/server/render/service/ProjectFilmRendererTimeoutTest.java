@@ -16,6 +16,26 @@ class ProjectFilmRendererTimeoutTest {
     @TempDir Path root;
     private final ObjectMapper json = new ObjectMapper();
 
+    @Test void onlyActualRenderProgressCanExtendTheDeadline() {
+        assertEquals(-1, ProjectFilmRenderer.renderPercent("stage bundle 100%\nprogress 99%\nprogress 101% frames 0/1 encoded 0"));
+        assertEquals(73, ProjectFilmRenderer.renderPercent("progress 68% frames 338/450 encoded 238\n"
+                + "progress 73% frames 363/450 encoded 250\r\nprogress 72% frames 354/450 encoded 244\n"));
+        assertEquals(1542, ProjectFilmRenderer.progressDeadline(900, 73, 5));
+        assertEquals(1800, ProjectFilmRenderer.progressDeadline(900, 12, 5));
+        assertEquals(900, ProjectFilmRenderer.progressDeadline(900, 73, 61));
+        assertEquals(900, ProjectFilmRenderer.progressDeadline(900, 100, 0));
+        assertEquals(900, ProjectFilmRenderer.progressDeadline(900, 0, 0));
+    }
+
+    @Test void forwardsProgressFromTheRendererBeforeTheProcessFinishes() throws Exception {
+        var project = renderer("process.stderr.write('stage render 60 frames\\nprogress 38% frames 24/60 encoded 17\\n');"
+                + "await sleep(2200);done();", 60, 10, 1);
+        var samples = new java.util.ArrayList<Integer>();
+        project.renderWithProgress(root, new ProjectFilmConfig.FilmConfig("index.tsx", "Main", 640, 360, 30),
+                root.resolve("out.mp4"), samples::add);
+        assertEquals(java.util.List.of(38), samples);
+    }
+
     /** 写出产物后按 body 运行；成功时输出一行合法结果。 */
     private ProjectFilmRenderer renderer(String body, long timeout, long stall, double frameBudget) throws Exception {
         String script = "import {writeFileSync} from 'node:fs';"

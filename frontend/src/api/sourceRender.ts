@@ -99,6 +99,7 @@ export interface RenderJob {
   updatedAt?: string
   projectId: string; requestId: string; state: string
   result: FilmRenderResult | null; errorCode: string | null; error: string | null
+  progressPercent?: number | null
 }
 
 export interface RenderFailureInfo {
@@ -115,6 +116,7 @@ const knownRenderFailures: Record<string, Omit<RenderFailureInfo, 'code'>> = {
   source_busy: { message: '工作稿仍被占用或写入锁已变化，请稍后重新核对工作稿状态。', action: 'wait' },
   recovery_manual_required: { message: '工作稿有恢复日志之外的改动，现场已保留，请人工检查并恢复工作稿。', action: 'recover_source' },
   render_interrupted: { message: '出片已中断，工作稿仍保留，请核对版本后重新出片。', action: 'refresh_baseline' },
+  render_timeout: { message: '这次出片超时了，工作稿已保留。可以关闭其他占用资源的程序后重新出片。', action: null },
   render_unavailable: { message: '出片服务暂不可用，请等本机服务恢复后重试。', action: 'wait' },
   render_cancelled: { message: '已取消出片，工作稿仍保留', action: null },
 }
@@ -143,6 +145,20 @@ export type PendingSourceRender =
   | { status: 'active' | 'terminal'; job: RenderJob }
 
 const inFlight = new Map<string, Promise<FilmRenderResult>>()
+// 工作台重挂载会接回已有轮询。只共享已核对身份的进行中样本，不把进度写进持久化的请求。
+const progress = new Map<string, number>()
+const progressListeners = new Set<() => void>()
+export const sourceRenderProgress = (projectId: string) => progress.get(projectId) ?? null
+export function subscribeRenderProgress(listener: () => void) {
+  progressListeners.add(listener)
+  return () => { progressListeners.delete(listener) }
+}
+function publishProgress(projectId: string, value: number | null) {
+  if (value === sourceRenderProgress(projectId)) return
+  if (value === null) progress.delete(projectId)
+  else progress.set(projectId, value)
+  for (const listener of progressListeners) listener()
+}
 const settling = new Map<string, Promise<PendingSourceRender>>()
 const pending = new Map<string, RenderRequest>()
 const storedKey = (projectId: string) => `fm-source-render:${projectId}`
@@ -295,7 +311,8 @@ function runRender(http: HttpClient, projectId: string, prompt: string, resumeOn
         }
       }
     }
-    for (let attempt = 0; attempt < 1800; attempt++) {
+    // 长片的帧预算可能超过半小时。由后端限制总时长与无进度时长，客户端只跟踪已核对的活动作业。
+    for (;;) {
       checkJobIdentity(job, projectId, request.requestId)
       if (job.state === 'rendered') {
         if (!job.result) throw new Error('出片已结束，但结果尚未读取完整；请接回原任务')
@@ -324,6 +341,10 @@ function runRender(http: HttpClient, projectId: string, prompt: string, resumeOn
         observed = { projectId, requestId: job.requestId, state, startedAt: state === 'running' ? job.updatedAt : undefined }
         updates.publish(observed)
       }
+      const percent = job.progressPercent
+      if (job.state === 'running' && percent != null && Number.isInteger(percent) && percent >= 0 && percent <= 100) {
+        publishProgress(projectId, percent)
+      }
       await wait()
       job = await readRememberedRenderJob(http, projectId, request.requestId)
     }
@@ -331,7 +352,10 @@ function runRender(http: HttpClient, projectId: string, prompt: string, resumeOn
   })().catch(error => {
     if (observed) updates.publish({ ...observed, state: 'unknown' })
     throw error
-  }).finally(() => inFlight.delete(projectId))
+  }).finally(() => {
+    inFlight.delete(projectId)
+    publishProgress(projectId, null)
+  })
   inFlight.set(projectId, run)
   return run
 }

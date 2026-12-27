@@ -119,14 +119,15 @@ try {
 
     // 3. 切到「记录」页签：查看失败记录卡片 + 一键「回原对话」
     await page.getByRole('tab', { name: '记录' }).click()
-    await page.getByText('模型响应超时，请稍后重试').waitFor()
-    await page.getByRole('button', { name: '回原对话' }).first().waitFor()
+    const failed = page.locator('.wb-rec-item[data-tone="failed"]').filter({ hasText: '把片尾字幕放大一点并加上淡入节奏' })
+    await failed.getByText('这一轮做了太久还没完成，已自动停下').waitFor()
+    await failed.getByRole('button', { name: '回原对话' }).waitFor()
     await page.locator('.wb-rec-title').filter({ hasText: '做一支 6 秒几何动效开场' }).waitFor()
     await page.waitForTimeout(250)
     await page.screenshot({ path: resolve(output, 'records-and-clean-workbench.png') })
 
     // 点失败记录的「回原对话」→ 自动切回对话页签并定位原用户消息
-    await page.getByRole('button', { name: '回原对话' }).first().click()
+    await failed.getByRole('button', { name: '回原对话' }).click()
     await page.getByRole('tab', { name: '对话', selected: true }).waitFor()
     await page.getByText('把片尾字幕放大一点并加上淡入节奏').waitFor()
 

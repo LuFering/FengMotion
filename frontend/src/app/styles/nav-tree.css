@@ -953,6 +953,8 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
   display: none;
 }
 
+.hm-workbench-nav-backdrop { display: none; }
+
 /* ── 窄屏（< 1024px）：侧栏展开为悬浮抽屉，收缩保持 48px 图标轨 ── */
 @media (max-width: 1023px) {
   body.studio-shell .fm-shell-body {
@@ -974,6 +976,26 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
     box-shadow: var(--fm-shadow-float);
     border-radius: 0 14px 14px 0;
     height: auto;
+  }
+
+  /* 工作台沿用控制台的悬浮窗，保留其他页面及宽屏的导航布局。 */
+  body.studio-shell:not(.hm-nav-hidden) #hm-sidebar.hm-sidebar[data-workbench] {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: min(var(--hm-drawer-w), calc(100% - 32px));
+    height: min(720px, calc(100% - 32px));
+    border: 1px solid var(--fm-island-ring);
+    border-radius: 16px;
+    background: var(--fm-island);
+    box-shadow: var(--fm-shadow-float);
+  }
+  body.studio-shell:not(.hm-nav-hidden):not(.wb-fullscreen-active) .hm-workbench-nav-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 49;
+    background: color-mix(in srgb, var(--fm-canvas) 60%, transparent);
+    backdrop-filter: blur(3px);
   }
 }
 

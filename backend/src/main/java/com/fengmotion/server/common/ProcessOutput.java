@@ -50,13 +50,26 @@ public final class ProcessOutput {
         try {
             descendants = process.descendants().toList();
         } catch (RuntimeException ignored) { }
-        descendants.forEach(ProcessHandle::destroyForcibly);
-        if (process.isAlive()) process.destroyForcibly();
         boolean interrupted = Thread.interrupted();
         try {
-            process.waitFor(2, TimeUnit.SECONDS);
-        } catch (InterruptedException failure) {
-            interrupted = true;
+            descendants.forEach(ProcessHandle::destroyForcibly);
+            // 父进程需要一次 wait 才能回收已退出的子进程。在容器里同时杀父子可能留下僵尸进程。
+            if (!descendants.isEmpty() && process.isAlive()) {
+                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(250);
+                while (process.isAlive() && System.nanoTime() < deadline
+                        && descendants.stream().anyMatch(ProcessHandle::isAlive)) {
+                    try { Thread.sleep(10); }
+                    catch (InterruptedException failure) { interrupted = true; break; }
+                }
+                // 渲染器在等待期间可能重建了工作进程。
+                if (process.isAlive()) {
+                    try { process.descendants().forEach(ProcessHandle::destroyForcibly); }
+                    catch (RuntimeException ignored) { }
+                }
+            }
+            if (process.isAlive()) process.destroyForcibly();
+            try { process.waitFor(2, TimeUnit.SECONDS); }
+            catch (InterruptedException failure) { interrupted = true; }
         } finally {
             if (interrupted) Thread.currentThread().interrupt();
         }

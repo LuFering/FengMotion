@@ -9,6 +9,31 @@ let store
 
 /* 草稿存储会写 localStorage，测试里用内存版代替 */
 const mem = new Map()
+
+test('重试仅清同一会话的回填原话，忽略输入框重建时的旧回写，保留新输入和引用', () => {
+  const key = ['p1', 'retry-echo']
+  const text = '雪花少一点，车窗再暖一些'
+  store.setSessionDraft(...key, { text, intentAction: 'query' })
+  assert.equal(store.takeRetryDraftText(...key, '另一条要求'), null)
+  assert.equal(store.getSessionDraft(...key).text, text)
+  const restore = store.takeRetryDraftText(...key, text)
+  store.flushSessionDraftText(...key, text)
+  assert.equal(store.getSessionDraft(...key).text, '')
+  assert.equal(store.getSessionDraft(...key).intentAction, 'query')
+  restore()
+  assert.equal(store.getSessionDraft(...key).text, text)
+  const restoreAgain = store.takeRetryDraftText(...key, text)
+  store.noteDraftInput(...key)
+  store.flushSessionDraftText(...key, '另一条要求')
+  restoreAgain()
+  assert.equal(store.getSessionDraft(...key).text, '另一条要求')
+  store.flushSessionDraftText(...key, '')
+  restoreAgain()
+  assert.equal(store.getSessionDraft(...key).text, '')
+  store.noteDraftInput(...key)
+  store.flushSessionDraftText(...key, text)
+  assert.equal(store.getSessionDraft(...key).text, text)
+})
 globalThis.localStorage = {
   getItem: (k) => (mem.has(k) ? mem.get(k) : null),
   setItem: (k, v) => { mem.set(k, String(v)) },

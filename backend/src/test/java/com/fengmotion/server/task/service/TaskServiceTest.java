@@ -138,10 +138,14 @@ class TaskServiceTest {
      */
     private static final class MemoryRepo implements TaskRepository {
         final Map<String, Task> tasks = new LinkedHashMap<>();
+        final Map<String, Task> inserted = new LinkedHashMap<>();
         final Map<String, List<TaskEvent>> events = new LinkedHashMap<>();
         boolean cancelled = false;
 
-        @Override public void save(Task task) { tasks.put(task.id(), task); }
+        @Override public void save(Task task) {
+            inserted.putIfAbsent(task.id(), task);
+            tasks.put(task.id(), task);
+        }
 
         @Override public Optional<Task> findById(String id) { return Optional.ofNullable(tasks.get(id)); }
 
@@ -229,9 +233,11 @@ class TaskServiceTest {
         Task task = service.submit("p1", "render", "做一条片子", json.createObjectNode(),
                 (t, progress) -> null);
 
-        assertEquals(Task.STATUS_QUEUED, repo.tasks.get(task.id()).status());
+        // 执行器可能已在 submit 返回前完成。核对首次落库的状态和受理事件。
+        assertEquals(Task.STATUS_QUEUED, repo.inserted.get(task.id()).status());
         List<TaskEvent> events = repo.events.get(task.id());
         assertEquals(TaskEvent.KIND_ACCEPTED, events.get(0).kind());
+        assertEquals(Task.STATUS_QUEUED, events.get(0).status());
     }
 
     @Test

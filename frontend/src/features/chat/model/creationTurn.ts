@@ -123,6 +123,7 @@ export interface CreationTurn {
   sketches: { id: string; label: string; description?: string }[] | null
   /** 用户主动停止了这一轮 */
   cancelled?: boolean
+  awaitingInfo?: boolean
   outcome: RenderOutcome | null
   speech?: SpeechSummary | null
 }
@@ -181,6 +182,7 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
     skill: job.result?.skill && typeof job.result.skill.name === 'string' ? job.result.skill : null,
     sketches: Array.isArray(job.result?.sketches) && job.result.sketches.length > 0 ? job.result.sketches : null,
     cancelled: job.state === 'cancelled',
+    ...(job.state === 'awaiting_info' ? { awaitingInfo: true } : {}),
     speech: running || job.state === 'cancelled' ? null : speechSummary(job.result?.resources),
     outcome,
   }

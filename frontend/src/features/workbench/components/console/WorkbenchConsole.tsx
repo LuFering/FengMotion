@@ -95,7 +95,7 @@ export interface WorkbenchConsoleProps {
   onRevealRound: (roundId: string, sessionId?: string | null) => void
   currentFilm?: CurrentFilm
   frameAction?: FrameAction
-  draftRender?: { dirty: boolean | null; rendering: boolean } | null
+  draftRender?: { dirty: boolean | null; rendering: boolean; renderLabel?: string } | null
   /** 当前工作稿是否有未出片改动（恢复版本前提示覆盖风险） */
   dirtyDraft?: boolean | null
   /** 从历史版本条或目标胶囊发起恢复时走统一二次确认弹窗 */
@@ -210,7 +210,7 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
           onClose={() => { selectSideTab('chat'); void sceneVersions.refresh(true) }}/>
       ) : sideTab === 'task' || sideTab === 'review' ? (
         /* 记录：创作任务 + 出片任务（后端真实列表）的任务事实；失败任务可原样重试，出了版本的跳到版本页 */
-        <RecordPanel key={projectId} projectId={projectId}
+        <RecordPanel key={projectId} projectId={projectId} renderBusy={realRenderBusy}
           messages={messages}
           activeSessionId={boundSessionId ?? currentSession?.id ?? null}
           onRevealRound={onRevealRound}

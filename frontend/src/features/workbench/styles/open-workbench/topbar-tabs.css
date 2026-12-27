@@ -73,7 +73,7 @@
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
     position: fixed;
     top: calc(50% + var(--fm-titlebar-h, 40px) / 2); left: 50%; right: auto; bottom: auto;
-    /* 浮窗盖过收起的导航图标轨与分隔槽（35、36），展开的导航抽屉（50）仍在上方。 */
+    /* 浮窗与压缩面板盖过收起的导航图标轨与分隔槽（35、36），展开的导航抽屉（50）仍在上方。 */
     transform: translate(-50%, -50%); z-index: 40;
     width: min(560px, calc(100vw - 32px));
     height: min(720px, calc(100dvh - var(--fm-titlebar-h, 40px) - 32px));

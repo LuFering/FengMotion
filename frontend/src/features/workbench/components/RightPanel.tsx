@@ -46,9 +46,11 @@ import {
   currentFieldVersions,
   getSessionDraft,
   hasDraftTextChangedSince,
+  markDraftSent,
   noteDraftInput,
   restoreDraftTextIfUnedited,
   setSessionDraft,
+  takeRetryDraftText,
 } from '@/features/chat/model/draft/draftStore'
 import type { UploadReferenceScope } from '@/features/workbench/hooks/review/useReviewContext'
 import {
@@ -178,7 +180,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
     messages: import('@/features/chat/hooks/useChat').ChatMessage[]
     currentFilm?: CurrentFilm
     frameAction?: FrameAction
-    draftRender?: { dirty: boolean | null; rendering: boolean } | null
+    draftRender?: { dirty: boolean | null; rendering: boolean; renderLabel?: string } | null
     onClearRange?: () => void
     onResetScope?: () => void
     onRestoreVersion?: (version: number) => void
@@ -207,7 +209,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
     return submitWorkbench(text, { ...options, engine })
   }, [submitWorkbench, resolved.blockReason, resolved.submission, onNotice])
 
-  /* AI 引擎未就绪属「带执行动作的通知」（前往设置），按全站规范发往右下侧全局 toast，不塞进对话栏内。 */
+  /* 引擎恢复或离开对话后撤回本条通知，不影响后来出现的其他操作。 */
   const onOpenSettingsRef = useRef(onOpenSettings)
   useEffect(() => { onOpenSettingsRef.current = onOpenSettings })
   useEffect(() => {
@@ -251,7 +253,20 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   const runningCreation = creation.running
   const [creationStoppingId, setCreationStoppingId] = useState<string | null>(null)
   const creationStopping = Boolean(runningCreation && creationStoppingId === runningCreation.requestId)
-  const isTurnRunning = replyStreamActive || Boolean(runningCreation) || engineeringBusy
+  const [compactingKey, setCompactingKey] = useState<string | null>(null)
+  const usageKey = JSON.stringify([projectId, currentSession?.id, resolved.harnessId, messages.length])
+  /* 压缩状态只属于发起它的那个会话 / 引擎 / 消息数：切换后不再沿用，否则别的会话会出现「正在压缩」的假状态。 */
+  const compacting = compactingKey === usageKey
+  // 后端压缩期间持有项目操作锁。切换会话时仍需等它释放，但不展示其他会话的结果。
+  const [compactStartedAt, setCompactStartedAt] = useState(0)
+  const compactLock = useRef(false)
+  const activeUsageKey = useRef(usageKey)
+  useLayoutEffect(() => {
+    activeUsageKey.current = usageKey
+    return () => { activeUsageKey.current = '' }
+  }, [usageKey])
+  const projectCompacting = compactingKey !== null
+  const isTurnRunning = replyStreamActive || Boolean(runningCreation) || engineeringBusy || projectCompacting
   const canStopCurrent = replyStreamActive || Boolean(runningCreation)
   const composerHardLocked = (engineeringBusy && !runningCreation) || stopping || creationStopping
 
@@ -419,8 +434,17 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
       onNotice?.('这轮没有可恢复的模型记录。请复制原话，确认当前模型后发送新一轮。')
       return
     }
-    void onSubmit(lastUser.text.trim(), { engine })
-  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf])
+    const prompt = lastUser.text.trim()
+    const restore = activeSidKey ? takeRetryDraftText(projectId, activeSidKey, prompt) : null
+    if (restore) {
+      typedSinceSubmit.current = false
+      lastSubmitted.current = prompt
+      chat.setDraft('')
+    }
+    void Promise.resolve().then(() => onSubmit(prompt, { engine })).catch(() => false).then(ok => {
+      if (!ok) restore?.()
+    })
+  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf, activeSidKey, projectId, chat])
 
   const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
   const drainingQueueRef = useRef(false)
@@ -578,7 +602,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
       activeSessionId: currentSession?.id ?? null,
       cancelled: Boolean(activeHomeTransferRef.current?.cancelled),
       uploadBusy,
-      engineeringBusy,
+      engineeringBusy: engineeringBusy || projectCompacting,
       replyStreamActive,
       stopping,
       references,
@@ -614,7 +638,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
         restoreDraftTextIfUnedited(projectId, sessionId, text, clearedTextVersion)
       }
     })
-  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references, sessionDraft, discussing, chat, onSubmit])
+  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, projectCompacting, replyStreamActive, stopping, references, sessionDraft, discussing, chat, onSubmit])
 
   /* ── 资源库（素材 / 参考片 / 特效）投递到草稿的附件 ⇄ 工作台引用条：按 id 对齐 ──
      附件是这些资源在本会话里的持久来源（刷新后仍在），引用条是提交时真正带上的东西：
@@ -675,55 +699,76 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   }, [projectSkillKey, currentSession?.id])
 
   /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
-  const [compactingKey, setCompactingKey] = useState<string | null>(null)
-  const usageKey = JSON.stringify([projectId, currentSession?.id, resolved.harnessId, messages.length])
-  /* 压缩状态只属于发起它的那个会话 / 引擎 / 消息数：切换后不再沿用，否则别的会话会出现「正在压缩」的假状态。 */
-  const compacting = compactingKey === usageKey
   const supportsCompact = resolved.harnessId === 'codex' || resolved.harnessId === 'claude'
   const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { key: string }) | null>(null)
+  const [usageFailure, setUsageFailure] = useState<string | null>(null)
+  const [reloadUsage, setReloadUsage] = useState(0)
+  const [compactResult, setCompactResult] = useState<{ key: string; success: boolean; message: string } | null>(null)
+  const result = compactResult?.key === usageKey ? compactResult : null
   useEffect(() => {
     const sid = currentSession?.id
     if (!projectId || !sid || compacting || isHarnessPlaceholder(resolved.harnessId)) return
     let alive = true
     void fetchSessionContextUsage(projectId, sid, resolved.harnessId)
       .then((res) => {
-        if (alive && (!res.hasSession || isSameHarnessId(res.harness, resolved.harnessId))) {
-          setSessionUsage({ ...res, key: usageKey })
-        }
+        if (!alive) return
+        const matches = !res.hasSession || isSameHarnessId(res.harness, resolved.harnessId)
+        setSessionUsage({ ...(matches ? res : { hasSession: false }), key: usageKey })
+        setUsageFailure(null)
       })
-      .catch(() => {})
+      .catch(() => { if (alive) setUsageFailure(usageKey) })
     return () => { alive = false }
-  }, [projectId, currentSession?.id, resolved.harnessId, usageKey, compacting])
+  }, [projectId, currentSession?.id, resolved.harnessId, usageKey, compacting, reloadUsage])
 
   const activeSessionUsage = sessionUsage?.key === usageKey ? sessionUsage : null
-  const canCompact = Boolean(
-    supportsCompact && !resolved.blockReason && activeSessionUsage?.hasSession
-    && canChangeMode && !compacting,
-  )
+  const usageFailed = usageFailure === usageKey && !activeSessionUsage
+  const blockedReason = resolved.blockReason
+    || (projectCompacting ? '请等待项目中的压缩完成。'
+      : isTurnRunning || sendingQuestion || stopping || creationStopping || pendingHomeAutoSend
+        ? '本轮任务结束后可以压缩。'
+        : usageFailed ? '无法读取会话用量，请重新加载。'
+        : !activeSessionUsage ? '正在读取会话用量…'
+        : !activeSessionUsage.hasSession ? '当前引擎还没有可压缩的对话。' : '')
+  const canCompact = supportsCompact && !blockedReason
   const handleCompact = useCallback(() => {
     const sid = currentSession?.id
-    if (!projectId || !sid || !canCompact || inFlightSendRef.current) return
+    if (!projectId || !sid || !canCompact || compactLock.current || sendingQuestionRef.current || inFlightSendRef.current) return
+    compactLock.current = true
+    setCompactStartedAt(Date.now())
     setCompactingKey(usageKey)
-    void compactSession(projectId, sid, {
-      harness: resolved.harnessId, model: resolved.modelId, reasoningEffort: resolved.submission.reasoningEffort,
-    })
+    setCompactResult(null)
+    const finish = (success: boolean, message: string) => {
+      if (activeUsageKey.current !== usageKey) return
+      setCompactResult({ key: usageKey, success, message })
+      onNotice?.(message)
+    }
+    void compactSession(projectId, sid, resolved.submission)
       .then((res) => {
-        if (activeSession.current !== sid) return
-        if (res.compacted && isSameHarnessId(res.harness, resolved.harnessId)) {
-          setSessionUsage({ key: usageKey, hasSession: true, harness: res.harness,
-            promptTokens: res.promptTokens, contextWindow: res.contextWindow, cacheReadTokens: 0 })
+        if (activeUsageKey.current !== usageKey) return
+        if (!isSameHarnessId(res.harness, resolved.harnessId)) {
+          finish(false, '返回的引擎与当前会话不一致，请重试。')
+          return
         }
-        const suffix = res.promptTokens && res.promptTokens > 0
-          ? '（当前约 ' + Math.max(1, Math.round(res.promptTokens / 1000)) + 'K）' : ''
-        onNotice?.((res.message || '上下文已压缩整理') + suffix)
+        if (!res.compacted) {
+          finish(false, res.message || '上下文未压缩，请重试。')
+          return
+        }
+        setSessionUsage({ key: usageKey, hasSession: true, harness: res.harness,
+          promptTokens: res.promptTokens, contextWindow: res.contextWindow, cacheReadTokens: 0 })
+        const before = activeSessionUsage?.promptTokens
+        const after = res.promptTokens
+        const saved = before && after && after > 0 ? before - after : 0
+        finish(true, saved > 0 ? `已压缩，释放 ${saved.toLocaleString('zh-CN')} 个 token。` : '上下文已压缩。')
       })
       .catch((err: unknown) => {
-        if (activeSession.current !== sid) return
-        onNotice?.(isApiError(err) ? userMessageForError(err)
-          : (err instanceof Error && err.message.trim()) || '压缩上下文失败，请稍后重试。')
+        finish(false, isApiError(err) ? userMessageForError(err)
+          : (err instanceof Error && err.message.trim()) || '压缩失败，请稍后重试。')
       })
-      .finally(() => setCompactingKey(current => current === usageKey ? null : current))
-  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission.reasoningEffort, resolved.modelId, resolved.harnessId, onNotice])
+      .finally(() => {
+        compactLock.current = false
+        setCompactingKey(current => current === usageKey ? null : current)
+      })
+  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission, resolved.harnessId, activeSessionUsage, onNotice])
 
   const { wbWindowSize, wbPromptTokens, wbMeterPanel } = useMemo(() => {
     const lastUsage = [...messages].reverse().find((m) => {
@@ -731,7 +776,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
       return isSameHarnessId(turnOf(m.taskId)?.selection?.harness, resolved.harnessId)
     })?.usage
     const modelWindow = backendModels.find((m) => m.id === effectiveModel)?.contextWindow ?? 0
-    const promptTokens = activeSessionUsage?.promptTokens ?? lastUsage?.promptTokens ?? null
+    const promptTokens = activeSessionUsage?.promptTokens ?? (result?.success ? null : lastUsage?.promptTokens ?? null)
     const windowSize = activeSessionUsage?.contextWindow ?? lastUsage?.contextWindow ?? modelWindow
     const breakdown = activeSessionUsage?.promptTokens != null ? null : (lastUsage?.breakdown ?? null)
     const cacheRead = activeSessionUsage?.cacheReadTokens ?? lastUsage?.cacheReadTokens ?? 0
@@ -752,25 +797,25 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
             : [{ id: 'chat', name: '当前上下文', k: promptTokens / 1000 }])
         : []
     const hasRealTokens = kinds.length > 0 && promptTokens !== null && promptTokens > 0
-    const effectiveWindowK = windowSize > 0
-      ? Math.round(windowSize / 1000)
-      : hasRealTokens
-        ? Math.max(1, Math.ceil(promptTokens / 1000))
-        : 100
-    const panel = hasRealTokens ? (
+    const effectiveWindowK = windowSize / 1000
+    const panel = hasRealTokens || (projectId && currentSession?.id && supportsCompact) ? (
       <ContextMeter
-        kinds={kinds}
+        kinds={hasRealTokens ? kinds : []}
         windowK={effectiveWindowK}
         windowKnown={windowSize > 0}
         hasData={hasRealTokens}
         style="Bar"
         onCompact={supportsCompact ? handleCompact : undefined}
         compacting={compacting}
+        startedAt={compactStartedAt}
         canCompact={canCompact}
+        blockedReason={blockedReason}
+        result={result}
+        onReload={usageFailed ? () => { setUsageFailure(null); setReloadUsage(i => i + 1) } : undefined}
       />
     ) : null
     return { wbWindowSize: windowSize, wbPromptTokens: promptTokens ?? undefined, wbMeterPanel: panel }
-  }, [messages, backendModels, effectiveModel, activeSessionUsage, turnOf, resolved.harnessId, supportsCompact, handleCompact, compacting, canCompact])
+  }, [messages, backendModels, effectiveModel, activeSessionUsage, turnOf, resolved.harnessId, supportsCompact, handleCompact, compacting, compactStartedAt, canCompact, blockedReason, result, projectId, currentSession?.id, usageFailed])
 
   return (
     <aside className="fw-panel" aria-label="AI 对话" data-session-id={currentSession?.id}>
@@ -998,7 +1043,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                   resolved={resolved}
                   onSelect={setSelection}
                   onModeChange={setMode}
-                  disabled={composerHardLocked || compacting}
+                  disabled={composerHardLocked || projectCompacting}
                   onOpenSettings={onOpenSettings}
                 />
               }
@@ -1144,6 +1189,8 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                 const sentLibraryRefs = references.filter((ref) => ref.kind !== 'upload' && ref.role !== 'target' && sentLibraryIds.includes(ref.id))
                 const sentAsk = discussing
                 clearComposerDraftPreservingTarget()
+                markDraftSent(projectId, submitSid, v)
+                const clearedTextVersion = currentFieldVersions(projectId, submitSid).text
                 typedSinceSubmit.current = false
                 lastSubmitted.current = v
                 setFollowSignal((n) => n + 1)
@@ -1165,7 +1212,8 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                   restoreSessionLibraryReferences(projectId, doneSid, sentLibraryRefs)
                   if (typedSinceSubmit.current) return
                   const current = getSessionDraft(projectId, doneSid)
-                  if (current.text === '') restoreDraftTextIfUnedited(projectId, doneSid, v, currentFieldVersions(projectId, doneSid).text)
+                  if (current.text === '') restoreDraftTextIfUnedited(projectId, doneSid, v, doneSid === submitSid
+                    ? clearedTextVersion : currentFieldVersions(projectId, doneSid).text)
                   if (current.attachments.length === 0 && sentAttachments.length > 0) {
                     commitAttachments(projectId, doneSid, sentAttachments)
                   }

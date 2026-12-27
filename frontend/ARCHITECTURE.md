@@ -14,6 +14,7 @@
 
 - **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 LeiBox 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。`rightpanel/WorkbenchModelCapsule` 负责引擎与模型两级浏览、跨引擎搜索和运行模式选择。`rightpanel/ReasoningSlider` 用共享滑轨呈现当前模型的推理档位。
 - **顶栏创作动态**　`app/DynamicIsland.tsx` 负责标题栏单行交互与主岛宽度。`app/IslandSatellite.tsx` 负责右岛分合与悬停预览，`app/useIslandSwipe.ts` 处理横拖、触控板惯性与点击隔离。`app/islandActivity.ts` 负责状态映射、去重、排序和终态筛选，`app/useIslandActivities.ts` 负责窗口内订阅和完成提示过期，IslandCrew 与 useIslandCrew 负责按项目点名 Bot 与拖放文稿入口。Bot 身份与草稿规则统一放在 features/bots/model/members.ts。工作台工具阶段由 features/chat/services/botProgress.ts 从现有进度流解析。创作、出片客户端通过 `shared/lib/jobUpdates.ts` 转发已校验的回执。应用壳经导航守卫定位项目、会话、Bot 或工作流。观察通道不发请求、不存历史，也不负责取消或重试。
+- **轨道样本**　`live-preview/harness/trackSamples.ts` 使用离屏画面单独登记片段，`capture.ts` 克隆单个图层，`audioPeaks.ts` 与成片混音共用解码算法。`features/workbench/model/trackSamples.ts` 仅装饰同项目、同指纹的渲染清单，`TimelineRows` 只展示各轨自身样本。
 
 - **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。
 
@@ -116,6 +117,8 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 新工程由 `components/MonitorStageEmpty.tsx` 展示构图与真实制作进度。`model/briefFormat.ts` 负责画幅、尺寸和时长的换算，规格通过项目 PATCH 独立保存。`hooks/stage/useStageVisuals.ts` 过滤演示运行和非本项目产物，内容大纲与监看器共用同一批运行数据。已移除演示产物详情和旧链接入口。
 
 `useWorktreeState` 负责读取工作稿指纹，`hooks/stage/useProjectRender.ts` 负责出片、取消和重连。`api/sourceRender.ts` 按项目复用正在查询的请求，使用标签页存储保留请求身份。工作台顶栏按工作稿、当前查看版本与真实成片决定主操作，对话区回显轮次结果。
+
+`api/sourceRender.ts` 按项目发布当前请求的运行进度，顶栏、画面状态行和对话区共用这一份数据。`live-preview/preview-events.mjs` 在工程代码之外监听首次构建、热重载及断线。`hooks/stage/useLivePreview.ts` 核对消息来源并维护播放状态，`components/stage/LiveStage.tsx` 在画面挂载期间等待就绪。画面和时间线按 `model/liveFallback.ts` 的判断一起回到成片。
 
 ### 工作台本地审阅（2026-10-29）
 

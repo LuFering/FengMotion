@@ -102,7 +102,7 @@ export function extractStructuredToolForms(
       const q = raw as Record<string, unknown>
       const label = (typeof q.label === 'string' && q.label.trim())
         ? q.label.trim()
-        : (typeof q.question === 'string' && q.question.trim() ? q.question.trim() : '')
+        : (typeof q.question === 'string' && q.question.trim() ? q.question.trim() : (typeof q.title === 'string' ? q.title.trim() : ''))
       if (!label) continue
       const id = typeof q.id === 'string' && q.id.trim()
         ? q.id.trim()
@@ -142,6 +142,22 @@ export function extractStructuredToolForms(
     })
   }
   return out
+}
+
+/** 部分 Codex 版本把异步问题拼成连续的标题与选项。仅恢复明确标了推荐项的整组列表，普通段落原样保留。 */
+export function recommendedQuestions(text: string): { form: QuestionForm; rest: string } | null {
+  const blocks = text.trim().split(/\r?\n[ \t]*\r?\n+/)
+  const questions: FormQuestion[] = []
+  for (const block of blocks) {
+    const [label, ...lines] = block.split(/\r?\n/)
+    if (!label?.trim() || label.length > 60 || lines.length < 2 || lines.length > 10) break
+    if (!lines.every(line => /^- \S/.test(line)) || !lines.some(line => /[（(]推荐[）)]\s*$/.test(line))) break
+    const options = lines.map(line => line.slice(2).trim())
+    if (new Set(options).size !== options.length) return null
+    questions.push({ id: 'q' + questions.length, label: label.trim(), type: 'radio', options })
+  }
+  if (questions.length < 2) return null
+  return { form: { id: 'direction', title: '确认制作方向', questions }, rest: blocks.slice(questions.length).join('\n\n') }
 }
 
 /** 工具选项兼容 `["A"]` 与 Claude Code 的 `[{ label: "A", description: "说明" }]`。 */

@@ -182,7 +182,11 @@
 }
 ```
 
-`GET /api/projects/{projectId}/render-jobs/{requestId}` 查询，`POST /api/projects/{projectId}/render-jobs/{requestId}/cancel` 取消出片（前端可直接调用）。状态包括 `accepted`、`running`、`rendered`、`failed`、`cancelled`、`interrupted`。对象含 `projectId`、`requestId`、`state`、`result`、`errorCode`、`error`、`createdAt` 和 `updatedAt`。成功 `result` 保留原 `FilmRenderResult` 字段并增加 `sourceHash`。
+`GET /api/projects/{projectId}/render-jobs/{requestId}` 查询，`POST /api/projects/{projectId}/render-jobs/{requestId}/cancel` 取消出片。状态包括 `accepted`、`running`、`rendered`、`failed`、`cancelled`、`interrupted`。对象含 `projectId`、`requestId`、`state`、`result`、`errorCode`、`error`、`createdAt`、`updatedAt` 和可选的 `progressPercent`。成功 `result` 保留原 `FilmRenderResult` 字段并增加 `sourceHash`。
+
+2026-12-26 起，`progressPercent` 为渲染器实际报告的 0 到 100 整数，仅在 `running` 且已取得进度时有效。其他状态、无样本或旧服务可返回空值或省略。前端核对项目和请求身份后显示，接回原作业重新读取，断线与结束时丢弃。100% 只表示进入保存阶段，必须以 `rendered` 和已核对的版本为准。遇到 `render_timeout` 时工作稿保留，可重新发起出片。
+
+改稿重试与出片接回分别处理。只有同一会话、同一用户消息的创作请求明确为 `failed`、`interrupted` 或 `cancelled` 时，重试才为这次尝试分配新的任务 ID。状态不明时沿用原请求，防止断线后重复执行。
 
 工作台按项目在 `sessionStorage` 暂存请求。刷新、恢复网络和手动接回只 GET 原请求，复用正在进行的轮询，不补发 POST。返回的项目和请求身份须一致。查询失败或核对结果指纹时断线保留身份，接回查询返回 404 或确认终态后清除。若出片后工作稿已变更，提示仍有新改动。队列满（`render_queue_full`）和已出片（`source_already_rendered`）作为操作提示处理。历史版可下载自身文件，修改前需先回到当前版或恢复。
 

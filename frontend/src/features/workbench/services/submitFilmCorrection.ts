@@ -5,7 +5,7 @@ import { formatTenthsRange } from '@/shared/lib/time'
 import type { ChatMessage as ContractMessage } from '@/api/contracts'
 import { libraryReferences, creationIntent } from '@/features/creation/services/creationResources'
 import { submitCreation } from '@/features/creation/services/creationClient'
-import { announceRendered, refreshCreation, upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
+import { announceRendered, creationSnapshot, refreshCreation, upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
 import type { CreationJobLike } from '@/features/chat/model/creationTurn'
 import type { ChatMessageRender } from '@/api/types/chat'
 import type { ChatMessage as ChatItem } from '@/features/chat/hooks/useChat'
@@ -308,11 +308,20 @@ export async function submitFilmCorrection(
       ? `${baseIntent}\n\n随本次请求附带的是用户选择时的完整画面；如目标包含 bbox，请按归一化坐标定位该区域，无法识别时先询问。`
       : baseIntent
     const attemptKey = JSON.stringify([projectId, baseline.scene?.version, intent, capturedPreview.current?.id, scopedRequestReferences, constraints, submissionEngine,draftBaseline,targetKey,scope])
-    if (targetedCorrection && correctionAttempt.current?.key !== attemptKey) {
+    // 断线时保留原请求以接回任务。列表确认该请求已失败或中断后，重试须换任务 ID，
+    // 否则服务端幂等命中旧终态，用户点一次“重试”只会再次看到同一条错误。
+    const pendingTask = isRetrySamePrompt ? pendingSubmissionRef.current?.taskId : undefined
+    const previousId = targetedCorrection
+      ? (correctionAttempt.current?.key === attemptKey ? correctionAttempt.current.id : undefined)
+      : pendingTask ?? userMessageId
+    const retryFinished = previousId && creationSnapshot(projectId).jobs.some(job =>
+      job.requestId === previousId && job.sessionId === effectiveSid && job.userMessageId === userMessageId
+      && ['failed', 'interrupted', 'cancelled'].includes(job.state))
+    if (targetedCorrection && (!previousId || retryFinished)) {
       correctionAttempt.current = { key: attemptKey, id: crypto.randomUUID() }
       try { sessionStorage.setItem(`fm-correction-attempt:${projectId}`, JSON.stringify(correctionAttempt.current)) } catch { /* 保留本页的重试标识 */ }
     }
-    const currentTaskId = targetedCorrection ? correctionAttempt.current?.id : userMessageId
+    const currentTaskId = targetedCorrection ? correctionAttempt.current?.id : retryFinished ? crypto.randomUUID() : previousId
     updatePendingSubmission({
       promptKey,
       idempotencyKey,

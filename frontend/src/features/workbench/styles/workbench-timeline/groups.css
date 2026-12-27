@@ -314,8 +314,8 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-density span {
   box-shadow: var(--c-clip-sh);
   outline: 0;
 }
-.wb-tl-group .wb-tl-clip:not([data-picked], [data-film], [data-tiny]):hover:not(:disabled),
-.wb-tl-group .wb-tl-clip[data-live]:not([data-picked], [data-film]) {
+.wb-tl-group .wb-tl-clip:not([data-picked], [data-tiny]):hover:not(:disabled),
+.wb-tl-group .wb-tl-clip[data-live]:not([data-picked]) {
   box-shadow: var(--c-clip-sh-hover);
 }
 .wb-tl-group .wb-tl-clip[data-cat='background'][data-live]:not([data-picked]) {
@@ -392,91 +392,23 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-density span {
 .wb-tl-clip[data-cat='audio'] .wb-tl-audio-file { flex: 0 1 auto; min-width: 0; }
 .wb-tl-clip[data-muted] .wb-tl-clip-name { text-decoration: line-through; text-decoration-color: var(--tx3); }
 
-/* 视频 / 场景独立片段：片段时段内成片帧铺满 + 左下合并角标 */
-.wb-tl-group .wb-tl-clip[data-film] {
-  padding: 0;
-  overflow: hidden;
-  box-shadow: 0 0 0 .5px rgba(15, 18, 24, .14), 0 1px 1px rgba(15, 18, 24, .05), 0 2px 5px -2px rgba(15, 18, 24, .16);
-}
-html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film] {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .5), 0 3px 8px -3px rgba(0, 0, 0, .6);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film] {
-  box-shadow: 1.5px 1.5px 0 rgba(34, 35, 31, .5);
-}
-.wb-tl-clip-strip {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: flex;
-  gap: 1px;
-  overflow: hidden;
-  border-radius: inherit;
-  background: var(--p-ring);
-  pointer-events: none;
-}
-.wb-tl-clip-strip[hidden] { display: none; }
-.wb-tl-clip-strip canvas { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; display: block; }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-clip-strip { background: #22231f; }
-html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-clip-strip canvas { filter: brightness(.66) saturate(.9); }
-html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-clip[data-film]:is(:hover, [data-picked]) .wb-tl-clip-strip canvas { filter: none; }
-
-.wb-tl-clip[data-film] .wb-tl-clip-row {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  right: auto;
-  z-index: 1;
-  width: auto;
+/* 一张真实图层样本配片名，整片帧带只在主画面显示。 */
+.wb-tl-layer-sample {
   flex: none;
-  max-width: min(50%, 168px);
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: var(--p-r-mark);
-  background: var(--fm-caption-shade);
-  color: var(--fm-caption-ink);
-}
-.wb-tl-clip[data-film][data-size='xs'] .wb-tl-clip-row { display: none; }
-.wb-tl-clip[data-film] .wb-tl-clip-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  font: 500 10.5px/16px var(--font-sans);
-  color: inherit;
-}
-.wb-tl-clip[data-film] .wb-tl-clip-meta { margin-left: 0; color: inherit; opacity: .72; }
-.wb-tl-clip[data-film] .wb-tl-clip-meta::before { content: '·'; margin: 0 4px; }
-.wb-tl-clip[data-film] :is(.wb-tl-clip-in, .wb-tl-clip-out) { display: none; }
-.wb-tl-clip[data-film][data-picked] .wb-tl-clip-meta { opacity: 1; }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-clip[data-film] .wb-tl-clip-row {
-  background: #22231f;
-  color: #f3efe4;
-}
-.wb-tl-group .wb-tl-clip[data-film]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
+  width: 40px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--tx) 20%, var(--p-bed));
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px var(--p-ring);
 }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]::after {
-  box-shadow: inset 0 0 0 1.5px #22231f;
+.wb-tl-source-wave {
+  flex: 1 1 0;
+  min-width: 32px;
+  height: 18px;
+  overflow: hidden;
 }
-.wb-tl-group .wb-tl-clip[data-film][data-picked],
-.wb-tl-group .wb-tl-clip[data-film][data-picked]:hover:not(:disabled) { background: transparent; color: var(--tx); }
-.wb-tl-group .wb-tl-clip[data-film][data-picked]::after {
-  box-shadow: inset 0 0 0 2px var(--fm-nav-active-bg), inset 0 0 0 3px rgb(255 255 255 / .7);
-}
-html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film][data-picked]::after {
-  box-shadow: inset 0 0 0 2px var(--fm-nav-active-bg), inset 0 0 0 3px rgb(0 0 0 / .45);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film][data-picked]::after {
-  box-shadow: inset 0 0 0 1.5px #22231f, inset 0 0 0 4px #f7c948, inset 0 0 0 5.5px #22231f;
-}
+.wb-tl-source-wave .wb-tl-audio-wave { color: var(--acc-fg, var(--acc)); }
 
 /* 在播片段：底边 2px 进度轨 */
 .wb-tl-clip-progress {
@@ -507,27 +439,19 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-clip-progress { background: 
 }
 .wb-tl-clip[data-picked] .wb-tl-clip-progress { background: color-mix(in srgb, currentColor 22%, transparent); }
 .wb-tl-clip[data-picked] .wb-tl-clip-progress::before { background: currentColor; }
-.wb-tl-clip[data-film] .wb-tl-clip-progress {
-  left: 4px;
-  right: 4px;
-  bottom: auto;
-  top: 3px;
-  background: rgb(255 255 255 / .35);
-}
-.wb-tl-clip[data-film] .wb-tl-clip-progress::before { background: #fff; }
 .wb-tl-group .wb-tl-clip[data-live]:not([data-picked]) .wb-tl-clip-meta { color: var(--tx2); }
 
 /* 片段选中态：产品导航反白胶囊 */
-.wb-tl-group .wb-tl-clip[data-picked]:not([data-film]),
-.wb-tl-group .wb-tl-clip[data-picked]:not([data-film]):hover:not(:disabled) {
+.wb-tl-group .wb-tl-clip[data-picked],
+.wb-tl-group .wb-tl-clip[data-picked]:hover:not(:disabled) {
   z-index: 3;
   background: var(--p-pick-bg);
   color: var(--p-pick-fg);
   outline: 0;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), 0 1px 2px rgba(0, 0, 0, .2), 0 4px 12px -4px rgba(0, 0, 0, .38);
 }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked]:not([data-film]),
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked]:not([data-film]):hover:not(:disabled) {
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked],
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-picked]:hover:not(:disabled) {
   box-shadow: inset 0 0 0 var(--c-ink) #22231f, 2px 2px 0 #22231f;
 }
 .wb-tl-group .wb-tl-clip[data-picked] :is(.wb-tl-clip-meta, .wb-tl-clip-duration, .wb-tl-audio-file) {

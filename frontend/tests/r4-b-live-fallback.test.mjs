@@ -53,6 +53,7 @@ test('没有成片可放：实时自己显示加载与报错', () => {
 
 test('提示条：运行出错优先；编译失败但仍在实时时说明停在上一次结果；无错不显示', () => {
   assert.equal(fb.liveIssue(null, 'film'), null)
+  assert.equal(fb.liveIssue({ buildError: 'bad', runtimeError: null, meta: null }, 'live').note, '首版画面尚未生成')
   assert.equal(fb.liveIssue({ buildError: null, runtimeError: null }, 'live'), null)
   const rt = fb.liveIssue({ buildError: 'b', runtimeError: 'r' }, 'standby')
   assert.equal(rt.kind, '实时预览出错'); assert.equal(rt.detail, 'r'); assert.equal(rt.note, '正在播放成片')

@@ -11,27 +11,35 @@ import { CANVAS_ATTR } from './bridge'
 
 const MAX_SIDE = 1600
 
-function toDataUrl(el: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement): string | null {
+function toDataUrl(el: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement, limit = Infinity): string | null {
   try {
-    if (el instanceof HTMLCanvasElement) return el.toDataURL('image/png')
-    const w = el instanceof HTMLVideoElement ? el.videoWidth : el.naturalWidth
-    const h = el instanceof HTMLVideoElement ? el.videoHeight : el.naturalHeight
+    if (el instanceof HTMLCanvasElement && !Number.isFinite(limit)) return el.toDataURL('image/png')
+    const w = el instanceof HTMLVideoElement ? el.videoWidth : el instanceof HTMLCanvasElement ? el.width : el.naturalWidth
+    const h = el instanceof HTMLVideoElement ? el.videoHeight : el instanceof HTMLCanvasElement ? el.height : el.naturalHeight
     if (!w || !h) return null
     const c = document.createElement('canvas')
-    c.width = w; c.height = h
-    c.getContext('2d')?.drawImage(el, 0, 0, w, h)
+    const scale = Math.min(1, limit / Math.max(w, h))
+    c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale))
+    c.getContext('2d')?.drawImage(el, 0, 0, c.width, c.height)
     return c.toDataURL('image/png')
   } catch { return null }
 }
 
 /** 逐个元素写入计算样式；替换成图片的节点返回新节点 */
-function cloneWithStyles(src: Element): Node {
+function cloneWithStyles(src: Element, limit = Infinity): Node {
   if (src instanceof HTMLCanvasElement || src instanceof HTMLVideoElement || (src instanceof HTMLImageElement && !src.src.startsWith('data:'))) {
     const img = document.createElement('img')
-    const url = toDataUrl(src)
+    const url = toDataUrl(src, limit)
     if (url) img.src = url
     copyStyle(src, img)
     return img
+  }
+  if (Number.isFinite(limit) && src instanceof SVGSVGElement) {
+    // 保留 SVG 自身坐标、渐变和路径。逐条复制几百项计算样式会让一帧膨胀到数十 MB。
+    const svg = src.cloneNode(true) as SVGSVGElement
+    svg.querySelectorAll('script, foreignObject, image').forEach(el => el.remove())
+    copyStyle(src, svg)
+    return svg
   }
   const dst = src.cloneNode(false) as Element
   copyStyle(src, dst)
@@ -39,7 +47,7 @@ function cloneWithStyles(src: Element): Node {
     if (child.nodeType === Node.ELEMENT_NODE) {
       const tag = (child as Element).tagName
       if (tag === 'SCRIPT' || tag === 'STYLE') continue
-      dst.appendChild(cloneWithStyles(child as Element))
+      dst.appendChild(cloneWithStyles(child as Element, limit))
     } else if (child.nodeType === Node.TEXT_NODE) dst.appendChild(child.cloneNode(false))
   }
   return dst
@@ -130,4 +138,37 @@ export async function captureCanvas(width: number, height: number): Promise<Capt
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/** 只克隆这个片段的绘制子树，不从整片截取。透明、过于复杂或无法读取时保留文字轨。 */
+export async function captureLayer(node: HTMLElement): Promise<string | undefined> {
+  try {
+    const width = node.offsetWidth, height = node.offsetHeight
+    if (!width || !height || node.querySelector('iframe') || node.querySelectorAll('*:not(svg *)').length > 500) return
+    const clone = cloneWithStyles(node, 256) as HTMLElement
+    Object.assign(clone.style, { position: 'absolute', inset: '0', transform: 'none', width: width + 'px', height: height + 'px' })
+    const body = new XMLSerializer().serializeToString(clone)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="72" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:100%;height:100%">${body}</div></foreignObject></svg>`
+    const image = new Image()
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = 128; canvas.height = 72
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(image, 0, 0)
+    const rgba = ctx.getImageData(0, 0, 128, 72).data
+    // 去掉大面积透明边距，让飞鸟等小主体在小尺寸下仍能看清。
+    let x0 = 128, y0 = 72, x1 = -1, y1 = -1
+    for (let y = 0; y < 72; y++) for (let x = 0; x < 128; x++) {
+      if (rgba[(y * 128 + x) * 4 + 3] < 4) continue
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x)
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+    }
+    if (x1 < x0) return
+    const pixels = ctx.getImageData(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    canvas.width = pixels.width; canvas.height = pixels.height
+    ctx.putImageData(pixels, 0, 0)
+    return canvas.toDataURL('image/png')
+  } catch { /* 跨域或解码失败 */ }
 }

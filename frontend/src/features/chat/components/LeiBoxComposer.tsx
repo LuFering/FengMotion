@@ -24,6 +24,7 @@ import { applyComposerOverrides, composerShadowOf, setCustomAddButton, setCustom
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 
 declare global {
   interface Window {
@@ -107,6 +108,7 @@ export interface LeiBoxComposerProps {
    * 调用方给的节点（Bencho 的 ContextMeter），由它画在官方弹层的位置上。
    */
   contextPanel?: React.ReactNode
+  compacting?: boolean
   /**
    * 官方胶囊的模型清单。
    *
@@ -169,7 +171,7 @@ export interface LeiBoxComposerProps {
 }
 
 /** 输入框「+」菜单的一项。 */
-export interface ComposerAddMenuItem {
+export type ComposerAddMenuItem = {
   id: string
   label: string
   hint?: string
@@ -177,8 +179,7 @@ export interface ComposerAddMenuItem {
   tone?: 'default' | 'danger'
   separatorBefore?: boolean
   disabled?: boolean
-  onSelect: () => void
-}
+} & ({ onSelect: () => void; opensContext?: never } | { opensContext: true; onSelect?: never })
 
 export function LeiBoxComposer({
   onSubmit,
@@ -186,6 +187,7 @@ export function LeiBoxComposer({
   contextUsage = null,
   contextUsageFallbackTokens = 0,
   contextPanel = null,
+  compacting = false,
   models,
   selectedModel,
   harnesses,
@@ -357,14 +359,16 @@ export function LeiBoxComposer({
     const host = hostRef.current
     if (host) {
       if (locked) {
-        host.title = '工程任务进行中，完成后可以继续输入'
+        // 压缩面板位于宿主内，宿主提示会盖住面板中的计时与操作。
+        if (compacting) host.removeAttribute('title')
+        else host.title = '工程任务进行中，完成后可以继续输入'
         host.setAttribute('data-locked-by-task', '')
       } else {
         host.removeAttribute('title')
         host.removeAttribute('data-locked-by-task')
       }
     }
-  }, [busy, canStop, remountTick, textareaReady])
+  }, [busy, canStop, compacting, remountTick, textareaReady])
 
   /**
    * onStop 从无到有（或反之）时，必须重新挂载官方组件才能切换「发送/停止」键：
@@ -486,7 +490,8 @@ export function LeiBoxComposer({
     return () => cancelAnimationFrame(frame)
   }, [textareaReady, busy, focusRequestKey])
 
-  const { ctxOpen, ringRef, popRef, panelId, openCtx, closeCtx, toggleCtx, dismissCtx, cancelTimer } =
+  const openAfterMenu = useRef(false)
+  const { ctxOpen, ringRef, popRef, panelId, pinCtx, openCtx, closeCtx, toggleCtx, dismissCtx, cancelTimer } =
     useContextPopover(Boolean(contextPanel && textareaReady && !loadError))
 
   /* 圆环的进度比例与展示文案：
@@ -503,7 +508,12 @@ export function LeiBoxComposer({
     : tokens > 0
       ? (tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens))
       : '—'
-  const ringArcRatio = ratio !== null ? ratio : (tokens > 0 ? 0.35 : 0)
+  const canOpenCompact = addMenu?.some(item => item.opensContext)
+  const closeContextPanel = () => {
+    dismissCtx()
+    ringRef.current?.focus({ preventScroll: true })
+  }
+  const ringArcRatio = ratio ?? 0
   const ringAriaLabel = ratio !== null
     ? `上下文占用 ${Math.round(ratio * 100)}%`
     : tokens > 0
@@ -531,50 +541,61 @@ export function LeiBoxComposer({
             if (event.key !== 'Escape' || !ctxOpen || event.nativeEvent.isComposing) return
             event.preventDefault()
             event.stopPropagation()
-            dismissCtx()
-            ringRef.current?.focus({ preventScroll: true })
+            closeContextPanel()
           }}>
           <button
             ref={ringRef}
             type="button"
             className="lbx-ctxring"
-            aria-label={ringAriaLabel}
-            title="查看上下文占用与压缩"
+            aria-description={canOpenCompact ? '查看用量与压缩选项' : '查看用量明细'}
+            aria-label={compacting ? '正在压缩上下文' : ringAriaLabel}
+            aria-busy={compacting}
             aria-haspopup="dialog"
             aria-expanded={ctxOpen}
             aria-controls={ctxOpen ? panelId : undefined}
             onClick={toggleCtx}
           >
-            <svg viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="13" fill="none" strokeWidth="4" className="lbx-ctxring-trail" />
-              {ringArcRatio > 0 ? (
+            <svg className="lbx-ctx-gauge" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="none" strokeWidth="3" className="lbx-ctxring-trail" />
+              {ringArcRatio > 0 || compacting ? (
                 <circle
                   cx="16"
                   cy="16"
                   r="13"
                   fill="none"
-                  strokeWidth="4"
+                  strokeWidth="3"
                   strokeLinecap="round"
                   className="lbx-ctxring-path"
                   strokeDasharray={`${2 * Math.PI * 13}`}
-                  strokeDashoffset={`${2 * Math.PI * 13 * (1 - ringArcRatio)}`}
+                  strokeDashoffset={`${2 * Math.PI * 13 * (compacting ? 0.72 : 1 - ringArcRatio)}`}
                   transform="rotate(-90 16 16)"
                 />
               ) : null}
             </svg>
-            <span className="lbx-ctx-value" data-compact={ringText.length >= 3 || undefined} aria-hidden="true">{ringText}</span>
+            <span className="lbx-ctx-value" aria-hidden="true">
+              {canOpenCompact && <UiIcon icon={SemIcons.compactContext} size="sm" strokeWidth={2} />}
+              {!compacting && (!canOpenCompact || (ratio !== null && ringText.length <= 2)) && <span>{ringText}</span>}
+            </span>
           </button>
           {ctxOpen && (
             <div
               ref={popRef}
               className="lbx-ctxpop"
               role="dialog"
+              tabIndex={-1}
               aria-label="上下文组成"
               id={panelId}
-              onFocus={cancelTimer}
+              onPointerDown={pinCtx}
+              onFocus={pinCtx}
               onMouseEnter={cancelTimer}
             >
               {contextPanel}
+              <HintTooltip label="收起用量面板" kbd="Esc" side="top">
+                <Button type="button" variant="ghost" size="icon-xs" className="lbx-ctx-close"
+                  aria-label="收起用量面板" onClick={closeContextPanel}>
+                  <UiIcon icon={SemIcons.close} size="sm" />
+                </Button>
+              </HintTooltip>
             </div>
           )}
         </div>
@@ -588,13 +609,24 @@ export function LeiBoxComposer({
                 <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" sideOffset={8} className="lbx-addmenu">
+            <DropdownMenuContent align="start" side="top" sideOffset={8} className="lbx-addmenu"
+              onCloseAutoFocus={event => {
+                if (!openAfterMenu.current) return
+                openAfterMenu.current = false
+                if (!ringRef.current) return
+                event.preventDefault()
+                pinCtx()
+                ringRef.current.focus({ preventScroll: true })
+              }}>
               {addMenu!.map((item, idx) => (
                 <div key={item.id} className="lbx-addgroup">
                   {item.separatorBefore && idx > 0 && <DropdownMenuSeparator className="lbx-addsep" />}
                   <DropdownMenuItem
                     disabled={item.disabled}
-                    onClick={item.onSelect}
+                    onSelect={() => {
+                      if (item.opensContext) openAfterMenu.current = true
+                      else item.onSelect()
+                    }}
                     className="lbx-additem"
                     data-tone={item.tone === 'danger' ? 'danger' : undefined}
                   >

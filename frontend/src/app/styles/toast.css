@@ -47,6 +47,19 @@ body:has(.fm-notice-floating) .fm-toast[data-placement="bottom-right"] {
   bottom: 72px;
 }
 
+/* 随可见输入区移动，窄窗悬浮时与控制台的右边缘对齐。 */
+body:has(.open-workbench-conversation:not([data-collapsed]) .fw-compose) .fm-toast[data-placement="bottom-right"] {
+  position-anchor: --wb-composer;
+  right: max(16px, anchor(right, 16px));
+  bottom: max(72px, calc(anchor(top, 0px) + 8px));
+}
+@supports not (bottom: anchor(top)) {
+  body:has(.open-workbench-conversation:not([data-collapsed]) .fw-compose) .fm-toast[data-placement="bottom-right"] {
+    top: 68px;
+    bottom: auto;
+  }
+}
+
 html[data-theme="dark"] .fm-toast {
   border-color: rgba(255, 255, 255, .12);
   background: color-mix(in srgb, var(--surf) 94%, transparent);

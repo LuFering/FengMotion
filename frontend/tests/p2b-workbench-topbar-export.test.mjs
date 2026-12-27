@@ -191,11 +191,12 @@ test('顶栏来源说明不再重复版本号，只给增量信息', () => {
   assert.match(topbar, /'已渲染成片' : viewedPreview\.tierLabel/)
 })
 
-test('渲染进度统一用「出片」：出片中用「…」，导出中才用「导出中…」', () => {
+test('渲染状态和操作按钮优先使用实际出片进度，无样本时保留出片文案', () => {
   const topbar = src(topbarPath)
   assert.match(topbar, /draft\.rendering \? '出片中…' : hasVersion \? '生成新版' : '出片'/)
   assert.doesNotMatch(topbar, /draft\.busy \? '导出中…'/)
-  assert.match(topbar, /text: '正在出片…'/)
+  assert.match(topbar, /text: draft\.renderLabel \?\? '正在出片…'/)
+  assert.match(topbar, /aria-label=\{draft\.rendering \? draft\.renderLabel \?\? '正在出片…'/)
 })
 
 test('exporting 为可选属性（默认 false）：为 true 时下载按钮显示「导出中…」并禁用', () => {

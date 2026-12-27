@@ -32,6 +32,15 @@ function baseSvgProps({
 // 激活内填与描边共用轮廓，直接渲染时默认只显示线框。
 const tint = { className: 'ico-tint', fill: 'currentColor', fillOpacity: 0 } as const
 
+/** 上下文压缩 — 两段对话向中间的摘要行收拢。 */
+export const FmCompactContextIcon: StudioGlyph = (props) => (
+  <svg {...baseSvgProps(props)}>
+    <path d="M12 2v6m-3.5-3.5L12 8l3.5-3.5" />
+    <path d="M3 12h18" />
+    <path d="M12 22v-6m-3.5 3.5L12 16l3.5 3.5" />
+  </svg>
+)
+
 /** 首页 — 屋脊、檐角与留白门洞由一条连续轮廓勾出。 */
 export const FmHomeIcon: StudioGlyph = (props) => (
   <svg {...baseSvgProps(props)}>

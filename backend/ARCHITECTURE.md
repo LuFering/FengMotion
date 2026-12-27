@@ -119,6 +119,8 @@ backend/
 
 `asset.service.AssetService` 负责用户记录、审核/授权约束、引用检查、删除及查询；`AssetImportService` 负责流式复制、哈希去重、文件修复和元数据/缩略图落盘；`AssetMediaTypes` 集中 MIME、扩展名与媒体类型判断。`AssetService` 的导入入口和结果 DTO 保持兼容；独立的导入服务承接数据库事务，不改素材表或文件目录格式。
 
+`render.service.ProjectFilmRenderer` 读取渲染进程的帧数和进度，执行总时限、停滞与取消检查。`creation.service.ProjectFilmRenderService` 将进度回传给 `SourceRenderJobs`，后者仅在运行期间向工作台提供可选百分比。重启后仍按版本凭据确认最终结果。详见[工作台任务恢复与出片进度](../docs/decisions/2026-12-26-工作台任务恢复与出片进度.md)。
+
 ## 聊天回复与 DSH 事件流
 
 工作台源码编辑新增：`project.service.ProjectWorktreeService` 按工作区和当前版本指纹返回 dirty 状态；`creation.service.SourceRenderJobs` 持久化显式出片请求，调用 `ProjectFilmRenderService.renderGuarded` 冻结并复核源码快照；版本中的请求凭据用于回执恢复。`SourceTargetService` 通过 `render.service.SourceTargetInspector` 的共享 Babel 解析器定位 JSX，运行副本并校验写回范围。`SourceWriteGuard` 与预览服务的同协议锁协调短期写入。类型和错误见 [工作台源码契约](../frontend/docs/contracts/workbench-source.md)。

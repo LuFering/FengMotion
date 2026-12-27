@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel } from '@/shared/ui/dropdown-menu'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
@@ -58,13 +58,19 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
 }) {
   const current = consoleTabOf(sideTab)
   const selectedRound = useRef<string | null>(null)
+  const tabList = useRef<HTMLDivElement>(null)
+  const [tip, setTip] = useState<SideTab | null>(null)
   return (
     <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
-      <div className="wb-console-tablist" role="tablist" aria-label="控制台视图">
+      <div ref={tabList} className="wb-console-tablist" role="tablist" aria-label="控制台视图">
         {CONSOLE_TABS.map((t) => {
           const active = !editing && current === t.id
           return (
-            <Tooltip key={t.id}>
+            <Tooltip key={t.id} open={tip === t.id} onOpenChange={open => {
+              // 容器过窄只显示图标时才补页签名，自动聚焦文字页签不再挡住对话。
+              const label = tabList.current?.querySelector<HTMLElement>('.wb-console-tab-text')
+              setTip(open && (editing || label?.offsetWidth === 0) ? t.id : null)
+            }}>
               <TooltipTrigger asChild>
                 <Button variant="ghost" type="button" role="tab" aria-selected={active} aria-label={t.label}
                         tabIndex={active || (editing && t.id === 'chat') ? 0 : -1}

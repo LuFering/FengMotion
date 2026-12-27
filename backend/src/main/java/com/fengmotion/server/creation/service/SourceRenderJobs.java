@@ -60,6 +60,7 @@ public class SourceRenderJobs {
             ObjectNode data = json.createObjectNode().put("state", "accepted").put("createdAt", Instant.now().toString());
             data.set("request", json.valueToTree(request));
             documents.put(NAMESPACE, request.requestId(), projectId, 0, data, false);
+            log.info("出片任务 project={} request={} state=accepted", projectId, request.requestId());
             RenderTask task = new RenderTask(projectId, request, activity);
             active.put(request.requestId(), task);
             try { executor.execute(task); submitted = true; }
@@ -87,7 +88,7 @@ public class SourceRenderJobs {
                 task.checkRunning();
                 finish(request.requestId(), "running", null, null, null);
             }
-            var rendered = renders.renderGuarded(projectId, request, task::stopped);
+            var rendered = renders.renderGuarded(projectId, request, task::stopped, percent -> task.progressPercent = percent);
             var version = scenes.findVersion(projectId, rendered.version()).orElseThrow();
             finish(request.requestId(), "rendered", result(version), null, null);
         } catch (Exception failure) {
@@ -116,6 +117,8 @@ public class SourceRenderJobs {
         next.put("state", state).put("errorCode", code).put("error", error).put("updatedAt", Instant.now().toString());
         next.set("result", result);
         documents.put(NAMESPACE, requestId, saved.projectId(), saved.revision(), next, false);
+        log.info("出片任务 project={} request={} state={} version={} errorCode={}", saved.projectId(), requestId,
+                state, result == null ? null : result.path("version").asText(null), code);
     }
 
     public synchronized Job get(String projectId, String requestId) {
@@ -137,8 +140,10 @@ public class SourceRenderJobs {
             } else finish(requestId, "interrupted", null, "render_interrupted", "上次出片已中断；工作稿仍保留，请核对后以新请求重试");
             return get(projectId, requestId);
         }
+        var task = active.get(requestId);
         return new Job(projectId, requestId, state, data.get("result"), data.path("errorCode").textValue(),
-                data.path("error").textValue(), data.path("createdAt").asText(), data.path("updatedAt").asText(saved.updatedAt()));
+                data.path("error").textValue(), data.path("createdAt").asText(), data.path("updatedAt").asText(saved.updatedAt()),
+                task != null && "running".equals(state) ? task.progressPercent : null);
     }
 
     public synchronized Job cancel(String projectId, String requestId) {
@@ -214,6 +219,7 @@ public class SourceRenderJobs {
         private final SourceRenderRequest request;
         private final ProjectOperationLock.Lease activity;
         private volatile Stop stop;
+        private volatile Integer progressPercent;
         private Thread worker;
 
         private RenderTask(String projectId, SourceRenderRequest request, ProjectOperationLock.Lease activity) {
@@ -230,5 +236,5 @@ public class SourceRenderJobs {
     }
 
     public record Job(String projectId, String requestId, String state, JsonNode result,
-                      String errorCode, String error, String createdAt, String updatedAt) { }
+                      String errorCode, String error, String createdAt, String updatedAt, Integer progressPercent) { }
 }

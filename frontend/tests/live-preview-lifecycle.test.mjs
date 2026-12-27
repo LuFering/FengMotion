@@ -53,9 +53,15 @@ test('build-error / runtime-error / no-composition 终态：同时清掉 reloadi
 test('useLivePreview：三个错误分支都接了终态清理，url 变化时在 effect 里作废旧写回与截帧', () => {
   const src = read('hooks/stage/useLivePreview.ts')
   for (const kind of ['build-error', 'runtime-error', 'no-composition']) {
-    const line = src.split('\n').find((l) => l.includes(`case '${kind}'`))
-    assert.ok(line, `缺少 ${kind} 分支`)
-    assert.match(line, /setRefresh\(clearRefreshOnTerminalError\)/, `${kind} 必须同时结束遮罩与采集`)
+    const start = src.indexOf(`case '${kind}'`)
+    assert.notEqual(start, -1, `缺少 ${kind} 分支`)
+    const branch = src.slice(start, src.indexOf('break', start))
+    assert.match(branch, /setRefresh\(clearRefreshOnTerminalError\)/, `${kind} 必须同时结束遮罩与采集`)
+    if (kind !== 'build-error') {
+      assert.match(branch, /setMeta\(null\)/)
+      assert.match(branch, /setPlaying\(false\)/)
+      assert.match(branch, /setRuntimeError\(/)
+    }
   }
   const buildErrorLine = src.split('\n').find((l) => l.includes("case 'build-error'"))
   assert.match(buildErrorLine, /if \(ev\.message\) setRefresh\(clearRefreshOnTerminalError\)/, 'build-error 携带 null（hello 握手）不得误清刷新态')
@@ -119,6 +125,7 @@ test('预览进程租约：没对后端启动过的连接不释放；切项目�
 
 test('useLivePreview：租约挂在 connKey 上，切换或卸载时调 stopLivePreview，重连与 devUrl 不调', () => {
   const src = read('hooks/stage/useLivePreview.ts')
+  assert.match(src, /if \(conn && conn\.key !== connKey\) setConn\(null\)/, '离开实时后不能复用已经释放的地址')
   assert.match(src, /livePreviewLeases\.acquire\(connKey\)/)
   assert.match(src, /if \(!devUrl\) livePreviewLeases\.markStarted\(connKey\)/, '只有真正向后端启动过的连接才释放')
   const release = /useEffect\(\(\) => \{\s*if \(!connKey\) return\s*livePreviewLeases\.acquire\(connKey\)\s*return \(\) => \{[^]*?stopLivePreview\(key\)\.catch\(\(\) => \{\}\)[^]*?\}, \[connKey, devUrl\]\)/

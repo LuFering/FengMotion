@@ -149,6 +149,7 @@ public class CreationJobs implements ProjectCreationActivity {
         if(request.draftOnly())render.validateDraftRequest(projectId,request);
         ObjectNode envelope=json.createObjectNode();envelope.set("request",payload);envelope.put("state","accepted");envelope.put("createdAt",java.time.Instant.now().toString());
         documents.put("creation-request",request.requestId(),projectId,0,envelope,false);
+        log.info("创作任务 project={} request={} state=accepted", projectId, request.requestId());
         active.put(request.requestId(),projectId);activeProjects.put(projectId,request.requestId());
         activities.put(request.requestId(), operations.participate(projectId));
         admitted.put(request.requestId(), admissions.incrementAndGet());
@@ -189,6 +190,7 @@ public class CreationJobs implements ProjectCreationActivity {
                 if (!gone) {
                     workers.put(request.requestId(), Thread.currentThread());
                     started.put(request.requestId(), java.time.Instant.now());
+                    log.info("创作任务 project={} request={} state=running", projectId, request.requestId());
                 }
             }
             if (gone) {
@@ -326,6 +328,7 @@ public class CreationJobs implements ProjectCreationActivity {
         var store=progressStore;
         if(store!=null){String narration=store.takeFinished(id);if(narration!=null&&!narration.isBlank())value.put("narration",narration);}
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
+        log.info("创作任务 project={} request={} state={}", before.projectId(), id, state);
     }
     /** 失败原因与是否留了工作稿（RC7）：只有 ApiException 带错误码。 */
     private void markFailure(String id,Exception error){

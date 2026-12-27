@@ -272,6 +272,30 @@ test('工程修改：重试同一句话时复用已落库的用户消息，不�
   const userWrites = args.threads.sendMessage.calls.slice(savedBefore).filter(([, , o]) => o?.role !== 'assistant')
   assert.equal(userWrites.length, 0, '重试不再写用户消息')
   assert.equal(creationPosts()[0][2].userMessageId, 'u-1')
+  assert.notEqual(creationPosts()[0][2].requestId, 'u-1', '确认失败后不能再命中同一次失败任务')
+})
+
+test('断线后重连：核对原任务是否中断，不把结果未知当作可以重新执行', async () => {
+  const store = await server.ssrLoadModule('/src/features/chat/services/creationTurnsStore.ts')
+  const pendingSubmissionRef = { current: null }
+  const args = makeArgs({ pendingSubmissionRef, updatePendingSubmission: spy((value) => { pendingSubmissionRef.current = value }) })
+  await useRealModify(args).submitRealModify('把灯光调暖一些')
+  const saved = args.updatePendingSubmission.calls.find(([s]) => s?.taskId)[0]
+  const pending = { ...saved, taskId: 'unknown' }
+  const { submitRealModify } = useRealModify(args)
+  const retry = async () => {
+    pendingSubmissionRef.current = { ...pending }
+    studio = fakeStudio()
+    api.installStudioHttpApi(studio.client)
+    assert.equal(await submitRealModify('把灯光调暖一些'), true)
+    assert.equal(creationPosts().length, 1)
+    return creationPosts()[0][2]
+  }
+  assert.equal((await retry()).requestId, 'unknown')
+  store.upsertCreationJob('p1', { requestId: 'unknown', userMessageId: saved.userMessageId, sessionId: 's1', state: 'interrupted' })
+  const next = await retry()
+  assert.equal(next.userMessageId, saved.userMessageId)
+  assert.notEqual(next.requestId, 'unknown')
 })
 
 /* ── 普通场景路径（submitSceneModify） ──────────────────────── */
