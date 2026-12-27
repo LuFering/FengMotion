@@ -1,5 +1,6 @@
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { notifyTurn } from '@/features/settings/model/notifications'
+import { publishBotProgress } from './botProgress'
 import { listCreationJobs, cancelCreationJob, notifyCreationJobSignal } from '@/features/creation/services/creationClient'
 import { ApiError, studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
@@ -276,7 +277,10 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           const prevLive = e.snap.progress[sid]
           const nextLive = applyProgressStreamEvent(prevLive, ev)
           if (nextLive !== prevLive) {
-            if (nextLive) rememberLiveProgress(nextLive)
+            if (nextLive) {
+              rememberLiveProgress(nextLive)
+              if (nextLive.toolCalls !== prevLive?.toolCalls) publishBotProgress(projectId, sid, nextLive)
+            }
             const nextProgress = { ...e.snap.progress }
             if (nextLive) nextProgress[sid] = nextLive
             else delete nextProgress[sid]
@@ -406,6 +410,9 @@ async function tick(projectId: string): Promise<void> {
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
     }
     if (e.writes !== writes) { e.again = true; return }
+    for (const [sid, live] of Object.entries(progress)) {
+      if (live && live.toolCalls !== e.snap.progress[sid]?.toolCalls) publishBotProgress(projectId, sid, live)
+    }
     for (const sid of [...e.streams.keys()]) {
       if (!activeStreamSessions.has(sid)) closeStream(e, sid)
     }

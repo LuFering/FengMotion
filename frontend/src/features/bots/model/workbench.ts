@@ -16,6 +16,10 @@ export function pairSource(projectId: string, bot: Bot, run: BotRun, bots: Bot[]
 
 export function resolveBotLaunch(launch: BotLaunch | undefined, bots: Bot[], runs: BotRun[]) {
   if (!launch || launch.view === 'members') return
+  if (launch.view === 'template') {
+    const preview = bots.find(b => b.templateId === launch.templateId)
+    return preview && { botId: preview.id }
+  }
   const { projectId, botId } = launch
   const bot = bots.find((b) => b.id === botId)
   if (!bot) return

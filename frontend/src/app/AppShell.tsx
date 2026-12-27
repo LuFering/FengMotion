@@ -1,7 +1,9 @@
+import type { MemberTarget } from '@/features/bots/model/members'
+import type { Activity, IslandTarget } from './islandActivity'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavigationDivider } from './NavigationDivider'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
-import { AppTitleBar, type ShellAgentStatus } from '@/app/AppTitleBar'
+import { AppTitleBar } from '@/app/AppTitleBar'
 import { PendingAssetsButton, PendingAssetsDrawer, type PendingCapacity } from '@/features/assets/components/PendingAssets'
 import { PendingDrawerContext } from '@/features/assets/hooks/usePendingDrawer'
 import { LibraryDrawer } from '@/app/LibraryDrawer'
@@ -21,15 +23,6 @@ import type { Settings } from '@/features/settings/model/settings-model'
 /** 参考片段拖拽时的参数包暂存键（与 RefLibrary 共用） */
 const REF_STASH_KEY = 'fm-ref-card-stash-v1'
 const FX_STASH_KEY = 'fm-fx-card-stash-v1'
-
-const DEFAULT_AGENT_STATUS: ShellAgentStatus = {
-  state: 'idle',
-  runningCount: 0,
-  headline: 'Agent 空闲',
-  projectName: null,
-  startedAt: null,
-  items: [],
-}
 
 function takeFxCards(ids: string[]): PendingFxCard[] {
   try {
@@ -126,7 +119,7 @@ export function AppShell({
   view, onNavigate, onOpenLibrary, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
-  agentStatus = DEFAULT_AGENT_STATUS,
+  activities = [], onOpenActivity, memberProjectId, onOpenMember,
   children,
 }: {
   view: ViewId
@@ -147,7 +140,10 @@ export function AppShell({
   openProject?: string | null
   onOpenProject?: (id: string) => void
   onNewProject?: () => void
-  agentStatus?: ShellAgentStatus
+  activities?: Activity[]
+  memberProjectId?: string | null
+  onOpenMember?: (target: MemberTarget, excerpt?: string) => void
+  onOpenActivity?: (target: IslandTarget) => void
   children: ReactNode
 }) {
   const pending = usePendingAssets()
@@ -251,12 +247,14 @@ export function AppShell({
         <AppTitleBar
           navCollapsed={navCollapsed}
           onToggleNav={onToggleNav}
-          onNavigateHome={() => onNavigate('home')}
-          onOpenSearch={() => setSearchOpen(true)}
           theme={theme}
           onChangeTheme={onChangeTheme}
-          agentStatus={agentStatus}
-          onJumpToProject={onOpenProject}
+          island={{
+            activities, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
+            recent: recentProjects.filter(p => view !== 'production' || p.id !== openProject),
+            onOpenSearch: () => setSearchOpen(true),
+            blocked: searchOpen || settingsOpen,
+          }}
         />
 
         <div className="fm-shell-body">

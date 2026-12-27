@@ -94,6 +94,9 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
     onDraft({ ...draft, values, assigning: !active })
     editor.current?.focus({ preventScroll: true })
   }
+  const summary = [draft.intent, primary && value.trim() && primary.label + ' · ' + value.trim(),
+    ...rest.filter((i) => i.key !== 'duration' && draft.values[i.key])
+      .map((i) => i.label + ' · ' + draft.values[i.key]), primary && draft.text].filter(Boolean).join(' · ')
   const insert = (key: string, text: string) => {
     const current = draft.values[key]
     change(key, current?.trim() ? current + '\n\n' + text : text)

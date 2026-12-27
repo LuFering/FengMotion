@@ -13,6 +13,7 @@
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
 - **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 LeiBox 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。`rightpanel/WorkbenchModelCapsule` 负责引擎与模型两级浏览、跨引擎搜索和运行模式选择。`rightpanel/ReasoningSlider` 用共享滑轨呈现当前模型的推理档位。
+- **顶栏创作动态**　`app/DynamicIsland.tsx` 负责标题栏单行交互与主岛宽度。`app/IslandSatellite.tsx` 负责右岛分合与悬停预览，`app/useIslandSwipe.ts` 处理横拖、触控板惯性与点击隔离。`app/islandActivity.ts` 负责状态映射、去重、排序和终态筛选，`app/useIslandActivities.ts` 负责窗口内订阅和完成提示过期，IslandCrew 与 useIslandCrew 负责按项目点名 Bot 与拖放文稿入口。Bot 身份与草稿规则统一放在 features/bots/model/members.ts。工作台工具阶段由 features/chat/services/botProgress.ts 从现有进度流解析。创作、出片客户端通过 `shared/lib/jobUpdates.ts` 转发已校验的回执。应用壳经导航守卫定位项目、会话、Bot 或工作流。观察通道不发请求、不存历史，也不负责取消或重试。
 
 - **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。
 

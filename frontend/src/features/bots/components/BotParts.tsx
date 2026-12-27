@@ -73,8 +73,13 @@ export function ProfileField({ label, hint, htmlFor, inline, children }: {
 }
 
 export function MemberFace({ bot, size }: { bot: Bot; size: 24 | 40 | 48 | 80 }) {
-  const { portrait } = identity(bot)
-  if (!portrait) return <BotAvatar icon={bot.icon} tone={bot.tone} size={size === 80 ? 48 : size} />
+  return <MemberPortrait portrait={identity(bot).portrait} icon={bot.icon} tone={bot.tone} size={size} />
+}
+
+export function MemberPortrait({ portrait, icon, tone, size }: Pick<Bot, 'icon' | 'tone'> & {
+  portrait: string | null; size: 24 | 40 | 48 | 80
+}) {
+  if (!portrait) return <BotAvatar icon={icon} tone={tone} size={size === 80 ? 48 : size} />
   return (
     <span aria-hidden="true" className="bt-member-face" data-face={portrait} data-size={size}>
       {portrait === 'script' && <img src={companion} alt="" draggable={false} />}

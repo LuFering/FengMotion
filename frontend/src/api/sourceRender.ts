@@ -1,3 +1,4 @@
+import { jobUpdates } from '@/shared/lib/jobUpdates'
 import type { HttpClient } from './http'
 import { ApiError } from './errors'
 import type { FilmRenderResult } from './workflowContext'
@@ -85,7 +86,17 @@ export type SourceModification =
 export type LiveAiSubmit = (prompt: string, target?: SourceTargetContext) => Promise<boolean>
 
 interface RenderRequest { requestId: string; baseVersion: number; sourceHash: string; prompt: string }
+export interface RenderUpdate {
+  projectId: string
+  requestId: string
+  state: 'accepted' | 'running' | 'rendered' | 'settled' | 'cancelled' | 'failed' | 'unknown'
+  startedAt?: string
+}
+const updates = jobUpdates<RenderUpdate>()
+export const observeRenderJobs = updates.subscribe
+
 export interface RenderJob {
+  updatedAt?: string
   projectId: string; requestId: string; state: string
   result: FilmRenderResult | null; errorCode: string | null; error: string | null
 }
@@ -199,6 +210,10 @@ export function settlePendingSourceRender(http: HttpClient, projectId: string): 
     if (latest?.requestId !== request.requestId) return { status: latest ? 'unconfirmed' : 'none' }
     if (isTerminalJob(job.state)) {
       forget(projectId, request.requestId)
+      // 接回只读查询没有复核当前工作稿指纹，不能宣称当前稿已出片。
+      const state = job.state === 'rendered' ? (job.result?.artifactPath ? 'settled' : 'unknown')
+        : job.state === 'cancelled' ? 'cancelled' : 'failed'
+      updates.publish({ projectId, requestId: job.requestId, state })
       return { status: 'terminal', job }
     }
     return isActiveJob(job.state) ? { status: 'active', job } : { status: 'unconfirmed' }
@@ -249,6 +264,7 @@ async function readRememberedRenderJob(http: HttpClient, projectId: string, requ
 function runRender(http: HttpClient, projectId: string, prompt: string, resumeOnly: boolean, confirmedJob?: RenderJob): Promise<FilmRenderResult> {
   const running = inFlight.get(projectId)
   if (running) return running
+  let observed: RenderUpdate | undefined
   const run = (async () => {
     const endpoint = renderJobsPath(projectId)
     let request = recalled(projectId)
@@ -292,19 +308,30 @@ function runRender(http: HttpClient, projectId: string, prompt: string, resumeOn
           }
         }
         forget(projectId, request.requestId)
+        updates.publish({ projectId, requestId: job.requestId, state: job.result.artifactPath ? 'rendered' : 'unknown' })
         return job.result
       }
       if (isTerminalJob(job.state)) {
         forget(projectId, request.requestId)
+        updates.publish({ projectId, requestId: job.requestId, state: job.state === 'cancelled' ? 'cancelled' : 'failed' })
+        observed = undefined
         const { code, message } = renderFailureInfo(job)
         throw Object.assign(new Error(message), { code })
       }
       if (!isActiveJob(job.state)) throw new Error('出片任务状态暂未确认，请接回原任务')
+      if (observed?.state !== job.state) {
+        const state = job.state === 'accepted' ? 'accepted' : 'running'
+        observed = { projectId, requestId: job.requestId, state, startedAt: state === 'running' ? job.updatedAt : undefined }
+        updates.publish(observed)
+      }
       await wait()
       job = await readRememberedRenderJob(http, projectId, request.requestId)
     }
     throw new Error('出片尚未确认结束，原请求已保留；请接回原任务，勿重复提交')
-  })().finally(() => inFlight.delete(projectId))
+  })().catch(error => {
+    if (observed) updates.publish({ ...observed, state: 'unknown' })
+    throw error
+  }).finally(() => inFlight.delete(projectId))
   inFlight.set(projectId, run)
   return run
 }
