@@ -365,3 +365,40 @@ test('分派：工程上下文已初始化时即使没有 Remotion 工程也走�
   assert.equal(creationPosts().length, 1)
   assert.equal(args.tasks.startModify.calls.length, 0)
 })
+
+test('@Bot 保留服务端会话、轨道片段和毫秒范围，只派单一次且不写整片纠偏', async () => {
+  studio = fakeStudio({ 'http.post': async (_path, body) => ({ ...body, taskId: 'delegation', botName: '小字' }) })
+  api.installStudioHttpApi(studio.client)
+  const args = makeArgs()
+  const selection = { sourceHash: 'h-3', version: 3,
+    clip: { origin: 'live', trackId: 'title', trackName: '标题', clipId: 'line-5', clipName: '第五行' } }
+  const sent = await useRealModify(args).submitTimeSpan({ start: 1.05, end: 2.3 }, '调整断句', selection,
+    { harness: 'codex', model: 'test', reasoningEffort: 'high' }, 'subtitle')
+  assert.equal(sent, true, args.setRealModifyError.value)
+  assert.equal(creationPosts().length, 1)
+  const [, path, body] = creationPosts()[0]
+  assert.equal(path, '/projects/p1/bot-tasks')
+  assert.equal(body.mentionedBotId, 'subtitle')
+  assert.equal(body.botId, 'subtitle')
+  assert.equal(body.trackId, 'title')
+  assert.equal(body.selection.clipId, 'line-5')
+  assert.equal(body.selection.sourceHash, 'h-3')
+  assert.deepEqual(body.selection.timeRange, { startMs: 1050, endMs: 2300 })
+  assert.equal(body.userMessageId, 'u-1')
+  assert.equal(body.sessionId, 's1')
+  assert.equal(body.text, '调整断句')
+  assert.equal(body.reasoningEffort, 'high')
+  assert.equal(studio.called('workflowContext.recordCorrection').length, 0)
+  assertReleased(args)
+})
+
+test('@Bot 不允许失效选区降级为整片任务', async () => {
+  const args = makeArgs()
+  const sent = await useRealModify(args).submitTimeSpan({ start: 1, end: 2 }, '检查', {
+    version: 3, sourceHash: 'old', liveDurationMs: 5000,
+  }, undefined, 'review')
+  assert.equal(sent, false)
+  assert.equal(creationPosts().length, 0)
+  assert.equal(args.threads.sendMessage.calls.length, 0)
+  assert.match(args.setRealModifyError.value, /工作稿已变化/)
+})

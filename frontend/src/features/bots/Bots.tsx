@@ -1,6 +1,6 @@
+import { trackRoleOf } from './model/projectTasks'
 import { CrewContext } from './components/crewContext'
 import { TrackCrew } from './components/TrackCrew'
-import { CrewWorkshop } from './components/CrewCards'
 import { useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { BotWorkspace } from './components/BotWorkspace'
@@ -11,8 +11,9 @@ import { availableMembers, initialDraft, newPreviews } from './model/members'
 import { resolveBotLaunch } from './model/workbench'
 import { MemberFace } from './components/BotParts'
 import { FollowupAssignment } from './components/Assignment'
+import { registryId } from './services/memberProfiles'
 import { useProjectTasks } from './components/useProjectTasks'
-import { featuredTask, latestTask, projectTaskActive, projectTaskAbility, tasksByMember, type CrewRole, type ProjectBotTask } from './model/projectTasks'
+import { featuredTask, latestTask, projectTaskActive, projectTaskAbility, tasksByMember, type ProjectBotTask } from './model/projectTasks'
 import { ProjectTaskDetails, ProjectTaskLink } from './components/ProjectTask'
 import { creationPhaseLabel, creationRunLabel } from '@/features/chat/model/creationTurn'
 import { handoffDraft, handoffRun, identity, nextMember, type ComposerDraft } from './model/team'
@@ -32,7 +33,7 @@ import { mergeHarnessesForDisplay } from '@/features/harness/model/harnesses'
 import { refreshCreation } from '@/features/chat/services/creationTurnsStore'
 import { BOT_TEMPLATES } from './model/templates'
 import { adoptedSources, canFollowUp, duplicateName, missingRequired, retryBriefExtra, taskStateOf, threadOf, validateBot } from './model/botModel'
-import { adoptionsOf, createBot, deleteBot, duplicateBot, lastUsedBotId, restoreBot, runsOf, setBotThread, updateBot, useBotStore } from './model/botStore'
+import { adoptionsOf, createBot, getBotStoreSnapshot, deleteBot, duplicateBot, lastUsedBotId, restoreBot, runsOf, setBotThread, updateBot, useBotStore } from './model/botStore'
 import { adoptRun, cancelBotRun, resetBotThread, resumeBotRuns, sendToBot, useStoppingRunIds, type SendToBotArgs } from './services/botRunner'
 import type { Bot, BotAdoption, BotRun, BotsPageProps, BotTemplate } from './model/types'
 import { BotTaskList, type TaskItem } from './components/BotTaskList'
@@ -160,9 +161,9 @@ export function Bots(props: BotsPageProps) {
     assignOnFirstSelect.current = false
     setTasksOpen(null)
     const bot = createBot(template)
-    const addingCopy = template && bots.some((b) => b.templateId === template.id)
+    const addingCopy = template && bots.some((b) => b.templateId === template.id && !b.copyOfTemplate)
     if (addingCopy) {
-      updateBot(bot.id, { name: duplicateName(identity(bot).name, available.map((b) => identity(b).name)) })
+      updateBot(bot.id, { copyOfTemplate: true, name: duplicateName(identity(bot).name, available.map((b) => identity(b).name)) })
     }
     setSelectedId(bot.id)
     if (projectId && (!template || addingCopy)) setPanels((prev) => ({ ...prev, [bot.id]: { view: 'edit', focus: 'who' } }))
@@ -286,7 +287,6 @@ export function Bots(props: BotsPageProps) {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" sideOffset={12} collisionPadding={12} className="bt bt-members" aria-label="项目成员">
-          <CrewWorkshop crew={dispatch} />
           <BotTaskList items={items} selectedId={member.id} onSelect={(id, assign) => {
             const shouldAssign = assign ?? assignOnFirstSelect.current
             assignOnFirstSelect.current = false
@@ -689,7 +689,7 @@ function BotConversation({ dispatch, delegated, bot, project, props, allRuns, ad
           {mode !== 'brief' && role}
           <div className="bt-convo-actions">
             {projectTaskAbility(bot) && <CrewContext value={dispatch}>
-              <TrackCrew name="项目委托" role={bot.templateId as CrewRole} label="委托" />
+              <TrackCrew name="项目委托" role={trackRoleOf(bot)!} preferredId={registryId(bot, getBotStoreSnapshot().bots)} label="委托" />
             </CrewContext>}
             {manuscript && (
               <Button type="button" variant="ghost" size="sm" className="bt-paper-toggle" onClick={() => setPaperFor(showPaper ? null : manuscript.id)}>

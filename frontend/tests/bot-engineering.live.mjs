@@ -635,7 +635,34 @@ async function checkCrew() {
       await client.page.screenshot({ path: join(output, 'crew-applied.png') })
       assert(cardMs < 500, '自动采用派单至卡片超出 500ms ' + cardMs)
     }
-    console.log('已核对 SSE 快照、项目成员、幂等委托、字幕自动采用和绑定跟随')
+    assert.equal(initial.roster.architect.name, '析木')
+    await api(path + '/bindings/disconnect', { trackId, botId, taskIds: [] })
+    await snapshot(s => !s.roster.bindings.length)
+    const shared = { id: 'member-' + randomUUID(), name: '短句校对', role: 'subtitle', instruction: '优先短句', ...engine }
+    await api('/bot-members/sync', { members: [shared], removed: [] })
+    await snapshot(s => s.roster.members.some(m => m.botId === shared.id))
+    const other = await fixture('cross-project')
+    const secondPath = other.path + '/bot-tasks'
+    assert((await api(secondPath + '/crew')).members.some(m => m.botId === shared.id))
+    const { message } = await api('/chat-sessions/' + other.sessionId + '/messages?projectId=' + other.id, { text: goal })
+    const mention = { key: 'mention', botId: shared.id, mentionedBotId: shared.id, trackId, text: goal, maxChars: 10,
+      sessionId: other.sessionId, userMessageId: message.id,
+      selection: { sourceHash: other.before.sourceHash, clipId: 'opening', timeRange: { startMs: 0, endMs: 2000 } } }
+    await api(path, mention, 400)
+    const queued = await api(secondPath, mention)
+    assert.equal(queued.userMessageId, message.id)
+    assert.equal(queued.mentionedBotId, shared.id)
+    assert.equal(queued.trackId, trackId)
+    assert.deepEqual(queued.selection.timeRange, mention.selection.timeRange)
+    const delivered = await until(async () => (await tasks(other)).find(t => t.taskId === queued.taskId), t => !busy(t))
+    assert.equal(delivered.state, 'delivered', delivered.summary)
+    assert.equal((await other.state()).sourceHash, other.before.sourceHash)
+    const detached = await api(secondPath + '/bindings/disconnect', { trackId, taskIds: [delivered.taskId] })
+    assert.deepEqual(detached.detached, [delivered.taskId])
+    assert.equal(detached.bindings.length, 0)
+    await api('/bot-members/sync', { members: [], removed: [shared.id] })
+    await snapshot(s => !s.roster.members.some(m => m.botId === shared.id))
+    console.log('已核对 SSE 快照、跨项目成员、幂等委托、字幕自动采用、会话选区与断开')
   } finally {
     clearTimeout(timeout)
     controller.abort()

@@ -3,7 +3,7 @@ import { latestTask } from '@/features/bots/model/projectTasks'
 import { readWorktreeState } from './services/worktreeClient'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
 import { CrewCard } from '@/features/bots/components/CrewCards'
-import { CrewContext, type Crew } from '@/features/bots/components/crewContext'
+import { CrewContext, type Crew, type CrewClip } from '@/features/bots/components/crewContext'
 import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
 import type { AgentReference } from '@/api/studioApi'
 import type { BotLaunch } from '@/features/bots/model/types'
@@ -37,7 +37,7 @@ import { workflowService } from '@/features/workflow/services/workflowService'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { matchesLedger } from './model/creatorSheet'
 import { afterProductionBlock, resolveProduction } from '@/features/workflow/model/production'
-import { ProductionStrip } from '@/features/workflow/components/ProductionStrip'
+import { ProductionActions, ProductionStrip } from '@/features/workflow/components/ProductionStrip'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { getSkillWorkflow, type SkillWorkflowState } from '@/api/skillWorkflow'
 import { skillRenderBlockReason } from '@/features/workbench/services/directorWorkflowDispatch'
@@ -1004,7 +1004,20 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     const result = await onUpdatePictureSpec(projectId, patch)
     return result.savedOnServer
   }, [onUpdatePictureSpec, projectId])
-  const crew: Crew = { ...delegated, preflight: preflightProject === projectId,
+  const production = {
+    projectId, workflows: workflowsSnapshot, bindingId: workflowBinding?.workflowId, chosen: chosenLine,
+    onChoose: (id: string) => setSelectedLine({ project: projectId, id }), busy: operationRunning,
+    version: projectVersion.authoritative && stageDeliverable ? projectVersionNumber ?? 0 : 0,
+  }
+  const [pickedClip, setPickedClip] = useState<CrewClip>()
+  const timeline: Crew['timeline'] = liveTimeline
+    ? { origin: 'live', version: liveTimeline.version, sourceHash: liveTimeline.sourceHash }
+    : !liveFrameReady && timelineManifest?.sourceHash && projectVersionNumber != null && !isHistoricalVersion
+      ? { origin: 'film', version: projectVersionNumber, sourceHash: timelineManifest.sourceHash } : undefined
+  const crew: Crew = { ...delegated, timeline, setPicked: setPickedClip,
+    picked: pickedClip && timeline?.sourceHash === pickedClip.sourceHash ? pickedClip : undefined,
+    workflowActions: !activeLine && onOpenWorkflow && <ProductionActions {...production} onOpen={onOpenWorkflow} />,
+    preflight: preflightProject === projectId,
     setPreflight: enabled => setPreflightProject(enabled ? projectId : undefined), seek: handleSeekTime, append: appendWorkbenchDraftText,
     dispatch: (input, key) => delegated.dispatch({ harness: submissionEngine?.harness, model: submissionEngine?.model, ...input }, key) }
   const lastAdoption = delegated.items.find(task => task.state === 'applied')?.taskId
@@ -1416,10 +1429,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             onOpenWorkflowPage={onOpenWorkflow ? () => onOpenWorkflow({ projectId }) : () => onNavigate('methods')}
           />
 
-          {!immersive && onOpenWorkflow && <ProductionStrip key={projectId} projectId={projectId} workflows={workflowsSnapshot} bindingId={workflowBinding?.workflowId}
-            chosen={chosenLine} onChoose={id => setSelectedLine({ project: projectId, id })}
-            ledger={skillWorkflow} tasks={delegated.items} onOpen={onOpenWorkflow} revision={runsTick} busy={operationRunning}
-            version={projectVersion.authoritative && stageDeliverable ? projectVersionNumber ?? 0 : 0} />}
+          {!immersive && activeLine && onOpenWorkflow && <ProductionStrip key={projectId} {...production}
+            ledger={skillWorkflow} tasks={delegated.items} onOpen={onOpenWorkflow} revision={runsTick} />}
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
             {/* 画面区只有监视器：项目要求是居中悬浮弹窗（BriefDrawer），「记录」页签不再替换画面（R6-G1 删 TaskDetailWorkspace） */}
               <>

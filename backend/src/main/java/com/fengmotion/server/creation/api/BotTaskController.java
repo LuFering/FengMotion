@@ -48,6 +48,11 @@ public class BotTaskController {
         return registry.mount(projectId, body);
     }
 
+    @PostMapping("/bindings/disconnect")
+    public ObjectNode disconnect(@PathVariable String projectId, @RequestBody BotRegistry.Disconnect body) {
+        return registry.disconnect(projectId, body);
+    }
+
     @PostMapping("/bindings")
     public ObjectNode bind(@PathVariable String projectId, @RequestBody BotRegistry.Binding binding) {
         return registry.bind(projectId, binding);

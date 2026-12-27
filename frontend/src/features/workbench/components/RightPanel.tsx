@@ -1,3 +1,5 @@
+import { useCrew } from '@/features/bots/components/crewContext'
+import { isLocalTargetSnapshot } from '@/features/workbench/services/workbenchTargetEvaluator'
 import { CrewMention } from '@/features/bots/components/CrewCards'
 import { isRestoringDraftImages } from '@/features/chat/model/draft/draftImages'
 import { canStartBrief, withExample } from '../model/briefFormat'
@@ -315,6 +317,12 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   /* 发送意图：目标快照里的优先，其次草稿级（判定函数是显示与提交的唯一来源）。 */
   const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
   const discussing = composeMode === 'ask'
+  const [mention, setMention] = useState<{ key: string; id: string }>()
+  const mentionedBotId = !discussing && mention?.key === sessionDraft.key ? mention.id : undefined
+  const crew = useCrew()
+  const mentionedClip = isLocalTargetSnapshot(sessionDraft.draft.targetSnapshot) ? undefined : crew?.picked
+  const mentionTarget = mentionedClip?.clip.clipName ?? sessionDraft.draft.targetSnapshot?.references?.find(ref => ref.role === 'target')?.label
+    ?? sessionDraft.draft.targetSnapshot?.label
 
   const clearComposerDraftPreservingTarget = useCallback(() => {
     chat.setDraft('')
@@ -529,6 +537,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   const pickingNote = useContext(AnnotationItemsContext)?.picking
   const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
   const changeMode = (intentAction: 'modify' | 'query', text: string) => {
+    if (intentAction === 'query') setMention(undefined)
     if (!canChangeMode) return
     if (activeHomeTransferRef.current) activeHomeTransferRef.current.cancelled = true
     onClearRealModifyError()
@@ -915,7 +924,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
             )}
             {(queuedPrompts.length > 0 || (isTurnRunning && canStopCurrent && sessionDraft.draft.text.trim().length > 0)) && (
               <div className="cv3-queue" role="status">
-                {isTurnRunning && canStopCurrent && sessionDraft.draft.text.trim().length > 0 && (
+                {!mentionedBotId && isTurnRunning && canStopCurrent && sessionDraft.draft.text.trim().length > 0 && (
                   <div className="cv3-queue-line">
                     <span className="cv3-queue-hint">
                       {runningCreation && !runningCreation.queued
@@ -994,7 +1003,9 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
                 {resolved.brand.short} 不支持只读讨论，请切换模型或选择「可制作」。
               </div>
             )}
-            {!discussing && <CrewMention draft={sessionDraft.draft.text} change={text => sessionDraft.updateDraft({ text })} />}
+            {!discussing && <CrewMention draft={sessionDraft.draft.text} change={text => sessionDraft.updateDraft({ text })}
+              mentionedBotId={mentionedBotId} target={mentionTarget}
+              onChoose={id => setMention(id ? { key: sessionDraft.key, id } : undefined)} />}
             <WorkbenchComposer
               key={sessionDraft.key}
               projectId={projectId}
@@ -1143,7 +1154,15 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
                   onNotice?.(`请先确认第 ${pickingNote.index + 1} 条批注的新目标，或按 Esc 取消重选。`)
                   return
                 }
-                if (canStartBrief(v)) {
+                if (mentionedBotId && (isTurnRunning || inFlightSendRef.current)) {
+                  onNotice?.('请等当前回合完成再委托成员，选区与指派已保留。')
+                  return
+                }
+                if (mentionedBotId && (sessionDraft.draft.attachments.length || references.some(r => r.kind === 'upload'))) {
+                  onNotice?.('成员委托使用当前工作稿和选区。请先移除附件或取消指定成员。')
+                  return
+                }
+                if (!mentionedBotId && canStartBrief(v)) {
                   onNotice?.('请补充视频内容或制作要求。')
                   return
                 }
@@ -1208,11 +1227,12 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
                   setSendingQuestionState({ sessionId: submitSid, active: true })
                 }
                 inFlightSendRef.current = true
-                void Promise.resolve().then(() => onSubmit(v)).catch(() => false).then((ok) => {
+                void Promise.resolve().then(() => mentionedBotId ? onSubmit(v, { mentionedBotId, mentionedClip }) : onSubmit(v)).catch(() => false).then((ok) => {
                   inFlightSendRef.current = false
                   /* 首次发送会自动建会话，草稿与引用已随之迁到新会话：收尾按新会话算。 */
                   const doneSid = submitSid ?? activeSession.current ?? null
                   if (ok) {
+                    if (mentionedBotId) setMention(current => current === mention ? undefined : current)
                     if (sentLibraryIds.length > 0) consumeSessionLibraryReferences(projectId, doneSid, sentLibraryIds)
                     /* 只提问不经过修改提交，已发出的上传引用在这里撤下，避免重复出现在下一轮。 */
                     if (sentAsk && sentUploadIds.length > 0) consumeSessionUploads(projectId, doneSid, sentUploadIds)

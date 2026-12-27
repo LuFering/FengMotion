@@ -377,10 +377,10 @@ test('newBotFromTemplate 空白 Bot 字段符合约定', () => {
   assert.deepEqual(validateBot(bot), [])
 })
 
-test('五个模板字段符合约定且都能通过 validateBot', () => {
-  assert.equal(BOT_TEMPLATES.length, 5)
+test('六个模板字段符合约定且都能通过 validateBot', () => {
+  assert.equal(BOT_TEMPLATES.length, 6)
   const byId = Object.fromEntries(BOT_TEMPLATES.map((template) => [template.id, template]))
-  assert.deepEqual(Object.keys(byId).sort(), ['polish', 'review', 'script', 'subtitle', 'visual'])
+  assert.deepEqual(Object.keys(byId).sort(), ['architect', 'polish', 'review', 'script', 'subtitle', 'visual'])
 
   const script = byId.script
   assert.equal(script.name, '脚本编导')
@@ -513,8 +513,9 @@ test('五个模板字段符合约定且都能通过 validateBot', () => {
   }
 })
 
-test('五个模板选填留空时渲染为未指定，且没有未声明占位符', () => {
+test('六个模板选填留空时渲染为未指定，且没有未声明占位符', () => {
   const valuesByTemplate = {
+    architect: { guide: '依赖说明' },
     visual: { brief: '咖啡园' },
     script: { topic: '咖啡测评', duration: '30 秒' },
     polish: { draft: '这是一段书面原稿。' },
@@ -530,7 +531,7 @@ test('五个模板选填留空时渲染为未指定，且没有未声明占位�
     )
     const rendered = renderInstruction(template.instruction, template.inputs, valuesByTemplate[template.id])
     assert.ok(!rendered.includes('{{'), `${template.name} 渲染后不应残留占位符`)
-    assert.ok(rendered.includes('未指定'), `${template.name} 选填留空应渲染为未指定`)
+    if (template.inputs.some(i => !i.required)) assert.ok(rendered.includes('未指定'), `${template.name} 选填留空应渲染为未指定`)
   }
 })
 

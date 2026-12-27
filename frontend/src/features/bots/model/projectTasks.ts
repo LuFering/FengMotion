@@ -6,7 +6,7 @@ export type CrewRole = 'subtitle' | 'visual' | 'review' | 'script' | 'polish'
 export type CrewMember = { botId: string; role: CrewRole; name: string; capability: string; description?: string; instruction?: string; harness?: string; model?: string }
 export type TrackBinding = { trackId: string; botId: string; mode: 'advisory' | 'review' | 'auto'; maxChars: number; track?: string }
 export type HelperMount = { botId: string; skillId: string; revision: number; name: string; packageId: string }
-export type Roster = { helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
+export type Roster = { detached?: string[]; helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
 export type CrewDispatch = { botId: string; trackId?: string; maxChars?: number; text?: string; harness?: string; model?: string
   answer?: string; previousTaskId?: string; selection?: object }
 
@@ -87,8 +87,12 @@ const capabilities = {
   visual: { id: 'asset.repair.v1', title: '素材缺件修复', description: '查找缺失的图片。找不到原件时，先和你确认替代素材。' },
   review: { id: 'render.repair.v1', title: '试渲与入口修复', description: '试渲工程并修复失效的入口或合成。多个合成可用时，先和你确认。' },
 } as const
-export const projectTaskAbility = (bot: Bot) => bot.templateId && Object.hasOwn(capabilities, bot.templateId)
-  ? capabilities[bot.templateId as keyof typeof capabilities] : null
+export const trackRoleOf = (bot: Bot): CrewRole | null => bot.templateId === 'architect' ? null
+  : bot.trackRole ?? (bot.templateId && Object.hasOwn(capabilities, bot.templateId) ? bot.templateId as CrewRole : 'polish')
+export const projectTaskAbility = (bot: Bot) => {
+  const role = trackRoleOf(bot)
+  return role ? capabilities[role] : null
+}
 export const roleFor = (task: ProjectBotTask) => (task.botId?.startsWith('member-') ? task.role : task.botId) as CrewRole
 export const knownProjectTask = (task: ProjectBotTask) => !!task.botId && Object.hasOwn(capabilities, roleFor(task))
   && capabilities[roleFor(task)].id === task.capability
@@ -120,17 +124,32 @@ export function markAnsweredTasks(items: ProjectBotTask[]) {
 export const featuredTask = (items: ProjectBotTask[]) => items.find(projectTaskActive)
   ?? items.find((item) => item.state === 'awaiting_info' && !item.answered) ?? items[0]
 
+/** 只关联明确的轨道身份。已答复的追问、已采用或已关闭的任务不占用轨头。 */
+export function trackLinks(roster: Roster | undefined, items: ProjectBotTask[]) {
+  const links = new Map<string, { binding?: TrackBinding; tasks: ProjectBotTask[] }>()
+  const hidden = new Set(roster?.detached)
+  for (const binding of roster?.bindings ?? []) links.set(binding.trackId, { binding, tasks: [] })
+  for (const task of items) {
+    if (!task.trackId || hidden.has(task.taskId) || task.answered) continue
+    if (!projectTaskActive(task) && projectTaskState(task).s !== 'waiting' && task.state !== 'reviewed') continue
+    const link = links.get(task.trackId) ?? { tasks: [] as ProjectBotTask[] }
+    link.tasks.push(task)
+    links.set(task.trackId, link)
+  }
+  return links
+}
+
 /** 工作台按内置角色派遣。用户复制成员后，任务仍只挂在最先创建的那位成员名下。 */
 export function tasksByMember(projectId: string | null, members: Bot[], tasks: ProjectBotTask[]) {
   const owners = new Map<string, Bot>()
   for (const member of members) {
-    if (!member.templateId) continue
+    if (!member.templateId || member.copyOfTemplate) continue
     const previous = owners.get(member.templateId)
     if (!previous || member.createdAt < previous.createdAt) owners.set(member.templateId, member)
   }
   const results = new Map<string, ProjectBotTask[]>()
   for (const task of tasks) {
-    const member = owners.get(roleFor(task))
+    const member = members.find(m => 'member-' + m.id === task.botId) ?? owners.get(roleFor(task))
     if (task.projectId !== projectId || !member || !knownProjectTask(task)) continue
     const group = results.get(member.id) ?? []
     group.push(task)

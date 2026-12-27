@@ -4,6 +4,10 @@
 前端类型：`src/api/skillIntegrations.ts`；界面：`features/workflow/components/import/SkillArchitectureReview.tsx`。
 适用范围：任何已进入可用清单的技能，不论它是完整工作流、组件、动画手法、风格、声音还是分析工具。
 
+## 析木配置（2026-12-28）
+
+GitHub 导入卡片的「配置」与 Bot 页的「析木 · 技能架构师」共用同一份成员设置。生成与重新解读使用成员的 `engine`，包含 `harness`、可选的 `model` 与 `reasoningEffort`，未指定时才读取全局选择。修改后的解读指令去掉对话占位符后通过 `feedback` 传递，重新解读时一并传入用户确认的选项和补充。总长度超过 4000 字符返回参数错误。已有可用声明或本机规则能够直接处理时，保留原先的本地路径。偏好不会允许执行包内脚本。
+
 ## 1. 边界
 
 - **只写草稿**：`PUT` 只保存「接入说明」，不改原技能包、不写工作流、不出片。
@@ -19,7 +23,7 @@
 | `GET` | `/api/skills/{id}/integration` | 读取当前接入说明 |
 | `PUT` | `/api/skills/{id}/integration` | 保存草稿，body `{expectedRevision, spec}` |
 | `POST` | `/api/skills/{id}/integration/check` | 静态 / 环境检查，body `{expectedRevision}` |
-| `POST` | `/api/skills/{id}/integration/generate` | 生成或复用并检查，body `{expectedRevision, engine?}`，返回 `SkillIntegration` |
+| `POST` | `/api/skills/{id}/integration/generate` | 生成或复用并检查，body `{expectedRevision, engine?, feedback?}`，返回 `SkillIntegration` |
 | `POST` | `/api/skills/{id}/integration/prepare` | 根据 `{expectedRevision, engine?, feedback?}` 修订草稿，随后独立检查 |
 
 `{id}` 为技能 id（含包前缀时按路径段编码）。`expectedRevision` 与当前 `revision` 不符时返回 `409 integration_revision_conflict`，调用方应重新 `GET` 后再决定是否保留本地改动。`GET` 在技能不存在时返回404；尚无接入说明时返回revision=0的原文分节草稿，不写文件、不要求已有页面。

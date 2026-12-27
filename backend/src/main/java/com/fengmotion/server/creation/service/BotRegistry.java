@@ -23,7 +23,47 @@ public class BotRegistry {
     private final ProjectFilmRenderService projects;
     private final BotHelpers helpers;
     private static final List<String> ROLES = List.of("review", "visual", "subtitle", "script", "polish");
-    public record Definition(String id, String name, String role, String instruction, String harness, String model) {}
+    public record Definition(String id, String name, String role, String instruction, String harness, String model,
+                             String reasoningEffort) {
+        public Definition(String id, String name, String role, String instruction, String harness, String model) {
+            this(id, name, role, instruction, harness, model, null);
+        }
+    }
+    public record Profiles(List<Definition> members, List<String> removed) {}
+    private static final Definition ARCHITECT = new Definition("architect", "析木", "architect", "解读技能包，梳理制作步骤与使用条件。", null, null);
+
+    private ObjectNode profiles() {
+        return documents.find("bot-profile", "global").map(d -> (ObjectNode)d.data()).orElseGet(json::createObjectNode);
+    }
+
+    /** 只同步可派遣的配置字段，稿件、项目会话和运行记录仍归本机。 */
+    public synchronized void sync(Profiles input) {
+        if (input == null || input.members == null || input.removed == null
+                || input.members.size() > 200 || input.removed.size() > 200) throw invalid();
+        var doc = documents.find("bot-profile", "global");
+        var profiles = doc.map(d -> (ObjectNode)d.data().deepCopy()).orElseGet(json::createObjectNode);
+        profiles.remove(input.removed);
+        for (var profile : input.members) {
+            if (profile == null || profile.id == null || profile.role == null || profile.name == null
+                    || profile.name.isBlank() || profile.name.length() > 40 || profile.instruction == null
+                    || profile.instruction.length() > 16384 || !validEngine(profile)
+                    || !(ROLES.contains(profile.role) && (profile.role.equals(profile.id)
+                         || profile.id.matches("member-[a-f0-9-]{36}"))
+                         || "architect".equals(profile.id) && "architect".equals(profile.role))) throw invalid();
+            profiles.set(profile.id, json.valueToTree(profile));
+        }
+        if (profiles.size() > 200) throw invalid();
+        if (doc.isPresent() && doc.get().data().equals(profiles)) return;
+        documents.put("bot-profile", "global", "@global", doc.map(LocalStateStore.Document::revision).orElse(0L), profiles, false);
+        events.profilesChanged();
+    }
+
+    private boolean validEngine(Definition body) {
+        return (body.harness == null || com.fengmotion.server.harness.domain.HarnessEngine.find(body.harness).isPresent())
+                && (body.model == null || body.harness != null && body.model.matches("[a-zA-Z0-9._:/-]{1,128}"))
+                && (body.reasoningEffort == null || body.harness != null && body.reasoningEffort.matches("[a-zA-Z0-9_-]{1,32}"));
+    }
+
     public record Binding(String trackId, String botId, int maxChars, String mode, String track) {}
 
     private static String key(String project, String id) {
@@ -39,6 +79,18 @@ public class BotRegistry {
         var result = json.createObjectNode();
         var members = result.putArray("members");
         BotProjectTasks.listAbilities(members);
+        var shared = profiles();
+        // 析木只服务于技能解读，不向轨道开放写入或伪造工程能力。
+        result.set("architect", shared.has("architect") ? shared.get("architect") : json.valueToTree(ARCHITECT));
+        for (var builtin : members) {
+            var profile = shared.get(builtin.path("botId").asText());
+            if (profile instanceof ObjectNode fields) ((ObjectNode) builtin).setAll(fields);
+        }
+        for (var profile : shared) {
+            String id = profile.path("id").asText();
+            if (id.startsWith("member-")) members.add(((ObjectNode)profile).deepCopy().put("botId", id)
+                    .put("capability", BotProjectTasks.capability(profile.path("role").asText())));
+        }
         for (var document : documents.list("bot-definition", project, 100)) {
             var definition = (ObjectNode)document.data();
             members.add(definition.deepCopy().put("botId", definition.path("id").asText())
@@ -46,13 +98,21 @@ public class BotRegistry {
         }
         var mounted = result.putArray("helpers");
         for (var doc : documents.list("bot-helper", project, 200)) mounted.add(doc.data());
+        documents.find("bot-disconnect", key(project, "hidden")).ifPresent(d -> result.set("detached", d.data()));
         var bindings = result.putArray("bindings");
-        for (var doc : documents.list("bot-binding", project, 200)) bindings.add(doc.data());
+        var available = new java.util.HashSet<String>();
+        members.forEach(m -> available.add(m.path("botId").asText()));
+        for (var doc : documents.list("bot-binding", project, 200)) {
+            if (available.contains(doc.data().path("botId").asText())) bindings.add(doc.data());
+        }
         return result;
     }
 
     public Definition member(String project, String id) {
         if (id == null) throw invalid();
+        var shared = profiles().get(id);
+        if ("architect".equals(id)) return shared == null ? ARCHITECT : json.convertValue(shared, Definition.class);
+        if (shared != null) return json.convertValue(shared, Definition.class);
         if (ROLES.contains(id)) return new Definition(id, null, id, "", null, null);
         return documents.find("bot-definition", key(project, id)).filter(d -> project.equals(d.projectId()) && !d.deleted())
                 .map(d -> json.convertValue(d.data(), Definition.class)).orElseThrow(() ->
@@ -103,12 +163,11 @@ public class BotRegistry {
         projects.requireProject(project);
         if (body == null || body.name == null || body.name.isBlank() || body.name.length() > 32
                 || body.role == null || !ROLES.contains(body.role) || body.instruction == null || body.instruction.length() > 600
-                || body.harness != null && com.fengmotion.server.harness.domain.HarnessEngine.find(body.harness).isEmpty()
-                || body.model != null && (body.harness == null || !body.model.matches("[a-zA-Z0-9._:/-]{1,128}"))) throw invalid();
+                || !validEngine(body)) throw invalid();
         String id = body.id == null ? "member-" + UUID.randomUUID() : body.id;
         if (!id.matches("member-[a-f0-9-]{36}")) throw invalid();
         save(project, "bot-definition", id, json.valueToTree(new Definition(id, body.name.strip(), body.role,
-                body.instruction, body.harness, body.model)), 100);
+                body.instruction, body.harness, body.model, body.reasoningEffort)), 100);
         return roster(project);
     }
 
@@ -119,8 +178,41 @@ public class BotRegistry {
                 || !List.of("advisory", "review", "auto").contains(body.mode)
                 || body.track != null && !body.track.matches("captions/[\\p{L}\\p{M}\\p{N} _.-]{1,150}\\.(json|srt)")) throw invalid();
         var member = member(project, body.botId);
+        if (!ROLES.contains(member.role)) throw invalid();
         if ("auto".equals(body.mode) && (!"subtitle".equals(member.role) || body.track == null)) throw invalid();
         save(project, "bot-binding", body.trackId, json.valueToTree(body), 200);
+        return roster(project);
+    }
+
+    public record Disconnect(String trackId, String botId, List<String> taskIds, boolean keepBinding) {
+        public Disconnect(String trackId, String botId, List<String> taskIds) {
+            this(trackId, botId, taskIds, false);
+        }
+    }
+
+    /** 解绑只撤销这条轨的授权。已交付的候选仍能在项目菜单中核对和采用。 */
+    public synchronized ObjectNode disconnect(String project, Disconnect body) {
+        projects.requireProject(project);
+        if (body == null || body.trackId == null || body.trackId.isBlank() || body.trackId.length() > 512
+                || body.taskIds != null && body.taskIds.size() > 100) throw invalid();
+        var old = documents.find("bot-binding", key(project, body.trackId)).filter(d -> !d.deleted());
+        if (old.isPresent() && !old.get().data().path("botId").asText().equals(body.botId))
+            throw new ApiException(HttpStatus.CONFLICT, "binding_changed", "轨道已改派，请重新确认。");
+        var hidden = documents.find("bot-disconnect", key(project, "hidden"));
+        var ids = new java.util.LinkedHashSet<String>();
+        if (body.taskIds != null) for (String task : body.taskIds) {
+            if (task == null || task.length() > 64) throw invalid();
+            documents.find("bot-task", task).filter(d -> project.equals(d.projectId())
+                    && body.trackId.equals(d.data().path("trackId").asText())).orElseThrow(BotRegistry::invalid);
+            ids.add(task);
+        }
+        if (!body.keepBinding) old.ifPresent(d -> documents.put("bot-binding", d.id(), project, d.revision(), d.data(), true));
+        if (!ids.isEmpty()) {
+            hidden.ifPresent(d -> d.data().forEach(id -> ids.add(id.asText())));
+            documents.put("bot-disconnect", key(project, "hidden"), project,
+                    hidden.map(LocalStateStore.Document::revision).orElse(0L), json.valueToTree(ids.stream().limit(100).toList()), false);
+        }
+        events.changed(project);
         return roster(project);
     }
 
@@ -136,7 +228,7 @@ public class BotRegistry {
     private void save(String project, String namespace, String id, JsonNode value, int limit) {
         String key = key(project, id);
         var old = documents.find(namespace, key);
-        if (old.isEmpty() && documents.list(namespace, project, limit).size() >= limit) throw invalid();
+        if ((old.isEmpty() || old.get().deleted()) && documents.list(namespace, project, limit).size() >= limit) throw invalid();
         documents.put(namespace, key, project, old.map(LocalStateStore.Document::revision).orElse(0L), value, false);
         events.changed(project);
     }

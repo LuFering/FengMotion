@@ -1,3 +1,4 @@
+import { useCrew } from '@/features/bots/components/crewContext'
 import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
@@ -119,7 +120,11 @@ type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
  */
 export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps) {
   const { groups, videoUrl, duration, hasMainFilm, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart, currentTime = -1 } = props
+  const crew = useCrew()
   const { review, onSeek, laneWidth, onTrackAction } = props
+  const templateTracks = useMemo(() => groups.flatMap(group => group.tracks.map(t => ({ id: t.id,
+    role: group.category === 'text' ? 'subtitle' as const : group.category === 'media' ? 'visual' as const :
+      group.category === 'audio' ? 'polish' as const : 'review' as const }))), [groups])
   const comments = review && onSeek && !unavailable ? commentsInView(review.cues, viewStart, viewEnd) : []
   const { clock, hasMix, trackActionBlockedReason, visibleCount } = props
   const selected = (track: SequenceTrack) => track.clips.some(clip => clipKey(track.id, clip.id) === pickedId)
@@ -357,6 +362,7 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
             if (clipKey(t.id, c.id) === pickedId) active = true
           }
           const countText = single ? `${group.count} 个` : `${group.tracks.length} 轨 · ${group.count} 个`
+          const linked = collapsed && !single ? group.tracks.filter(track => crew?.links.has(track.id)).length : 0
           const firstTrack = group.tracks[0]
           const firstTitle = collapsed && !single ? group.label : cleanTrackName(firstTrack.name, group.label)
           return (
@@ -373,13 +379,15 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                 data-off={(!collapsed || single) && firstTrack.hidden || undefined}>
                 <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed ? `${group.label} · ${countText}` : firstTrack.name}>
                   <TrackPick track={firstTrack} clock={clock} time={currentTime} disabled={unavailable} onPick={onClipActivate} />
-                  <TrackCrew id={firstTrack.id} name={firstTrack.name} disabled={unavailable}
+                  {collapsed && !single ? <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
+                    <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
+                  </span> : <TrackCrew tracks={templateTracks} id={firstTrack.id} name={firstTrack.name} disabled={unavailable}
                       text={firstTrack.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
                       role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
                       selection={{ atSeconds: currentTime, clipId: firstTrack.clips.find(c => clipKey(firstTrack.id, c.id) === pickedId)?.id }}
                       fallback={<span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
-                  </span>} />
+                  </span>} />}
                   <span className="wb-tl-head-text">
                     <span className="wb-tl-group-name">{firstTitle}</span>
                     {!single && collapsed
@@ -405,10 +413,12 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                       {changedSrcs.size}
                     </button>
                   )}
-                  {(!collapsed || single) && (
-                    <TrackControls track={firstTrack} title={firstTitle} audio={group.category === 'audio'}
-                      disabled={unavailable} blockedReason={trackActionBlockedReason} onTrackAction={onTrackAction} />
-                  )}
+                  {(!collapsed || single)
+                    ? <TrackControls track={firstTrack} title={firstTitle} audio={group.category === 'audio'}
+                        disabled={unavailable} blockedReason={trackActionBlockedReason} onTrackAction={onTrackAction} />
+                    : linked ? <Button variant="ghost" size="xs" className="bt-linked-count" aria-label={`展开${group.label}，${linked} 条轨道已连接`}
+                        onClick={() => onToggleGroup(group)}><UiIcon icon={SemIcons.link} size="xs" />{linked}</Button>
+                    : <span className="wb-tl-track-ctls" data-placeholder aria-hidden="true" />}
                 </div>
                 <div className="wb-tl-lane wb-tl-group-lane">
                   {collapsed && !single
@@ -421,7 +431,7 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                   data-selected={selected(track) || undefined} data-off={track.hidden || undefined}>
                   <div className="wb-tl-lane-label" title={track.name}>
                     <TrackPick track={track} clock={clock} time={currentTime} disabled={unavailable} onPick={onClipActivate} />
-                    <TrackCrew id={track.id} name={track.name} disabled={unavailable}
+                    <TrackCrew tracks={templateTracks} id={track.id} name={track.name} disabled={unavailable}
                       text={track.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
                       role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
                       selection={{ atSeconds: currentTime, clipId: track.clips.find(c => clipKey(track.id, c.id) === pickedId)?.id }}

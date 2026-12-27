@@ -239,6 +239,9 @@ function parseBot(value: unknown, index: number): Bot {
     ...(threads !== undefined ? { threads } : {}),
     ...(thread !== undefined ? { thread } : {}),
     templateId: value.templateId,
+    ...(value.copyOfTemplate === true ? { copyOfTemplate: true } : {}),
+    ...(typeof value.trackRole === 'string' && ['script', 'polish', 'review', 'subtitle', 'visual'].includes(value.trackRole)
+      ? { trackRole: value.trackRole as Bot['trackRole'] } : {}),
     inputs,
     instruction: value.instruction,
     engine,
@@ -519,6 +522,7 @@ export function duplicateBot(id: string): Bot | null {
   const copy: Bot = {
     ...source,
     id: crypto.randomUUID(),
+    copyOfTemplate: !!source.templateId,
     name: duplicateName(source.name, state.bots.map((bot) => bot.name)),
     ideas: source.ideas.map((idea) => ({
       label: idea.label,

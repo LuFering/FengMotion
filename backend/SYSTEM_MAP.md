@@ -16,6 +16,8 @@ Claude 和 ACP 上报的权限请求经 `WorkspacePermissions` 核对，命令�
 
 ## 1. 系统定位
 
+- 明确点名经 `BotTaskController` → `BotProjectTasks` → `CreationSessionAccess` 核对消息归属，使用现有隔离工作稿与候选交付管线。全局配置经 `BotMemberController` → `BotRegistry` → `BotEvents` 刷新已连接项目，解绑仅更新对应项目的名册。技能解读沿用 `SkillIntegrationController` 与 `SkillIntegrationService`，从请求读取析木选定的引擎与偏好。
+
 - 工作台开启出片前审片后，白白以 `selection.beforeRender` 触发逐帧字幕检查。临时句表在渲染调用结束后清理，浏览器的句子序号由宿主映射回字幕轨。详见[量化验收](docs/audits/2026-12-28-工作台Bot协作.md)。
 - 2026-12-28 工作稿单帧和框选沿用 `CreationJobs → ProjectCreationService.validateDraftRequest → CreationScope`。实时区域与单帧按预览时长和原帧尺寸校验，版本 0 只允许实时来源。受理和执行均核对源码指纹，沿用顶层参考图与现有作业回显。
 

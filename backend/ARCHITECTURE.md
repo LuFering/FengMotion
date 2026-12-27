@@ -20,6 +20,7 @@
 
 ## 运行边界
 
+- `BotMemberController` 通过 `BotRegistry` 将跨项目成员定义保存到 `bot_definitions` 的独立命名空间，旧项目成员继续按项目读取。轨道授权和已关闭的任务分别存放于 `project_bot_bindings` 的不同命名空间，任务候选仍归 `bot_tasks`。析木负责技能解读，工程派单能力清单保持五种。
 - 创作权限由 `harness/client/NativeHarnesses` 与 `AcpSession` 接入。`WorkspacePermissions` 核对结构化操作和工作区路径，`WorkspaceCommand` 逐条解析命令、参数与重定向。项目指引与进程的工具环境分别由 `ProjectDirectoryService` 和 `LocalApiUrl` 提供。
 - `creation/service/StillsBudget` 在 Agent 调用期间保存每轮计数。`creation/api/StillsBudgetController` 只接受当前工作区的扣次请求。`SourceDraftService`、`SourceTargetService` 共用 `render/service/DraftBuildCheck` 与 `remotion/check-draft.mjs`，静态解析复用 `inspect-bot-compositions.mjs`。
 

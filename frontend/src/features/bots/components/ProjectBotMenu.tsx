@@ -1,8 +1,8 @@
 import { Switch } from '@/shared/ui/switch'
 import { useCrewAction, useCrew } from './crewContext'
-import { CrewCard, CrewWorkshop } from './CrewCards'
+import { CrewCard, CrewFace } from './CrewCards'
 import { TrackCrew } from './TrackCrew'
-import { projectTaskActive, projectTaskState } from '../model/projectTasks'
+import { projectTaskActive, projectTaskState, roleFor } from '../model/projectTasks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -89,7 +89,7 @@ function AdoptedRow({ item, source, onPreview }: { item: BotAdoption; source?: R
     : <div className="bt-project-row" aria-disabled="true">{body}</div>
 }
 
-/** 工作台只展示本项目的本机记录。跳回 Bot 或引用到草稿均不触发创作作业。 */
+/** 服务端活跃任务优先，保留本项目的本机记录。跳回 Bot 或引用到草稿均不触发创作作业。 */
 export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: {
   projectId: string
   projectName: string
@@ -116,6 +116,8 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
   const crew = useCrew()
   const { run, pending: dispatching, error: dispatchError } = useCrewAction()
   const server = crew?.items ?? []
+  const faces = [...new Map([...server.filter(projectTaskActive), ...server.filter(t => projectTaskState(t).s === 'waiting')]
+    .map(task => [task.botId, task])).values()]
   const running = server.filter(projectTaskActive).length + tasks.filter((task) => task.state === 'running' || task.state === 'submitting').length
   const pending = server.filter(task => projectTaskState(task).s === 'waiting').length + tasks.filter((task) => ['pending', 'failed', 'unknown', 'awaiting_info', 'completed'].includes(task.state)).length
   const summary = running ? running + ' 项进行中' : pending ? pending + ' 项待看' : 'Bot 任务'
@@ -143,7 +145,9 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
           <PopoverTrigger asChild>
             <Button type="button" size="sm" variant="ghost" className="bt-project-trigger"
               aria-label={'本项目的 Bot 任务' + (running || pending ? '，' + summary : '')}>
-              {tasks.length ? <span className="bt-project-faces">{tasks.slice(0, 3).map((t) => <MemberFace key={t.bot.id} bot={t.bot} size={24} />)}</span>
+              {faces.length ? <span className="bt-project-faces">{faces.slice(0, 3).map(task =>
+                <CrewFace key={task.botId} role={roleFor(task)} botId={task.botId} />)}</span>
+                : tasks.length ? <span className="bt-project-faces">{tasks.slice(0, 3).map((t) => <MemberFace key={t.bot.id} bot={t.bot} size={24} />)}</span>
                 : <UiIcon icon={SemIcons.bot} size="md" />}
               <span>{summary}</span>
             </Button>
@@ -194,8 +198,9 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
                 本次工作台出片前请白白审片
                 <Switch checked={crew.preflight} onCheckedChange={crew.setPreflight} />
               </label>}
+              {crew.workflowActions && <div className="bt-crew-actions">{crew.workflowActions}</div>}
               {server.map(task => <CrewCard key={task.taskId} task={task} crew={crew} />)}
-              <CrewWorkshop crew={crew} />
+              <Button size="xs" variant="ghost" onClick={() => launch({ projectId, view: 'members' })}>管理 Bot 成员</Button>
             </>}
             {tab === 'tasks' ? tasks.length ? tasks.map((task) => (
               <TaskRow key={task.bot.id} task={task} projectId={projectId} open={launch} stopping={!!task.run && stopping.has(task.run.id)} />

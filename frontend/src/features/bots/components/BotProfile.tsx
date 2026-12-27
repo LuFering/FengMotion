@@ -12,6 +12,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { refreshSkills, useEnabledSkills, useSkillsLoadError } from '@/features/skills/model/skillChoice'
 import { BOT_KEY_PATTERN, referencedKeys, renderBrief, type BotValidationIssue } from '../model/botModel'
 import { BOT_STAGE_LABEL, type Bot, type BotInput, type BotStage } from '../model/types'
+import { roleTitle, type CrewRole } from '../model/projectTasks'
 import { identity } from '../model/team'
 import { MemberFace, ProfileField, ProfileGroup } from './BotParts'
 import { BOT_ICONS, TONE_LABELS, botIcon } from './botFormat'
@@ -194,6 +195,11 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, mod
         </div>
         <div data-section="how">
           <ProfileGroup title="它怎么做">
+            {!bot.templateId && <ProfileField label="轨道专长" hint="在所有项目中可连接。轨道任务只执行所选专长允许的操作。">
+              <MenuSelect field label="" ariaLabel="轨道专长" value={bot.trackRole ?? 'polish'}
+                options={(['polish', 'script', 'subtitle', 'visual', 'review'] as const).map(role => ({ value: role, label: roleTitle(role) }))}
+                onChange={role => onPatch({ trackRole: role as CrewRole })} />
+            </ProfileField>}
             <RadioGroup className="bt-modes" aria-label="输出方式" value={bot.outputMode}
                         onValueChange={(v) => onPatch({ outputMode: v as Bot['outputMode'] })}>
               <label className="bt-mode" data-on={bot.outputMode === 'ask' || undefined} data-disabled={!engine.readOnlyPlan || undefined}>
