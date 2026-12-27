@@ -135,7 +135,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
     toastTimer.current = window.setTimeout(() => setToast(''), 2600)
   }
 
-  const { playableFilms, advanceFilm, stepSegment, selectFilm, selectSegment } = usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setBrowseOpen, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled: viewMode !== 'cinema' })
+  const { playableFilms, advanceFilm, stepSegment, selectFilm, selectSegment } = usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled: viewMode !== 'cinema' })
 
   /**
    * 收藏 / 取消收藏。
@@ -421,21 +421,21 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
             stored={stored}
             tab={tab}
             videos={videos}
-          />
-        )}
-
-        {pick.active && (
-          <PickBar
-            count={pick.selected.size}
-            total={browseList.length}
-            noun="个片段"
-            onSelectAll={() => pick.selectAll(browseList.map((x) => x.id))}
-            onCancel={pick.exit}
-            onConfirm={() => pick.confirm((ids) => {
-              const segs = ids.map((id) => segmentByIdMap.get(id)).filter((x): x is LocalSegment => !!x)
-              addRefToPending(segs)
-            })}
-          />
+          >
+            {pick.active && (
+              <PickBar
+                count={pick.selected.size}
+                total={browseList.length}
+                noun="个片段"
+                onSelectAll={() => pick.selectAll(browseList.map((x) => x.id))}
+                onCancel={pick.exit}
+                onConfirm={() => pick.confirm((ids) => {
+                  const segs = ids.map((id) => segmentByIdMap.get(id)).filter((x): x is LocalSegment => !!x)
+                  addRefToPending(segs)
+                })}
+              />
+            )}
+          </RefBrowseDialog>
         )}
 
         {toast && <div className="rfc-toast">{toast}</div>}

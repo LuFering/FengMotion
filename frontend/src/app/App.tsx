@@ -230,7 +230,8 @@ function AppContent() {
   const activeSessionProject = threads.sessions.find((s) => s.id === threads.activeId)?.projectId ?? null
   const urlProject = useRef(initialQuery.get('project'))
   const alignSessionProject = useEffectEvent((owner: string | null | undefined) => {
-    if (!owner || owner === openProject) return
+    // 交付页只认用户指定的项目。列表重试后，后台恢复的最近会话不能改变交付对象。
+    if (view === 'render' || !owner || owner === openProject) return
     /* 地址栏指定了项目（调试直达）时，首次不覆盖它 */
     if (urlProject.current && openProject === urlProject.current) { urlProject.current = null; return }
     setOpenProject(owner)
@@ -588,7 +589,7 @@ function AppContent() {
         setBotReturnSession(null)
         lastLocation.current = target
         window.history.replaceState(window.history.state, '', urlFor(target))
-        if (target.project) setOpenProject(target.project)
+        if (target.project || target.view === 'render') setOpenProject(target.project)
         if (target.session) setActiveSession(target.session)
         setView(target.view as View)
       })
@@ -878,21 +879,15 @@ function AppContent() {
                             onNav={(id) => go(id)} onBack={openList}
                             onOpenWorkbench={() => setView('production')} />
               )}
-              {isSub && !current && view !== 'assets' && (
-                <EmptyState icon="folder-open" title="还没有打开的项目"
-                            body="发布与验收针对具体项目。先在「我的创作」里打开一个项目。"
-                            action={{ label: '去我的创作', onClick: openList }} />
-              )}
-              {/* 进入「工作台」但没有当前项目：原先这里什么都不渲染，
-                  整页只剩侧栏 —— 看起来像白屏，用户不知道发生了什么。
-                  明确告诉他还没选项目，并给一条回列表的路。 */}
-              {view === 'production' && !current && (
+              {/* 交付和工作台共用项目读取与恢复入口。保留请求中的项目，重试不改变导航。 */}
+              {(view === 'render' || view === 'production') && !current && (
                 projects.loading ? <LoadingState rows={3} variant="list" label="正在读取项目" />
                   : projects.error ? <ErrorState title="暂时读不到项目" body="本地服务没有返回项目列表，现有项目和文件不会因此丢失。" onRetry={() => void projects.refresh()} />
                   : <EmptyState icon="folder-open" title={openProject ? '这个项目暂时不在列表中' : '还没有打开的项目'}
-                            body={openProject ? '它可能已归档或移除。返回「我的创作」选择一个项目。' : '先在「我的创作」里选一个项目，或从首页开始。'}
+                            body={openProject ? '它可能已归档或移除。返回「我的创作」选择一个项目。'
+                              : view === 'render' ? '先在「我的创作」里选择要交付的项目。' : '先在「我的创作」里选一个项目，或从首页开始。'}
                             action={{ label: '去我的创作', onClick: openList }}
-                            secondary={{ label: '回首页新建', onClick: () => go('home') }} />
+                            secondary={view === 'production' ? { label: '回首页新建', onClick: () => go('home') } : undefined} />
               )}
               {/* 创作资产是例外：既可作为项目内的上下文视图，
                   也可作为不带项目过滤的全局入口 */}
@@ -907,7 +902,7 @@ function AppContent() {
                 </Suspense>
               )}
               {isSub && current && view === 'render' && (
-                <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
+                <RenderDelivery key={current.id} project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
               {view === 'knowledge' && (
                 <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>

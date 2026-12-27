@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { HintTooltip } from '@/shared/ui/tooltip'
@@ -17,9 +18,10 @@ interface AssignmentProps {
 }
 
 /** 一份草稿只有一个入口。进入分配时保留原编辑器、选区和已填要求，只替换提交动作。 */
-export function Assignment({ bot, project, draft, disabled, onConfirm, onDraft, running, children, tools, block, source }: AssignmentProps & {
+export function Assignment({ bot, project, draft, disabled, onConfirm, onDraft, running, children, tools, block, source, shortcut }: AssignmentProps & {
   children: ReactNode
   tools?: ReactNode
+  shortcut: string | string[]
   block?: string | null
   source?: string
 }) {
@@ -61,7 +63,7 @@ export function Assignment({ bot, project, draft, disabled, onConfirm, onDraft, 
             <Button type="button" variant="ghost" size="sm" className="bt-assign" disabled={running} onClick={toggle}>
               <UiIcon icon={SemIcons.checkSquare} size="sm" />分配任务
             </Button>
-            <HintTooltip label={block ?? '发送'} side="top">
+            <HintTooltip label={block ?? '发送'} kbd={disabled || running ? undefined : shortcut} side="top">
               <Button type="button" size="icon-sm" className="bt-send" aria-label={running ? '正在发送' : '发送'}
                       disabled={disabled || running} onClick={onConfirm}>
                 <UiIcon icon={running ? SemIcons.loading : SemIcons.arrowUp} size="sm" className={running ? 'animate-spin' : undefined} />
@@ -76,16 +78,16 @@ export function Assignment({ bot, project, draft, disabled, onConfirm, onDraft, 
 
 export function FollowupAssignment(props: AssignmentProps) {
   const editor = useRef<HTMLTextAreaElement>(null)
+  const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
   useEffect(() => { editor.current?.focus() }, [])
   return (
-    <Assignment {...props} source="当前对话">
+    <Assignment {...props} shortcut={shortcut} source="当前对话">
       <Textarea className="bt-main-input" ref={editor} rows={2} aria-label="任务要求" value={props.draft.text} disabled={props.running}
         placeholder="补充这次的任务要求…" onChange={(event) => props.onDraft({ ...props.draft, text: event.target.value })}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
-          event.preventDefault()
+        {...compositionProps}
+        onKeyDown={event => onSendKeyDown(event, () => {
           if (!props.disabled && !props.running) props.onConfirm()
-        }} />
+        })} />
     </Assignment>
   )
 }

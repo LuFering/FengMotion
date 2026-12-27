@@ -1,4 +1,8 @@
+import { useId, useLayoutEffect, useRef } from 'react'
 import type * as React from 'react'
+import { DialogTitle, InlineDialog } from '@/shared/ui/dialog'
+import { navigateTabs } from '@/shared/lib/tabNavigation'
+import { Button } from '@/shared/ui/button'
 import { TAB_ITEMS, fieldOptions, shortValue, SORT_ITEMS, type SortKey, type BrowseTab } from '@/features/reference/model/refBrowse'
 import { Icon } from '@/features/reference/components/RefIcon'
 import { formatClockRange, formatDuration, STATUS_META, type ReferenceSegment, type ReferenceStatus } from '@/features/reference/model/referenceLibrary'
@@ -19,6 +23,7 @@ export interface RefCollection {
 }
 
 export interface RefBrowseDialogProps {
+  children: React.ReactNode
   addRefToPending: (segs: LocalSegment[]) => void
   browseList: LocalSegment[]
   collId: string
@@ -50,7 +55,23 @@ const STATUSES: ReferenceStatus[] = ['analyzed', 'partial', 'pending']
  * 片库覆层：按页签、搜索、筛选、排序浏览片段卡片；可选中播放、多选、拖拽或加入待发送。
  * 筛选下拉用全站共享的 MenuSelect；没有可选值的筛选不出现（契约 §3）。
  */
-export function RefBrowseDialog({ addRefToPending, browseList, collId, collections, filmOf, filters, pick, query, refInPending, segment, segments, selectSegment, setBrowseOpen, setCollId, setFilters, setQuery, setSortKey, setTab, sortKey, stashRefCard, stored, tab, videos }: RefBrowseDialogProps) {
+export function RefBrowseDialog({ children, addRefToPending, browseList, collId, collections, filmOf, filters, pick, query, refInPending, segment, segments, selectSegment, setBrowseOpen, setCollId, setFilters, setQuery, setSortKey, setTab, sortKey, stashRefCard, stored, tab, videos }: RefBrowseDialogProps) {
+  const search = useRef<HTMLInputElement>(null)
+  const id = useId()
+  const grid = useRef<HTMLDivElement>(null)
+  const wasPicking = useRef(pick.active)
+  // 进入和退出多选都会卸载原按钮，给下一次键盘操作留一个明确的起点。
+  useLayoutEffect(() => {
+    if (wasPicking.current === pick.active) return
+    wasPicking.current = pick.active
+    const target = pick.active ? grid.current : search.current
+    target?.focus({ preventScroll: true })
+  }, [pick.active])
+
+  const close = () => {
+    if (pick.active) pick.exit()
+    setBrowseOpen(false)
+  }
   const tabs = TAB_ITEMS.filter((t) => t.id !== 'collections' || collections.length > 0 || tab === 'collections')
   const cameraOpts = fieldOptions(segments, 'cameraMove')
   const transitionOpts = fieldOptions(segments, 'transition')
@@ -64,13 +85,26 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
   const current = collections.find((c) => c.id === collId)
 
   return (
-    <div className="rfc-browse" role="dialog" aria-label="片库">
+    <InlineDialog className="rfc-browse" initialFocus={search} onDismiss={close}
+      onEscapeKeyDown={event => {
+        // 菜单先由 Radix 退出。然后依次清搜索、退出多选，最后才关闭片库。
+        if (query && document.activeElement === search.current) {
+          event.preventDefault()
+          setQuery('')
+        } else if (pick.active) {
+          event.preventDefault()
+          pick.exit()
+        }
+      }}>
       <div className="rfc-browse-head">
-        <h2 className="rfc-browse-title">参考片库</h2>
-        <div className="rfc-tabs" role="tablist" aria-label="浏览范围">
+        <DialogTitle className="rfc-browse-title">参考片库</DialogTitle>
+        <div className="rfc-tabs" role="tablist" aria-label="浏览范围" onKeyDown={navigateTabs}>
           {tabs.map((t) => (
-            <button
+            <Button variant="ghost"
               key={t.id}
+              id={id + t.id}
+              tabIndex={tab === t.id ? 0 : -1}
+              aria-controls={id}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
@@ -78,22 +112,22 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
               onClick={() => setTab(t.id)}
             >
               {t.label}
-            </button>
+            </Button>
           ))}
         </div>
         <div className="rfc-browse-headacts">
           {/* 多选入口：与素材库同一个按钮、同一套逻辑；只在片库里有意义，从顶部工具栏移到这里 */}
           {!pick.active && browseList.length > 0 && <PickButton onClick={pick.enter} label="片段" />}
-          <button type="button" className="rfc-gbtn" onClick={() => setBrowseOpen(false)} title="关闭（Esc）">
+          <Button variant="ghost" type="button" className="rfc-gbtn" onClick={close} title="关闭（Esc）">
             <Icon name="x" /> 关闭
-          </button>
+          </Button>
         </div>
       </div>
 
       <div className="rfc-browse-tools">
         <label className="rfc-search">
           <Icon name="search" />
-          <input
+          <input ref={search}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -162,7 +196,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
         </div>
       )}
 
-      <div className="rfc-grid">
+      <div ref={grid} className="rfc-grid" id={id} role="tabpanel" aria-labelledby={id + tab} tabIndex={0}>
         {browseList.map((s) => {
           const v = filmOf(s.videoId) ?? videos.find((x) => x.id === s.videoId)
           const added = refInPending(s.id)
@@ -186,6 +220,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
                 e.dataTransfer.setDragImage(ghostEl, 28, 28)
               }}
               onDragEnd={clearDragGhost}
+              aria-pressed={pick.active ? pick.has(s.id) : undefined}
               data-pickmode={pick.active || undefined}
               data-picked={(pick.active && pick.has(s.id)) || undefined}
               onClick={() => {
@@ -194,7 +229,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
                 setBrowseOpen(false)
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault()
                   if (pick.active) { pick.toggle(s.id); return }
                   selectSegment(s.id)
@@ -240,6 +275,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
           </div>
         )}
       </div>
-    </div>
+      {children}
+    </InlineDialog>
   )
 }

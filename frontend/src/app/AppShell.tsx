@@ -234,9 +234,17 @@ export function AppShell({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (settingsOpen || e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing) return
+      if (e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing || e.keyCode === 229) return
       if (!(e.ctrlKey || e.metaKey)) return
       const key = e.key.toLowerCase()
+      if (key !== 'k' && key !== 'b') return
+      // 普通浮层也可能使用 role=dialog。只拦截模态任务，保留 Ctrl+K 再按一次关闭搜索。
+      if (settingsOpen || (!searchOpen && document.querySelector(
+        '[aria-modal="true"], [role="alertdialog"], [data-slot="dialog-content"][data-state="open"], dialog[open]',
+      ))) {
+        e.preventDefault()
+        return
+      }
       if (key === 'k') {
         e.preventDefault()
         setSearchOpen((prev) => !prev)

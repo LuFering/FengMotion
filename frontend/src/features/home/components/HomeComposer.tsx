@@ -1,15 +1,14 @@
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NOTICE_ICONS } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
-import { useState, useSyncExternalStore } from 'react'
-import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
+import { useState } from 'react'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
 import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
 import type { useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { HomeEnginePicker } from './HomeEnginePicker'
 import type { Attachment, Workdir } from '@/features/home/Home'
-import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
+import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { HOME_KEY } from '@/features/skills/model/skillChoice'
@@ -65,13 +64,7 @@ export interface HomeComposerProps extends ReturnType<typeof useResolvedEngineSe
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
 export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirs }: HomeComposerProps) {
-  const ime = useImeGuard()
-  const sendKey = useSyncExternalStore(
-    subscribeSettings,
-    () => loadSettings().sendKey,
-    () => 'enter' as const,
-  )
-  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+  const { compositionProps, onSendKeyDown, sendKey, modifier, shortcut } = useSendShortcut()
   const [preview, setPreview] = useState('')
   const [harnessPane, setHarnessPane] = useState<string | null>(null)
   const { brand: harness, availability: harnessState, harnessId, modelInvalid } = resolved
@@ -184,7 +177,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                       e.preventDefault()
                       addFiles(files)
                     }}
-                    {...ime.compositionProps}
+                    {...compositionProps}
                     onKeyDown={(e) => {
                       /* 空输入时按 Tab 一键采纳当前动态示例短语 */
                       if (e.key === 'Tab' && !e.shiftKey && !hasInput && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && phrase) {
@@ -196,14 +189,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                         })
                         return
                       }
-                      /* 发送快捷键跟随设置（Enter 或 Ctrl/⌘+Enter）；输入法组字中的 Enter 一律不发送 */
-                      const shouldSubmit = sendKey === 'mod-enter'
-                        ? (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !ime.isImeEnter(e))
-                        : ime.isSubmitEnter(e)
-                      if (shouldSubmit) {
-                        e.preventDefault()
-                        if (!sendDisabled) void send()
-                      }
+                      onSendKeyDown(e, () => { if (!sendDisabled) void send() })
                     }}
                     aria-label="描述你想做的视频" />
           {!draft && (
@@ -289,7 +275,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
               onEffortChange={setReasoningEffort}
             />
             <HintTooltip side="top" label={<span className="hf-action-hint">{sendHint}</span>}
-                         kbd={sendDisabled ? undefined : sendKey === 'mod-enter' ? [isMac ? '⌘' : 'Ctrl', 'Enter'] : 'Enter'}>
+                         kbd={sendDisabled ? undefined : shortcut}>
               <span className="hf-send-wrap">
                 <Button className="hf-send" type="button" variant="ghost" size="icon"
                         disabled={sendDisabled} data-busy={busySending || undefined}
@@ -371,7 +357,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
         <div className="hf-sample-hint" data-empty={!hasInput || undefined}>
           {sendKey === 'mod-enter' ? (
             <>
-              <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>Enter</kbd><span>发送</span>
+              <kbd>{modifier}</kbd><kbd>Enter</kbd><span>发送</span>
               <span className="hf-hint-dot" aria-hidden="true">·</span>
               <kbd>Enter</kbd><span>换行</span>
             </>

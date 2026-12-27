@@ -1,4 +1,4 @@
-import { navigateTabs } from '../tabNavigation'
+import { navigateTabs } from '@/shared/lib/tabNavigation'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { workflowService, type WfArtifact, type WorkflowRun } from '@/features/workflow/services/workflowService'

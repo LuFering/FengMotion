@@ -20,6 +20,8 @@
   flex: 1; min-width: 210px; display: flex; align-items: center; gap: 8px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 7px 12px; color: var(--tx3);
 }
+.rfc-search:focus-within { box-shadow: 0 0 0 3px var(--sel); }
+.rfc-grid:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 .rfc-search input { flex: 1; background: none; border: 0; outline: 0; color: var(--tx); min-width: 0; }
 .rfc-selfield { display: inline-flex; align-items: center; gap: 7px; color: var(--tx3); font-size: 12.5px; }
 .rfc-selfield select {

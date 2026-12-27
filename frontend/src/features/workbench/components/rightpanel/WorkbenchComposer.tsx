@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
-import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
@@ -59,10 +58,8 @@ type Props = {
 export function WorkbenchComposer(props: Props) {
   const { draft, focusRequestKey, canStop, stopping, locked, onFiles, discussing, onMode, compacting } = props
   const field = useRef<HTMLTextAreaElement>(null)
-  const ime = useImeGuard()
+  const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
   const [dragOver, setDragOver] = useState(false)
-  const sendKey = useSyncExternalStore(subscribeSettings, () => loadSettings().sendKey, () => 'enter')
-  const shortcut = sendKey === 'mod-enter' ? [/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl', 'Enter'] : 'Enter'
   const blocked = compacting || locked || props.uploading || !draft.trim() || !!props.blockReason || (props.busy && !canStop)
   const send = () => { if (!blocked) props.onSubmit({ text: draft }) }
   const action = stopping ? '正在停止' : canStop ? '停止生成' : compacting ? '正在压缩上下文' : props.uploading ? '附件上传中' : '发送'
@@ -104,7 +101,7 @@ export function WorkbenchComposer(props: Props) {
       }}>
       <Textarea ref={field} rows={2} className="wc-text composer-textarea" value={draft}
         aria-label="工作台对话输入框" placeholder={props.placeholder} readOnly={locked}
-        {...ime.compositionProps}
+        {...compositionProps}
         onChange={event => change(event.currentTarget.value)}
         onBlur={event => props.onFlush(event.currentTarget.value)}
         onPaste={event => {
@@ -112,12 +109,7 @@ export function WorkbenchComposer(props: Props) {
           event.preventDefault()
           onFiles(Array.from(event.clipboardData.files))
         }}
-        onKeyDown={event => {
-          const submit = sendKey === 'mod-enter'
-            ? event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !ime.isImeEnter(event)
-            : ime.isSubmitEnter(event)
-          if (submit) { event.preventDefault(); send() }
-        }} />
+        onKeyDown={event => onSendKeyDown(event, send)} />
       {dragOver && <div className="wc-drop">松开添加附件</div>}
       <div className="wc-toolbar">
         <DropdownMenu>

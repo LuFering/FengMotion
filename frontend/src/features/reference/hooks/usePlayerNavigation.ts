@@ -16,7 +16,6 @@ export interface UsePlayerNavigationArgs {
   segmentByIdMap: Map<string, LocalSegment>
   segmentIndex: number
   segments: LocalSegment[]
-  setBrowseOpen: React.Dispatch<React.SetStateAction<boolean>>
   setCollMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   setFilmId: React.Dispatch<React.SetStateAction<string>>
   setPlaying: React.Dispatch<React.SetStateAction<boolean>>
@@ -28,7 +27,7 @@ export interface UsePlayerNavigationArgs {
 }
 
 /** 参考片库的片段播放与切换：选片、选片段、前后步进、播放暂停同步与键盘操作。 */
-export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setBrowseOpen, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled }: UsePlayerNavigationArgs) {
+export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled }: UsePlayerNavigationArgs) {
   const selectSegment = (id: string, seek = true) => {
     const seg = segmentByIdMap.get(id)
     if (!seg) return
@@ -89,19 +88,19 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
     setPos(t)
   }
 
-  /* 键盘：空格播放/暂停、←/→ 切片段、, / . 精细定位、[ / ] 片段起止、Esc 关覆层（输入框内不劫持）。 */
+  /* 键盘：空格播放/暂停、←/→ 切片段、, / . 精细定位、[ / ] 片段起止、Esc 关集合菜单（输入框内不劫持）。 */
   useEffect(() => {
-    if (disabled) return
+    if (disabled || browseOpen) return
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || !(e.target instanceof Element)) return
+      const t = e.target
       /* 下拉菜单打开时方向键与 Esc 归菜单，不切片段、不顺手关掉片库 */
-      if (t.closest('input, select, textarea, [role="menu"], [role="slider"]')) return
+      if (t.closest('input, select, textarea, [contenteditable=true], [role="dialog"], [role="alertdialog"], [role="menu"], [role="slider"]')) return
       if (e.key === 'Escape') {
-        if (browseOpen) setBrowseOpen(false)
-        else if (collMenuOpen) setCollMenuOpen(false)
+        if (collMenuOpen) setCollMenuOpen(false)
         return
       }
-      if (browseOpen) return
+      if (t.closest('[role="tab"]') || (e.key === ' ' && t.closest('button, a[href], [role="button"]'))) return
       if (e.key === ' ' && hasVideo) {
         e.preventDefault()
         setPlaying((p) => !p)

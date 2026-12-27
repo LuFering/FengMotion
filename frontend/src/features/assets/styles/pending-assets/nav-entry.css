@@ -54,6 +54,8 @@
   height: 20px;
   transition: transform .18s cubic-bezier(.22, .61, .36, 1);
 }
+/* 片库保持模态时，仅在应用内素材拖近时开放投递命中。 */
+.hm-pending[data-near] { pointer-events: auto; }
 .hm-pending[data-near] .hm-pending-ico { transform: scale(1.35); }
 .hm-pending[data-near] .hm-pending-ico .ui-icon { color: var(--acc-fg, var(--acc)); }
 

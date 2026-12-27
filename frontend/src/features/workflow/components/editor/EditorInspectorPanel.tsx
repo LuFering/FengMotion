@@ -1,4 +1,4 @@
-import { navigateTabs } from '../tabNavigation'
+import { navigateTabs } from '@/shared/lib/tabNavigation'
 import { useState } from 'react'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'

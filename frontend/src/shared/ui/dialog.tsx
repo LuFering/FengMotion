@@ -83,6 +83,40 @@ function DialogContent({
   )
 }
 
+/** 保留编辑器内的原位置与遮罩。焦点循环、嵌套菜单与 Esc 由同一 Dialog 管理。 */
+function InlineDialog({
+  initialFocus, onDismiss, onEscapeKeyDown, ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  initialFocus: React.RefObject<HTMLElement | null>
+  onDismiss: () => void
+}) {
+  const trigger = React.useRef<HTMLElement | null>(null)
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onDismiss() }}>
+      <DialogPrimitive.Content
+        {...props}
+        aria-modal="true"
+        aria-describedby={undefined}
+        onOpenAutoFocus={event => {
+          trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          if (initialFocus.current) {
+            event.preventDefault()
+            initialFocus.current.focus({ preventScroll: true })
+          }
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault()
+          if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true })
+        }}
+        onEscapeKeyDown={event => {
+          if (event.isComposing || event.keyCode === 229) event.preventDefault()
+          else onEscapeKeyDown?.(event)
+        }}
+      />
+    </Dialog>
+  )
+}
+
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -154,6 +188,7 @@ function DialogDescription({
 
 export {
   Dialog,
+  InlineDialog,
   DialogClose,
   DialogContent,
   DialogDescription,

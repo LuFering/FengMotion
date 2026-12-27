@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Textarea } from '@/shared/ui/textarea'
@@ -129,11 +130,10 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
     : bot.templateId === 'review' ? '在这里可审阅脚本，试渲检查请在工作台发起。'
     : bot.templateId === 'visual' ? '在这里可讨论画面风格，修复素材请在工作台发起。' : note
   const settingsLabel = missing.length ? '补充' + missing.map((i) => i.label).join('、') : [duration, '更多要求'].filter(Boolean).join(' · ')
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
-    e.preventDefault()
+  const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
+  const onKey = (e: KeyboardEvent) => onSendKeyDown(e, () => {
     if (!disabled && !running) onStart()
-  }
+  })
 
   const tools = (
     <div className="bt-brief-tools">
@@ -206,11 +206,11 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
         {notice}
         {bot.outputMode === 'draft' && !draft.assigning && <p className="bt-composer-hint" data-tone="warn">这个 Bot 会直接改项目的工作稿</p>}
         <Assignment bot={bot} project={project} draft={draft} disabled={disabled} running={running} onConfirm={onStart}
-                    onDraft={onDraft} tools={tools} block={block} source={sourceLabel}>
+                    onDraft={onDraft} tools={tools} shortcut={shortcut} block={block} source={sourceLabel}>
           <Textarea ref={editor} className="bt-main-input" id={idPrefix + 'main'} rows={2} value={value} disabled={running}
                     aria-label={primary?.label || '消息'} required={primary?.required}
                     placeholder={script ? optimizing ? '粘贴想优化的原稿…' : '说说你想拍的故事…' : primary?.placeholder || (primary ? '输入' + primary.label + '…' : '说说你的想法…')}
-                    onChange={(e) => setValue(e.target.value)} onKeyDown={onKey} />
+                    onChange={(e) => setValue(e.target.value)} {...compositionProps} onKeyDown={onKey} />
           {primary && expanded && (
             <div className="bt-fields" data-script={script || undefined} id={idPrefix + 'details'}>
               {script && !optimizing && !value && <Button type="button" className="bt-import" size="xs" variant="ghost" disabled={running}
@@ -229,7 +229,7 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
                     </div>
                     {input.kind === 'longtext'
                       ? <Textarea {...common} rows={2} onChange={(e) => change(input.key, e.target.value)} />
-                      : <Input {...common} onChange={(e) => change(input.key, e.target.value)} onKeyDown={onKey} />}
+                      : <Input {...common} onChange={(e) => change(input.key, e.target.value)} {...compositionProps} onKeyDown={onKey} />}
                   </div>
                 )
               })}

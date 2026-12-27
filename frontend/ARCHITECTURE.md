@@ -8,6 +8,10 @@
 
 ## 加载与交互边界
 
+- **发送快捷键**　`features/chat/model/imeEnter.ts` 提供发送键匹配与输入法守卫。`features/chat/hooks/composer/useSendShortcut.ts` 供首页、工作台、Bot 首轮与分配编辑器订阅设置并生成键帽提示。Bot 常规追问在 `leibox/useLeiBoxMount.ts` 内对 Shadow DOM 使用同一匹配规则。各入口自行判断当前能否发送。
+- **模态与页签**　`shared/ui/dialog.tsx` 中的 `InlineDialog` 在场景编辑和参考片播放器内保留原有布局，复用 Radix 的焦点循环、Esc 和嵌套菜单处理。`app/AppShell.tsx` 在模态任务期间拦截全局搜索和侧栏快捷键。
+- **交付读取**　`app/App.tsx` 在工作台和交付页共用项目列表的加载、失败重试与缺失提示。交付页保留导航指定的项目，项目切换时重新挂载 `features/creation/RenderDelivery.tsx`，由它独立管理版本读取和重试。
+
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 
 - **角色空间**　`features/bots/components/useProjectTasks.ts` 在页面可见时共享项目任务轮询。`services/projectTasks.ts` 负责查询、停止、采用和响应身份校验，`model/projectTasks.ts` 负责成员归属、追问关联与状态映射。`ProjectTask.tsx` 显示工程任务与工作稿操作，手动任务继续沿用本机记录和项目方案。
@@ -41,7 +45,7 @@
 - **对话与模型状态**　harness/hooks/useHarnesses 维护各引擎目录、单项重测和 ACP 模型选项。harness/model/selection 解析当前选择，harness/components/HarnessModelPicker 提供共享选择器。chat/services/creationTurnsStore 按项目与请求合并取消操作，chat/model/speechSummary 只将上传解析结果转为简短提示。
 - **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
 - **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
-- **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
+- **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。shared/lib/tabNavigation 处理工作流和参考片库的页签组焦点，WorkflowEditor 仅在进入画布时加载。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
 - **工作台 Bot 入口**　features/bots/components/ProjectBotMenu 只读取当前项目的本机任务与采用快照，任务行通过 model/workbench 的精确项目、Bot、会话和运行校验返回 Bot 对话、并肩镜头或执行流。采用稿通过 adoptedReference 取出全文或标准分镜口播，手动追加到当前工作台会话草稿；已包含相同引用时不重复添加。model/botDrafts 的确认草稿只存在当前窗口内存，页面切换保留，刷新不持久化。
 - **工作台与引用**　workbench/model 中 homeTransfer、monitorStatus、timelineControls 分别负责首页交接、监看状态和时间线控制。hooks/stage/useStageTimeRange 处理选段，ResourcePicker 独立加载每页 40 项。
 

@@ -1,4 +1,4 @@
-import { navigateTabs } from './components/tabNavigation'
+import { navigateTabs } from '@/shared/lib/tabNavigation'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import '@/features/workflow/styles/workflow-page-chrome.css'

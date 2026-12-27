@@ -477,9 +477,9 @@ export function SceneEditorWorkspace({
       aria-label="源工程场景编辑器"
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (assetPicker || event.defaultPrevented || event.nativeEvent.isComposing) return
         if (event.key === 'Escape') {
-          if (assetPicker) setAssetPicker(false)
-          else setSelected(null)
+          setSelected(null)
           return
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

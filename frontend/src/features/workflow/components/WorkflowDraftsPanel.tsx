@@ -1,4 +1,4 @@
-import { navigateTabs } from './tabNavigation'
+import { navigateTabs } from '@/shared/lib/tabNavigation'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useRef, useState } from 'react'

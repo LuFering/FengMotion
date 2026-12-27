@@ -3,7 +3,7 @@ import type * as React from 'react'
 import { useLayoutEffect, useEffectEvent, useState } from 'react'
 import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/leibox/leiboxEngine'
 import { composerThemeCss, PILL_CSS } from '@/features/chat/components/leibox/leiboxStyles'
-import { createImeTracker } from '@/features/chat/model/imeEnter'
+import { createImeTracker, matchesSendKey } from '@/features/chat/model/imeEnter'
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { applyComposerOverrides } from '@/features/chat/components/leibox/leiboxOverrides'
 import type { LeiBoxSubmitPayload } from '@/features/chat/components/LeiBoxComposer'
@@ -328,15 +328,23 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
             return
           }
           if (e.key !== 'Enter') return
-          if (loadSettings().sendKey !== 'mod-enter') return
-          if (e.ctrlKey || e.metaKey) {
+          const mode = loadSettings().sendKey
+          if (e.defaultPrevented || !matchesSendKey(e, mode)) {
+            // 换行由原生文本框处理，避免继续冒泡到内置发送逻辑。
+            e.stopPropagation()
+            return
+          }
+          if (e.repeat) {
+            e.preventDefault()
+            e.stopPropagation()
+            return
+          }
+          // 默认模式保留组件自己的发送流程。
+          if (mode === 'mod-enter') {
             e.preventDefault()
             e.stopPropagation()
             const text = textarea.value
             if (text.trim()) submitRef.current?.({ text })
-          } else if (!e.shiftKey && !e.altKey) {
-            /* mod-enter 模式下，单按 Enter 仅换行，不冒泡触发内置发送 */
-            e.stopPropagation()
           }
         }
         textarea.addEventListener('compositionstart', onCompStart)

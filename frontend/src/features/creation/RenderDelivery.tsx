@@ -23,6 +23,7 @@ import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { toast } from '@/shared/lib/toast'
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { MediaTransport } from '@/shared/components/MediaTransport'
 import '@/features/creation/styles/delivery.css'
@@ -84,7 +85,7 @@ function useDeliveryRows(projectId: string) {
           .sort((a, b) => b.visual.createdAt.localeCompare(a.visual.createdAt))
         if (alive) setState({ loading: false, error: '', rows })
       } catch (error) {
-        if (alive) setState({ loading: false, error: error instanceof Error ? error.message : String(error), rows: [] })
+        if (alive) setState({ loading: false, error: errorMessage(error, '本地服务没有返回版本列表，请稍后重试。'), rows: [] })
       }
     })()
     return () => { alive = false }
