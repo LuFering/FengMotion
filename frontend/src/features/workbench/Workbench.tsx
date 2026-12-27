@@ -15,7 +15,6 @@ import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
-import { loadSettings } from '@/features/settings/model/settings-model'
 import { toast } from '@/shared/lib/toast'
 import { ResourcePicker } from '@/features/workbench/components/ResourcePicker'
 import { type ProjectSummary } from '@/features/project/model/projects'
@@ -256,7 +255,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const [pendingPlayback, setPendingPlayback] = useState<{ version: number; start: number } | null>(null)
   const [previewReady, setPreviewReady] = useState(false)
   /* 循环只在「有选区」时有意义：初始状态遵循设置里的「选区默认循环」预设。 */
-  const [loopSpan, setLoopSpan] = useState(() => loadSettings().loopSelectionByDefault)
+  const [loopSpan, setLoopSpan] = useState(false)
   const resumeFrameRef = useRef(INITIAL_FRAME)
   const [scope, setScope] = useState<'project'|'scene'|'selection'>('project')
   const [constraints, setConstraints] = useState<ModificationConstraints>({
@@ -1197,7 +1196,15 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             } : null}
             draft={delivery}
             filmProject={filmProject}
-            onResetLayout={() => { split.reset(); setPanelOpen(true) }}
+            onResetLayout={() => {
+              split.reset()
+              setPanelOpen(true)
+              try {
+                localStorage.removeItem('fm-tl-height:' + projectId)
+                localStorage.removeItem('fm-tl-groups:' + projectId)
+              } catch { /* 仍重置当前界面 */ }
+              window.dispatchEvent(new Event('fm-reset-timeline'))
+            }}
             sceneEdit={{ allowed: directEditCapability.allowed, reason: directEditCapability.reason, onOpen: openEdit,
               onOpenEditor: () => {
                 if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()

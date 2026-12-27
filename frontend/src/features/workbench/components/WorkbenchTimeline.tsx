@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
 import { formatTimecode } from '@/features/workbench/model/timeRange'
-import { loadSettings } from '@/features/settings/model/settings-model'
+import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
 import { formatTenths } from '@/shared/lib/time'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
@@ -119,7 +119,7 @@ export function WorkbenchTimeline({
   persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
-  const [dense, setDense] = useState(() => loadSettings().timelineDensity === 'compact')
+  const [dense, setDense] = usePlaybackPreference('dense')
   const track = useRef<HTMLDivElement>(null)
   const workspace = useRef<HTMLDivElement>(null)
   const panBar = useRef<HTMLDivElement>(null)
@@ -152,6 +152,11 @@ export function WorkbenchTimeline({
   const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() => {
     try { return storeKey ? JSON.parse(localStorage.getItem(storeKey) ?? '{}') as Record<string, boolean> : {} } catch { return {} }
   })
+  useEffect(() => {
+    const reset = () => setGroupCollapsed({})
+    window.addEventListener('fm-reset-timeline', reset)
+    return () => window.removeEventListener('fm-reset-timeline', reset)
+  }, [])
   const setCollapsedFor = (category: string, collapsed: boolean) => setGroupCollapsed((prev) => {
     const next = { ...prev, [category]: collapsed }
     try { if (storeKey) localStorage.setItem(storeKey, JSON.stringify(next)) } catch { /* 存不下就只在这次有效 */ }

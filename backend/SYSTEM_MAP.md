@@ -4,6 +4,10 @@
 
 [运行说明](README.md) · [目录架构](ARCHITECTURE.md) · [开发指南](DEVELOPMENT.md) · [本轮核对记录](docs/audits/2026-11-20-system-baseline.md) · [项目进度](../PROGRESS.md)
 
+### 桌面能力补充（2026-12-27）
+
+桌面单实例启动前复制校验素材库，成功后才指定 `fengmotion.asset.library-root`。随包后端通过桌面控制令牌接受模型管理。音视频入库经 AssetImportService → 提交后事件 → ImportSpeechQueue → SpeechTranscriber，串行写入逐字缓存。重启丢弃待处理队列，保留文件缓存。创作引用通过 ResourceContextBuilder 取摘录。配置和验证边界见[专项核验](docs/audits/2026-12-27-设置与本机能力.md)。
+
 ## 1. 系统定位
 
 - 2026-12-26 多步技能从步骤页提交后，`SkillWorkflowService` 记录最初需求，`SourceDraftService` 在打开隔离副本前按需初始化项目。步骤完成登记产物，可渲染时由工作台单独提交出片。见[两步制作验收](docs/audits/2026-12-26-多步技能真实制作与渲染验收.md)。

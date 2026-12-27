@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { type StageVisual } from '@/features/workbench/model/stageVisual'
 import { containedMediaRect } from '@/features/workbench/model/previewGeometry'
-import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
+import { playbackValue } from '@/features/workbench/model/playbackPreferences'
 
 export function StageFrame({ visual, mediaRef, onTime, onDuration, location, currentTime, onReady, onFailed, loopSpan }: { visual: StageVisual; mediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>; onTime: (time: number) => void; onDuration: (duration: number) => void; onReady: (ready: boolean) => void; onFailed?: (failed: boolean) => void; currentTime: number; loopSpan?: { start: number; end: number } | null; location?: { visualId: string; timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null }) {
   useEffect(() => {
@@ -33,13 +33,11 @@ export function StageFrame({ visual, mediaRef, onTime, onDuration, location, cur
     if (!media.paused) start()
     return () => { stop(); media.removeEventListener('play', start); media.removeEventListener('pause', stop); media.removeEventListener('ended', ended) }
   }, [mediaRef, visual.id, loopFrom, loopTo])
-  const previewLoop = useSyncExternalStore(subscribeSettings, () => loadSettings().previewLoop, () => true)
-  const previewMuted = useSyncExternalStore(subscribeSettings, () => loadSettings().previewMuted, () => false)
   const [failed, setFailed] = useState(false)
   const [aspectRatio, setAspectRatio] = useState(16 / 9)
   // 缓存命中时，视频可能在 React 挂载前就读完。先核对当前元素，再等后续加载事件。
   const syncMetadata = useEffectEvent((media: HTMLVideoElement) => {
-    if (previewMuted) media.muted = true
+    media.muted = playbackValue('mute')
     if (media.videoWidth && media.videoHeight) setAspectRatio(media.videoWidth / media.videoHeight)
     onDuration(media.duration)
     const seconds = location?.visualId === visual.id ? location.timeSeconds ?? 0 : 0
@@ -80,7 +78,7 @@ export function StageFrame({ visual, mediaRef, onTime, onDuration, location, cur
   return <>{visual.media === 'video' ? <div className="wb-videojs-skin wb-stage-film" style={{ '--wb-video-ratio': aspectRatio } as React.CSSProperties}>
       {/* 画面内不放播放条（R5 F4-4）：播放、音量在时间线顶栏，全屏在顶栏画面工具，不同区域不重复同一套控件。
           类名 wb-videojs-skin 保留：stage-card.css 靠它按视频比例定尺寸 */}
-      <video ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} {...(visual.posterUrl ? { poster: visual.posterUrl } : {})} playsInline loop={previewLoop && !loopSpan} onTimeUpdate={(e) => { const media = e.currentTarget
+      <video ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} {...(visual.posterUrl ? { poster: visual.posterUrl } : {})} playsInline onTimeUpdate={(e) => { const media = e.currentTarget
         /* timeupdate 作为后台节流时的补充，播放中的短选区由逐帧检查处理。 */
         if (loopSpan && loopSpan.end > loopSpan.start && media.currentTime >= loopSpan.end) {
           media.currentTime = loopSpan.start

@@ -32,10 +32,47 @@ export interface WindowChrome {
   state: WindowState
 }
 
+export type ServiceKey = 'github' | 'dashscope'
+export type DesktopSnapshot = {
+  managed: boolean
+  packaged: boolean
+  tray: boolean
+  reveal: boolean
+  updates: boolean
+  exports: string
+  workspace: string
+  defaultWorkspace: string
+  codexHome: string
+  dshHome?: string
+  pendingLibrary?: string
+  encoding?: 'auto' | 'software'
+  pace?: 'sketch' | 'direct'
+  proxyMode?: 'system' | 'direct' | 'custom'
+  proxy?: string
+  transcribeImports?: boolean
+  activeWorkspace: string
+  library: string
+  autoAsr: boolean
+  ready: boolean | null
+  timeout: number
+  concurrency: number
+  secure: boolean
+  binaries: Record<string, string | undefined>
+  detected: Record<string, string | undefined>
+} & Record<ServiceKey, 'empty' | 'configured' | 'env' | 'locked'>
+export type AsrModelStatus = { ready: boolean; downloading: boolean; failed: boolean; canDownload: boolean }
+export type DiskUsage = { projects: number; models: number; cache: number; removed: number }
+export type DesktopAction = 'read' | 'pick' | 'reset' | 'set' | 'open' | 'secret' | 'test'
+
 /** 壳注入到 window 上的对象（由 electron/preload.ts 的 contextBridge 暴露）。 */
 export interface DesktopBridge {
   runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string }>
   pickDirectory(): Promise<string | null>
+  desktopSettings?(action: DesktopAction, key?: string, value?: string | number | boolean): Promise<DesktopSnapshot>
+  asrModels?(action: 'status' | 'download' | 'delete'): Promise<AsrModelStatus>
+  diskUsage?(clear?: boolean): Promise<DiskUsage>
+  diagnosticPaths?(): Promise<{ data: string; log: string } | null>
+  openDiagnostic?(key: 'data' | 'log'): Promise<string>
   isDesktop: boolean
   /**
    * 订阅更新状态。可缺省：老版本壳没有这个通道，调用方必须容错。

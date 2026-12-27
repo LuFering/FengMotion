@@ -490,7 +490,7 @@ function verify() {
   console.log('  特效库源码: 就绪')
 
   /* 转写工具缺了不影响创作（后端如实标「转写工具缺失」），但口播字幕会失去时间依据，这里当错误处理。 */
-  for (const rel of ['transcribe.mjs', 'fetch-models.mjs', 'lib.mjs', 'node_modules/sherpa-onnx-node/package.json']) {
+  for (const rel of ['transcribe.mjs', 'fetch-models.mjs', 'lib.mjs', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/undici/package.json']) {
     if (!existsSync(path.join(asrOut, rel))) throw new Error(`缺少转写工具文件：asr/${rel}`)
   }
   console.log('  转写工具: 就绪（模型首次使用时下载）')

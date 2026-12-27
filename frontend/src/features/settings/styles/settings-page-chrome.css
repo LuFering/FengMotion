@@ -1,9 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════
-   MailX 风格居中大圆角悬浮双栏设置对话框（SettingsDialog）
+   MailX 风格居中悬浮双栏设置对话框（SettingsDialog）
    ─────────────────────────────────────────────────────────────
    结构严格复刻 MailX settings-dialog.tsx + settings-layout.tsx：
      .set-backdrop                     柔和遮罩层（点背景可关闭）
-     └── .set-dlg.set-mailx            900×680px rounded-2xl 居中悬浮框
+     └── .set-dlg.set-mailx            900×680px  居中悬浮框
          └── .set-mailx-grid           216px 左栏 + 自适应右栏
              ├── aside.set-sidebar     「设置」标题 + 嵌入搜索 + 分组导航（滚动淡隐）+ 底部品牌版本卡
              └── main.set-main         柔和画布底 + 无底线大标题/×关闭 + 外置小标题圆角分组卡片
@@ -18,13 +18,11 @@
   --set-canvas: #f8f8f8;
   --set-card: #ffffff;
   --set-card-ring: rgba(0, 0, 0, .06);
-  --set-card-shadow: 0 1px 2px rgba(0, 0, 0, .03);
   --set-divider: rgba(0, 0, 0, .06);
   --set-active-bg: #18181b;
   --set-active-fg: #fafafa;
   --set-seg-bg: #ebebee;
   --set-seg-active: #ffffff;
-  --set-dlg-shadow: 0 24px 64px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .08);
 
   position: fixed;
   inset: 0;
@@ -46,13 +44,11 @@ html[data-theme='dark'] .set-backdrop {
   --set-canvas: #17171a;
   --set-card: #1f1f23;
   --set-card-ring: rgba(255, 255, 255, .075);
-  --set-card-shadow: none;
   --set-divider: rgba(255, 255, 255, .07);
   --set-active-bg: #e5e5e5;
   --set-active-fg: #171717;
   --set-seg-bg: #131316;
   --set-seg-active: #2b2b31;
-  --set-dlg-shadow: 0 28px 80px rgba(0, 0, 0, .62), 0 0 0 1px rgba(255, 255, 255, .10);
 }
 
 html[data-theme='tactile'] .set-backdrop {
@@ -63,13 +59,11 @@ html[data-theme='tactile'] .set-backdrop {
   --set-canvas: #f3efe4;
   --set-card: #faf8f1;
   --set-card-ring: #22231f;
-  --set-card-shadow: 2.5px 2.5px 0 #22231f;
   --set-divider: rgba(34, 35, 31, .16);
   --set-active-bg: #f7c948;
   --set-active-fg: #22231f;
   --set-seg-bg: #e7e1d2;
   --set-seg-active: #faf8f1;
-  --set-dlg-shadow: 6px 6px 0 #22231f;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -84,7 +78,7 @@ html[data-theme='tactile'] .set-backdrop {
   to { opacity: 1; transform: none; }
 }
 
-/* ── 主悬浮框（MailX: max-w-[900px] h-[min(680px, 100dvh-4rem)] rounded-2xl）── */
+/* ── 主悬浮框（MailX: max-w-[900px] h-[min(680px, 100dvh-4rem)] ）── */
 .set-dlg.set-mailx.set-refined,
 html[data-theme='dark'] .set-dlg.set-mailx.set-refined,
 html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
@@ -97,18 +91,18 @@ html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
   max-width: 900px;
   max-height: calc(100dvh - 32px);
   padding: 0;
-  border: 0;
-  border-radius: 16px;
+  box-shadow: none;
+  border-radius: 8px;
   background: var(--set-canvas);
   color: var(--fg);
-  box-shadow: var(--set-dlg-shadow);
+  border: 1px solid var(--set-card-ring);
   overflow: hidden;
   animation: setDialogIn .18s cubic-bezier(.22, 1, .36, 1) both;
 }
 
 html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
   border: 1.5px solid #22231f;
-  border-radius: 20px;
+  border-radius: 8px;
 }
 
 .set-mailx-grid {
@@ -341,7 +335,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] {
   background: #f7c948;
   color: #22231f;
   font-weight: 600;
-  box-shadow: inset 0 0 0 1.5px #22231f, 2px 2px 0 #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
 html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon) {
@@ -365,7 +359,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   min-height: 48px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--fg);
   text-align: left;
@@ -501,7 +495,7 @@ html[data-theme='tactile'] .set-mailx .set-sec-badge {
 html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   background: #faf8f1;
   color: #22231f;
-  box-shadow: inset 0 0 0 1.5px #22231f, 0 2px 0 #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
 .set-mailx .set-save-error-wrap {
@@ -576,16 +570,16 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   flex-direction: column;
   min-width: 0;
   padding: 0 16px;
-  border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--set-card);
-  box-shadow: 0 0 0 1px var(--set-card-ring), var(--set-card-shadow);
+  border: 1px solid var(--set-card-ring);
+  box-shadow: none;
 }
 
 html[data-theme='tactile'] .set-mailx .set-group {
   border: 1.5px solid #22231f;
-  border-radius: 14px;
-  box-shadow: var(--set-card-shadow);
+  border-radius: 8px;
+  box-shadow: none;
 }
 
 /* 卡片内部行节奏（复刻 MailX .settings-group-body: 14px 行内边距 + 发丝线分隔） */
@@ -615,7 +609,7 @@ html[data-theme='tactile'] .set-mailx .set-group {
 }
 
 .set-mailx .set-row-label b {
-  font-size: 13.5px;
+  font-size: 0.8125rem;
   font-weight: 520;
   line-height: 1.35;
   color: var(--fg);
@@ -624,6 +618,7 @@ html[data-theme='tactile'] .set-mailx .set-group {
 .set-mailx .set-row-label em {
   font-size: 12px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
   max-width: 380px;
   color: var(--dim);
 }
@@ -679,7 +674,7 @@ html[data-theme='tactile'] .set-mailx .set-row-control .ch-tabs {
   background: var(--set-seg-active);
   color: var(--fg);
   font-weight: 560;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+  box-shadow: none;
 }
 
 html[data-theme='tactile'] .set-mailx .ch-tabs [aria-checked='true'] {
@@ -705,7 +700,7 @@ html[data-theme='tactile'] .set-mailx .ch-tabs [aria-checked='true'] {
 .set-mailx .set-theme-grid .set-rowbtn {
   padding: 5px;
   border: 1px solid var(--set-divider);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--set-canvas);
   transition: border-color .14s ease, box-shadow .14s ease, background-color .14s ease;
 }
@@ -728,7 +723,7 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn {
 html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn[data-on] {
   border-color: #22231f;
   background: #faf8f1;
-  box-shadow: 2.5px 2.5px 0 #22231f;
+  box-shadow: none;
 }
 
 .set-mailx .set-theme-grid .set-rowtxt {
@@ -808,6 +803,24 @@ html[data-theme='tactile'] .set-mailx .set-wall[data-on] {
 }
 
 .set-mailx .set-key {
+
+/* 引擎清单：左侧名称和状态，右侧使用当前模型的真实目录。 */
+.set-mailx .set-hcards {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.set-mailx .set-hcard {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+  border: 1px solid var(--set-divider);
+  border-radius: 8px;
+  background: var(--set-canvas);
+}
+.set-mailx .set-hcard-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -863,13 +876,70 @@ html[data-theme='tactile'] .set-mailx .set-key kbd {
   box-shadow: 0 1.5px 0 #22231f;
 }
 
+}
+.set-mailx .set-hcard .set-default-engine,
+.set-mailx .set-hcard[data-pending] .set-agent-tag {
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+}
+.set-mailx .set-hcard .set-agent-pick {
+  grid-column: 1 / -1;
+  height: 34px;
+  gap: 8px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  background: var(--set-card);
+}
+.set-mailx .set-hcard .set-agent-pick:hover { border-color: var(--line2); }
+.set-mailx .set-hcard .set-agent-pick .v { font-size: 12.5px; }
+.set-mailx .set-pending-hcards .set-hcard[data-pending] { grid-template-columns: 36px minmax(0, 1fr) auto; min-height: 0; }
+.set-mailx .set-hcard[data-pending] .set-agent-tag { grid-column: 3; align-self: start; }
+.set-mailx .set-hcard[data-pending] .set-agent-who small {
+  display: block;
+  overflow: visible;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .set-mailx .set-hcard { gap: 8px; padding: 10px; }
+  .set-mailx .set-hcard .set-hcard-main, .set-mailx .set-hcard .set-hcard-top { display: contents; }
+  .set-mailx .set-hcard, .set-mailx .set-pending-hcards .set-hcard[data-pending] { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .set-mailx .set-hcard .set-hcard-side { width: 32px; height: 32px; }
+  .set-mailx .set-hcard .set-agent-who b { white-space: normal; overflow-wrap: anywhere; }
+  .set-mailx .set-hcard .set-default-engine { grid-column: 3; }
+  .set-mailx .set-hcard .set-hcard-stale { grid-column: 1 / -1; }
+  .set-mailx .set-hcard[data-pending] .set-agent-who { display: contents; }
+  .set-mailx .set-hcard[data-pending] .set-agent-who :is(small, details, .set-hcard-tools),
+  .set-mailx .set-hcard :is(.set-engine-path, .set-hcard-detail, .set-hcard-actions) { grid-column: 1 / -1; }
+}
+
+html[data-theme='tactile'] .set-mailx .set-hcard {
+  border: 1.5px solid #22231f;
+  background: #f3efe4;
+  box-shadow: none;
+}
+
+.set-mailx .set-hcard[data-on] {
+  border-color: var(--set-active-bg);
+  box-shadow: 0 0 0 1px var(--set-active-bg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-hcard[data-on] {
+  border-color: #22231f;
+  background: #faf8f1;
+  box-shadow: none;
+}
+
 .set-mailx .set-group > .set-backup-preview {
   display: grid;
   gap: 10px;
   padding: 14px;
   margin-bottom: 14px;
   border: 1px solid var(--set-divider);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--set-canvas);
   font-size: 12px;
   color: var(--dim);
@@ -885,65 +955,22 @@ html[data-theme='tactile'] .set-mailx .set-key kbd {
 .set-mailx .set-group > .fm-notice { margin-bottom: 12px; padding: 9px 12px; gap: 6px; }
 .set-mailx .set-group > .fm-notice .fm-notice-content { flex-basis: 120px; }
 
-/* ── 规划中 / 暂未生效卡片（MailX 卡片语言）──────────────────────── */
-.set-mailx .set-unavailable {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 18px;
-  border-radius: 12px;
-  background: var(--set-card);
-  box-shadow: 0 0 0 1px var(--set-card-ring), var(--set-card-shadow);
-}
-
-html[data-theme='tactile'] .set-mailx .set-unavailable {
-  border: 1.5px solid #22231f;
-  border-radius: 14px;
-  box-shadow: var(--set-card-shadow);
-}
-
-.set-mailx .set-unavailable > :is(svg, .ui-icon) {
-  flex: none;
-  margin: 2px 0 0;
-  color: var(--dim);
-}
-
-.set-mailx .set-unavailable-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.set-mailx .set-unavailable h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.set-mailx .set-unavailable p {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--dim);
-}
-
 /* ── 关于与反馈：MailX AboutPane 1:1 品牌 Hero + 整行链接卡片 ──── */
 .set-mailx .set-about-hero {
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 18px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--set-card);
-  box-shadow: 0 0 0 1px var(--set-card-ring), var(--set-card-shadow);
+  border: 1px solid var(--set-card-ring);
+  box-shadow: none;
 }
 
 html[data-theme='tactile'] .set-mailx .set-about-hero {
   border: 1.5px solid #22231f;
-  border-radius: 14px;
-  box-shadow: var(--set-card-shadow);
+  border-radius: 8px;
+  box-shadow: none;
 }
 
 .set-mailx .set-about-logo {
@@ -1026,7 +1053,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 }
 
 .set-mailx .set-about-link-copy b {
-  font-size: 13.5px;
+  font-size: 0.8125rem;
   font-weight: 520;
   color: var(--fg);
 }
@@ -1050,7 +1077,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   padding: 12px 14px;
   border-top: 0;
   border: 1px solid color-mix(in srgb, var(--bad) 24%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--bad) 7%, transparent);
 }
 
@@ -1150,7 +1177,12 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
     padding: 4px 16px 20px;
   }
 
-  .set-mailx .set-group > .set-row {
+  .set-mailx .set-group > .set-row:has([role="checkbox"]) {
+    flex-direction: row;
+    align-items: center;
+  }
+  .set-mailx .set-group > .set-row:has([role="checkbox"]) .set-row-control { width: auto; }
+  .set-mailx .set-group > .set-row:has(.ch-tabs, .set-code-val) {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
@@ -1164,11 +1196,45 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   .set-mailx .set-nav-item > .ui-icon,
   .set-mailx .set-nav-item > svg { display: none; }
   .set-mailx .set-nav-item { padding-inline: 4px; }
+
+  .set-mailx .set-row-control { flex-wrap: wrap; }
+
+  .set-mailx .set-hcards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .set-mailx .set-nav { scroll-padding-inline: 12px; }
+}
+
+@media (max-width: 640px) {
+  .set-mailx .set-nav-item :is(.ico, .ui-icon) { display: none; }
+  .set-mailx .set-nav-item { padding-inline: 8px; }
+  .set-mailx .set-engine-path .set-row { flex-direction: column; align-items: flex-start; }
+}
+
+@media (max-width: 475px) {
+  .set-mailx .set-nav-item { padding-inline: 5px; }
   .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
   .set-mailx .set-nav-group-items { gap: 2px; }
 }
 
 /* ── 通用分区：本地服务连接、地址编辑与本机能力体检 ─────────────── */
+
+/* 关于与诊断 */
+.set-mailx .set-diagnostics > summary {
+  padding: 12px 16px;
+  border: 1px solid var(--set-card-ring);
+  border-radius: 6px;
+  background: var(--set-card);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.set-mailx .set-diagnostics > summary:hover { background: var(--set-sidebar-hover); }
+.set-mailx .set-diagnostics > .set-sec { margin-top: 16px; }
+.set-mailx .set-diagnostics .set-code-val { overflow-wrap: anywhere; white-space: normal; }
+
+/* ── 本地服务连接、地址编辑与本机能力体检 ─────────────── */
 .set-mailx .set-svc-status {
   display: inline-flex;
   align-items: center;
@@ -1440,8 +1506,103 @@ html[data-theme='tactile'] .set-mailx .set-director-input {
   color: var(--ph);
 }
 
+/* ── AI 引擎卡片能力标签 ────────────────────────────────────────── */
+.set-mailx .set-hcard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.set-mailx .set-hcard-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.set-mailx .set-hcard-cap {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--set-divider);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-cap[data-warn] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--set-divider));
+  color: var(--warn);
+}
+
+.set-mailx .set-hcard-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.set-mailx .set-agent-ver,
+.set-mailx .set-agent-checked {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-detail {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--set-divider);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-detail > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.set-mailx .set-hcard-detail dt {
+  flex: none;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-detail dd {
+  margin: 0;
+  color: var(--fg);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.set-pick-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 8px 6px;
+  padding: 0 8px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--hole);
+  color: var(--dim);
+}
+
+.set-pick-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px;
+}
+
 @media (max-width: 500px) {
-  .set-mailx .set-preset-grid { grid-template-columns: minmax(0, 1fr); }
   .set-mailx .set-group { padding-inline: 10px; }
   .set-mailx .set-theme-grid { gap: 7px; }
   .set-mailx .set-theme-grid .set-rowbtn { padding: 3px; }
@@ -1461,4 +1622,22 @@ html[data-theme='tactile'] .set-mailx .set-director-input {
 html[data-motion='reduce'] .set-backdrop,
 html[data-motion='reduce'] .set-dlg.set-mailx.set-refined {
   animation: none;
+}
+
+/* 桌面偏好沿用现有行和分组，路径允许断行。 */
+.set-mailx .set-paths summary { cursor: pointer; font-size: 13px; color: var(--fg); }
+.set-mailx :is(.set-engine-path, .set-paths, .set-service) .set-row {
+  padding: 0;
+  gap: 12px;
+  min-height: 36px;
+}
+.set-mailx .set-paths .set-row, .set-mailx .set-engine-path .set-row + .set-row { padding-top: 14px; }
+.set-mailx .set-engine-path { margin-block: 8px; white-space: normal; }
+.set-mailx .set-engine-path .set-row-label em { overflow-wrap: anywhere; white-space: normal; }
+.set-mailx .set-secret-editor { display: flex; gap: 8px; padding-top: 10px; }
+.set-mailx .set-secret-editor input { flex: 1 1 140px; font-size: 13px; }
+.set-mailx .set-row-control [role=checkbox] { border-color: var(--ph); }
+@media (max-width: 560px) {
+  .set-mailx .set-secret-editor { flex-wrap: wrap; }
+  .set-mailx .set-secret-editor input { flex-basis: 100%; }
 }

@@ -109,6 +109,12 @@ public class SourceDraftService {
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
             Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe) {
+        return run(root, request, instruction, resources, agent, projectId, shotTimeline, metaReader, renderProbe, false);
+    }
+
+    CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
+            ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
+            Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe, boolean directionOnly) {
         if (request != null && request.askOnly()) {
             return runAskOnly(root, request, instruction, resources, agent, projectId);
         }
@@ -217,7 +223,7 @@ public class SourceDraftService {
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。");
-            if (!request.draftOnly() && !request.askOnly() && !nativePage && step.isEmpty()) {
+            if (!directionOnly && !request.draftOnly() && !request.askOnly() && !nativePage && step.isEmpty()) {
                 workspaceNote += "\n本轮为平台出片模式：完成源码与 `--stills` 截帧自检后直接回复交稿即可，平台会在你结束后自动执行完整 MP4 渲染与版本登记；不要自己运行不带 `--stills` 的 `render-project.mjs` 渲染整片 MP4。";
             }
             String effectiveInstruction = adaptExternalSkillDraftInstruction(instruction, externalSkill, step.isPresent(), request.draftOnly(), nativePage, integration);

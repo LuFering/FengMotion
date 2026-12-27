@@ -271,7 +271,7 @@ test('RightPanelThread 渲染流式思考块、工具列表、平滑正文、过
     },
   ]
 
-  const html = render(h(RightPanelThread, {
+  const thread = h(RightPanelThread, {
     activeDone: false,
     activeLive: false,
     activeRecord: null,
@@ -306,9 +306,16 @@ test('RightPanelThread 渲染流式思考块、工具列表、平滑正文、过
     unsavedReplies: [],
     send: () => {},
     retryLastRound: () => {},
-  }))
+  })
 
-  // 历史轮收成 ProcessToggle 折叠行
+  const collapsed = render(thread)
+  assert.match(collapsed, /cv3-process-toggle/)
+  assert.doesNotMatch(collapsed, /rb-root|tl-root/)
+  assert.match(collapsed, /执行中/)
+  localStorage.setItem('fengmotion:settings', JSON.stringify({ autoExpandThinking: true }))
+  const html = render(thread)
+  localStorage.removeItem('fengmotion:settings')
+  // 打开偏好后历史轮与当前轮都可以手动折叠
   assert.match(html, /cv3-process-toggle/)
   // 当前流式轮包含 T3 风格流式思考块（正在思考 + 扫光）
   assert.match(html, /rb-root/)

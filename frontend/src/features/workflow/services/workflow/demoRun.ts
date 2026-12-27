@@ -1,4 +1,5 @@
 import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
+import { notifyCompletion } from '@/features/settings/model/notifications'
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { prepareEngineSelection } from '@/features/harness/model/selection'
 import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
@@ -484,6 +485,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
       if(result.status==='awaiting_info'){
         const waitingDelivery=Object.values(result.nodeIO).find(io=>io.outputs?.status==='awaiting_review')
         if(waitingDelivery){
+          notifyCompletion('review:' + runId, '工作流正在等待审片')
           const msg=String(waitingDelivery.outputs.reason||'等待审片通过')
           const e:TaskEvent={id:uid('evt'),taskId:runId,kind:'progress',status:'awaiting_info',mock:false,message:`交付：${msg}`,at:new Date().toISOString()}
           run.events.push(e);callbacks.onEvent(e)

@@ -1,3 +1,4 @@
+import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
 import type * as React from 'react'
 import { useRef, useState } from 'react'
 import { Input } from '@/shared/ui/input'
@@ -38,6 +39,9 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
   }
   const ratio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
   const frame = fps && fps > 0 ? 1 / fps : 0
+  const [clock, setClock] = usePlaybackPreference('clock')
+  const display = (seconds: number) => clock === 'frames' && fps && fps > 0 ? Math.round(seconds * fps) + 'f'
+    : clock === 'seconds' ? seconds.toFixed(2) + 's' : playbackClock(seconds)
   const previous = adjacentCut(cuts, currentTime, -1)
   const next = adjacentCut(cuts, currentTime, 1)
   const clamp = (seconds: number) => Math.min(duration, Math.max(0, seconds))
@@ -81,7 +85,7 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
         <i style={{ width: `${ratio * 100}%` }} />
         {!off && hoverTime !== null && <span className="fw-cut-hover" aria-hidden="true"
           style={{ left: `clamp(72px, ${hoverTime * 100 / duration}%, calc(100% - 72px))` }}>
-          {playbackClock(hoverTime)}
+          {display(hoverTime)}
         </span>}
       </div>
       <div className="fw-transport-position">
@@ -94,7 +98,7 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
                     setInvalid(false)
                     setEntry(playbackClock(currentTime))
                   }}>
-            {playbackClock(currentTime)}
+            {display(currentTime)}
           </Button>
         ) : (
           <>
@@ -116,7 +120,10 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
           </>
         )}
       </div>
-      <span className="fw-duration">{playbackClock(duration)}</span>
+      <Button variant="ghost" size="sm" className="fw-duration" aria-label="切换时间显示格式"
+              title="切换时间码、秒数与帧数" onClick={() => setClock(clock === 'timecode' ? 'seconds' : clock === 'seconds' && frame ? 'frames' : 'timecode')}>
+        {display(duration)}
+      </Button>
       <span className="fw-transport-audio" role="group" aria-label="播放选项">
         {onToggleRepeat && (
           <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off} aria-pressed={repeat}

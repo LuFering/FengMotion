@@ -24,7 +24,7 @@ export function exportFileName(projectName: string | null | undefined, revision:
  */
 export function exportWhereNote(): string {
   const desktop = typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
-  return desktop ? '在弹出的保存窗口里选择位置即可' : '默认进入浏览器的下载文件夹（通常是「下载」）'
+  return desktop && window.fengmotion?.desktopSettings ? '使用桌面导出设置指定的位置或保存窗口' : desktop ? '在弹出的保存窗口里选择位置即可' : '默认进入浏览器的下载文件夹（通常是「下载」）'
 }
 
 /**

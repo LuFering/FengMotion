@@ -1,5 +1,6 @@
+import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { useSyncExternalStore, memo, useMemo, useState, type ReactNode } from 'react'
 import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
 import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } from '@/features/chat/components'
 import { StreamingReasoningBlock } from '@/features/chat/components/StreamingReasoningBlock'
@@ -83,6 +84,8 @@ export interface AiMessageBlockProps {
   onSeekTime?: (seconds: number) => void
 }
 
+function readExpand() { return loadSettings().autoExpandThinking }
+
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
 export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false, m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
@@ -102,7 +105,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
   )
   const asksUser = Boolean(sketchList?.length) || structuredToolForms.length > 0 || /<(question-form|ask-question)\b/i.test(m.text ?? '')
   const creationRunning = turn?.running === true
-  /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
+  /* 执行过程跟随偏好，流式与历史回复都能手动展开。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
   const [processManual, setProcessManual] = useState<boolean | null>(null)
   /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：随过程折叠行一起展开 */
@@ -111,7 +114,8 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
     return narrationText ? narrationWithoutReply(narrationText, stripQuestionForms(m.text ?? '')) : null
   }, [turn, creationRunning, m.text])
   const process = useMemo(() => processSummary(m), [m])
-  const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed) || Boolean(m.stopped))
+  const expand = useSyncExternalStore(subscribeSettings, readExpand, readExpand)
+  const processOpen = processManual ?? (expand || Boolean(m.failed) || Boolean(m.stopped))
   const hideProcess = answerOnly || ((process !== null || narration !== null) && !processOpen)
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false
@@ -125,10 +129,10 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
   const block = (
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
-      {!answerOnly && (process || narration) && m.streaming !== true && !creationRunning && (
+      {!answerOnly && (process || narration) && (
         <ProcessToggle summary={process ?? { thoughts: 0, tools: 0, failed: 0 }} open={processOpen}
           onToggle={() => setProcessManual(!processOpen)}
-          state={m.failed ? 'failed' : m.stopped || turn?.cancelled ? 'stopped' : 'done'}
+          state={m.streaming || creationRunning ? 'running' : m.failed ? 'failed' : m.stopped || turn?.cancelled ? 'stopped' : 'done'}
           elapsedMs={m.render?.elapsedMs ?? null}
           skillName={usedSkill?.name ?? null} />
       )}

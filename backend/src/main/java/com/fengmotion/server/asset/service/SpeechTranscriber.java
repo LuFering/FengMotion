@@ -156,9 +156,58 @@ public class SpeechTranscriber {
         return "转写模型下载失败（" + (failure == null ? "原因未知" : failure) + "）";
     }
 
+    public record ModelStatus(boolean ready, boolean downloading, boolean failed, boolean canDownload) {}
+
+    /** 删除和下载只触及模型清单，不能与转写并行。查询状态不会触发按需下载。 */
+    public synchronized ModelStatus manageModels(String action) throws IOException {
+        boolean canDownload = modelsDir != null && toolMissing() == null && Files.isRegularFile(toolDir.resolve("fetch-models.mjs"));
+        switch (action) {
+            case "status" -> { }
+            case "download" -> {
+                if (!canDownload) throw new IOException();
+                if (!modelsReady() && !downloading.get()) {
+                    if (running.availablePermits() == 0) throw new IllegalStateException();
+                    startDownload();
+                }
+            }
+            case "delete" -> {
+                if (modelsDir == null) throw new IOException();
+                if (downloading.get() || !running.tryAcquire()) throw new IllegalStateException();
+                try {
+                    Path model = modelsDir.resolve(MODEL_DIR);
+                    if (Files.isSymbolicLink(modelsDir) || Files.isSymbolicLink(model)) throw new IOException();
+                    for (Path file : List.of(model.resolve("model.int8.onnx"), model.resolve("tokens.txt"), modelsDir.resolve(VAD_FILE))) {
+                        if (Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) Files.delete(file);
+                    }
+                    downloadFailure.set(null);
+                } finally {
+                    running.release();
+                }
+            }
+            default -> throw new IllegalArgumentException();
+        }
+        return new ModelStatus(modelsReady(), downloading.get(), downloadFailure.get() != null, canDownload);
+    }
+
+    public SpeechTranscript cachedTranscript(String hash) {
+        if (hash == null || !hash.matches("[0-9a-f]{64}")) return null;
+        return cached(hash + "-" + VERSION + "-" + MODEL);
+    }
+
+    /** 导入预热在后台等待首次按需下载，前台创作仍立即返回能力状态。 */
+    void warm(Path file, String hash) throws InterruptedException {
+        if (cachedTranscript(hash) != null || toolMissing() != null) return;
+        synchronized (this) {
+            if (!modelsReady() && autoDownload && !downloading.get() && downloadFailure.get() == null) startDownload();
+            while (downloading.get()) wait();
+        }
+        if (modelsReady() && Files.isRegularFile(file)) transcribe(file, hash);
+    }
+
     /** 发起后台下载；已在下载或无法下载时返回 false。 */
-    boolean startDownload() {
+    synchronized boolean startDownload() {
         if (!downloading.compareAndSet(false, true)) return false;
+        downloadFailure.set(null);
         Thread worker = new Thread(() -> {
             try {
                 String failure = fetchModels();
@@ -166,7 +215,7 @@ public class SpeechTranscriber {
                 if (failure == null) log.info("转写模型已下载到数据目录");
                 else log.warn("转写模型下载失败：{}", failure);
             } finally {
-                downloading.set(false);
+                synchronized (this) { downloading.set(false); notifyAll(); }
             }
         }, "fengmotion-asr-download");
         worker.setDaemon(true);
@@ -222,6 +271,7 @@ public class SpeechTranscriber {
         try {
             running.acquire();
             acquired = true;
+            if (!modelsReady() || downloading.get()) return SpeechTranscript.unavailable(VERSION, "capability_unavailable", "转写模型不可用");
             // 排队期间别的请求可能已经转完同一个文件
             cached = cached(key);
             if (cached != null) return cached;

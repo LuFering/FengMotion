@@ -141,4 +141,57 @@ class SpeechTranscriberTest {
             assertTrue(r.captions().size() > 20);
         }
     }
+
+    @Test
+    void desktopManagesOnlyKnownFilesAndRequiresItsToken() throws Exception {
+        Path tool = fakeTool();
+        Files.writeString(tool.resolve("fetch-models.mjs"), "process.exit(1)");
+        Path models = temp.resolve("models");
+        var t = transcriber(tool, models, null, false);
+        var controller = new com.fengmotion.server.asset.api.AsrModelController(t, "fixture");
+        org.junit.jupiter.api.Assertions.assertThrows(com.fengmotion.server.common.ApiException.class,
+                () -> controller.manage("delete", "wrong"));
+        assertFalse(controller.manage("status", "fixture").downloading());
+        controller.manage("download", "fixture");
+        for (int i = 0; i < 100 && t.manageModels("status").downloading(); i++) Thread.sleep(50);
+        assertTrue(t.manageModels("status").failed());
+        Path folder = Files.createDirectories(models.resolve(SpeechTranscriber.MODEL_DIR));
+        Files.writeString(folder.resolve("tokens.txt"), "tokens");
+        Files.writeString(folder.resolve("model.int8.onnx"), "test");
+        Files.writeString(models.resolve(SpeechTranscriber.VAD_FILE), "test");
+        Path unrelated = Files.writeString(folder.resolve("keep.txt"), "keep");
+        assertTrue(t.manageModels("status").ready());
+        assertFalse(controller.manage("delete", "fixture").ready());
+        assertTrue(Files.exists(unrelated));
+        assertFalse(Files.exists(folder.resolve("tokens.txt")));
+    }
+
+    @Test
+    void backgroundImportOnlyRunsWhenEnabledAndDeduplicates() throws Exception {
+        var speech = org.mockito.Mockito.mock(SpeechTranscriber.class);
+        var storage = new AssetStorage(temp.toString());
+        var item = new ImportSpeechQueue.Imported("clip.mp4", SHA);
+        var off = new ImportSpeechQueue(storage, speech, false);
+        var on = new ImportSpeechQueue(storage, speech, true);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try {
+            off.accept(item);
+            org.mockito.Mockito.verifyNoInteractions(speech);
+            org.mockito.Mockito.doAnswer(call -> {
+                started.countDown();
+                release.await();
+                return null;
+            }).when(speech).warm(temp.resolve("clip.mp4"), SHA);
+            on.accept(item);
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            on.accept(item);
+            release.countDown();
+            org.mockito.Mockito.verify(speech, org.mockito.Mockito.after(100).times(1)).warm(temp.resolve("clip.mp4"), SHA);
+        } finally {
+            release.countDown();
+            off.stop();
+            on.stop();
+        }
+    }
 }

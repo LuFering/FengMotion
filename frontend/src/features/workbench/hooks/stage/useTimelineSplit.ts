@@ -42,6 +42,12 @@ export function useTimelineSplit(projectId: string) {
   /** 真正应用到布局的高度：始终是 preferredHeight 按当前容器夹逼后的结果 */
   const [height, setHeightState] = useState<number | null>(preferredHeight)
 
+  useLayoutEffect(() => {
+    const reset = () => { setPreferredHeightState(null); setHeightState(null) }
+    window.addEventListener('fm-reset-timeline', reset)
+    return () => window.removeEventListener('fm-reset-timeline', reset)
+  }, [])
+
   const containerRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ pointerId: number; y: number; h: number; original: number | null } | null>(null)
 

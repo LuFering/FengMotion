@@ -4,6 +4,10 @@
 
 完整的运行链路、接口/数据地图、并发边界与缺口见 [SYSTEM_MAP.md](SYSTEM_MAP.md)；后续功能、优化、文档和测试的开发方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。本页继续维护目录和职责约定，避免重复充当接口规范。
 
+## 桌面能力（2026-12-27）
+
+`asset/api/AsrModelController` 受桌面启动令牌保护。模型互斥和缓存归 `asset/service/SpeechTranscriber`，入库事务提交后由 `ImportSpeechQueue` 预热。创作模块只读取可用摘录。首轮策略归 `ProjectCreationService`，编码策略归 `remotion/render-shared.mjs`。
+
 ## 运行边界
 
 - 工作台的工程委托在 `BotTurn` 回合锁内校验工具键。`BotProjectTasks` 在核对用户意图、工作稿及续答来源后，只在本回合已创建的工程任务中查重。不同键可以指向同一任务，停止、取回和采用沿用同一任务编号。

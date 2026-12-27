@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {renderConcurrency, renderGl, stillScale} from '../../remotion/render-shared.mjs'
+import {renderAcceleration, renderConcurrency, renderGl, stillScale} from '../../remotion/render-shared.mjs'
 test('desktop rendering uses one page by default and accepts explicit bounded concurrency',()=>{
  assert.equal(renderConcurrency(''),1)
  for(const n of ['1','2','4'])assert.equal(renderConcurrency(n),Number(n))
@@ -23,4 +23,9 @@ test('stillScale downscales high-res stills to fit 960px longest edge and keeps 
  assert.equal(stillScale({width: 1920, height: 1080}), 0.5)
  assert.equal(stillScale({width: 1080, height: 1920}), 0.5)
  assert.equal(stillScale({width: 1920, height: 1080}, 0), 1)
+})
+
+test('hardware encoding is optional and independent of GL', () => {
+ assert.equal(renderAcceleration('auto'), 'if-possible')
+ for (const mode of ['software', '', 'unknown']) assert.equal(renderAcceleration(mode), 'disable')
 })
