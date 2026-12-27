@@ -99,9 +99,9 @@ test('工具记录：剥掉工作稿临时目录前缀，只留工程内相对�
   assert.equal(td.shortArgs(JSON.stringify({ file_path: 'src/a.tsx' })), 'src/a.tsx')
 })
 
-test('控制台页签为 对话 / 创作单 / 版本 / 记录；要求是抽屉，旧面板已删除', () => {
+test('控制台三页签和独立执行记录入口；要求是抽屉，旧面板已删除', () => {
   const chrome = src('features/workbench/components/ConsoleChrome.tsx')
-  assert.match(chrome, /'对话'[\s\S]*'创作单'[\s\S]*'版本'[\s\S]*'记录'/)
+  assert.match(chrome, /'对话'[\s\S]*'版本'[\s\S]*'创作单'[\s\S]*aria-label="查看执行记录"/)
   assert.doesNotMatch(chrome, /控制台<|当前对话|'审阅'|'执行'|'要求'/)
   for (const f of ['TaskRecordPanel', 'BriefPanel', 'WorkbenchReviewDesk', 'BriefDetailWorkspace']) {
     assert.equal(existsSync(new URL(`../src/features/workbench/components/${f}.tsx`, import.meta.url)), false, f)

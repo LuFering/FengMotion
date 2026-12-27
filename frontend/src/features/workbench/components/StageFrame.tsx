@@ -1,11 +1,43 @@
 import { useEffect, useEffectEvent, useState } from 'react'
+import type { PlaybackClock } from '../model/playbackClock'
 import { Button } from '@/shared/ui/button'
 import { type StageVisual } from '@/features/workbench/model/stageVisual'
 import { containedMediaRect } from '@/features/workbench/model/previewGeometry'
 import { playbackValue } from '@/features/workbench/model/playbackPreferences'
 
-export function StageFrame({ visual, mediaRef, onTime, onDuration, location, currentTime, onReady, onFailed, repeatFilm, loopSpan }: { visual: StageVisual; mediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>; onTime: (time: number) => void; onDuration: (duration: number) => void; onReady: (ready: boolean) => void; onFailed?: (failed: boolean) => void; currentTime: number; repeatFilm: boolean; loopSpan?: { start: number; end: number } | null; location?: { visualId: string; timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null }) {
+export function StageFrame({ clock, visual, mediaRef, onTime, onDuration, location, currentTime, onReady, onFailed, repeatFilm, loopSpan }: { clock?: PlaybackClock; visual: StageVisual; mediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>; onTime: (time: number) => void; onDuration: (duration: number) => void; onReady: (ready: boolean) => void; onFailed?: (failed: boolean) => void; currentTime: number; repeatFilm: boolean; loopSpan?: { start: number; end: number } | null; location?: { visualId: string; timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null }) {
   const [failed, setFailed] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  useEffect(() => {
+    const video = mediaRef.current
+    if (!clock || !(video instanceof HTMLVideoElement) || failed) return
+    let raf = 0
+    const tick = () => {
+      clock.setTime(video.currentTime)
+      if (!video.paused && !video.ended) raf = requestAnimationFrame(tick)
+    }
+    const start = () => { setPlaying(true); cancelAnimationFrame(raf); tick() }
+    const sync = () => {
+      clock.setTime(video.currentTime)
+      if (video.paused || video.ended) {
+        cancelAnimationFrame(raf)
+        setPlaying(false)
+        onTime(video.currentTime)
+      }
+    }
+    video.addEventListener('play', start)
+    video.addEventListener('pause', sync)
+    video.addEventListener('ended', sync)
+    video.addEventListener('seeked', sync)
+    if (!video.paused) start()
+    return () => {
+      cancelAnimationFrame(raf)
+      video.removeEventListener('play', start)
+      video.removeEventListener('pause', sync)
+      video.removeEventListener('ended', sync)
+      video.removeEventListener('seeked', sync)
+    }
+  }, [clock, mediaRef, visual.id, failed, onTime])
   useEffect(() => {
     const media = mediaRef.current
     if (location?.visualId === visual.id && location.timeSeconds !== undefined && media instanceof HTMLVideoElement && media.readyState >= 1) {
@@ -93,11 +125,13 @@ export function StageFrame({ visual, mediaRef, onTime, onDuration, location, cur
         /* timeupdate 作为后台节流时的补充，播放中的短选区由逐帧检查处理。 */
         if (!media.paused && loopSpan && loopSpan.end > loopSpan.start && media.currentTime >= loopSpan.end) {
           media.currentTime = loopSpan.start
-          onTime(loopSpan.start)
+          if (clock) clock.setTime(loopSpan.start)
+          else onTime(loopSpan.start)
           return
         }
-        onTime(media.currentTime) }}/>
-    </div> : <img ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} alt={visual.tierLabel} onLoad={() => { onReady(true); onFailed?.(false) }} onError={() => { onReady(false); onDuration(0); setFailed(true); onFailed?.(true) }}/>}{location?.visualId === visual.id && location.bbox && (visual.media === 'image' || location.timeSeconds === undefined || Math.abs(currentTime - location.timeSeconds) < 0.08) && <PreviewTargetHighlight mediaRef={mediaRef} bbox={location.bbox}/>}</>
+        if (clock) clock.setTime(media.currentTime)
+        if (!clock || media.paused) onTime(media.currentTime) }}/>
+    </div> : <img ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} alt={visual.tierLabel} onLoad={() => { onReady(true); onFailed?.(false) }} onError={() => { onReady(false); onDuration(0); setFailed(true); onFailed?.(true) }}/>}{location?.visualId === visual.id && location.bbox && !playing && (visual.media === 'image' || location.timeSeconds === undefined || Math.abs(currentTime - location.timeSeconds) < 0.08) && <PreviewTargetHighlight mediaRef={mediaRef} bbox={location.bbox}/>}</>
 }
 
 export function PreviewTargetHighlight({ mediaRef, bbox }: { mediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>; bbox: { x: number; y: number; w: number; h: number } }) {

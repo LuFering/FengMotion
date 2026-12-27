@@ -134,7 +134,7 @@ test('WorkbenchMonitor：成片元素时段标记加 !tl?.meta 守卫', () => {
 
 test('WorkbenchTimeline 只按 projectId 作 key：同项目内实时 / 成片互切与换版不重挂载', () => {
   const src = monitorSrc()
-  assert.match(src, /<WorkbenchTimeline[\s\S]*?key=\{projectId\} videoUrl=\{filmstripAvailable \? viewedPreview\?\.file \?\? '' : ''\}/)
+  assert.match(src, /<WorkbenchTimeline[\s\S]*?key=\{projectId\} videoUrl=\{filmstripAvailable \? effectiveViewedPreview\?\.file \?\? '' : ''\}/)
   assert.doesNotMatch(src, /key=\{viewedPreview\?\.id \?\? 'live'\}/, '不再按成片 id 重挂载（会清掉缩放、搜索与选中）')
   assert.match(src, /persistKey=\{projectId \|\| undefined\}/, '抽屉收起状态仍按项目记忆，与 key 同一口径')
 })
@@ -212,15 +212,21 @@ test('TrackControls：多片段轨道也有静音 / 显隐按钮，提示与无�
   assert.match(rowsSrcOf(), /track\.muted \? '请求 AI 取消这条轨的静音' : '请求 AI 静音这条轨'/)
   assert.match(rowsSrcOf(), /track\.hidden \? '请求 AI 显示这条轨' : '请求 AI 隐藏这条轨'/)
   assert.match(rowsSrcOf(), /const viaAi = '确认后交给 AI 修改工程源码，不是即时开关'/)
-  assert.match(rowsSrcOf(), /<TooltipContent>\{locked \? lockNote : `\$\{tip\}（\$\{viaAi\}）`\}<\/TooltipContent>/)
+  assert.match(rowsSrcOf(), /<HintTooltip side="top" label=\{reason \|\| `\$\{tip\}（\$\{viaAi\}）`\}/)
   assert.doesNotMatch(rowsSrcOf(), /交给 AI 确认后生效/, '旧提示不够直白')
   assert.match(render({ ...track, muted: true, hidden: true }), /请求 AI 取消静音「旁白」/)
   assert.match(render({ ...track, muted: true, hidden: true }), /请求 AI 显示轨道「旁白」/)
   assert.match(render(track, { audio: false }), /^(?!.*toggle-muted).*$/s, '非音频轨没有静音键')
 
-  // 轨道未核对（没有可提交来源）或空轨：仍退回纯状态标记
-  assert.match(render(track, { onTrackAction: undefined }), /data-static/)
-  assert.match(render({ ...track, clips: [] }), /data-static/)
+  for (const [caseHtml, reason] of [
+    [render(track, { onTrackAction: undefined }), '轨道尚未核对'],
+    [render({ ...track, clips: [] }), '轨道没有可调整的片段'],
+    [render(track, { blockedReason: '制作中' }), '制作中'],
+  ]) {
+    assert.equal(caseHtml.match(/aria-disabled="true"/g)?.length, 2)
+    assert.match(caseHtml, /wb-tl-track-ctl/)
+    assert.ok(caseHtml.includes(reason))
+  }
   // 锁定：按钮在但不可点，并说明原因
   const locked = render({ ...track, locked: true })
   assert.match(locked, /aria-disabled="true"/)
@@ -230,7 +236,7 @@ test('TrackControls：多片段轨道也有静音 / 显隐按钮，提示与无�
 test('TimelineRows / WorkbenchMonitor：不再按片段数拦截整轨操作，确认条按轨道 id 复核', () => {
   const rowsSrc = read('components/timeline/TimelineRows.tsx')
   assert.doesNotMatch(rowsSrc, /track\.clips\.length !== 1/, '放开单片段限制')
-  assert.match(rowsSrc, /if \(!onTrackAction \|\| !track\.clips\.length\) \{/, '只在没有来源或空轨时退回状态标记')
+  assert.match(rowsSrc, /if \(!reason\) onTrackAction\?\.\(kind, track\)/, '有禁用原因时不可提交')
   assert.match(rowsSrc, /aria-label=\{`\$\{title\}轨道控制`\}/)
 
   const src = monitorSrc()

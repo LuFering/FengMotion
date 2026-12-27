@@ -52,6 +52,8 @@ export interface TrackSample {
 /** 一个片段（Remotion Sequence）：起止已换算成整片的绝对帧 */
 export interface LiveSequence {
   id: string
+  /** JSX 调用处的位置，和媒体 URL 无关 */
+  src?: string
   parent: string | null
   name: string
   type: string
@@ -117,6 +119,8 @@ export interface LiveCompositionMeta {
   durationInFrames: number
 }
 
+export type LiveShortcut = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'repeat'>
+
 /** 预览窗口 → 工作台 */
 export type LiveEvent =
   | { fm: 'live'; type: 'ready'; composition: LiveCompositionMeta; frame: number }
@@ -126,7 +130,8 @@ export type LiveEvent =
   | { fm: 'live'; type: 'tracks'; sequences: LiveSequence[] }
   /** client 是 iframe 视口里的坐标（工作台加上 iframe 的位置再摆小窗） */
   | { fm: 'live'; type: 'select'; fromTimeline?: boolean; element: LiveElementInfo; client: { x: number; y: number } }
-  | { fm: 'live'; type: 'region'; rect: LiveRect; frame: number; client: { x: number; y: number } }
+  | { fm: 'live'; type: 'region'; rect: LiveRect; frame: number; client: { x: number; y: number }; box?: LiveElementInfo['box'] }
+  | ({ fm: 'live'; type: 'shortcut' } & LiveShortcut)
   | { fm: 'live'; type: 'deselect' }
   | { fm: 'live'; type: 'escape' }
   | { fm: 'live'; type: 'reloading' }
@@ -140,7 +145,7 @@ export type LiveEvent =
   | { fm: 'live'; type: 'commit-result'; ok: boolean; code?: string; message?: string; edits: number; changed?: boolean }
   | { fm: 'live'; type: 'edits'; edits: number }
   /** 后台逐帧采集到的元素出现时间（每次源码刷新后重采）；step = 采样间隔帧数 */
-  | { fm: 'live'; type: 'layers'; items: LiveLayerItem[]; step: number; fps: number }
+  | { fm: 'live'; type: 'layers'; items: LiveLayerItem[]; step: number; fps: number; partial?: boolean }
   /**
    * 截帧结果（2026-11-26 新增，回应 capture 命令；旧外壳不发）。
    * image 是 JPEG data URL（长边最多 1600）；width / height 是画面原尺寸（视频像素）；frame 是实际截到的帧。

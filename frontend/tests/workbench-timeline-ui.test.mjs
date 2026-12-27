@@ -258,3 +258,62 @@ test('选区手柄识别已取整到毫秒的帧格，可反复步进至片尾',
   assert.equal(display.lastFrameOfRange(1, 1.417, 12), 16 / 12)
   assert.equal(display.lastFrameOfRange(1, 1.418, 12), 17 / 12)
 })
+
+test('片段定位优先保留当前或明确指定的时刻，跨段跳过淡入首帧且不越过末帧', () => {
+  const clip = { start: 2, duration: 3 }
+  assert.equal(display.clipPickTime(clip, 0, 30), 2.5)
+  assert.equal(display.clipPickTime(clip, 3, 30), 3)
+  assert.equal(display.clipPickTime(clip, 5, 30), 2.5)
+  assert.equal(display.clipPickTime(clip, 0, 30, 2), 2)
+  assert.equal(display.clipPickTime(clip, 3, 30, 5), 149 / 30)
+  assert.equal(display.clipPickTime({ start: 2, duration: 1 / 24 }, 0, 24), 2)
+  assert.equal(display.clipPickTime({ start: 2, duration: 6 / 24 }, 0, 24), 2 + 2 / 24)
+  assert.equal(display.clipPickTime(clip, 0), 2.5)
+})
+
+test('默认先展开六条核心轨，不让大量文字挤掉场景和音频', async () => {
+  const { initialTrackCounts } = await server.ssrLoadModule('/src/features/workbench/model/timelineGroups.ts')
+  const group = (category, count) => ({ category, tracks: Array(count) })
+  const counts = initialTrackCounts([group('shape', 100), group('scene', 1), group('text', 21), group('audio', 2)])
+  assert.deepEqual(Object.fromEntries(counts), { scene: 1, text: 3, audio: 2 })
+  assert.deepEqual(Object.fromEntries(initialTrackCounts([group('shape', 3), group('background', 2)])), { shape: 3, background: 2 })
+})
+
+test('播放头按时钟跨边界与反向寻帧，逐帧不查询 DOM，释放订阅后停止更新', async () => {
+  const { createPlaybackClock } = await server.ssrLoadModule('/src/features/workbench/model/playbackClock.ts')
+  const { bindTimelineProgress } = await server.ssrLoadModule('/src/features/workbench/components/timeline/timelineProgress.ts')
+  const clock = createPlaybackClock()
+  const head = { style: {} }
+  const flag = { style: {}, dataset: {} }
+  const clips = [0, 1].map(from => ({
+    dataset: { liveFrom: String(from), liveTo: String(from + 1) },
+    removeAttribute() { this.live = false },
+    toggleAttribute(name, on) { assert.equal(name, 'data-live'); this.live = on },
+  }))
+  let queries = 0
+  const host = {
+    querySelector(selector) { queries++; return selector === '.wb-tl-playhead-flag' ? flag : null },
+    querySelectorAll(selector) {
+      queries++
+      return selector === '.wb-tl-playhead' ? [head] : selector === '[data-live-from]' ? clips : []
+    },
+  }
+  const stop = bindTimelineProgress(host, clock, 0, 2, 400, 4, 60)
+  const initial = queries
+  assert.deepEqual(clips.map(clip => clip.live), [true, false])
+  for (let frame = 1; frame <= 60; frame++) clock.setTime(frame / 60)
+  assert.deepEqual(clips.map(clip => clip.live), [false, true])
+  assert.equal(flag.textContent, '60 帧')
+  assert.equal(head.style.transform, 'translate3d(200px,0,0)')
+  assert.equal(flag.style.transform, head.style.transform)
+  clock.setTime(3)
+  assert.equal(flag.hidden, true)
+  assert.equal(head.hidden, true)
+  clock.setTime(0.5)
+  assert.deepEqual(clips.map(clip => clip.live), [true, false])
+  assert.equal(head.hidden, false)
+  assert.equal(queries, initial)
+  stop()
+  clock.setTime(1.5)
+  assert.equal(head.style.transform, 'translate3d(100px,0,0)')
+})

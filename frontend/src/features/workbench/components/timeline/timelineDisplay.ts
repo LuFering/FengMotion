@@ -18,6 +18,17 @@ export function lastFrameOfRange(start: number, end: number, fps?: number) {
   return Math.max(start, at)
 }
 
+/** 明确点选的时刻优先。跨片段跳转时避开常透明的淡入首帧，单帧片段仍落在本段。 */
+export function clipPickTime(clip: { start: number; duration: number }, currentTime: number, fps?: number, at?: number) {
+  const end = clip.start + clip.duration
+  const last = lastFrameOfRange(clip.start, end, fps)
+  if (at !== undefined) return clamp(at, clip.start, last)
+  if (currentTime >= clip.start && currentTime < end) return Math.min(currentTime, last)
+  const offset = fps ? Math.min(15, Math.max(1, Math.round(clip.duration * fps / 3))) / fps
+    : Math.min(0.5, clip.duration / 3)
+  return Math.min(clip.start + offset, last)
+}
+
 /** 选区右端可以到达片尾，播放头最多停在最后一帧。 */
 export function adjacentBoundary(time: number, direction: -1 | 1, fps: number, duration: number) {
   const at = framePosition(time, fps)

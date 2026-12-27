@@ -14,3 +14,14 @@ export function frameAwareMaxZoom(maxZoom: number, limit: number, frameFps: numb
   const framePrecisionZoom = (limit * frameFps) / MIN_VISIBLE_FRAMES
   return Number.isFinite(framePrecisionZoom) ? Math.max(base, framePrecisionZoom) : base
 }
+
+/** 全局监听只接受未消费的按键。保留输入法、表单、菜单与原生滑块的键盘语义。 */
+export function acceptsTimelineShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false
+  const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+  return !event.composedPath().some(node => node instanceof HTMLElement && (
+    node.isContentEditable ||
+    node.matches('input,textarea,select,[role=textbox],[role=combobox],[role=menu],[role=dialog],[aria-modal=true]') ||
+    (arrow && node.matches('[role=slider],[role=separator],[role=tablist],[role=listbox]'))
+  ))
+}

@@ -1,0 +1,32 @@
+{
+  "frame": {
+    "kind": "frame", "baseVersion": 0, "atMs": 500, "frameWidth": 960, "frameHeight": 540,
+    "live": { "liveDurationMs": 2000 }
+  },
+  "region": {
+    "kind": "region", "baseVersion": 0, "atMs": 500, "frameWidth": 960, "frameHeight": 540,
+    "region": { "x": 240, "y": 135, "width": 480, "height": 270 },
+    "live": { "liveDurationMs": 2000 }
+  },
+  "annotations": {
+    "kind": "annotations", "baseVersion": 0,
+    "items": [
+      {
+        "instruction": "调亮标题",
+        "scope": {
+          "kind": "region", "baseVersion": 0, "atMs": 500, "frameWidth": 960, "frameHeight": 540,
+          "region": { "x": 240, "y": 135, "width": 480, "height": 270 },
+          "live": { "liveDurationMs": 2000 }
+        }
+      },
+      {
+        "instruction": "缩小角标",
+        "scope": {
+          "kind": "region", "baseVersion": 0, "atMs": 500, "frameWidth": 960, "frameHeight": 540,
+          "region": { "x": 0, "y": 0, "width": 96, "height": 54 },
+          "live": { "liveDurationMs": 2000 }
+        }
+      }
+    ]
+  }
+}

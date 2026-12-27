@@ -174,6 +174,8 @@ export function usePreviewRender({
     currentSourceHash,
   })
   const active = rawActive && !invalidated
+  // 一旦失效就丢弃快照。忙态结束、撤销源码或切回项目都不能自动重开旧视频。
+  if (!matchesProject || invalidated) setSnapshot(EMPTY_STATE(projectId))
 
   useEffect(() => {
     if (invalidated) {

@@ -21,7 +21,7 @@ after(async () => { await server?.close() })
 
 test('A1：WorkbenchMonitor 常驻清爽空态时间线、隐藏运行态左上角状态条、拆开读写锁且仅在有真实主体时跳过首帧', () => {
   const src = readFileSync(new URL('../src/features/workbench/components/stage/WorkbenchMonitor.tsx', import.meta.url), 'utf8')
-  assert.match(src, /const hasTimelineMedia = viewedPreview\?\.media === 'video' \|\| Boolean\(tl\?\.meta\)/)
+  assert.match(src, /const hasTimelineMedia = effectiveViewedPreview\?\.media === 'video' \|\| Boolean\(tl\?\.meta\)/)
   assert.match(src, /data-empty=\{!hasTimelineMedia \|\| undefined\}/)
   assert.match(src, /wb-tl-empty-slot/)
   assert.match(src, /0 轨/)

@@ -83,11 +83,22 @@ await writeFile(path.join(root, 'storyboard.json'), JSON.stringify({ schemaVersi
 const firstState = await request('GET', `${prefix}/source/state`)
 if (verifyFrame) {
   const captured = await request('POST', `${prefix}/source/frame`, {baseVersion: firstState.version, sourceHash: firstState.sourceHash, frame: 15})
+  assert.equal(firstState.version, 0)
+  assert.equal(captured.baseVersion, 0)
   assert.equal(captured.frame, 15)
   assert.equal(captured.sourceHash, firstState.sourceHash)
   const bytes = Buffer.from(captured.dataUrl.split(',')[1], 'base64')
   assert.equal(bytes.readUInt32BE(16), 960)
   assert.equal(bytes.readUInt32BE(20), 540)
+  // 首次出片前使用真实 PNG 和工作台同一组范围，验证过期指纹不会进入制作队列。
+  const scopes = JSON.parse(await readFile(new URL('../resources/live-frame-scopes.json', import.meta.url), 'utf8'))
+  for (const scope of Object.values(scopes)) {
+    const stale = await request('POST', `${prefix}/creation-jobs`, {
+      intent: '调整画面', requestId: randomUUID(), outputMode: 'draft', scope,
+      baseVersion: captured.baseVersion, sourceHash: 'files=0;sha256=empty', previewImage: captured.dataUrl,
+    }, 409)
+    assert.equal(stale.error.code, 'source_changed')
+  }
   await writeFile(path.join(root, 'frame-check.png'), bytes)
   await request('POST', `${prefix}/source/frame`, {baseVersion: firstState.version, sourceHash: firstState.sourceHash, frame: 60}, 400)
   assert.equal((await request('GET', `${prefix}/scene/versions`)).items.length, 0)

@@ -13,6 +13,8 @@
   margin-bottom: var(--p-gap);
   border-bottom: 0;
   transition: background-color 120ms ease;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--wb-tl-lane-h);
 }
 
 .wb-tl-group:last-child :is(.wb-tl-group-head-row, .wb-tl-lane-row):last-child {
@@ -24,6 +26,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  position: relative;
   min-width: 0;
   min-height: var(--wb-tl-lane-h);
   margin-right: 9px;
@@ -35,11 +38,19 @@
 #pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row):hover :is(.wb-tl-group-label, .wb-tl-lane-label),
 #pane-flow .wb-a2 .wb-tl-ruler-film:hover .wb-tl-film-gutter,
 #pane-flow .wb-a2 .wb-tl-mix:hover .wb-tl-mix-head { background: var(--hover); }
-#pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row):has(.wb-tl-clip[data-picked]) :is(.wb-tl-group-label, .wb-tl-lane-label),
-#pane-flow .wb-a2 .wb-tl-ruler-film:has(.wb-tl-film-seg[data-picked]) .wb-tl-film-gutter {
+#pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row)[data-selected] :is(.wb-tl-group-label, .wb-tl-lane-label),
+#pane-flow .wb-a2 .wb-tl-ruler-film[data-selected] .wb-tl-film-gutter {
   background: var(--sel);
   box-shadow: inset 2px 0 var(--acc-fg, var(--acc));
 }
+/* 轨头的图标、名称、数量和空白都由同一个按钮命中。独立操作位于其上层。 */
+#pane-flow .wb-a2 .wb-tl-track-pick {
+  position: absolute; inset: 0; z-index: 1;
+  width: 100%; height: 100%; padding: 0;
+  border: 0; border-radius: inherit; background: transparent;
+}
+#pane-flow .wb-a2 .wb-tl-track-pick:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: -2px; }
+#pane-flow .wb-a2 :is(.wb-tl-change-badge, .wb-tl-track-fold, .wb-tl-track-ctl) { position: relative; z-index: 2; }
 .wb-tl-gutter-icon {
   display: grid;
   place-items: center;
@@ -107,15 +118,15 @@
 #pane-flow .wb-a2 .wb-tl[data-compact] .wb-tl-group .wb-tl-head-meta { display: none; }
 
 .wb-tl-film-gutter-title,
-:is(.wb-tl-group-head-row, .wb-tl-lane-row):is([data-live], :hover) .wb-tl-head-text > :first-child { color: var(--tx); }
-:is(.wb-tl-group-head-row, .wb-tl-lane-row):has(.wb-tl-clip[data-picked]) .wb-tl-head-text > :first-child,
+:is(.wb-tl-group-head-row, .wb-tl-lane-row):is(:has(.wb-tl-clip[data-live]), :hover) .wb-tl-head-text > :first-child { color: var(--tx); }
+:is(.wb-tl-group-head-row, .wb-tl-lane-row)[data-selected] .wb-tl-head-text > :first-child,
 .wb-tl-film-gutter .wb-tl-film-gutter-title { color: var(--tx); font-weight: 600; }
 :is(.wb-tl-group-head-row, .wb-tl-lane-row)[data-off] .wb-tl-head-text > :first-child {
   color: var(--tx3);
   text-decoration: line-through;
 }
 
-/* 右侧显隐 / 静音按钮列：真实接入 onTrackAction，未核对时退回只读标记 */
+/* 右侧显隐 / 静音按钮列。未核对、锁定或制作中时保留禁用原因。 */
 #pane-flow .wb-a2 .wb-tl-track-ctls,
 #pane-flow .wb-a2 .wb-tl-track-ctls:empty {
   display: inline-flex;
@@ -147,8 +158,6 @@
   background: var(--c-well);
 }
 #pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl svg { width: 14px; height: 14px; }
-.wb-tl-track-flag { display: inline-grid; place-items: center; flex: none; color: var(--tx3); }
-#pane-flow .wb-a2 .wb-tl-track-ctls[data-static] .wb-tl-track-flag { width: 22px; height: 22px; color: var(--tx3); }
 
 /* 命中 / 改动微标 */
 .wb-tl-group-hits {
@@ -241,7 +250,13 @@
   color: var(--tx);
 }
 .wb-tl-group .wb-tl-clip[data-live] {
-  --wash: color-mix(in srgb, var(--track-ink) 16%, transparent);
+  --wash: color-mix(in srgb, var(--track-ink) 23%, transparent);
+}
+.wb-tl-group .wb-tl-clip[data-live]:not([data-film], [data-picked]) {
+  background: color-mix(in srgb, var(--track-ink) 10%, transparent);
+}
+.wb-tl-group .wb-tl-clip[data-live-from]:not([data-live], [data-picked], [data-match], [data-dim], :hover, :focus-visible) {
+  opacity: .72;
 }
 .wb-tl-clip-row {
   display: flex;
@@ -552,15 +567,19 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 }
 .wb-tl-mix-lane input::-webkit-slider-thumb { appearance: none; width: 1px; height: 100%; }
 .wb-tl-mix-lane:focus-within { outline: 1.5px solid var(--fm-playhead); outline-offset: -1.5px; }
-/* 已播段墨色借 outline-color 传给 AudioWaveform canvas */
+/* 静态峰值叠加已播色层，播放仅改变上层裁剪边界。 */
 .wb-tl-audio-wave {
   display: block;
   width: 100%;
   height: 100%;
   color: var(--p-wave);
-  outline-color: var(--p-wave-played);
-  outline-width: 0;
   pointer-events: none;
+}
+.wb-tl-audio-wave.is-played {
+  position: absolute;
+  inset: 0;
+  color: var(--p-wave-played);
+  clip-path: inset(0 100% 0 0);
 }
 .wb-tl-mix-proj {
   position: absolute;
@@ -810,11 +829,11 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 .fw-tl-slot > .fm-state-error { justify-content: safe center; }
 .fw-tl-slot > .fm-state-error .fm-state-icon { display: none; }
 .fw-tl-slot:not([data-sized]) {
-  max-height: max(156px, min(440px, 54cqh, 100cqh - 208px));
+  max-height: max(150px, min(260px, 34vh, 100cqh - 208px));
 }
 .fw-tl-slot[data-empty]:not([data-sized]) {
-  height: 186px;
-  min-height: 168px;
+  height: 148px;
+  min-height: 132px;
 }
 .wb-tl-empty-slot {
   display: flex;
@@ -824,34 +843,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
   background: var(--panel);
   border-top: 1px solid var(--line);
 }
-#pane-flow .wb-a2 .wb-tl-empty-slot > .wb-tl-empty-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-rows: var(--wb-tl-head-h, 50px) 36px;
-  align-items: center;
-  gap: 0;
-  padding: 0;
-  border-bottom: 1px solid var(--line);
-}
-#pane-flow .wb-a2 .wb-tl-empty-slot > .wb-tl-empty-head .fw-transport-position {
-  padding-left: var(--monitor-inset, 16px);
-}
-#pane-flow .wb-a2 .wb-tl-empty-slot > .wb-tl-empty-head .fw-transport-side {
-  padding-right: var(--monitor-inset, 16px);
-}
-#pane-flow .wb-a2 .wb-tl-empty-slot .wb-tl-empty-toolbar {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 var(--monitor-inset, 16px);
-  border-top: 1px solid var(--line);
-  background: var(--panel);
-}
+.wb-tl-empty-head { padding-inline: var(--monitor-inset, 16px); }
 .wb-tl-empty-title {
   display: inline-flex;
   align-items: center;
@@ -862,9 +854,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 }
 .wb-tl-empty-title .wb-tl-track-count {
   margin-left: 2px;
-}
-.wb-tl-empty-spec {
-  display: none;
 }
 .wb-tl-empty-workspace {
   display: flex;
@@ -923,9 +912,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 html[data-theme='tactile'] .wb-tl-empty-slot {
   border-top: 1.5px solid var(--line2);
 }
-html[data-theme='tactile'] .wb-tl-empty-toolbar {
-  border-top: 1px solid var(--line2);
-}
 html[data-theme='tactile'] .wb-tl-empty-ruler {
   border-bottom: 1px solid var(--line2);
 }
@@ -944,7 +930,7 @@ html[data-theme='tactile'] .wb-tl-empty-ruler {
 
 /* 手动缩到极矮时取消吸顶，确保可以滚到底部轨道 */
 .fw-tl-slot[data-sized] { container: tl-slot / size; }
-@container tl-slot (height < 268px) {
+@container tl-slot (height < 219px) {
   .wb-tl-sticky-head { position: relative; }
 }
 

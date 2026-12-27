@@ -219,3 +219,23 @@ export function elementsInSpan(tracks: SequenceTrack[], span: { start: number; e
   }
   return [...by.values()].sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) || a.start - b.start)
 }
+
+/** 大工程先展示六条核心轨。各类轮流保留一条，避免文字或场景数量多时挤走音频。 */
+export function initialTrackCounts(groups: TrackGroup[]) {
+  const counts = new Map<TrackCategory, number>()
+  const priority: TrackCategory[] = ['scene', 'text', 'audio', 'media', 'shape', 'background']
+  const core = new Set(priority.slice(0, 3))
+  const byPriority = [...groups].sort((a, b) => priority.indexOf(a.category) - priority.indexOf(b.category))
+  let budget = 6
+  for (const primary of [true, false]) {
+    const candidates = byPriority.filter(group => core.has(group.category) === primary)
+    for (let row = 0; row < 6 && budget; row++) {
+      for (const group of candidates) {
+        if (!budget || group.tracks.length <= row) continue
+        counts.set(group.category, row + 1)
+        budget--
+      }
+    }
+  }
+  return counts
+}

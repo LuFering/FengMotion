@@ -16,6 +16,8 @@ Claude 和 ACP 上报的权限请求经 `WorkspacePermissions` 核对，命令�
 
 ## 1. 系统定位
 
+- 2026-12-28 工作稿单帧和框选沿用 `CreationJobs → ProjectCreationService.validateDraftRequest → CreationScope`。实时区域与单帧按预览时长和原帧尺寸校验，版本 0 只允许实时来源。受理和执行均核对源码指纹，沿用顶层参考图与现有作业回显。
+
 - 2026-12-26 多步技能从步骤页提交后，`SkillWorkflowService` 记录最初需求，`SourceDraftService` 在打开隔离副本前按需初始化项目。步骤完成登记产物，可渲染时由工作台单独提交出片。见[两步制作验收](docs/audits/2026-12-26-多步技能真实制作与渲染验收.md)。
 - 工程派遣的同键重试由 BotTurn 处理。换键重试经 BotProjectTasks.start 核对授权、版本和指纹，再按有效输入与原问题在本回合复用任务。未确认的字幕选项不会各生成一条追问。重启后只从持久记录读取历史任务，不重放委托。
 

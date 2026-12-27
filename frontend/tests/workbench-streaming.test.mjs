@@ -403,3 +403,37 @@ test('Bot 头像资料展示真实任务与采用状态，运行中禁用分配�
   assert.match(active, /已采用 · /)
   assert.doesNotMatch(active, /未展开的正文|cv3-live-status/)
 })
+
+test('只在所有运行任务都有同一请求的进度流时抑制轮询，断流和排队继续查询', async () => {
+  const projectId = 'p-sse-poll'
+  const job = { projectId, requestId: 'edit', sessionId: 'chat', state: 'running', phase: 'editing' }
+  let channel
+  const response = new Response(new ReadableStream({ start(c) { channel = c } }))
+  const emit = requestId => channel.enqueue(new TextEncoder().encode(
+    'data: ' + JSON.stringify({ type: 'text', requestId, delta: '进行中' }) + '\n\n'))
+  const turn = () => new Promise(resolve => setImmediate(resolve))
+  studio = fakeStudio({ 'http.get': async () => [job] })
+  studio.client.config = { streamIdleTimeoutMs: 10000 }
+  studio.client.http.openEventStream = async () => response
+  studio.client.workflowContext.creationProgress = async () => null
+  api.installStudioHttpApi(studio.client)
+  const stop = creationStore.watchCreation(projectId, job.sessionId, () => {})
+  const covered = () => creationStore.creationStreamCoversJobs(projectId)
+  try {
+    await turn()
+    assert.equal(covered(), false)
+    emit('previous')
+    await turn()
+    assert.equal(covered(), false)
+    emit(job.requestId)
+    await turn()
+    assert.equal(covered(), true)
+    creationStore.upsertCreationJob(projectId, { ...job, requestId: 'next', queued: true })
+    assert.equal(covered(), false)
+    creationStore.upsertCreationJob(projectId, { ...job, requestId: 'next', state: 'cancelled' })
+    assert.equal(covered(), true)
+    channel.close()
+    await turn()
+    assert.equal(covered(), false)
+  } finally { stop() }
+})

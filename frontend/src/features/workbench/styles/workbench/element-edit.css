@@ -107,7 +107,6 @@
   line-height: 16px;
   opacity: 0;
   transition: opacity 160ms ease;
-  backdrop-filter: blur(6px);
 }
 .fw-stage-frame:hover .el-hint { opacity: 1; }
 

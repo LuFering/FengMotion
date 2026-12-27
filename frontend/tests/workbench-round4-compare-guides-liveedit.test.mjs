@@ -379,13 +379,13 @@ test('AnnotationDetails / useAnnotationItems / FrameShortcut：删除不阻塞�
 
 test('第 4 轮交叉复核回归：实时保存帧透传、换版不重 key、StrictMode 不清 src、启停无死锁、提交锁可结算', () => {
   const wbSrc = readSrc('features/workbench/Workbench.tsx')
-  assert.match(wbSrc, /liveFrame: liveFrameReady \? \{ seconds: live\.time, frame: live\.frame, pause: live\.pause, capture: live\.capture \} : null/)
+  assert.match(wbSrc, /liveFrame: liveFrameReady \? \{ get seconds\(\) \{ return live\.clock\.getTime\(\) \}, get frame\(\) \{ return Math\.round\(live\.clock\.getTime\(\) \* live\.fps\) \}, pause: live\.pause, capture: live\.capture \} : null/)
 
   const targetRefSrc = readSrc('features/workbench/hooks/modify-target/useTargetReferences.ts')
   assert.match(targetRefSrc, /if \(liveFrame\) \{\s*if \(!liveFrame\.capture\) \{\s*setNotice\('当前实时预览暂不支持导出单帧'\)/)
 
   const visualSrc = readSrc('features/workbench/components/stage/MonitorVisual.tsx')
-  assert.match(visualSrc, /<StageFrame key=\{`film:\$\{viewedPreview\.id\}`\}/)
+  assert.match(visualSrc, /<StageFrame clock=\{clock\} key=\{`film:\$\{viewedPreview\.id\}`\}/)
   assert.match(visualSrc, /<MonitorOverlayGuides\s+key=\{`guides:\$\{viewedPreview\.id\}`\}/)
 
   const compareSrc = readSrc('features/workbench/components/WorkbenchPreviewCompare.tsx')

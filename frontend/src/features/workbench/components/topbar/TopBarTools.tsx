@@ -4,12 +4,9 @@ import { TopBarIconButton } from '@/features/workbench/components/topbar/TopBarI
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuCheckboxItem } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
-import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import type { OverlayGuidesState } from '@/features/workbench/components/WorkbenchTopBar'
 
 export interface TopBarToolsProps {
-  aiModifyTargetCapability: CapabilityResult | undefined
-  onReferenceFrame: () => void
   capturing: boolean
   onSaveFrame: () => void | Promise<void>
   /** 实时模式下保存当前帧的可选回调（如调用 live.capture(live.frame) 并下载 PNG） */
@@ -25,7 +22,7 @@ export interface TopBarToolsProps {
 }
 
 /** 画面工具只在打开面板时挂载。 */
-export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, capturing, onSaveFrame, onSaveLiveFrame, liveFrame, onToggleOverlayGuide, onToggleImmersive, overlayGuides, immersive, hasTransport, previewReady, children }: TopBarToolsProps) {
+export function TopBarTools({ capturing, onSaveFrame, onSaveLiveFrame, liveFrame, onToggleOverlayGuide, onToggleImmersive, overlayGuides, immersive, hasTransport, previewReady, children }: TopBarToolsProps) {
   const [guidesMenuOpen, setGuidesMenuOpen] = useState(false)
   const [savingLiveFrame, setSavingLiveFrame] = useState(false)
   const mountedRef = useRef(true)
@@ -51,22 +48,9 @@ export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, captur
     }
     onSaveFrame()
   }
-  const targetBlocked = Boolean(aiModifyTargetCapability && !aiModifyTargetCapability.allowed)
-  const targetReason = targetBlocked ? aiModifyTargetCapability?.reason || '当前画面不能作为修改目标' : '画面还在加载'
-  const canTarget = previewReady && !targetBlocked && !capturing
   return (
     <div className="wb-topbar-stage-tools" role="toolbar" aria-label="画面工具">
-      <div className="wb-topbar-tool-group" role="group" aria-label="设为修改目标">
-        <TopBarIconButton
-          icon={<UiIcon icon={SemIcons.frameRef} size="md" />}
-          label={capturing ? '正在截取当前帧' : '引用当前帧'}
-          text={capturing ? '取帧中' : '引用当前帧'}
-          tooltip={capturing ? '正在截取当前帧…' : '引用画面：截下播放头这一帧，作为本轮修改目标'}
-          disabled={!canTarget}
-          disabledReason={capturing ? '正在截取当前帧…' : targetReason}
-          onClick={onReferenceFrame}
-          suppressTooltip={guidesMenuOpen}
-        />
+      <div className="wb-topbar-tool-group" role="group" aria-label="保存画面">
         <TopBarIconButton
           icon={<UiIcon icon={SemIcons.camera} size="md" />}
           label="保存当前帧 (PNG)"

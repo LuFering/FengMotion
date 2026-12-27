@@ -52,6 +52,8 @@ export interface TargetSnapshot {
   rangeSpan?: { start: number; end: number } | null
   /** 从实时轨道引用的时间范围只属于选中时的工作稿。 */
   liveRangeHash?: string
+  /** 单帧或单独框选的工作稿身份，批注组另用 timelineNotes.sourceHash。 */
+  liveFrame?: { sourceHash: string; liveDurationMs: number }
   /** 多条批注共用一份版本和工程指纹。主引用仍用于定位最后一处。 */
   timelineNotes?: {
     sourceHash: string

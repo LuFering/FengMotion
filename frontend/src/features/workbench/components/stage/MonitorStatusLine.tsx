@@ -12,15 +12,7 @@ import { useEffect } from 'react'
  */
 export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) {
   const [collapsed, setCollapsed] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
-  const running = status?.kind === 'running'
-  useEffect(() => {
-    if (!running) return
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
-  }, [running])
   if (!status) return null
-  const elapsed = status.kind === 'running' && status.startedAt ? Math.max(0, (now - status.startedAt) / 1000) : null
   const tone = status.kind === 'failed' ? 'error' : status.kind === 'awaiting' ? 'warn' : 'running'
   const kindText = status.kind === 'running' ? '运行中' : status.kind === 'failed' ? '失败' : '等待补充'
   const showKind = status.kind !== 'running' || (!status.label.startsWith('正在') && !status.label.startsWith('排队'))
@@ -43,11 +35,7 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
           </span>
           {status.kind === 'running' && status.steps ? <span className="fw-mon-status-meta num">{status.steps} 步</span> : null}
           {/* 计时器每秒变一次，但不是一条新消息：对读屏隐藏，想听时长时读 title */}
-          {elapsed !== null && (
-            <span className="fw-mon-status-meta fw-mon-status-time num" aria-hidden="true" data-testid="monitor-status-elapsed">
-              {formatClock(Math.floor(elapsed))}
-            </span>
-          )}
+          {status.kind === 'running' && status.startedAt != null && <ElapsedTime startedAt={status.startedAt} />}
           <span className="fw-mon-status-actions">
             {status.kind === 'running' && status.onStop && (
               <Button type="button" size="xs" variant="secondary" className="fw-mon-status-stop" onClick={status.onStop} disabled={status.stopping}>
@@ -66,5 +54,18 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
         </>
       )}
     </div>
+  )
+}
+
+function ElapsedTime({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return (
+    <span className="fw-mon-status-meta fw-mon-status-time num" aria-hidden="true" data-testid="monitor-status-elapsed">
+      {formatClock(Math.max(0, Math.floor((now - startedAt) / 1000)))}
+    </span>
   )
 }

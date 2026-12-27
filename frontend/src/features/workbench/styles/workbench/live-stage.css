@@ -47,7 +47,6 @@
   background: var(--overlay, rgb(5 5 8 / .42));
   color: var(--on-media, #fff);
   font-size: 12px;
-  backdrop-filter: blur(2.5px);
   pointer-events: none;
 }
 .fw-live-spin { animation: fw-live-spin 1s linear infinite; }

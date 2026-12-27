@@ -61,6 +61,23 @@ test('live tracks follow the render-time rules: scene layers by depth, media by 
 
 const clip = (id, start, duration, extra = {}) => ({ id, name: id, kind: 'shape', start, duration, ...extra })
 
+test('实时场景可在元素采集前按源码定位，纯音频永不拿媒体 URL 做源码位置', () => {
+  const src = 'src/Main.tsx:7:3'
+  const rows = [
+    { id: 'scene', name: '卡片', type: 'sequence', parent: null, from: 10, duration: 20, src },
+    { id: 'voice', name: '朗读', type: 'audio', parent: null, from: 0, duration: 90, src: '/public/audio.wav' },
+  ]
+  const tracks = live.liveTracks(rows, 30)
+  assert.equal(tracks[0].clips[0].src, src)
+  assert.equal(tracks[1].clips[0].src, undefined)
+  const hit = live.layerClipFor(tracks, [null, src], .5)
+  assert.equal(hit.trackId, tracks[0].id)
+  assert.equal(live.layerClipFor(tracks, [src], 1), null)
+  const label = 'src/Main.tsx:8:4'
+  const complete = live.liveTracks(rows, 30, [{ key: label, src: label, name: 'Title', kind: 'text', ranges: [[12, 24]] }])
+  assert.equal(live.layerClipFor(complete, [label, src], .5).clipId, `el:${label}@12`)
+})
+
 test('a primary sequence must continuously cover the actual film and have an unambiguous identity', () => {
   const main = { id: 'seq', name: '场景 · 主序列', clips: [clip('first', 0, 4), clip('next', 4, 5.2)] }
   const overlay = { id: 'overlay', name: '场景 · 叠化', clips: [clip('transition', 0, 0.8)] }

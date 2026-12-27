@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { decodeFrame } from '../../services/videoFrameDecoder'
 import { clipTime } from '@/features/workbench/components/timeline/timelineDisplay'
 
 /**
@@ -9,52 +10,29 @@ import { clipTime } from '@/features/workbench/components/timeline/timelineDispl
  */
 export function HoverFrame({ src, time, ratio, fps, note }: { src: string; time: number; ratio: number; fps: number | undefined; note?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const video = useRef<HTMLVideoElement | null>(null)
-  const [ready, setReady] = useState(false)
-  const [drawn, setDrawn] = useState(false)
-
+  const [drawn, setDrawn] = useState<string | null>(null)
   useEffect(() => {
     if (!src) return
-    const v = document.createElement('video')
-    v.muted = true
-    v.preload = 'auto'
-    v.src = src
-    v.onloadeddata = () => setReady(true)
-    v.onseeked = () => {
-      const c = canvas.current
-      if (!c || !v.videoWidth || !v.videoHeight) return
-      const ctx = c.getContext('2d')
-      if (!ctx) return
-      const scale = Math.min(c.width / v.videoWidth, c.height / v.videoHeight)
-      const width = v.videoWidth * scale
-      const height = v.videoHeight * scale
-      try {
-        ctx.clearRect(0, 0, c.width, c.height)
-        ctx.drawImage(v, (c.width - width) / 2, (c.height - height) / 2, width, height)
-        setDrawn(true)
-      } catch { setDrawn(false) }
-    }
-    video.current = v
-    return () => {
-      v.onloadeddata = null
-      v.onseeked = null
-      v.removeAttribute('src')
-      v.load()
-      video.current = null
-      setReady(false)
-      setDrawn(false)
-    }
-  }, [src])
-
-  /* 鼠标划得快时只跟最后一个位置：每次跳转都要解码，排队跳会越拖越慢 */
-  useEffect(() => {
-    const v = video.current
-    if (!v || !ready) return
+    const controller = new AbortController()
+    const { signal } = controller
     const timer = window.setTimeout(() => {
-      try { v.currentTime = Math.min(Math.max(0, time), Math.max(0, (v.duration || time) - 0.04)) } catch { /* noop */ }
+      void decodeFrame(src, time, signal).then(({ image }) => {
+        const c = canvas.current
+        const ctx = c?.getContext('2d')
+        if (signal.aborted || !c || !ctx) return
+        const scale = Math.min(c.width / image.width, c.height / image.height)
+        const width = image.width * scale
+        const height = image.height * scale
+        ctx.clearRect(0, 0, c.width, c.height)
+        ctx.drawImage(image, (c.width - width) / 2, (c.height - height) / 2, width, height)
+        setDrawn(src)
+      }).catch(() => { if (!signal.aborted) setDrawn(null) })
     }, 40)
-    return () => window.clearTimeout(timer)
-  }, [time, ready])
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [src, time])
 
   return (
     <div
@@ -63,7 +41,7 @@ export function HoverFrame({ src, time, ratio, fps, note }: { src: string; time:
       style={{ left: `calc(var(--wb-tl-gutter, 0px) + (100% - var(--wb-tl-gutter, 0px)) * ${ratio})` }}
       data-edge={ratio < 0.14 ? 'start' : ratio > 0.86 ? 'end' : undefined}
     >
-      <div className="wb-tl-hover-shot" data-empty={!drawn || undefined}>
+      <div className="wb-tl-hover-shot" data-empty={drawn !== src || undefined}>
         <canvas ref={canvas} width={192} height={108} />
         {note && <span className="wb-tl-hover-note">{note}</span>}
       </div>

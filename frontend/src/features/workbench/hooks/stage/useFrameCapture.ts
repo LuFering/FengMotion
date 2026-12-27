@@ -2,7 +2,7 @@ import type { Replacement } from '../../model/annotationItems'
 import { prepareTimelineNotes } from '../../model/timelineNotes'
 import { liveVisualId, type LiveClipTimeline } from '../../services/workbenchTargetEvaluator'
 import type * as React from 'react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
 import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -29,6 +29,9 @@ export interface FrameCaptureToken {
   visualId: string
   mode: 'live' | 'film'
   targetEpoch: number
+  revision?: number
+  sourceHash?: string | null
+  liveDurationMs?: number
 }
 
 /** 仅当项目、会话、画面、模式与 targetEpoch 全部一致时，异步截帧结果才允许写回当前工作台状态。 */
@@ -42,6 +45,9 @@ export function isFrameCaptureTokenCurrent(
     started.sessionId === current.sessionId &&
     started.visualId === current.visualId &&
     started.mode === current.mode &&
+    started.revision === current.revision &&
+    started.sourceHash === current.sourceHash &&
+    started.liveDurationMs === current.liveDurationMs &&
     started.targetEpoch === current.targetEpoch
   )
 }
@@ -70,6 +76,7 @@ export async function runGuardedFrameCapture<T>(args: {
 }
 
 export interface UseFrameCaptureArgs {
+  projectId: string
   filmHash?: string | null
   liveTimeline?: LiveClipTimeline | null
   viewedPreview: StageVisual | null
@@ -149,19 +156,28 @@ async function captureFilm(media: HTMLVideoElement | HTMLImageElement): Promise<
  * <p>截不到图就不挂目标、如实提示：带一个没有图的帧目标，发送层只会把它拦下或退化成整片修改。</p>
  */
 export function useFrameCapture(args: UseFrameCaptureArgs) {
-  const { viewedPreview, previewMediaRef, live, sessionId = null, targetEpochRef, aiModifyTargetCapability, capturedPreview: capturedPreviewRef, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
+  const { projectId, viewedPreview, previewMediaRef, live, sessionId = null, targetEpochRef, aiModifyTargetCapability, capturedPreview: capturedPreviewRef, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
   const [busy, setBusy] = useState(false)
   const captureSeqRef = useRef(0)
   const inFlightTokenRef = useRef<FrameCaptureToken | null>(null)
-  const latestBaseRef = useRef<{ projectId: string; sessionId: string | null; visualId: string; mode: 'live' | 'film' } | null>(null)
-  const visualId = viewedPreview?.id
-  const sourceProjectId = viewedPreview && previewSource(viewedPreview).projectId
+  // 实时画面只认项目工作稿。即使已有成片，等待工作稿身份时也不能把实时截图挂到旧成片。
+  const worktree = live ? args.liveTimeline : null
+  const source: PreviewSource | null = worktree
+    ? { projectId, visualId: liveVisualId(projectId), revision: worktree.version, media: 'video', file: '' }
+    : !live && viewedPreview ? previewSource(viewedPreview) : null
+  const visualId = source?.visualId
+  const revision = source?.revision
   const mode = live ? 'live' : 'film'
+  const sourceHash = live ? worktree?.sourceHash : args.filmHash
+  const liveDurationMs = worktree ? Math.round(worktree.duration * 1000) : undefined
+  const base = useMemo<Omit<FrameCaptureToken, 'targetEpoch'> | null>(() => (
+    projectId && visualId ? { projectId, sessionId, visualId, mode, revision, sourceHash, liveDurationMs } : null
+  ), [projectId, sessionId, visualId, mode, revision, sourceHash, liveDurationMs])
+  const latestBaseRef = useRef(base)
   useLayoutEffect(() => {
-    latestBaseRef.current = visualId && sourceProjectId
-      ? { projectId: sourceProjectId, sessionId, visualId, mode } : null
+    latestBaseRef.current = base
     return () => { latestBaseRef.current = null }
-  }, [visualId, sourceProjectId, sessionId, mode])
+  }, [base])
 
   const readCurrentToken = (): FrameCaptureToken | null => {
     const base = latestBaseRef.current
@@ -173,35 +189,31 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
   }
 
   /** 挂成本轮修改目标：id 同时写进 capturedPreview，发送层的评估器按 id 认图 */
-  const captureHash = live ? args.liveTimeline?.sourceHash : args.filmHash
-  const attach = (c: FrameCapture, token: FrameCaptureToken, note?: RegionNote, startedHash?: string | null) => {
-    if (!viewedPreview) return
+  const attach = (c: FrameCapture, token: FrameCaptureToken, note?: RegionNote) => {
+    if (!source || source.projectId !== token.projectId || !aiModifyTargetCapability.allowed) throw new Error('当前画面已变化，请重新选择。')
     const seconds = c.atMs / 1000
     const bbox = c.region ? toNormRegion(c.region, c.frameWidth, c.frameHeight) : undefined
-    const id = `preview:${viewedPreview.id}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
-    if (note && captureHash !== startedHash) throw new Error('取帧期间画面已变化，请重新选择。')
-    const label = `${versionBadgeLabel(viewedPreview)} · ${formatTenths(seconds)}${c.region ? ' · ' + (note?.label || '框选区域') : ''}`
-    const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds: seconds, bbox, label }
+    const id = `preview:${token.visualId}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
+    const label = `${worktree ? '工作稿' : versionBadgeLabel(viewedPreview)} · ${formatTenths(seconds)}${c.region ? ' · ' + (note?.label || '框选区域') : ''}`
+    const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source, timeSeconds: seconds, bbox, label }
     const { image: _image, ...meta } = c
-    const version = viewedPreview.revision ?? stageLead?.revision ?? null
-    const worktree = c.source === 'live' ? args.liveTimeline : null
-    const noteVersion = worktree?.version ?? version
+    const version = source.revision ?? stageLead?.revision ?? null
     const entry = {
-      ...targetRef, capture: meta,
-      source: worktree ? { projectId: token.projectId, visualId: liveVisualId(token.projectId), revision: worktree.version, media: 'video', file: '' } : targetRef.source,
-      label: bbox ? `${worktree ? '工作稿 · ' + formatTenths(seconds) + ' · ' + note?.label : label} · ${Math.round((bbox.x + bbox.w / 2) * 100)}%, ${Math.round((bbox.y + bbox.h / 2) * 100)}%` : label,
+      ...targetRef, capture: meta, ...(worktree ? { liveDurationMs } : {}),
+      label: bbox ? `${label} · ${Math.round((bbox.x + bbox.w / 2) * 100)}%, ${Math.round((bbox.y + bbox.h / 2) * 100)}%` : label,
     }
     if (note?.reselect) {
       if (!c.region) throw new Error('请框选画面区域。')
-      note.reselect(note.text, { entry, version: noteVersion, sourceHash: captureHash, image: c.image })
+      note.reselect(note.text, { entry, version, sourceHash, image: c.image })
       return
     }
-    const notes = note && c.region && prepareTimelineNotes(sessionDraft.draft, entry, noteVersion, captureHash, note.text, note.combine)
+    const notes = note && c.region && prepareTimelineNotes(sessionDraft.draft, entry, version, sourceHash, note.text, note.combine)
     if (note?.combine && !notes) throw new Error('没有取得有效的画面区域，请重新选择。')
-    capturedPreviewRef.current = { id, image: c.image, capture: c, sessionId: token.sessionId, targetEpoch: token.targetEpoch }
-    rememberFrameCapture(id, c)
-    setPreviewLocation({ visualId: viewedPreview.id, timeSeconds: seconds, bbox })
     setTargetReference(targetRef)
+    // 设为目标会推进代际，提交时须核对更新后的值。
+    capturedPreviewRef.current = { id, image: c.image, capture: c, sessionId: token.sessionId, targetEpoch: targetEpochRef?.current ?? token.targetEpoch }
+    rememberFrameCapture(id, c)
+    setPreviewLocation({ visualId: token.visualId, timeSeconds: seconds, bbox })
     sessionDraft.updateDraft({
       ...(note ? { intentAction: 'modify', continuationScopeMode: null } : {}),
       targetSnapshot: {
@@ -210,9 +222,10 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
           timelineNotes: notes.snapshot,
           noteImages: { ...(note?.combine ? sessionDraft.draft.targetSnapshot?.noteImages : {}), [id]: c.image },
         } : {}),
-        version: notes ? noteVersion : version,
-        versionSeries: versionSeriesOf(viewedPreview),
-        versionConfirmed: projectVersion.authoritative,
+        ...(!notes && worktree && liveDurationMs ? { liveFrame: { sourceHash: worktree.sourceHash, liveDurationMs } } : {}),
+        version,
+        versionSeries: worktree ? 'scene' : versionSeriesOf(viewedPreview),
+        versionConfirmed: Boolean(worktree) || projectVersion.authoritative,
         scope: c.region ? 'selection' : 'scene',
         rangeSpan: null,
         bbox: bbox ? [bbox.x, bbox.y, bbox.w, bbox.h] : null,
@@ -238,10 +251,13 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
   useLayoutEffect(() => { attachRef.current = attach })
 
   const capture = async (rect?: NormRectLike | null, note?: RegionNote): Promise<FrameCapture | null> => {
-    if (!viewedPreview) return null
+    if (!source || (live && (!worktree?.sourceHash || !liveDurationMs || liveDurationMs <= 0))) {
+      setNotice('画面还未就绪，请等待预览加载后再引用。')
+      return null
+    }
     if (!aiModifyTargetCapability.allowed) { setNotice(aiModifyTargetCapability.reason || '当前画面无法作为修改目标'); return null }
     const startedToken = readCurrentToken()
-    if (!startedToken) return null
+    if (!startedToken || latestBaseRef.current !== base) return null
     /* 仅拦截「同一上下文内」重复点按；若旧截帧属于已切走的会话或旧 targetEpoch，放行新截帧并让旧结果自动作废 */
     if (isFrameCaptureTokenCurrent(inFlightTokenRef.current, startedToken)) return null
     const seq = ++captureSeqRef.current
@@ -253,6 +269,7 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
         readToken: readCurrentToken,
         capture: async () => {
           if (live) {
+            if (!Number.isFinite(live.fps) || live.fps <= 0) throw new Error('当前预览帧率无效，请等待预览就绪。')
             live.pause()
             const r = await live.capture(live.frame)
             if (!r.ok) {
@@ -261,7 +278,12 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
               }
               return null
             }
-            return buildFrameCapture({ source: 'live', seconds: r.frame / (live.fps || 30), frameWidth: r.width, frameHeight: r.height, image: r.image, rect })
+            if (!Number.isSafeInteger(r.frame) || r.frame < 0 || !Number.isSafeInteger(r.width) || r.width <= 0
+              || !Number.isSafeInteger(r.height) || r.height <= 0 || Math.round(r.frame / live.fps * 1000) > startedToken.liveDurationMs!
+              || !/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]/.test(r.image)) {
+              throw new Error('实时截帧数据无效，请重新选择。')
+            }
+            return buildFrameCapture({ source: 'live', seconds: r.frame / live.fps, frameWidth: r.width, frameHeight: r.height, image: r.image, rect })
           }
           const media = previewMediaRef.current
           if (!media) {
@@ -283,12 +305,12 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
         },
         onApply: (result, token) => {
           if (seq !== captureSeqRef.current || (note && !note.current())) return
-          attachRef.current(result, token, note, captureHash)
+          attachRef.current(result, token, note)
           applied = true
         },
         onStale: (started, current) => {
           /* 仅在同一会话、未换目标但画面本身切换时提示；切会话或用户已重选/清空目标时静默丢弃，不打扰新上下文 */
-          if (current && current.sessionId === started.sessionId && current.targetEpoch === started.targetEpoch && current.visualId !== started.visualId) {
+          if (current && current.sessionId === started.sessionId && current.targetEpoch === started.targetEpoch) {
             setNotice('取帧时画面已切换，请在当前画面重新引用。')
           }
         },

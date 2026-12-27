@@ -257,6 +257,37 @@ class CreationScopeTest {
     private static final String LIVE_REGION_2 = "{\"kind\":\"region\",\"baseVersion\":3,\"atMs\":2500,\"frameWidth\":1920,\"frameHeight\":1080,"
             + "\"region\":{\"x\":100,\"y\":100,\"width\":300,\"height\":200},\"live\":{\"liveDurationMs\":6000}}";
 
+    @Test void liveFramesAndRegionsOnlyUseTheWorktreeTimeAndGeometry() throws Exception {
+        String frame = """
+                {"kind":"frame","baseVersion":3,"atMs":6000,"frameWidth":1280,"frameHeight":720,
+                 "live":{"liveDurationMs":6000}}
+                """;
+        String region = LIVE_REGION.replace("1920", "1280").replace("1080", "720").replace("1500", "4500");
+        for (String text : java.util.List.of(frame, region)) {
+            var scope = parse(text);
+            scope.validateShape(3L);
+            scope.validateAgainst(V3);
+            assertTrue(scope.allLive());
+            assertEquals(json.readTree(text), json.readTree(json.writeValueAsString(scope)));
+            assertTrue(scope.promptBlock(V3, true).contains("实时工作稿"));
+            assertEquals(scope.promptBlock(null, true), scope.promptBlock(V3, true));
+            assertEquals("version_conflict", assertThrows(ApiException.class, () ->
+                    scope.validateAgainst(CreationScope.VersionSpec.unknown(4))).getCode());
+            for (String value : java.util.List.of("null", "-1", "0", "100")) {
+                assertInvalid(() -> sh(text.replace("\"liveDurationMs\":6000", "\"liveDurationMs\":" + value)));
+            }
+            assertInvalid(() -> sh(text.replace("\"live\":", "\"timeRange\":{\"startMs\":0,\"endMs\":1},\"live\":")));
+            assertInvalid(() -> sh(text.replaceFirst("\"atMs\":\\d+,", "")));
+            assertInvalid(() -> sh(text.replace("\"frameWidth\":1280", "\"frameWidth\":0")));
+            var filmAtZero = parse(text.replace("\"baseVersion\":3", "\"baseVersion\":0")
+                    .replaceAll(",\\s*\"live\":\\{\"liveDurationMs\":6000}", ""));
+            assertInvalid(() -> filmAtZero.validateShape(0L));
+        }
+        assertInvalid(() -> sh(region.replace("\"x\":640", "\"x\":1200")));
+        assertInvalid(() -> sh(region.replace("\"kind\":\"region\"", "\"kind\":\"frame\"")));
+        assertInvalid(() -> sh(annotations(frame, region)));
+    }
+
     @Test void regionItemsRoundTripAndValidateAgainstTheVersion() throws Exception {
         // 成片区域 + 成片时间段 + 另一处成片区域：联合提交，原样回显，逐项按成片核对
         String text = annotations(FILM_REGION, FILM_RANGE, FILM_REGION_2);
@@ -312,8 +343,8 @@ class CreationScopeTest {
         // 实时子项报告的时长必须一致（区域 vs 区域、区域 vs 时间段）
         assertInvalid(() -> sh(annotations(LIVE_REGION, LIVE_REGION_2.replace("6000", "7000"))));
         assertInvalid(() -> sh(annotations(LIVE_REGION, RANGE_A.replace("6000", "7000"))));
-        // live 只允许出现在嵌套 region 上：单独提交的 region / 时间段 / 轨道 / 帧都不能带
-        assertInvalid(() -> sh(FILM_REGION.replace("\"region\":", "\"live\":{\"liveDurationMs\":6000},\"region\":")));
+        // 时间段、轨道片段和批注外层仍不能带 live。
+        assertInvalid(() -> sh(LIVE_CLIP.replace("\"clip\":", "\"live\":{\"liveDurationMs\":6000},\"clip\":")));
         assertInvalid(() -> sh(RANGE_A.replace("\"timeRange\":", "\"live\":{\"liveDurationMs\":6000},\"timeRange\":")));
         assertInvalid(() -> sh(annotations(RANGE_A, RANGE_B).replace("\"items\"", "\"live\":{\"liveDurationMs\":6000},\"items\"")));
     }

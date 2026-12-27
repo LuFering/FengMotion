@@ -2,14 +2,14 @@
  * 预览窗口里的探针：悬停描边、点选、框选，读出真实元素信息报给工作台。
  *
  * 选中框画在预览窗口自己里面（而不是工作台那层）：元素会动、会缩放旋转，
- * 只有在同一个页面里逐帧量 getBoundingClientRect 才对得齐。
+ * 在同一个页面里按帧变化、样式和尺寸变化测量，暂停静止时不轮询。
  *
  * 元素 → 源码：每个 JSX 元素打包时都被标上 data-fm-src（见 ../annotate.mjs）。
  * 自定义组件收到的同名 prop 留在 React 组件树里，沿 fiber 往上读就是整条「谁调用了谁」的链。
  */
 import type { PlayerRef } from '@remotion/player'
 import type { LiveChainItem, LiveCommand, LiveElementInfo, LiveRect, LiveSourceInfo } from '../../src/features/workbench/model/livePreviewProtocol'
-import { CANVAS_ATTR, SAMPLE_ATTR, post } from './bridge'
+import { CANVAS_ATTR, SAMPLE_ATTR, isLiveShortcut, post } from './bridge'
 import * as registry from './registry'
 
 const DRAG_THRESHOLD = 5
@@ -181,18 +181,65 @@ const cssName = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase(
  * 点中的是哪个元素：最近的带源码位置的节点；落在行内小片段上（逐字动画的单个字）时，
  * 往上找到第一个块级的那层 —— 点一个字选中一个字没有意义，用户要的是那一行标题。
  */
-function pickElement(target: Element): Element | null {
-  const root = canvas()
+function pickElement(target: Element, root: HTMLElement): Element | null {
   let el = target.closest('[data-fm-src]')
-  if (!el || !root || !root.contains(el)) return null
+  if (!el || !root.contains(el)) return null
   for (let guard = 0; guard < 20; guard++) {
+    if (/^(img|video|canvas|svg|picture)$/i.test(el.tagName)) break
     const display = getComputedStyle(el).display
     const parent: Element | null = el.parentElement?.closest('[data-fm-src]') ?? null
     if (!parent || !root.contains(parent) || !display.startsWith('inline')) break
     if ((parent.textContent ?? '').trim().length > 400) break
+    // 行内文字恰好包在全屏排版壳里时保留文字本身。
+    if (coversCanvas(parent.getBoundingClientRect(), root.getBoundingClientRect())) break
     el = parent
   }
   return el
+}
+
+const coversCanvas = (box: DOMRect, bounds: DOMRect) =>
+  Math.max(0, Math.min(box.right, bounds.right) - Math.max(box.left, bounds.left)) *
+  Math.max(0, Math.min(box.bottom, bounds.bottom) - Math.max(box.top, bounds.top)) >= bounds.width * bounds.height * .9
+
+const hasColor = (color: string) => color !== 'transparent' && !/^(?:rgba\(.+,|.+\/)\s*0(?:\.0+)?\s*\)$/.test(color)
+function hasPaint(el: Element, style: CSSStyleDeclaration) {
+  if (/^(img|video|canvas|svg|picture)$/i.test(el.tagName)) return true
+  for (const child of el.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim() && hasColor(style.color)) return true
+  }
+  if (el instanceof SVGGraphicsElement && (style.fill !== 'none' || style.stroke !== 'none')) return true
+  return hasColor(style.backgroundColor) || style.backgroundImage !== 'none' ||
+    ['top', 'right', 'bottom', 'left'].some(side => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 &&
+      hasColor(style.getPropertyValue(`border-${side}-color`)))
+}
+
+/** 同坐标从上到下穿透透明包装和纯音频层。整屏背景只在没有小目标时命中。 */
+export function hitElementAt(clientX: number, clientY: number): Element | null {
+  const root = canvas()
+  if (!root) return null
+  const bounds = root.getBoundingClientRect()
+  const opacity = new Map<Element, number>()
+  const effectiveOpacity = (el: Element): number => {
+    const cached = opacity.get(el)
+    if (cached !== undefined) return cached
+    const style = getComputedStyle(el)
+    const own = style.visibility === 'hidden' || style.display === 'none' ? 0 : Number(style.opacity)
+    const value = el === root || !el.parentElement ? own : own * effectiveOpacity(el.parentElement)
+    opacity.set(el, value)
+    return value
+  }
+  let background: Element | null = null
+  for (const node of document.elementsFromPoint(clientX, clientY)) {
+    if (node === root || !root.contains(node) || node.matches('audio') || node.closest('.fmp-layer')) continue
+    if (effectiveOpacity(node) <= .02 || !hasPaint(node, getComputedStyle(node))) continue
+    const el = pickElement(node, root)
+    if (!el) continue
+    const box = el.getBoundingClientRect()
+    if (!box.width || !box.height) continue
+    if (!coversCanvas(box, bounds)) return el
+    background ??= el
+  }
+  return background
 }
 
 function normalize(box: DOMRect): LiveRect | null {
@@ -214,7 +261,8 @@ function sequenceOf(el: Element) {
     if (depth > bestDepth) { best = seq; bestDepth = depth }
   }
   const placement = best && registry.timelinePlacement(best)
-  return best && placement && { id: best.id, ...placement, name: registry.displayNameOf(best.id) ?? registry.sequenceName(best), type: best.type }
+  return best && placement && { id: best.id, ...placement, src: registry.sequenceSource(best),
+    name: registry.displayNameOf(best.id) ?? registry.sequenceName(best), type: best.type }
 }
 
 /* ── 叠加层：悬停框、选中框、框选 ── */
@@ -231,8 +279,7 @@ function makeOverlay() {
 .fmp-tag{position:absolute;bottom:calc(100% + 4px);left:-1px;max-width:260px;overflow:hidden;padding:1px 6px;border-radius:4px;background:rgba(15,16,20,.85);color:#fff;font:500 11px/16px Inter,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;white-space:nowrap;text-overflow:ellipsis}
 .fmp-sel .fmp-tag{background:${ACC}}
 .fmp-region{border:1.5px dashed ${ACC};background:rgba(59,140,248,.1)}
-.fmp-hint{position:fixed;top:10px;left:10px;padding:3px 9px;border-radius:999px;background:rgba(15,16,20,.66);color:rgba(255,255,255,.92);font:11px/16px Inter,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;opacity:0;transition:opacity .16s}
-html:hover .fmp-hint.on{opacity:1}`
+`
   document.head.appendChild(style)
   const layer = document.createElement('div')
   layer.className = 'fmp-layer'
@@ -241,8 +288,7 @@ html:hover .fmp-hint.on{opacity:1}`
   const sel = document.createElement('div'); sel.className = 'fmp-box fmp-sel'
   sel.innerHTML = '<i></i><i></i><i></i><i></i>'
   const region = document.createElement('div'); region.className = 'fmp-box fmp-region'
-  const hint = document.createElement('div'); hint.className = 'fmp-hint'; hint.textContent = '点选元素编辑 · 拖拽框选区域'
-  layer.append(hover, sel, region, hint)
+  layer.append(hover, sel, region)
   document.body.appendChild(layer)
   const place = (el: HTMLElement, box: DOMRect | null) => {
     if (!box || box.width <= 0 || box.height <= 0) { el.style.display = 'none'; return }
@@ -250,7 +296,7 @@ html:hover .fmp-hint.on{opacity:1}`
     el.style.left = `${box.left}px`; el.style.top = `${box.top}px`
     el.style.width = `${box.width}px`; el.style.height = `${box.height}px`
   }
-  return { layer, hover, hoverTag, sel, region, hint, place, style }
+  return { layer, hover, hoverTag, sel, region, place, style }
 }
 
 /** 选中框上的名字：最近的组件名，后面跟一小段文字 */
@@ -262,15 +308,15 @@ function labelOf(levels: Level[], level: number, el: Element | null) {
   return text ? `${name} · ${text.length > 18 ? `${text.slice(0, 18)}…` : text}` : name
 }
 
-export function installProbe({ player, fps, durationInFrames }: { player: PlayerRef; fps: number; durationInFrames: number }) {
+export function installProbe({ player, durationInFrames }: { player: PlayerRef; durationInFrames: number }) {
   const ui = makeOverlay()
   let press: { x: number; y: number; pointerId: number; dragging: boolean; startNorm: { x: number; y: number } } | null = null
-  /* 当前选中：组件链 + 选中的层级；每帧重新量位置 */
+  /* 当前选中：组件链 + 选中的层级，或归一化框选矩形 */
   let selection: { levels: Level[]; level: number; host: Element } | null = null
+  let region: LiveRect | null = null
   let raf = 0
 
   const playing = () => player.isPlaying()
-  ui.hint.classList.toggle('on', !playing())
 
   const describe = (levels: Level[], level: number, host: Element): LiveElementInfo | null => {
     const fiber = levels[level]?.fiber
@@ -309,30 +355,39 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     } catch { /* 读不到就只能看、不能改 */ }
   }
 
+
+  const regionBox = (rect: LiveRect) => {
+    const bounds = canvas()?.getBoundingClientRect()
+    if (!bounds) return null
+    return new DOMRect(bounds.left + rect.x * bounds.width, bounds.top + rect.y * bounds.height,
+      rect.w * bounds.width, rect.h * bounds.height)
+  }
   let lastBox = ''
   const track = () => {
-    cancelAnimationFrame(raf)
-    const step = () => {
-      if (selection) {
-        const fiber = selection.levels[selection.level]?.fiber
-        const hosts = fiber ? hostsOf(fiber) : [selection.host]
-        const box = unionRect(hosts.length ? hosts : [selection.host])
-        ui.place(ui.sel, box)
-        if (box) {
-          const key = `${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)}`
-          if (key !== lastBox) { lastBox = key; post({ type: 'selection-box', box: { x: box.left, y: box.top, w: box.width, h: box.height } }) }
-        }
-        raf = requestAnimationFrame(step)
+    if (raf || (!selection && !region)) return
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      const fiber = selection?.levels[selection.level]?.fiber
+      const hosts = fiber ? hostsOf(fiber) : []
+      const box = region ? regionBox(region) : selection ? unionRect(hosts.length ? hosts : [selection.host]) : null
+      ui.place(region ? ui.region : ui.sel, box)
+      if (box) {
+        const key = `${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)}`
+        if (key !== lastBox) { lastBox = key; post({ type: 'selection-box', box: { x: box.left, y: box.top, w: box.width, h: box.height } }) }
       }
-    }
-    raf = requestAnimationFrame(step)
+    })
   }
+  const resize = new ResizeObserver(track)
 
   let selectSeq = 0
   const select = async (host: Element, clientX: number, clientY: number, level = 0, fromTimeline = false) => {
     resetPreview()
     const levels = chainOf(host)
     const mine = ++selectSeq
+    region = null
+    ui.region.style.display = 'none'
+    resize.disconnect()
+    resize.observe(host)
     selection = { levels, level: Math.min(level, Math.max(0, levels.length - 1)), host }
     ui.hover.style.display = 'none'
     lastBox = ''
@@ -366,12 +421,14 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       if (!saved.has(css)) saved.set(css, el.style.getPropertyValue(css))
       el.style.setProperty(css, text)
     }
+    track()
   }
   const resetPreview = () => {
     for (const [el, saved] of overrides) for (const [css, value] of saved) {
       if (value) el.style.setProperty(css, value); else el.style.removeProperty(css)
     }
     overrides.clear()
+    track()
   }
 
   const commit = async (cmd: Extract<LiveCommand, { type: 'commit' }>) => {
@@ -408,8 +465,10 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     let target: { src: string; level: number }
     try { target = JSON.parse(saved) } catch { return }
     let tries = 0
+    const mine = selectSeq
     const attempt = () => {
-      const el = document.querySelector(`[data-fm-src="${CSS.escape(target.src)}"]`)
+      if (mine !== selectSeq || playing()) return
+      const el = canvas()?.querySelector(`[data-fm-src="${CSS.escape(target.src)}"]`)
       if (el && el.getBoundingClientRect().width > 0) {
         const box = el.getBoundingClientRect()
         void select(el, box.right, box.top, target.level)
@@ -425,8 +484,11 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     resetPreview()
     selectSeq++
     selection = null
+    region = null
+    resize.disconnect()
     sessionStorage.removeItem(RESTORE_KEY)
     cancelAnimationFrame(raf)
+    raf = 0
     ui.sel.style.display = 'none'
     ui.region.style.display = 'none'
     if (!silent) post({ type: 'deselect' })
@@ -441,9 +503,27 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     return { x: Math.min(1, Math.max(0, (x - box.left) / box.width)), y: Math.min(1, Math.max(0, (y - box.top) / box.height)) }
   }
 
+  let hoverRaf = 0
+  let hoverPoint = { x: 0, y: 0 }
+  const onLeave = () => {
+    cancelAnimationFrame(hoverRaf)
+    hoverRaf = 0
+    ui.hover.style.display = 'none'
+  }
+  const hover = () => {
+    hoverRaf = 0
+    const { x, y } = hoverPoint
+    const el = !playing() && inCanvas(x, y) ? hitElementAt(x, y) : null
+    if (!el || (selection?.host === el && selection.level === 0)) { ui.hover.style.display = 'none'; return }
+    ui.hoverTag.textContent = labelOf(chainOf(el), 0, el)
+    ui.place(ui.hover, el.getBoundingClientRect())
+  }
   const onDown = (e: PointerEvent) => {
-    if (e.button !== 0) return
-    if (!inCanvas(e.clientX, e.clientY)) { if (selection) clear(); return }
+    if (e.button !== 0 || press) return
+    onLeave()
+    if (!inCanvas(e.clientX, e.clientY)) { if (selection || region) clear(); return }
+    // 阻止浏览器默认选中文字后，显式把键盘焦点从宿主输入框移到画布。
+    window.focus()
     e.preventDefault()
     e.stopPropagation()
     press = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, dragging: false, startNorm: normAt(e.clientX, e.clientY) }
@@ -463,12 +543,14 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       }
       return
     }
-    if (playing() || !inCanvas(e.clientX, e.clientY)) { ui.hover.style.display = 'none'; return }
-    const target = document.elementFromPoint(e.clientX, e.clientY)
-    const el = target ? pickElement(target) : null
-    if (!el || (selection && selection.host === el && selection.level === 0)) { ui.hover.style.display = 'none'; return }
-    ui.hoverTag.textContent = labelOf(chainOf(el), 0, el)
-    ui.place(ui.hover, el.getBoundingClientRect())
+    if (playing() || press) return
+    hoverPoint = { x: e.clientX, y: e.clientY }
+    if (!hoverRaf) hoverRaf = requestAnimationFrame(hover)
+  }
+  const onCancel = (e: PointerEvent) => {
+    if (press?.pointerId !== e.pointerId) return
+    if (press.dragging) ui.region.style.display = 'none'
+    press = null
   }
   const onUp = (e: PointerEvent) => {
     const p = press
@@ -481,48 +563,35 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       const end = normAt(e.clientX, e.clientY)
       const rect = { x: Math.min(p.startNorm.x, end.x), y: Math.min(p.startNorm.y, end.y), w: Math.abs(end.x - p.startNorm.x), h: Math.abs(end.y - p.startNorm.y) }
       if (rect.w < 0.01 || rect.h < 0.01) { ui.region.style.display = 'none'; return }
-      post({ type: 'region', rect, frame: player.getCurrentFrame(), client: { x: e.clientX, y: e.clientY } })
+      const box = regionBox(rect)
+      if (!box) { clear(); return }
+      region = rect
+      lastBox = ''
+      ui.place(ui.region, box)
+      post({ type: 'region', rect, frame: player.getCurrentFrame(), client: { x: e.clientX, y: e.clientY },
+        box: { x: box.left, y: box.top, w: box.width, h: box.height } })
       return
     }
-    ui.region.style.display = 'none'
-    /* 选择框盖在画面上，量的时候先让它让开 */
-    ui.layer.style.display = 'none'
-    const target = document.elementFromPoint(e.clientX, e.clientY)
-    ui.layer.style.display = ''
-    const el = target ? pickElement(target) : null
-    if (el) select(el, e.clientX, e.clientY)
-    else {
-      clear()
-      const { x, y } = p.startNorm
-      const rect = { x: Math.max(0, Math.min(.92, x - .04)), y: Math.max(0, Math.min(.92, y - .04)), w: .08, h: .08 }
-      const bounds = canvas()!.getBoundingClientRect()
-      ui.place(ui.region, new DOMRect(bounds.left + rect.x * bounds.width, bounds.top + rect.y * bounds.height,
-        rect.w * bounds.width, rect.h * bounds.height))
-      post({ type: 'region', rect, frame: player.getCurrentFrame(), client: { x: e.clientX, y: e.clientY } })
-    }
+    const el = hitElementAt(e.clientX, e.clientY)
+    if (el) void select(el, e.clientX, e.clientY)
+    else clear()
   }
   const onClick = (e: MouseEvent) => { if (inCanvas(e.clientX, e.clientY)) { e.preventDefault(); e.stopPropagation() } }
-  const onLeave = () => { ui.hover.style.display = 'none' }
 
   const onKey = (e: KeyboardEvent) => {
-    const editing = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')
-    if (editing) return
-    if (e.key === 'Escape') { clear(); post({ type: 'escape' }); return }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); void undo(); return }
-    if (e.code === 'Space') { e.preventDefault(); player.toggle(); return }
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault()
-      const step = (e.shiftKey ? Math.round(fps) : 1) * (e.key === 'ArrowLeft' ? -1 : 1)
-      player.pause()
-      if (selection || ui.region.style.display === 'block') clear()
-      player.seekTo(Math.max(0, Math.min(durationInFrames - 1, player.getCurrentFrame() + step)))
-    }
+    if (e.defaultPrevented || e.isComposing || e.altKey || !isLiveShortcut(e)) return
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+      e.target.closest('input, textarea, select, [role="textbox"]'))) return
+    e.preventDefault()
+    const { key, code, ctrlKey, metaKey, shiftKey, repeat } = e
+    post({ type: 'shortcut', key, code, ctrlKey, metaKey, shiftKey, repeat })
   }
 
   const onState = () => {
-    const isPlaying = playing()
-    ui.hint.classList.toggle('on', !isPlaying)
-    if (isPlaying) { ui.hover.style.display = 'none'; if (selection || ui.region.style.display === 'block') clear() }
+    if (playing()) {
+      onLeave()
+      if (selection || region) clear()
+    }
   }
 
   const onMessage = (e: MessageEvent) => {
@@ -538,6 +607,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       const info = describe(selection.levels, selection.level, selection.host)
       if (!info) return
       lastBox = ''
+      track()
       remember()
       post({ type: 'select', element: info, client: { x: info.box.x + info.box.w, y: info.box.y } })
     }
@@ -547,10 +617,13 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     else if (cmd.type === 'undo') void undo()
     else if (cmd.type === 'select-src') {
       /* 从轨道选元素：跳到它出现的那一帧，等画面更新后找到它（组件调用处没有自己的节点，就找链上含它的那个） */
+      clear(true)
+      const mine = selectSeq
       player.pause()
       player.seekTo(Math.max(0, Math.min(durationInFrames - 1, cmd.frame)))
       let tries = 0
       const find = () => {
+        if (mine !== selectSeq || playing()) return
         const root = canvas()
         const direct = root?.querySelector(`[data-fm-src="${CSS.escape(cmd.src)}"]`)
         let el: Element | null = direct && direct.getBoundingClientRect().width > 0 ? direct : null
@@ -575,25 +648,34 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
 
   document.addEventListener('pointerdown', onDown, true)
   document.addEventListener('pointermove', onMove, true)
+  document.addEventListener('pointercancel', onCancel, true)
   document.addEventListener('pointerup', onUp, true)
   document.addEventListener('click', onClick, true)
   document.addEventListener('pointerleave', onLeave)
   window.addEventListener('keydown', onKey)
   // 在播放器处理 seek 前比较帧号，同帧同步不应清掉批注。
   window.addEventListener('message', onMessage, true)
+  player.addEventListener('frameupdate', track)
+  window.addEventListener('resize', track)
   player.addEventListener('play', onState)
   player.addEventListener('pause', onState)
   return () => {
     document.removeEventListener('pointerdown', onDown, true)
     document.removeEventListener('pointermove', onMove, true)
+    document.removeEventListener('pointercancel', onCancel, true)
     document.removeEventListener('pointerup', onUp, true)
     document.removeEventListener('click', onClick, true)
     document.removeEventListener('pointerleave', onLeave)
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('message', onMessage, true)
+    player.removeEventListener('frameupdate', track)
+    window.removeEventListener('resize', track)
     player.removeEventListener('play', onState)
     player.removeEventListener('pause', onState)
     cancelAnimationFrame(raf)
+    onLeave()
+    selectSeq++
+    resize.disconnect()
     ui.layer.remove()
     ui.style.remove()
   }

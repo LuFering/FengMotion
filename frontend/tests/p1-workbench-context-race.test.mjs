@@ -10,6 +10,9 @@
  * - #14 全片修改重试客户端去重与稳定 per-attempt clientRequestId（新轮次同文仍允许）
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { after, before, beforeEach, test } from 'node:test'
 import { fakeStudio, installBrowserGlobals, spy, startViteForModules, stateSpy } from './support/fake-studio.mjs'
 
@@ -822,4 +825,156 @@ test('多元素修改只在制作请求中携带 JSX，消息与本地重试记�
   assert.match(JSON.stringify(args.threads.sendMessage.calls), /2 处元素批注/)
   assert.match(JSON.stringify(args.updatePendingSubmission.calls), /src\/Card.tsx/)
   assert.doesNotMatch(JSON.stringify([args.threads.sendMessage.calls, args.updatePendingSubmission.calls]), /SecretJSX/)
+})
+
+const liveScopes = JSON.parse(readFileSync(new URL('../../backend/src/test/resources/live-frame-scopes.json', import.meta.url), 'utf8'))
+const liveImage = 'data:image/png;base64,iVBORw0KGgo='
+
+function renderHook(hook) {
+  let result
+  renderToStaticMarkup(createElement(function Probe() { result = hook(); return null }))
+  return result
+}
+
+async function liveFixture() {
+  const { useTimelineManifest } = await server.ssrLoadModule('/src/features/workbench/hooks/modify-target/useTimelineManifest.ts')
+  const sourceState = { projectId: 'p1', sourceHash: 'files=1;sha256=' + 'a'.repeat(64), version: 0, dirty: true }
+  const studio = fakeStudio({ sourceState, creationResult: { state: 'edited', reply: '', resources: [] } })
+  api.installStudioHttpApi(studio.client)
+  const draft = { text: '', attachments: [], targetSnapshot: null, intentAction: 'modify' }
+  const args = makeRealModifyArgs({
+    tasks: { currentScene: async () => ({ scene: null }) }, sessionId: 'sA', boundSessionId: 'sA',
+    sessionDraft: { draft, updateDraft: patch => Object.assign(draft, patch) },
+    targetEpochRef: { current: 0 }, references: [], setPreviewLocation: spy(),
+    setTargetReference(ref) { args.references = [ref]; args.targetEpochRef.current++ },
+    projectVersion: { version: null, authoritative: false }, viewedStanding: 'not_applicable',
+    previewReady: true, previewDuration: 0, backendCapability: { status: 'ready', imageSupported: true, spanSupported: true },
+    activeLive: { meta: { width: 960, height: 540 }, worktree: { ...sourceState }, duration: 2, tracks: [] },
+    live: { fps: 30, frame: 15, pause: spy(), capture: async frame => ({ ok: true, frame, width: 960, height: 540, image: liveImage }) },
+  })
+  const manifest = (over = {}) => renderHook(() => useTimelineManifest({ ...args, ...over }))
+  const capture = () => {
+    const current = manifest()
+    return renderHook(() => frameCaptureMod.useFrameCapture({ ...args, ...current }))
+  }
+  const note = (text, combine = false) => ({
+    text, combine, label: '框选区域', current: () => true,
+    append: text => { draft.text += text }, write: text => { draft.text = text },
+  })
+  const submit = () => workbenchSubmitMod.executeWorkbenchSubmit({ ...args, ...manifest(), ...realModifyMod.useRealModify(args) }, draft.text)
+  return { sourceState, studio, draft, args, manifest, capture, note, submit }
+}
+
+test('未出片时实时预览支持画面和时间段，预渲染仅开放时间线，历史版本保持只读', async () => {
+  const { manifest } = await liveFixture()
+  const live = manifest()
+  assert.equal(live.timelineOpsCapability.allowed, true)
+  assert.equal(live.aiModifyTargetCapability.allowed, true)
+  assert.equal(live.spanModifyCapability.allowed, true)
+  const preview = manifest({ activeLive: null, timelinePreview: { id: 'preview-render' }, previewDuration: 2 })
+  assert.equal(preview.timelineOpsCapability.allowed, true)
+  assert.equal(preview.aiModifyTargetCapability.allowed, false)
+  assert.equal(preview.spanModifyCapability.allowed, false)
+  assert.equal(manifest({ viewedStanding: 'historical' }).aiModifyTargetCapability.allowed, false)
+})
+
+const liveBox = { x: .25, y: .25, w: .5, h: .5 }
+for (const kind of ['frame', 'region', 'annotations']) {
+  test('未出片工作稿取帧到创作作业 JSON，与后端共同核验 ' + kind, async t => {
+    const { sourceState, studio, draft, args, manifest, capture, note, submit } = await liveFixture()
+    if (kind === 'frame') {
+      assert.ok(await capture().referenceFrame())
+      draft.text = '调亮标题'
+    } else {
+      assert.ok(await capture().referenceRegion(liveBox, note('调亮标题')))
+      if (kind === 'annotations') {
+        assert.ok(await capture().referenceRegion({ x: 0, y: 0, w: .1, h: .1 }, note('缩小角标', true)))
+        // 仅替代 Node 缺少的图片解码和画布，拼图与批注序号走真实逻辑。
+        globalThis.Image = class { naturalWidth = 960; naturalHeight = 540; set src(_url) { this.onload() } }
+        globalThis.document = { createElement: () => ({
+          getContext: () => new Proxy({}, { get: () => () => ({ width: 24 }) }),
+          toDataURL: () => 'data:image/jpeg;base64,/9j/',
+        }) }
+        t.after(() => { delete globalThis.Image; delete globalThis.document })
+      }
+    }
+    const snapshot = draft.targetSnapshot
+    assert.equal(snapshot.version, 0)
+    assert.equal(snapshot.versionSeries, 'scene')
+    assert.equal(snapshot.versionConfirmed, true)
+    assert.match(snapshot.label, /^工作稿/)
+    assert.equal(args.references[0].source.visualId, 'worktree:p1')
+    assert.equal(manifest().targetEvaluation.status, kind === 'annotations' ? 'valid_annotations' : 'valid_frame')
+    const changed = { ...args.activeLive, worktree: { ...sourceState, sourceHash: 'changed' } }
+    assert.equal(manifest({ activeLive: changed }).targetEvaluation.status, 'unsupported_target')
+    assert.equal(manifest({ activeLive: null }).targetEvaluation.status, 'unsupported_target')
+    assert.equal(manifest({ activeLive: { ...args.activeLive, worktree: { ...sourceState, version: 1 } } }).targetEvaluation.status, 'unsupported_target')
+    assert.equal(manifest({ activeLive: { ...args.activeLive, duration: 3 } }).targetEvaluation.status, 'unsupported_target')
+    const hash = sourceState.sourceHash
+    sourceState.sourceHash = 'new-worktree'
+    assert.equal(await submit(), false)
+    assert.match(args.setRealModifyError.value, /工作稿已变化/)
+    assert.equal(studio.called('http.post').filter(([, path]) => path.endsWith('/creation-jobs')).length, 0)
+    sourceState.sourceHash = hash
+    assert.equal(await submit(), true, args.setRealModifyError.value)
+    const body = studio.called('http.post').find(([, path]) => path.endsWith('/creation-jobs'))[2]
+    assert.equal(body.outputMode, 'draft')
+    assert.equal(body.baseVersion, 0)
+    assert.equal(body.sourceHash, hash)
+    assert.equal(body.previewImage, kind === 'annotations' ? 'data:image/jpeg;base64,/9j/' : liveImage)
+    assert.deepEqual(body.scope, liveScopes[kind])
+  })
+}
+
+test('单张实时截帧重载后复核版本、工作稿指纹和原始图像，缺失身份或旧缓存不能取代', async () => {
+  const { args, draft, manifest, capture } = await liveFixture()
+  assert.ok(await capture().referenceRegion(liveBox))
+  draftPersistMod.persistDraft('p1:sA', draft)
+  const snapshot = draftPersistMod.loadPersistedDraft('p1:sA').targetSnapshot
+  const plan = timeRangeMod.planDraftTargetRestore({ projectId: 'p1', viewedPreview: null, snapshot })
+  assert.equal(plan.kind, 'restore')
+  const evaluate = (patch, image = null) => manifest({
+    references: [plan.reference], capturedPreview: { current: image },
+    sessionDraft: { draft: { targetSnapshot: { ...snapshot, ...patch } } },
+  }).targetEvaluation
+  const restored = evaluate({})
+  assert.equal(restored.status, 'valid_frame')
+  assert.equal(restored.image, liveImage)
+  assert.deepEqual(restored.capture.region, liveScopes.region.region)
+  assert.equal(evaluate({ version: 1 }).status, 'unsupported_target')
+  assert.equal(evaluate({ previewImage: null }, args.capturedPreview.current).status, 'unsupported_target')
+  assert.equal(evaluate({ liveFrame: null }, args.capturedPreview.current).status, 'unsupported_target')
+})
+
+test('工作稿版本、指纹或预览时长在截帧期间变化，拒绝迟到的截图', async () => {
+  const started = {
+    projectId: 'p1', sessionId: 'sA', visualId: 'worktree:p1', mode: 'live',
+    targetEpoch: 1, revision: 0, sourceHash: 'before', liveDurationMs: 2000,
+  }
+  for (const patch of [{ revision: 1 }, { sourceHash: 'after' }, { liveDurationMs: 3000 }]) {
+    let token = started
+    const result = await frameCaptureMod.runGuardedFrameCapture({
+      readToken: () => token,
+      capture: async () => { token = { ...started, ...patch }; return liveImage },
+      onApply: () => assert.fail('过期截图不能成为当前目标'),
+    })
+    assert.equal(result, null)
+  }
+})
+
+test('实时单帧和区域必须有指纹、匹配的版本、有效时长与像素边界', () => {
+  const base = { live: true, version: 0, sourceHash: 'current', liveDurationMs: 2000 }
+  const build = patch => targetEvalMod.buildCreationScope({
+    kind: 'frame', baseVersion: 0, atSeconds: 2, frameWidth: 960, frameHeight: 540,
+    annotationBase: base, ...patch,
+  })
+  assert.equal(build({}).ok, true)
+  for (const annotationBase of [
+    undefined, { ...base, version: 1 }, { ...base, sourceHash: '' },
+    ...[0, -1, 1999, 2000.5, undefined, NaN].map(liveDurationMs => ({ ...base, liveDurationMs })),
+  ]) assert.equal(build({ annotationBase }).ok, false)
+  const regionPx = { x: 950, y: 10, width: 20, height: 10 }
+  assert.equal(build({ regionPx }).ok, false)
+  assert.equal(build({ kind: 'region', regionPx }).ok, false)
+  assert.equal(build({ span: { start: 0, end: 1 } }).ok, false)
 })

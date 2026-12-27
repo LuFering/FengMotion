@@ -754,6 +754,9 @@ html[data-motion="reduce"] .fm-loading-caption .ico-spin { animation: none; }
    · 深色：半透石墨玻璃 + 顶部 1px 柔高光 + 深层软影
    · 浅色：通透纯白玻璃 + 发丝环边 + 轻漫反射影
    · 纸感：象牙棉纸 + 1.5px 浓墨描边 + 2.5px 纸雕硬影（零绿色） */
+/* 提示消失的动画期间也允许拖拽下方时间线。只穿透提示容器，保留菜单及编辑弹层的交互。 */
+[data-radix-popper-content-wrapper]:has(> .fm-tooltip) { pointer-events: none; }
+
 .fm-tooltip {
   position: relative;
   z-index: 120;

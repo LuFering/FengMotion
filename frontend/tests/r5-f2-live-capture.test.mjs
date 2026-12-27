@@ -44,5 +44,6 @@ test('both film and live reference the playhead frame and attach image + structu
   assert.doesNotMatch(wb, /liveRegionHandled/)
   assert.match(read('src/features/workbench/components/stage/live-edit/LiveEditBar.tsx'), /<AnnotationBar/)
   assert.match(read('src/features/workbench/components/stage/ElementInspectorPopover.tsx'), /<AnnotationBar/)
-  assert.match(wb, /setComparisonAt\(\{ timeSeconds: liveFrameReady \? live\.time : previewTime \}\)/)
+  assert.match(wb, /const currentAt = liveFrameReady \? live\.clock\.getTime\(\) : previewMediaRef\.current/)
+  assert.match(wb, /setComparisonAt\(\{ timeSeconds: currentAt \}\)/)
 })

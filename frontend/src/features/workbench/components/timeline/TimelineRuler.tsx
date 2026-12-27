@@ -1,3 +1,4 @@
+import type { PlaybackClock } from '../../model/playbackClock'
 import type { ReactNode } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
@@ -7,6 +8,7 @@ import { adjacentFrame, clamp, playbackClock, playheadLabel, tickLabel } from '@
 
 export interface TimelineRulerProps {
   currentTime: number
+  clock?: PlaybackClock
   frameFps: number | undefined
   limit: number
   minorTicks: { time: number; mid: boolean; label?: string }[]
@@ -38,7 +40,7 @@ export interface TimelineRulerProps {
 
 /** 时间线的标尺行：左轨头标签 + 右侧主次刻度与播放头标记，点击、拖动或方向键定位播放位置，双击适配整片。 */
 export function TimelineRuler({
-  currentTime, frameFps, limit, minorTicks, onSeek, onResetZoom, pct, playheadVisible,
+  clock, currentTime, frameFps, limit, minorTicks, onSeek, onResetZoom, pct, playheadVisible,
   step, ticks, scrubAt, onHover, gutter, hoverRatio, spanRange, markRange, cuts, viewStart = 0, viewEnd = limit, laneWidth = 0, unavailable,
 }: TimelineRulerProps) {
   const playheadPct = pct(currentTime)
@@ -84,7 +86,8 @@ export function TimelineRuler({
           if (unavailable || e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
           e.preventDefault()
           const dir = e.key === 'ArrowLeft' ? -1 : 1
-          onSeek(frameFps ? adjacentFrame(currentTime, dir, frameFps, limit) : clamp(currentTime + dir * 0.1, 0, limit))
+          const time = clock?.getTime() ?? currentTime
+          onSeek(frameFps ? adjacentFrame(time, dir, frameFps, limit) : clamp(time + dir * 0.1, 0, limit))
         }}
       >
         {/* 入出点：选区或选中片段的范围，底边细带 + 两端括角，端点在视野内才画括角 */}
@@ -110,7 +113,7 @@ export function TimelineRuler({
             data-mid={mt.mid || undefined}
             style={{ left: `${pct(mt.time)}%` }}
             aria-hidden="true"
-          >{mt.label && !underFlag(mt.time, mt.label.length - 1) && <span className="wb-tl-tick-half">{mt.label.replace(/s$/, '')}</span>}</span>
+          >{mt.label && <span className="wb-tl-tick-half" data-under={underFlag(mt.time, mt.label.length - 1) || undefined}>{mt.label.replace(/s$/, '')}</span>}</span>
         ))}
         {/* 标尺主刻度（长线 + 时码文字） */}
         {ticks.map((tick, i) => (
@@ -130,10 +133,8 @@ export function TimelineRuler({
         {hoverRatio != null && !unavailable && (
           <span className="wb-tl-hover-guide" style={{ left: `${hoverRatio * 100}%` }} aria-hidden="true" />
         )}
-        {playheadVisible && (
-          <span className="wb-tl-playhead-flag" aria-hidden="true" data-edge={flag.edge}
-            style={{ left: `${playheadPct}%` }}>{flag.label}</span>
-        )}
+        <span className="wb-tl-playhead-flag" aria-hidden="true" data-edge={flag.edge} hidden={!playheadVisible}
+          style={{ transform: `translate3d(${playheadPct * laneWidth / 100}px,0,0)` }}>{flag.label}</span>
       </div>
     </div>
   )

@@ -95,6 +95,8 @@ export function checkedRegionNote(
       !image || !/^data:image\/(jpeg|png);base64,/.test(image)) return null
   const { frameWidth, frameHeight, region, atMs } = capture
   const durationMs = Math.round(duration * 1000)
+  // 旧批注没有单独记录时长，仍依靠整组的版本和指纹校验。
+  if (entry.liveDurationMs !== undefined && (!live || entry.liveDurationMs !== durationMs)) return null
   if (!region || ![atMs, durationMs, frameWidth, frameHeight, region.x, region.y, region.width, region.height].every(Number.isSafeInteger) ||
       atMs < 0 || durationMs <= 0 || atMs > durationMs || Math.round(entry.timeSeconds * 1000) !== atMs ||
       frameWidth > 16384 || frameHeight > 16384 || region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||

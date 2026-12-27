@@ -173,5 +173,5 @@ test('实时草稿模式（尚无成片 viewedPreview=null）：LiveStage 不再
   assert.doesNotMatch(html, /fw-live-footer/, '播放控制统一由时间线提供，画面上不再重复第二套播放条')
   assert.doesNotMatch(html, /fw-live-undo/, '撤销统一由 LiveEditBar 提供')
   const monitorSrc = readFileSync(new URL('../src/features/workbench/components/stage/WorkbenchMonitor.tsx', import.meta.url), 'utf8')
-  assert.match(monitorSrc, /viewedPreview\?\.media === 'video' \|\| Boolean\(tl\?\.meta\)/)
+  assert.match(monitorSrc, /effectiveViewedPreview\?\.media === 'video' \|\| Boolean\(tl\?\.meta\)/)
 })

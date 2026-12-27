@@ -15,7 +15,7 @@ import { RecordPanel } from '@/features/workbench/components/console/RecordPanel
 import { lazyView } from '@/shared/components/lazyView'
 import { LoadingCaption } from '@/shared/components/fm/LoadingState'
 import { ChatSkeleton } from '@/features/chat/components/ChatSkeleton'
-import { useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { clearRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useSubmitQueue } from '@/features/workbench/hooks/submit/useSubmitQueue'
@@ -152,10 +152,10 @@ export interface WorkbenchConsoleProps {
 }
 
 /**
- * 工作台右栏（控制台）：页签「对话 / 创作单 / 版本 / 记录」切换内容，「创作要求」是覆盖在控制台上的抽屉；
+ * 工作台右栏（控制台）：页签「对话 / 版本 / 创作单，另设记录入口」切换内容，「创作要求」是覆盖在控制台上的抽屉；
  * 场景编辑态下只保留页签，内容区不再渲染（出口是编辑器的「返回工作台」或任一页签）。
  */
-export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, narrow, onCollapse, currentFilm, frameAction, draftRender = null, dirtyDraft = false, onRequestRestore, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onAddScopedReferences, onUpdateScopedReference, onNavigate, onSourceReverted, onOpenSettings, onSeekTime, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, projectRuns, workflow, onOpenWorkflow, range, realModifyBusy, realModifyError, realRenderBusy, renderStartedAt = null, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, onLeaveEdit, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedVisual, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
+export const WorkbenchConsole = memo(function WorkbenchConsole({ collapsed = false, messages, onRevealRound, narrow, onCollapse, currentFilm, frameAction, draftRender = null, dirtyDraft = false, onRequestRestore, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onAddScopedReferences, onUpdateScopedReference, onNavigate, onSourceReverted, onOpenSettings, onSeekTime, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, projectRuns, workflow, onOpenWorkflow, range, realModifyBusy, realModifyError, realRenderBusy, renderStartedAt = null, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, onLeaveEdit, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedVisual, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
   const activeSession = projectSessions.find((s) => s.id === currentSession?.id) ?? projectSessions[0]
   /* 从「记录」跳过来时，让版本页定位并高亮那一版；版本页读过一次后清掉，避免每次刷新列表都再闪。 */
   const [revealVersion, setRevealVersion] = useState<number | null>(null)
@@ -177,7 +177,7 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
       onCollapse()
     }}>
       {/* 标题与页签栏是这一列所有面板共用的底座：
-          对话 / 创作单 / 版本 / 记录 都在这条页签上，
+          对话 / 版本 / 创作单与记录入口共用页头，
           切换时只换下面的内容区，导航本身在任何情况下（包括编辑态）均不消失。 */}
       <ConsoleChrome
         rounds={messages.filter(message => message.role === 'user')}
@@ -336,4 +336,4 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
       )}
     </div>
   )
-}
+})

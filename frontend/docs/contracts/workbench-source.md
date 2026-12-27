@@ -1,5 +1,11 @@
 # 工作台工作稿、精准修改与确认出片
 
+## 工作稿画面引用（2026-12-28）
+
+- 实时预览就绪且工作稿状态可验证时，即使没有成片，也能引用当前帧、框选和选时间段。预渲染视频用于播放定位，不能代替工作稿或成片身份。
+- 实时引用的 `source` 含 `projectId`、`visualId=worktree:<projectId>`、`revision=worktree.version`、`media=video`、空 `file`。单帧或无批注的框选另存 `targetSnapshot.liveFrame = { sourceHash, liveDurationMs }`。区域批注沿用 `timelineNotes.sourceHash`、原帧元数据和按引用编号保存的截图。重新加载后，即使版本未变，也须匹配工作稿指纹和原帧信息。
+- 有文字的首条批注支持直接发送或加入待发。已有目标时先确认追加或替换。直接发送复用普通提交校验，草稿含其他文字或附件时留在输入框核对。缺少截图、指纹或版本不符时保留草稿并阻止发送。
+
 ## 工作台输入区（2026-12-27）
 
 输入框在同一行提供素材、技能、文件、权限、上下文、模型与发送。项目文件通过 `GET /api/projects/{projectId}/artifacts` 读取 `rootPath` 与 `items[].path`。选取文件仅将相对路径写入本轮草稿，执行目录仍由服务端绑定。只讨论对应 `ask`，可制作对应 `draft`。引擎声明 `readOnlyPlan=false` 时禁用只读选项，已有只读草稿保留原意图并阻止误发。运行模式见[对话契约](agent.md)。
@@ -48,15 +54,15 @@
 
 ## 轨道批注（2026-12-25）
 
-- 选中片段、拖选、调整边界及 I/O 标记只更新界面。点击「AI 修改」后回车确认，才写入当前会话草稿。已有局部目标先确认追加或替换。时间线取消选择不移除主输入框中已确认的引用。轨头显隐和静音沿用各自的确认操作。
+- 选中片段、拖选、调整边界及 I/O 标记只更新界面。填写修改要求后可直接发送或加入当前会话草稿。已有局部目标先确认追加或替换。时间线取消选择不移除主输入框中已确认的引用。轨头显隐和静音沿用各自的确认操作。
 - 片段沿用 `trackClip`。成片选区使用 `timeRange`，实时选区在草稿中另存 `liveRangeHash`，由工作稿预览提供时间，绑定项目和版本。发送时复核当前工作稿指纹、版本、时长和选区，不可用时保留草稿并阻止提交。
 - 实时选区提交 `scope.timeRange.liveDurationMs`。该字段仅用于 `kind=timeRange`。服务端复核工作稿版本、指纹，并检查选区结束时间不大于客户端当前实时预览报告的时长。缺省时沿用原成片校验。前后端需同步更新以支持该字段。
 
 ## 画面批注与手动发送（2026-12-25）
 
-- 本地草稿 `targetSnapshot.annotation` 记录标签。可定位的实时元素附带 `source`，仅保存工程标识、基线版本、工作稿和文件指纹、源码位置与描述。优先选择实例文字的写入位置。确认批注时不发起创作作业。
+- 本地草稿 `targetSnapshot.annotation` 记录标签。可定位的实时元素附带 `source`，仅保存工程标识、基线版本、工作稿和文件指纹、源码位置与描述。优先选择实例文字的写入位置。选择「加入待发」时仅更新草稿。
 - 用户发送修改要求时复用 `POST /projects/{projectId}/source/target`，请求体为 `{ src, fileHash }`。复核工程、版本、两个指纹及当前会话和选区后，沿用已有 `target` 提交。冲突时保留草稿并提示重选。会话已切换则丢弃迟到的响应。
-- 成片点选、拖框和缺少源码定位的实时区域沿用截帧，发送 `previewImage` 与 `scope.kind = region`、时刻和像素矩形。没有可用截帧时不提交。单个画面目标沿用原协议，追加多个区域见上方联合批注约定。
+- 成片点选、拖框和缺少源码定位的实时区域沿用截帧，发送 `previewImage` 与 `scope.kind = region`、时刻和像素矩形。没有可用截帧时不提交。单个实时目标另带 `scope.live`，追加多个区域见上方联合批注约定。
 
 ## 首轮起稿、项目画面规格与只读讨论（2026-12-24）
 
@@ -114,15 +120,16 @@
 
 无持久会话、严格技能步骤和精确目标改稿使用隔离副本。写回复核基线和写入范围，已确认有编译错误的候选不应用。全工程及技能步骤的引擎超时仍按原规则尝试保存中间稿，并报告超时。快照范围由 `ProjectSourceLayout` 定义，包括 `src/`、`public/`、`components/`、`scenes/`、`styles/`、`assets/` 及纳管的根目录源码和配置。笔记与技能产物有独立的写回规则。
 
-## 结构化修改范围 scope（2026-12-25 更新）
+## 结构化修改范围 scope（2026-12-28 更新）
 
-`POST /api/projects/{projectId}/creation-jobs` 可选字段 `scope`，轨道片段与元素目标 `target` 互斥，形状与规则见 [frontend-cross-module §12.2](frontend-cross-module.md)：`{ kind: timeRange|trackClip|region|frame, baseVersion, clip?: {origin,trackId,trackName,clipId,clipName}, timeRange?: {startMs,endMs}, atMs?, region?: {x,y,width,height}, frameWidth?, frameHeight? }`。
+`POST /api/projects/{projectId}/creation-jobs` 可选字段 `scope`，轨道片段与元素目标 `target` 互斥，形状与规则见 [frontend-cross-module §12.2](frontend-cross-module.md)：`{ kind: timeRange|trackClip|region|frame, baseVersion, clip?: {origin,trackId,trackName,clipId,clipName}, timeRange?: {startMs,endMs,liveDurationMs?}, atMs?, region?: {x,y,width,height}, frameWidth?, frameHeight?, live?: {liveDurationMs} }`。
 
 - 只能与 `outputMode: draft` + `baseVersion` + `sourceHash` 一起用（同 `target`），`scope.baseVersion` 必须等于请求 `baseVersion`；镜头首次制作不能带。
 - `kind=trackClip` 只带 `baseVersion`、`timeRange` 与 `clip`。来源 `live` 支持首版出片前的工作稿（版本 0），由前端核对当前采集结果，服务端校验结构、版本与指纹。来源 `film` 还要求当前版本成片的真实序列清单与源码、轨道、片段及时间一致，失配返回 `409 source_changed`。
 - 同一清单内不同片段的轨道名、片段名及起止毫秒都相同时，工作台拦截引用和提交，提示先区分片段或父级名称。成片提交还由服务端复核，歧义返回 `409 source_changed`。不同 ID 仍需正常核验，不能凭 ID 猜测源码位置。
 - 成片片段使用清单中的起止秒数分别四舍五入到毫秒。播放器容器时长的允许误差只用于匹配成片，不用于缩短片段。模型提示从毫秒还原最近的整数帧，结束帧不包含在选区内。普通时间段仍按覆盖的帧计算。
-- 校验：`kind=timeRange` 需 `timeRange` 且 `0 ≤ startMs < endMs`；`region` / `frame` 需 `atMs`、`frameWidth`、`frameHeight`；`region` 宽高 > 0 且在画面内。除实时工作稿片段和带 `liveDurationMs` 的实时选区外，按当前版本校验 `endMs`、`atMs` 不超过已出片版本的实测片长（`output.durationInFrames / fps`，允许 1 帧误差），`frameWidth/Height` 与版本画面尺寸一致；版本规格读不到时不校验该上限，不拿默认值冒充。不合法 → `400 validation_error`；版本已变 → `409 version_conflict`。提交时与开始执行时都校验。
+- `scope.live` 可用于单帧、单区域和联合批注中的区域。工作稿允许 `baseVersion=0`，实时预览报告的 `liveDurationMs` 必须为正整数，`0 ≤ atMs ≤ liveDurationMs`。不能混入 `timeRange`。单帧禁止带区域。像素位置在原帧内，实时目标不借用旧成片的时长、帧率或宽高。未出片时不接受成片目标。详见[请求示例](frontend-cross-module.md#122-结构化修改范围-scope)。
+- `kind=timeRange` 需 `timeRange` 且 `0 ≤ startMs < endMs`。`region` 和 `frame` 需 `atMs`、`frameWidth`、`frameHeight`。`region` 宽高大于 0 且在画面内。成片目标按当前版本校验 `endMs`、`atMs` 不超过已出片版本的实测片长（`output.durationInFrames / fps`，允许 1 帧误差），`frameWidth/Height` 与版本画面尺寸一致；版本规格读不到时不校验该上限，不拿默认值冒充。不合法 → `400 validation_error`；版本已变 → `409 version_conflict`。提交时与开始执行时都校验。
 - 后端在用户原话之后追加结构化段落「## 本轮修改范围（结构化参数，后端已校验）」：范围类型、基准版本、起止秒/毫秒与换算帧号、截帧时间（`previewImage` 即该帧）、区域像素坐标，以及范围规则（只改范围内可见内容；不改影响范围外的共享常量/全局样式，确需改先说明并追问；范围内找不到对象就追问 `awaiting_info`，不猜；最终回复用一句画面语言说明改动范围）。项目指引 v10 在「最终回复」段加了同一句要求。
 - `scope` 进入请求幂等摘要；作业结果原样回显为 `result.scope`。
 - 前端保留用户原话，引用标签显示片段名和时间段。

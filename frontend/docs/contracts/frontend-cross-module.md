@@ -195,6 +195,21 @@
 
 ### 12.2 结构化修改范围 `scope`
 
+**工作稿单帧与单区域（2026-12-28 已实现）**　`POST /projects/{projectId}/creation-jobs` 的顶层 `scope` 可使用下列结构。单帧将 `kind` 改成 `frame` 并去掉 `region`。
+
+```json
+{
+  "kind": "region", "baseVersion": 0, "atMs": 500,
+  "frameWidth": 960, "frameHeight": 540,
+  "region": { "x": 240, "y": 135, "width": 480, "height": 270 },
+  "live": { "liveDurationMs": 2000 }
+}
+```
+
+- 工作台随请求发送 `outputMode=draft`、同一 `baseVersion`、工作稿 `sourceHash` 和原帧 `previewImage`。首次出片前版本为 0，限实时目标。成片不带 `live`。
+- `live.liveDurationMs` 为正整数，`0 ≤ atMs ≤ liveDurationMs`。坐标基于当前预览的原始像素，矩形须完全落在画面内。实时帧或区域不能混入时间段、片段或批注列表。单帧只能作为独立目标。实时区域也可用作多条批注的子项。
+- 工作台用 `worktree:<projectId>` 标识实时画面。取帧期间变化、恢复后截图缺失或基线失配时阻止提交。发送前重读工作稿。后端在受理与执行时复核基线，版本与指纹冲突分别返回 `409 version_conflict` 和 `409 source_changed`。
+
 **多元素精确修改（2026-12-25）**　`POST /projects/{projectId}/creation-jobs` 可在顶层发送有序的 `sourceTargets: Array<{ instruction: string, target: SourceTarget }>`。每个 `target` 都取自 [源码目标解析](workbench-source.md#解析精准源码目标)，含 `file/line/column/fileHash/code`。单处仍用顶层 `target`。
 
 - 只接受 `outputMode=draft` 且带同一 `baseVersion` 和 `sourceHash`。2–8 项，每项要求非空，最多 2000 个 UTF-16 代码单元，控制字符限换行、回车和制表符。与 `target`、`scope`、`previewImage`、`filmFormat` 及 `skillStep` 互斥。形状错误返回 `validation_error`。
@@ -215,7 +230,7 @@
 ```
 
 - 组合中存在区域时，顶层 `previewImage` 必填。前端传一张 JPEG 参考图，按原条目编号标识各图格。例子中若第 2 项是轨道，第 1、3 项是区域，则图格标为 `[1]`、`[3]`。所有坐标均相对原画面左上角，单位为视频像素。子项和 `result.scope` 不包含图片数据。纯轨道组合不传图片。
-- 区域时间必须在画面时长内，像素框不可越界。所有区域的原帧尺寸必须一致。同毫秒、同像素区域不能重复。实时区域使用 `live.liveDurationMs`，实时选区使用 `timeRange.liveDurationMs`，同组报告时长保持一致。单独区域仍使用原有协议。
+- 区域时间必须在画面时长内，像素框不可越界。所有区域的原帧尺寸必须一致。同毫秒、同像素区域不能重复。实时区域使用 `live.liveDurationMs`，实时选区使用 `timeRange.liveDurationMs`，同组报告时长保持一致。单独区域的实时字段见上方单帧与单区域约定。
 
 **多条轨道批注（2026-12-25）**　创作作业仍使用 `outputMode=draft`、`baseVersion`、`sourceHash` 和同一个请求标识。通用文字与编号正文保存在原消息中。例子中的两条批注来自同一版成片。
 
@@ -264,7 +279,7 @@
 ```
 
 - `timeRange` 用于 `kind=timeRange`，仅实时工作稿选区可多带 `liveDurationMs`（实时预览报告的总毫秒数，允许基线版本 0，需满足 `endMs ≤ liveDurationMs`，不用旧成片的时长或帧率，仍校验工程版本与源码指纹）；`atMs` 是截帧所在的播放头时间（`region` / `frame` 必填）；`region` 用视频像素坐标（以真实画面可见矩形换算，已去掉留黑与缩放），`kind=region` 必填；`frameWidth/Height` 在 `region` / `frame` 时必填。
-- 后端校验：`0 ≤ startMs < endMs`、除实时工作稿片段外不超过该版本片长（允许 1 帧误差）；`region` 在画面内且宽高 > 0；`baseVersion` 与当前版本一致（沿用现有校验）。不合法返回 `400 validation_error`。
+- 后端校验：`0 ≤ startMs < endMs`、成片目标不超过该版本片长（允许 1 帧误差）；`region` 在画面内且宽高 > 0；`baseVersion` 与当前版本一致（沿用现有校验）。不合法返回 `400 validation_error`。
 - 后端把 `scope` 以结构化段落写进 Agent 提示：只改范围内看得到的内容；不要改会影响范围外的共享常量/全局样式（确需改时先说明并追问）；范围内找不到用户说的对象时追问（`awaiting_info`），不猜。截图（`previewImage`）对应 `atMs` 那一帧。
 - 结果中原样回显 `scope`（`result.scope`），便于前端核对实际执行范围。
 
@@ -274,7 +289,7 @@
 - **请求批准 / 占位词**：官方输入框包没有对应挂载参数（权限可见性在挂载桥里写死三项全开，`placeholder` 未透传），由包装层 `chat/components/leibox/leiboxOverrides.ts` 在 Shadow DOM 内隐藏权限下拉、替换占位词；官方包未改。
 - **单一目标源**：输入区只显示目标快照（`draft.targetSnapshot`）这一颗胶囊，无快照即「vN 整片」；提交时无快照一律按整片（不认只存在于引用列表里的目标）。引用条不再列 `role=target`，「引用资源 / 清空引用」并入「+」菜单。发送后保留目标快照。
 - **全部走草稿**：`submitFilmCorrection` 恒 `outputMode:'draft'` + 工作稿 `baseVersion` + `sourceHash`（读 `GET /projects/{pid}/source/state`，元素目标沿用其自带值）；读不到工作稿状态即拦下。
-- **scope 组装** `workbench/services/workbenchTargetEvaluator.ts` 的 `buildCreationScope`：时间段 → `timeRange` 毫秒；帧 / 框选优先取 F2 截帧登记 `model/frameCapture.ts` 的 `frameCaptureFor(target.id)`（`atMs`、视频像素 `region`、`frameWidth/Height`，与 `previewImage` 同一帧）；查不到登记时退回引用的 `timeSeconds` + 归一化 `bbox` × 视频 `videoWidth/Height`。缺必填字段明确报错，不发残缺范围。
+- **scope 组装** `workbench/services/workbenchTargetEvaluator.ts` 的 `buildCreationScope`：时间段 → `timeRange` 毫秒；帧 / 框选优先取 F2 截帧登记 `model/frameCapture.ts` 的 `frameCaptureFor(target.id)`（`atMs`、视频像素 `region`、`frameWidth/Height`，与 `previewImage` 同一帧）；仅旧成片引用查不到登记时退回引用的 `timeSeconds` + 归一化 `bbox` × 视频 `videoWidth/Height`。缺必填字段明确报错，不发残缺范围。
 - **旧选区不复活**：`targetStillApplies` 核对项目 / 视频 id / 版本，草稿恢复或切版本不符即作废目标、复位范围并提示。拖选时间段时无可用视频即撤掉选区并报错（不再静默返回）。
 - **回显核对**：`scopeDiffers(sent, result.scope)` 不一致时在结论提示后追加「实际修改范围与所选不同」；后端不回显时不判。
 - **停止文案**：`creationClient` 对 `cancelled` 不再转述后端「已写入的工程更改仍保留」，改为「已停止制作，本轮没有出片；工作稿是否有改动请以顶栏的工作稿状态为准」。
@@ -304,9 +319,9 @@
 
 - `atMs`：截到那一帧的播放头毫秒（成片取暂停并解码后的 `video.currentTime`；实时取预览窗口回报的实际帧号 ÷ fps）。`kind=frame` 时没有 `region`。
 - `frameWidth/frameHeight`：画面原尺寸（视频像素；实时为 composition 宽高）。`region` 为视频像素整数矩形，已按真实画面可见矩形换算（扣掉留黑、缩放，窗口变化后按当时的矩形重新量），夹在画面内，宽高 ≥ 1。
-- `image`：同一帧的 JPEG（长边最多 1600）。
+- `image` 保存同一帧的 JPEG（长边最多 1600），后端精确取帧使用原始尺寸 PNG。
 - **交给发送层**（不新增接口，沿用现有目标接口）：`setTargetReference` 挂 `kind:'preview'` 目标（`timeSeconds = atMs/1000`、归一化 `bbox`）；`capturedPreview.current = { id, image, capture }`（id 与目标引用同值，评估器按 id 认图）；`targetSnapshot.previewImage = image`、`targetSnapshot.references[0].capture` = 去掉 `image` 的上述字段；另按目标 id 登记，发送层用 `frameCaptureFor(id)` / `scopeFromCapture(c)` 取（只留最近 8 次）。
-- **实时预览截帧消息**（`livePreviewProtocol.ts`，纯新增、向后兼容）：工作台 → 预览窗口 `{ fm:'live', type:'capture', requestId, frame? }`（给了 `frame` 先暂停并跳到该帧）；预览窗口 → 工作台 `{ fm:'live', type:'capture-result', requestId, ok, image?, width?, height?, frame, message? }`。外壳实现见 `live-preview/harness/capture.ts`（画面节点按计算样式克隆进 SVG foreignObject 再画到 canvas；同源图片 / canvas / 视频先转 data URL，同源 `@font-face` 内联，跨域字体回退系统字体）。旧外壳不认识 `capture`，工作台 4 秒等不到回话即报「预览外壳可能是旧版本」，不挂无图目标；后端无需改动，重启该项目的预览进程即加载新外壳。
+- **实时预览截帧消息**（`livePreviewProtocol.ts`，纯新增、向后兼容）：工作台 → 预览窗口 `{ fm:'live', type:'capture', requestId, frame? }`（给了 `frame` 先暂停并跳到该帧）；预览窗口 → 工作台 `{ fm:'live', type:'capture-result', requestId, ok, image?, width?, height?, frame, message? }`。外壳实现见 `live-preview/harness/capture.ts`（画面节点按计算样式克隆进 SVG foreignObject 再画到 canvas；同源图片 / canvas / 视频先转 data URL，同源 `@font-face` 内联，跨域字体回退系统字体）。外壳 4 秒无响应或回报 `requiresSourceFrame` 时，工作台通过 [source/frame](backend-source-tools.md) 按同帧取 PNG。请求取消或预览关闭时不再取帧。
 - 截不到图（媒体未就绪、跨域、旧外壳）一律不挂目标并如实提示，不再出现「实时画面挂了目标却无图被拦」。
 
 ### 12.6 上传文件引用 `kind:'upload'`（第七轮 H1，2026-11-26）

@@ -161,12 +161,12 @@ export async function submitFilmCorrection(
         || (selection.clip?.origin === 'film' && state.dirty !== false))) {
       throw new Error('工作稿已变化，请在实时预览中重新选择片段或时间范围。')
     }
-    const regionBase = scopeHint?.annotationBase
-    if (regionBase && (!state || state.version !== regionBase.version || state.sourceHash !== regionBase.sourceHash
-        || (!regionBase.live && state.dirty !== false))) {
-      throw new Error('工作稿已变化，请重新框选画面区域。')
+    const frameBase = scopeHint?.annotationBase
+    if (frameBase && (!state || state.projectId !== projectId || state.version !== frameBase.version || state.sourceHash !== frameBase.sourceHash
+        || (!frameBase.live && state.dirty !== false))) {
+      throw new Error('工作稿已变化，请重新引用当前帧或框选画面区域。')
     }
-    if (batch && (!state || state.version !== batch.scope.baseVersion || state.sourceHash !== batch.sourceHash
+    if (batch && (!state || state.projectId !== projectId || state.version !== batch.scope.baseVersion || state.sourceHash !== batch.sourceHash
         || (!batch.live && state.dirty !== false))) {
       throw new Error('工作稿已变化，未提交任何批注。请重新选择。')
     }

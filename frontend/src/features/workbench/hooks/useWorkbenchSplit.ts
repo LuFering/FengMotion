@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { CANVAS_MIN, NAV_DEFAULT, PANEL_GUTTERS, PANEL_MIN } from '@/shared/lib/panelWidths'
 
+const WIDTH_KEY = 'fengmotion:workbench:chat-width:v6'
 const LEGACY_STORAGE_KEYS = ['fengmotion:workbench:chat-width:v4', 'fengmotion:workbench:chat-width:v5']
 
 // 用标准导航宽度计算阅读宽度。拖动左栏只改变可用空间，不重置右栏的选择。
 function readingWidth() {
+  if (window.innerWidth >= 1280) return Math.max(350, Math.min(420, Math.round(window.innerWidth * .28)))
   const available = window.innerWidth - NAV_DEFAULT - PANEL_GUTTERS
   return Math.max(NAV_DEFAULT, Math.min(340, Math.round(available * .26)))
 }
@@ -12,7 +14,19 @@ function readingWidth() {
 export function useWorkbenchSplit() {
   const containerRef = useRef<HTMLDivElement>(null)
   const [automatic, setAutomatic] = useState(readingWidth)
-  const [preferred, setPreferred] = useState<number | null>(null)
+  const [preferred, setPreference] = useState<number | null>(() => {
+    try {
+      const width = Number(localStorage.getItem(WIDTH_KEY))
+      return Number.isSafeInteger(width) && width >= PANEL_MIN ? width : null
+    } catch { return null }
+  })
+  const setPreferred = (width: number | null) => {
+    setPreference(width)
+    try {
+      if (width === null) localStorage.removeItem(WIDTH_KEY)
+      else localStorage.setItem(WIDTH_KEY, String(Math.round(width)))
+    } catch { /* 无存储权限时只保留本次选择 */ }
+  }
   const [preview, setPreview] = useState<number | null>(null)
   const [max, setMax] = useState(720)
 

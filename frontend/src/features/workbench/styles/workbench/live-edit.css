@@ -71,7 +71,13 @@
   color: var(--tx2);
   font-variant-numeric: tabular-nums;
 }
+#pane-flow .wb-annotation-mode {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--tx2); font-size: 11px; white-space: nowrap; margin-inline: 4px;
+}
+#pane-flow .wb-annotation .lve-bar { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 #pane-flow .wb-annotation-input {
+  flex-wrap: wrap;
   padding: 5px 5px 5px 10px;
   gap: 8px;
   border-radius: 11px;
@@ -83,7 +89,7 @@
   border-color: color-mix(in srgb, var(--acc) 62%, var(--line2));
 }
 #pane-flow .wb-annotation-input textarea {
-  flex: 1;
+  flex: 1 1 112px;
   min-width: 0;
   min-height: 20px;
   max-height: min(108px, 20vh);
@@ -100,7 +106,7 @@
 }
 #pane-flow .wb-annotation-input textarea::placeholder { color: var(--tx3); }
 #pane-flow .wb-annotation-add {
-  width: 28px;
+  min-width: 28px; padding-inline: 7px;
   height: 28px;
   flex: none;
   border-radius: 8px;

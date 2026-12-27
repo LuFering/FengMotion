@@ -1,65 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
+import { decodeFrame } from '../services/videoFrameDecoder'
 
-/** 一组画布共用一个解码器。折叠的轨道没有挂载画布，直接略过。 */
+/** 仅为已挂载的画布排队。缩放、折叠、切换版本时丢弃旧任务。 */
 export function useFilmstripFrames(src: string, duration: number, samples: number[], delay = 0) {
   const canvases = useRef<(HTMLCanvasElement | null)[]>([])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     if (!src || !samples.length || !Number.isFinite(duration) || duration <= 0) return
-    let cancelled = false
-    let timer = 0
-    let paint = 0
-    const video = document.createElement('video')
-    video.muted = true
-    video.preload = 'auto'
-    const fail = () => { if (!cancelled) setFailed(true) }
-    const capture = (index: number) => {
-      if (cancelled || index >= samples.length) return
-      const canvas = canvases.current[index]
-      try {
-        if (!canvas) { seek(index + 1); return }
-        if (!video.videoWidth || !video.videoHeight) { fail(); return }
-        const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-      } catch { fail(); return }
-      seek(index + 1)
-    }
-    const seek = (index: number) => {
-      if (cancelled || index >= samples.length) return
-      if (!canvases.current[index]) { seek(index + 1); return }
-      const at = Math.min(Math.max(0, duration - 0.001), samples[index])
-      timer = window.setTimeout(fail, 8000)
-      video.onseeked = () => {
-        window.clearTimeout(timer)
-        video.onseeked = null
-        paint = requestAnimationFrame(() => {
-          if (cancelled) return
-          if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking) { fail(); return }
-          capture(index)
-        })
+    const controller = new AbortController()
+    const { signal } = controller
+    const draw = async () => {
+      setFailed(false)
+      for (const [index, time] of samples.entries()) {
+        const canvas = canvases.current[index]
+        if (!canvas) continue
+        const { image } = await decodeFrame(src, Math.min(time, duration - .001), signal)
+        if (signal.aborted) return
+        if (canvas !== canvases.current[index]) continue
+        canvas.width = image.width
+        canvas.height = image.height
+        canvas.getContext('2d')?.drawImage(image, 0, 0)
       }
-      try { video.currentTime = at } catch { window.clearTimeout(timer); fail() }
     }
-    video.onloadedmetadata = () => { setFailed(false); seek(0) }
-    video.onerror = fail
     const start = window.setTimeout(() => {
-      video.src = src
-      video.load()
+      void draw().catch(() => { if (!signal.aborted) setFailed(true) })
     }, delay)
     return () => {
       window.clearTimeout(start)
-      cancelled = true
-      window.clearTimeout(timer)
-      cancelAnimationFrame(paint)
-      video.onloadedmetadata = null
-      video.onseeked = null
-      video.onerror = null
-      video.removeAttribute('src')
-      video.load()
+      controller.abort()
     }
   }, [src, duration, samples, delay])
-
   return { canvases, failed }
 }

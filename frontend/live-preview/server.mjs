@@ -24,7 +24,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import annotateSource from './annotate.mjs'
-import { applyEdit, EditError, inspect } from './source-edit.mjs'
+import { applyEdit, EditError, sourceInspector } from './source-edit.mjs'
 import { withSourceWriteGuard } from './source-write-guard.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -73,7 +73,7 @@ for (const name of need) {
 }
 const esbuild = requireFrom('esbuild')
 const babel = requireFrom('@babel/core')
-const parser = requireFrom('@babel/parser')
+const parser = { parse: requireFrom('@babel/parser').parse, traverse: babel.traverse }
 
 /* 写回源码的令牌：只嵌在预览页里；预览页之外拿不到它（不发跨域许可，见下面的 HTTP 部分） */
 const token = randomBytes(16).toString('hex')
@@ -90,6 +90,18 @@ const kitApi = kitRoot ? await import(pathToFileURL(path.join(kitRoot, 'resolve.
 const windowLoader = kitRoot && path.join(kitRoot, '..', 'sequence-window.mjs')
 const captureSequenceWindow = windowLoader && existsSync(windowLoader)
   ? (await import(pathToFileURL(windowLoader).href)).default : null
+
+/** 在和时长相同的登记点记录 JSX 位置。layout="none" 和未来帧都没有可查询的 DOM。
+ * Remotion 的 src 仍保留媒体 URL。没有匹配到已知版本时仍可通过当前帧的 DOM 补位置。 */
+function captureSequenceSource(source) {
+  const start = source.indexOf('var RegularSequenceRefForwardingFunction =')
+  const end = source.indexOf('const endThreshold =', start)
+  const block = source.slice(start, end)
+  if (start < 0 || end < 0 || !block.includes('...other') || !block.includes('children,')) return source
+  const annotation = `fmSource: other['data-fm-src'] ?? children?.props?.['data-fm-src'],
+    fmChildType: children?.type,`
+  return source.slice(0, start) + block.replaceAll('registerSequence({', 'registerSequence({ ' + annotation) + source.slice(end)
+}
 let kitEntryFile = null
 let kitError = kitApi ? null : '渲染运行时里找不到动效组件包（remotion/kit）'
 if (kitApi) {
@@ -115,11 +127,11 @@ const remotionShim = {
       if (a.pluginData?.real) return undefined
       return { path: 'fm:remotion-shim', namespace: 'fm' }
     })
-    if (captureSequenceWindow) {
-      build.onLoad({ filter: /[\\/]remotion[\\/]dist[\\/]esm[\\/]index\.mjs$/ }, async ({path: file}) => ({
-        contents: captureSequenceWindow(await readFile(file, 'utf8')), loader: 'js', resolveDir: path.dirname(file),
-      }))
-    }
+    build.onLoad({ filter: /[\\/]remotion[\\/]dist[\\/]esm[\\/]index\.mjs$/ }, async ({path: file}) => {
+      const source = await readFile(file, 'utf8')
+      return { contents: captureSequenceSource(captureSequenceWindow ? captureSequenceWindow(source) : source),
+        loader: 'js', resolveDir: path.dirname(file) }
+    })
     build.onResolve({ filter: /^fm-real-remotion$/ }, async () => {
       const real = await build.resolve('remotion', { kind: 'import-statement', resolveDir: here, pluginData: { real: true } })
       return { path: real.path }
@@ -294,7 +306,13 @@ function servePublic(req, res, rel) {
   }
   // 原生影片在 opaque sandbox 中加载字体、模块与静态 JSON；只开放 public 文件读取，API 保持令牌/来源校验。
   res.setHeader('Access-Control-Allow-Origin', '*')
-  const size = statSync(file).size
+  const { size, mtimeMs, mtime } = statSync(file)
+  res.setHeader('ETag', `W/"${size}-${mtimeMs}"`)
+  res.setHeader('Last-Modified', mtime.toUTCString())
+  if (req.method === 'HEAD') {
+    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes' }).end()
+    return
+  }
   const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '')
   if (range) {
     const start = range[1] ? Number(range[1]) : 0
@@ -378,11 +396,13 @@ async function apiNow(route, body) {
     for (const src of Array.isArray(body.srcs) ? body.srcs.slice(0, 40) : []) {
       try {
         const at = parseSrc(src)
-        if (!files.has(at.file)) files.set(at.file, await readSource(at.file))
-        const code = files.get(at.file)
-        if (code == null) { out[src] = null; continue }
-        const info = inspect(parser, code, at.line, at.column)
-        out[src] = info && { ...info, file: at.rel, fileHash: sourceFileHash(code) }
+        if (!files.has(at.file)) {
+          const code = await readSource(at.file)
+          files.set(at.file, { inspect: sourceInspector(parser, code), fileHash: sourceFileHash(code) })
+        }
+        const { inspect, fileHash } = files.get(at.file)
+        const info = inspect(at.line, at.column)
+        out[src] = info && { ...info, file: at.rel, fileHash }
       } catch { out[src] = null }
     }
     return { elements: out }

@@ -14,6 +14,7 @@
 
 .wb-tl-scroller {
   position: relative;
+  contain: layout style;
   min-height: 0;
   flex: 1 1 auto;
   overflow-x: hidden;
@@ -157,7 +158,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-cut { background: #222
   pointer-events: none;
 }
 .wb-tl-tick[data-first] { padding-left: 9px; }
-.wb-tl-tick[data-under] { color: transparent; }
+.wb-tl-tick[data-under], .wb-tl-tick-half[data-under] { color: transparent; }
 .wb-tl-tick::after {
   content: '';
   position: absolute;
@@ -213,7 +214,9 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   position: absolute;
   top: 4px;
   z-index: 9;
-  transform: translateX(-50%);
+  left: 0;
+  translate: -50% 0;
+  will-change: transform;
   padding: 0 6px;
   border-radius: var(--p-r-mark);
   background: var(--p-flag-bg);
@@ -235,12 +238,12 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   background: var(--p-flag-bg);
 }
 #pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start'] {
-  transform: none;
+  translate: none;
   border-bottom-left-radius: 0;
 }
 #pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start']::after { left: 0; }
 #pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end'] {
-  transform: translateX(-100%);
+  translate: -100% 0;
   border-bottom-right-radius: 0;
 }
 #pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end']::after { left: auto; right: 0; }
@@ -251,17 +254,14 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   top: 0;
   bottom: 0;
   width: 1.5px;
-  transform: translateX(-50%);
+  left: 0;
+  translate: -50% 0;
+  will-change: transform;
   background: var(--fm-playhead);
   border-radius: 1px;
   box-shadow: none;
   pointer-events: none;
 }
-/* 0s 时播放头与泳道左缘重合：起点隐藏竖线，只留标尺旗标 */
-#pane-flow .wb-a2 :is(.wb-tl-rows-overlay, .wb-tl-mix-lane, .wb-tl-track) > .wb-tl-playhead[style*="left: 0%"] {
-  opacity: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
   #pane-flow .wb-a2 .wb-tl .wb-tl-playhead,
   #pane-flow .wb-a2 .wb-tl .wb-tl-playhead-flag {

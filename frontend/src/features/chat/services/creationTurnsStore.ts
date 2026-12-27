@@ -11,7 +11,7 @@ import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/feat
 /**
  * 创作任务的共享读数：按项目一份，对话页与工作台左栏订阅同一份，不各自轮询。
  *
- * <p>运行中按实时流连接情况每 2 或 3.5 秒核对任务。空闲或无人订阅时停止轮询，
+ * <p>运行中已有进度流接管的任务不再重复轮询。空闲或无人订阅时停止轮询，
  * 首次订阅、加入新会话、提交、停止或回到前台时补读。</p>
  *
  * <p>出片通知（notifyProjectRendered）按 requestId 去重：本页亲眼看到它从运行中变成已出片，
@@ -262,7 +262,9 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           signal: abort.signal,
           lastEventId: handle.lastEventId ?? undefined,
         })
+        if (abort.signal.aborted || e.streams.get(sid) !== handle) return
         handle.open = true
+        if (creationStreamCoversJobs(projectId)) schedule(projectId)
         attempt = 0
         for await (const message of readSseMessages(response, {
           signal: abort.signal,
@@ -286,6 +288,7 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
             // SSE 增量事件直接按不可变引用发布，零全量 JSON.stringify
             publishDirect(e, { ...e.snap, progress: nextProgress })
           }
+          if (!prevLive || prevLive.requestId !== nextLive?.requestId) schedule(projectId)
           if (ev.type === 'done') {
             closeStream(e, sid)
             // 立刻唤醒在途 pollCreationJob 并刷新终态，不再干等 1.5s/2s 轮询
@@ -295,9 +298,11 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           }
         }
         handle.open = false
+        if (!abort.signal.aborted) schedule(projectId)
       } catch (err) {
         handle.open = false
         if (abort.signal.aborted) return
+        schedule(projectId)
         if (err instanceof ApiError && (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 404)) {
           closeStream(e, sid)
           return
@@ -433,6 +438,16 @@ async function tick(projectId: string): Promise<void> {
   }
 }
 
+// 只有每个运行任务都收到过相同请求的进度，才能让 SSE 接管。排队、取消和渲染仍需任务列表。
+export function creationStreamCoversJobs(projectId: string) {
+  const e = entries.get(projectId)
+  if (!e || pageHidden()) return false
+  const running = e.snap.jobs.filter(job => isRunningState(job.state))
+  return running.length > 0 && running.every(job => job.state === 'running' && !job.queued &&
+    job.phase !== 'rendering' && job.sessionId && e.streams.get(job.sessionId)?.open &&
+    e.snap.progress[job.sessionId]?.requestId === job.requestId)
+}
+
 function schedule(projectId: string): void {
   const e = entries.get(projectId)
   if (!e) return
@@ -441,12 +456,8 @@ function schedule(projectId: string): void {
   if (e.subs.size === 0) return
   // 允许后台完成通知时只轮询任务列表，不保留隐藏页面的进度流。
   if (pageHidden() && !loadSettings().notifyOnComplete) return
-  const running = e.snap.jobs.some((j) => isRunningState(j.state))
-  /* 对标 T3 Code：空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
-     运行中若实时 SSE 已连通则放宽列表心跳至 3.5s，未连通时保持 2s 兜底。 */
-  if (!running) return
-  const hasOpenStream = [...e.streams.values()].some((s) => s.open)
-  e.timer = setTimeout(() => { e.timer = null; void tick(projectId) }, hasOpenStream ? 3500 : 2000)
+  if (!e.snap.jobs.some(j => isRunningState(j.state)) || creationStreamCoversJobs(projectId)) return
+  e.timer = setTimeout(() => { e.timer = null; void tick(projectId) }, 2000)
 }
 
 function pageHidden(): boolean {
@@ -491,6 +502,7 @@ export function watchCreation(projectId: string, sessionId: string | null | unde
       if (n <= 0) {
         e.sessions.delete(sessionId)
         closeStream(e, sessionId)
+        schedule(projectId)
       } else e.sessions.set(sessionId, n)
     }
     if (e.subs.size === 0) {

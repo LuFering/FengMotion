@@ -4,6 +4,7 @@ import type { DraftAttachment, SessionDraft } from '@/features/chat/model/draft/
 /** 切换成片或晚到的元数据只能撤下临时帧。批注与片段须由发送层核对来源和版本。 */
 export function isTransientPreviewTarget(ref: AgentReference, snapshot: SessionDraft['targetSnapshot']) {
   return ref.role === 'target' && ref.kind === 'preview' && !ref.id.startsWith('clip:') && !snapshot?.timelineNotes
+    && !snapshot?.liveFrame && !snapshot?.liveRangeHash
 }
 
 /**

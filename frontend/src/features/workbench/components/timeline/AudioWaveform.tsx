@@ -1,15 +1,32 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import type { PlaybackClock } from '../../model/playbackClock'
 import type { AudioPeaksResult } from '../../hooks/useAudioPeaks'
 
 /** 成片只提供混音。只在实际解码到声音后绘制峰值和 RMS。 */
-export function AudioWaveform({ audio, visibleStart, visibleEnd, playedUntil }: {
+export function AudioWaveform({ audio, visibleStart, visibleEnd, playedUntil, clock }: {
   audio: AudioPeaksResult
   visibleStart: number
   visibleEnd: number
   /** 播放头时间：之前的峰值用实墨、之后用淡墨（只换墨色，不改峰值） */
   playedUntil?: number
+  clock?: PlaybackClock
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  const playedRef = useRef<HTMLCanvasElement>(null)
+  const showProgress = playedUntil !== undefined || !!clock
+  // 只移动已经着色的副本的裁剪边界。峰值解码、绘制及观察器均不依赖播放时钟。
+  useLayoutEffect(() => {
+    const overlay = playedRef.current
+    if (!overlay || visibleEnd <= visibleStart) return
+    const update = () => {
+      const time = clock?.getTime() ?? playedUntil ?? 0
+      const ratio = Math.max(0, Math.min(1, (time - visibleStart) / (visibleEnd - visibleStart)))
+      overlay.style.clipPath = `inset(0 ${100 - ratio * 100}% 0 0)`
+    }
+    update()
+    return clock?.subscribe(update)
+  }, [clock, playedUntil, visibleStart, visibleEnd])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -30,8 +47,7 @@ export function AudioWaveform({ audio, visibleStart, visibleEnd, playedUntil }: 
 
       const style = getComputedStyle(canvas)
       const ink = style.color || '#71717a'
-      // 已播段墨色写在 CSS outline-color 上（未声明时等于 currentColor）
-      const played = style.outlineColor || ink
+      ctx.fillStyle = ink
       const midY = h / 2
       const span = visibleEnd - visibleStart
       if (audio.peaks && audio.duration > 0 && span > 0) {
@@ -55,7 +71,6 @@ export function AudioWaveform({ audio, visibleStart, visibleEnd, playedUntil }: 
           }
           if (pk === 0 || t0 >= audio.duration) continue
           const x = i * stepPx
-          ctx.fillStyle = playedUntil != null && playedUntil > 0 && t1 <= playedUntil ? played : ink
           // 外层峰值包络
           const bh = Math.pow(pk, 0.82) * maxHalf
           ctx.globalAlpha = 0.42
@@ -70,6 +85,17 @@ export function AudioWaveform({ audio, visibleStart, visibleEnd, playedUntil }: 
           ctx.fill()
         }
       }
+      const overlay = playedRef.current
+      if (overlay) {
+        overlay.width = w
+        overlay.height = h
+        const foreground = overlay.getContext('2d')
+        if (!foreground) return
+        foreground.drawImage(canvas, 0, 0)
+        foreground.globalCompositeOperation = 'source-in'
+        foreground.fillStyle = getComputedStyle(overlay).color
+        foreground.fillRect(0, 0, w, h)
+      }
     }
 
     draw()
@@ -80,12 +106,15 @@ export function AudioWaveform({ audio, visibleStart, visibleEnd, playedUntil }: 
       cleanups.push(() => ro.disconnect())
     }
     if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
-      const mo = new MutationObserver(() => requestAnimationFrame(draw))
+      const mo = new MutationObserver(draw)
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
       cleanups.push(() => mo.disconnect())
     }
     return () => { for (const fn of cleanups) fn() }
-  }, [audio, visibleStart, visibleEnd, playedUntil])
+  }, [audio, visibleStart, visibleEnd, showProgress])
 
-  return <canvas ref={canvasRef} className="wb-tl-audio-wave" aria-hidden="true" />
+  return <>
+    <canvas ref={canvasRef} className="wb-tl-audio-wave" aria-hidden="true" />
+    {showProgress && <canvas ref={playedRef} className="wb-tl-audio-wave is-played" aria-hidden="true" />}
+  </>
 }

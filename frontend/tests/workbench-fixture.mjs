@@ -16,7 +16,7 @@ const session = { projectId: project.id, id: 'wave', title: '海浪声', created
 const errors = []
 const browser = await chromium.launch()
 
-async function fixture(theme, history = false, override) {
+async function fixture(theme, history = false, override, resource) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 796 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(30000)
   page.on('pageerror', error => errors.push(error.message))
@@ -27,6 +27,7 @@ async function fixture(theme, history = false, override) {
   }, theme)
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
+    if (resource && await resource(url, route)) return
     if (!process.env.UI_BASELINE && url.pathname.startsWith('/leibox-composer/')) {
       errors.push('工作台意外请求了旧版输入框脚本')
       return route.abort()

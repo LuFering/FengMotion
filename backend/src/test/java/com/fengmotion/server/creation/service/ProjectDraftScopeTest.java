@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -273,6 +275,33 @@ class ProjectDraftScopeTest {
     }
 
     private static final String PNG = "data:image/png;base64,iVBORw0KGgo=";
+
+    // 前端用同一份 JSON 断言从实际取帧到发送的结构化范围。
+    @ParameterizedTest
+    @ValueSource(strings = {"frame", "region", "annotations"})
+    void beforeFirstRenderLiveCaptureReachesAgentAndAChangedWorktreeRejectsIt(String kind) throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/index.tsx"), "export const A = 1;");
+        var agent = mock(CreateAgentRunner.class);
+        var service = service(agent, mock(ProjectSceneRepository.class));
+        var fixture = json.readTree(getClass().getResource("/live-frame-scopes.json")).get(kind);
+        var scope = json.treeToValue(fixture, CreationScope.class);
+        var request = new CreateRequest("调整画面", null, PNG, 0L, null, kind, null, null, null, null, null,
+                null, null, "draft", ProjectWorktreeService.fingerprint(root), null, scope);
+        service.validateDraftRequest("project", request);
+        assertEquals(fixture, json.readTree(json.writeValueAsString(scope)));
+        when(agent.run(any(Path.class), any(), any(), eq(PNG), eq("project"), isNull(), eq(kind), isNull())).thenAnswer(call -> {
+            String prompt = call.getArgument(1);
+            assertTrue(prompt.contains("实时工作稿"), prompt);
+            assertTrue(prompt.contains("0.500 秒"), prompt);
+            if (!"frame".equals(kind)) assertTrue(prompt.contains("x 240、y 135、宽 480、高 270"), prompt);
+            Files.writeString(((Path) call.getArgument(0)).resolve("src/index.tsx"), "export const A = 2;");
+            return new CreateAgentRunner.AgentOutcome("调整画面", 3, true, true, true, "a", "b");
+        });
+        assertEquals("edited", service.createDraft("project", request).state());
+        assertEquals("source_changed", assertThrows(ApiException.class,
+                () -> service.validateDraftRequest("project", request)).getCode());
+    }
 
     @Test void regionAnnotationsReachTheAgentWithTheCollageAndPromptMapping() throws Exception {
         Files.createDirectories(root.resolve("src"));

@@ -44,7 +44,7 @@
   border-bottom: 0;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-monitor {
-  --monitor-inset: clamp(12px, 2cqi, 22px);
+  --monitor-inset: clamp(6px, 1cqi, 10px);
   container-type: size; padding: 0; margin: 0;
   background: var(--panel); overflow: hidden; border-radius: 0;
 }
@@ -53,7 +53,9 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
   margin: 0 var(--monitor-inset);
   padding: 0;
-  background: color-mix(in srgb, var(--tx) 4.2%, var(--panel));
+  contain: layout style;
+  background: var(--panel2);
+  box-shadow: inset 0 0 0 1px var(--line);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -186,7 +188,6 @@ body.wb-fullscreen-active #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw
   padding: 2px 3px 2px 10px;
   border: 1px solid var(--line); border-radius: 15px;
   background: color-mix(in srgb, var(--raised) 90%, transparent);
-  backdrop-filter: blur(8px);
   box-shadow: var(--shadow-control);
   font-size: 11.5px; line-height: 1.5;
   animation: fw-chip-in 220ms var(--eo, ease-out) both;

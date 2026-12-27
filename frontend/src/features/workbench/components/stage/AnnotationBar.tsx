@@ -16,7 +16,8 @@ interface EditorProps {
   label: string
   hasTarget: boolean
   canAppend?: boolean
-  add: (text: string, current: () => boolean, append?: boolean) => Promise<boolean> | boolean
+  add: (text: string, current: () => boolean, append?: boolean, sendNow?: boolean) => Promise<boolean> | boolean
+  quickEdit?: boolean
   hidden?: boolean
   timeline?: boolean
   compact?: ReactNode
@@ -29,18 +30,18 @@ interface EditorProps {
   expanded: boolean
 }
 
-/** 实时和成片的唯一批注入口。确认只写入主输入框，最终发送仍由用户决定。 */
+/** 实时和成片的唯一批注入口。单处批注可直接发出，追加、重选和替换先回到草稿。 */
 export function AnnotationBar({ target, actions, ...props }: Omit<EditorProps, 'label' | 'hasTarget' | 'add' | 'timeline' | 'compact'> & {
   target: AnnotationTarget
   actions: AnnotationActions
 }) {
   return <AnnotationEditor {...props} label={target.label} hasTarget={actions.hasTarget}
     canAppend={target.source ? actions.canAppendSource : actions.canAppend}
-    add={(text, current, append) => actions.add(target, text, current, append)} />
+    add={(text, current, append, sendNow) => actions.add(target, text, current, append, sendNow)} />
 }
 
 /** 共用回车、输入法、替换确认和定位。轨道先显示工具，主动展开后才接管焦点。 */
-export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, add, timeline, hidden, compact, time, disabled, tools, children, close, collapse, expanded }: EditorProps) {
+export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, add, timeline, quickEdit, hidden, compact, time, disabled, tools, children, close, collapse, expanded }: EditorProps) {
   const ref = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const [ime] = useState(() => createImeTracker())
@@ -57,7 +58,7 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
     return () => { current.current = false }
   }, [])
   const collapsed = Boolean(compact)
-  useLayoutEffect(() => { input.current?.focus({ preventScroll: true }) }, [collapsed])
+  useLayoutEffect(() => { if (!quickEdit) input.current?.focus({ preventScroll: true }) }, [collapsed, quickEdit])
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
@@ -74,13 +75,14 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
   }, [anchor, stage, collapsed])
 
   const allowAppend = canAppend && Boolean(text.trim())
-  const confirm = async (append = false) => {
+  const direct = Boolean(text.trim() && !picking && !hasTarget)
+  const confirm = async (append = false, sendNow = false) => {
     if (disabled || pending || !current.current) return
     if (!picking && hasTarget && !replace) { setReplace(true); return }
     setPending(true)
     setError('')
     try {
-      const ok = await add(text.trim(), () => current.current, append)
+      const ok = await add(text.trim(), () => current.current, append, direct && sendNow)
       if (!current.current) return
       if (ok) close()
       else setError(timeline ? '未能引用当前选区，请重新选择。' : '未能引用当前画面，请检查预览后重试。')
@@ -90,7 +92,7 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
       if (current.current) setPending(false)
     }
   }
-  const action = picking ? `更新第${picking.index + 1}条批注` : replace ? '确认替换引用' : text.trim() ? '将批注加入输入框' : '仅引用到输入框'
+  const action = picking ? `更新第${picking.index + 1}条批注` : replace ? '确认替换引用' : direct ? '直接发送' : text.trim() ? '加入待发' : '仅引用到输入框'
   const cancelLabel = timeline ? '关闭批注' : '取消选中'
   const dismiss = () => {
     if (picking) items.cancel()
@@ -124,20 +126,23 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
           </HintTooltip>
         </div>
         <div className="wb-annotation-input">
-          <UiIcon icon={SemIcons.aiSpark} size="sm" />
-          <textarea ref={input} rows={1} aria-label="修改要求" placeholder="写下修改要求，回车加入输入框…" value={text}
+          <span className="wb-annotation-mode"><UiIcon icon={SemIcons.aiSpark} size="sm" />AI 改稿</span>
+          <textarea ref={input} rows={1} aria-label="修改要求" placeholder="写下修改要求…" value={text}
             onCompositionStart={ime.start} onCompositionEnd={ime.end}
             readOnly={pending} onChange={e => { setText(e.target.value); setError('') }}
             onKeyDown={e => {
               if (ime.isSubmitEnter(e.nativeEvent)) {
                 e.preventDefault()
                 e.stopPropagation()
-                if (!e.repeat && !replace) void confirm()
+                if (!e.repeat && !replace) void confirm(false, true)
               }
             }} />
+          {direct && <Button type="button" variant="ghost" size="xs" disabled={disabled || pending}
+            onClick={() => void confirm()}>加入待发</Button>}
           <HintTooltip label={action} side="top" kbd="Enter">
-            <Button type="button" variant="default" size="icon-xs" className="wb-annotation-add"
-              aria-label={action} disabled={disabled || pending} onClick={() => void confirm()}>
+            <Button type="button" variant="default" size="xs" className="wb-annotation-add"
+              aria-label={action} disabled={disabled || pending} onClick={() => void confirm(false, true)}>
+              {direct && !pending && action}
               <UiIcon icon={pending ? SemIcons.loading : SemIcons.returnKey} size="sm" className={pending ? 'lve-spin' : undefined} />
             </Button>
           </HintTooltip>

@@ -107,7 +107,7 @@ interface HeadNote {
 }
 
 /** 三区顶栏：左（返回 · 项目名 · 版本 · 状态），中（实时/成片），右（画面 · 对比 · 单一主操作 · 更多）。 */
-export function WorkbenchTopBar({
+export const WorkbenchTopBar = React.memo(function WorkbenchTopBar({
   viewedPreview, deliverableLead, projectVersionNumber, projectVersionAuthoritative, projectVersionVisual,
   availableVisuals, liveFrame = false, liveSpec, comparison, comparablePair, live,
   onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, exporting = false, skillFilms = null, filmProject = null,
@@ -164,7 +164,7 @@ export function WorkbenchTopBar({
     : renderBlockedNote ? { tone: 'quiet', text: renderBlockedNote }
     : pastVersion ? { tone: 'quiet', text: isHistorical ? '历史版本 · 仅供回看' : '较早版本' }
     : draft?.busy ? { tone: 'busy', text: '工程处理中…' }
-    : draft?.dirty ? { tone: 'dirty', text: '工作稿有未出片改动' }
+    : draft?.dirty ? (liveFrame && !hasVersion ? null : { tone: 'dirty', text: '有未出片改动' })
     : draft?.readFailed ? { tone: 'dirty', text: '工作稿读取失败' }
     : checking ? { tone: 'quiet', text: '核对工作稿…' }
     : draft?.dirty === null ? { tone: 'quiet', text: '工作稿与成片是否一致未知' }
@@ -290,7 +290,7 @@ export function WorkbenchTopBar({
                         </Button>
                       </PopoverTrigger>
                     </TooltipTrigger>
-                    {!isAnyMenuOpen && <TooltipContent side="bottom" sideOffset={6}>引用当前帧、截帧和辅助线</TooltipContent>}
+                    {!isAnyMenuOpen && <TooltipContent side="bottom" sideOffset={6}>保存当前帧和辅助线</TooltipContent>}
                   </Tooltip>
                   <PopoverContent
                     className="wb-picture-palette"
@@ -472,4 +472,4 @@ export function WorkbenchTopBar({
       </div>
     </header>
   )
-}
+})

@@ -8,7 +8,7 @@ import { cancelWorktreeRender, hasPendingSourceRender, renderFailureInfo, resume
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { shouldRestoreLatestState, backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { notifyProjectRendered, onProjectRendered } from '@/features/project/services/projectRenderEvents'
-import { creationSnapshot } from '@/features/chat/services/creationTurnsStore'
+import { creationSnapshot, creationStreamCoversJobs, watchCreation } from '@/features/chat/services/creationTurnsStore'
 import { isRunningState } from '@/features/chat/model/creationTurn'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
@@ -195,7 +195,10 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
   useEffect(() => {
     if ((!realModifyBusy && !remoteCreationBusy) || filmProject?.ready) return
     let active = true
+    let reading = false
     const timer = window.setInterval(() => {
+      if (document.hidden || reading) return
+      reading = true
       void studioHttpApi().workflowContext.film(projectId)
         .then((state) => {
           if (active && state?.ready) {
@@ -203,7 +206,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
             window.clearInterval(timer)
           }
         })
-        .catch(() => undefined)
+        .catch(() => undefined).finally(() => { reading = false })
     }, 4500)
     return () => {
       active = false
@@ -301,8 +304,14 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     let request = 0
     let lastError = ''
     // 首次挂载已有场景和版本读取。只为后续状态变化、恢复可见或重试补读。
+    let delegated = false
     const restore = async () => {
       if (!active || document.hidden) return
+      if (request && creationStreamCoversJobs(projectId)) {
+        delegated = true
+        return
+      }
+      delegated = false
       const id = ++request
       const current = () => active && request === id
       try {
@@ -340,9 +349,12 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
         void restore()
       }
     }
+    const unsubscribe = watchCreation(projectId, null, () => {
+      if (delegated && !creationStreamCoversJobs(projectId)) void restore()
+    })
     document.addEventListener('visibilitychange', onVisible)
     void restore()
-    return () => { active = false; if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { active = false; unsubscribe(); if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible) }
     /* 依赖里必须有 boundSessionId：它可能由「自动选出会话」在挂载之后才赋值，
        也可能因用户切换会话而变。漏掉它的话，切换/自动绑定之后不会重新读取，
        于是「切回 A 成功过一次」不能代表所有进入顺序都可靠。 */

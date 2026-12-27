@@ -71,10 +71,7 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
   const stage = live.frameRect()
   const rect = sel.kind === 'region' ? sel.rect : sel.element.rect
   const frame = sel.kind === 'region' ? sel.frame : sel.element.frame
-  const box = sel.kind === 'region' && stage ? {
-    left: stage.left + rect.x * stage.width, top: stage.top + rect.y * stage.height,
-    width: rect.w * stage.width, height: rect.h * stage.height,
-  } : sel.box
+  const box = sel.box
   const focusNote = () => {
     live.previewReset()
     setDrawer(null)
@@ -110,10 +107,11 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
   } : undefined
 
   return (
-    <AnnotationBar actions={annotation} target={{ label, rect, source }} time={time}
+    <AnnotationBar quickEdit={sel.kind === 'element' && sel.fromTimeline} actions={annotation} target={{ label, rect, source }} time={time}
       anchor={{ left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }}
       stage={stage} disabled={disabled} close={() => { live.previewReset(); live.clearSelection() }}
       expanded={Boolean(drawer)} collapse={() => { live.previewReset(); setDrawer(null) }} tools={<>
+        {el && <span className="wb-annotation-mode">即时调整</span>}
         {!el && <span className="wb-annotation-label"><UiIcon icon={SemIcons.scan} size="xs" />{name}</span>}
         {el && (
           <Tip text="选择层级">
@@ -230,12 +228,12 @@ function TextDrawer({ live, target, disabled }: { live: LivePreview; target: Non
 function ExprNote({ state, onFix, onAi }: { state: FieldState; onFix?: () => void; onAi?: () => void }) {
   if (state.mode === 'expr') return (
     <span className="lve-expr">
-      <code>{state.code}</code>
+      <span>表达式只读</span><code>{state.code}</code>
       {onFix && <Button type="button" variant="ghost" size="xs" onClick={onFix}>只改这一处</Button>}
-      {onAi && <Button type="button" variant="ghost" size="xs" onClick={onAi}>交给 AI</Button>}
+      {onAi && <Button type="button" variant="ghost" size="xs" onClick={onAi}>交给 AI 修改</Button>}
     </span>
   )
-  if (state.mode === 'none') return <span className="lve-expr">源码里没有可写的位置{onAi && <Button type="button" variant="ghost" size="xs" onClick={onAi}>交给 AI</Button>}</span>
+  if (state.mode === 'none') return <span className="lve-expr">源码里没有可写的位置{onAi && <Button type="button" variant="ghost" size="xs" onClick={onAi}>交给 AI 修改</Button>}</span>
   return null
 }
 

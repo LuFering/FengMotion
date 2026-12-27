@@ -6,14 +6,13 @@ import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/u
 import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 
-/* 控制台页签：对话 / 创作单 / 版本 / 记录。
+/* 控制台页签：对话 / 版本 / 创作单。记录由工具按钮打开。
    「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
    会话切换在 trailing，回合菜单只导航当前会话。 */
-const CONSOLE_TABS: { id: 'chat' | 'sheet' | 'versions' | 'task'; label: string; icon: IconSource; hint: string }[] = [
+const CONSOLE_TABS: { id: 'chat' | 'sheet' | 'versions'; label: string; icon: IconSource; hint: string }[] = [
   { id: 'chat', label: '对话', icon: SemIcons.chat, hint: '讨论想法或修改视频' },
-  { id: 'sheet', label: '创作单', icon: SemIcons.queue, hint: '查看工作流、要求和引用' },
   { id: 'versions', label: '版本', icon: SemIcons.layers, hint: '回看或对比成片' },
-  { id: 'task', label: '记录', icon: SemIcons.clock, hint: '查看制作结果和原始对话' },
+  { id: 'sheet', label: '创作单', icon: SemIcons.queue, hint: '查看工作流、要求和引用' },
 ]
 
 function consoleTabOf(sideTab: SideTab): 'chat' | 'sheet' | 'versions' | 'task' {
@@ -47,7 +46,7 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
   )
 }
 
-/** 控制台页签栏：四个常驻入口，任何子视图（含编辑态）下都在。 */
+/** 控制台页签栏：三个常驻入口，任何子视图（含编辑态）下都在。 */
 export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
   rounds: ChatMessage[]
   onRevealRound: (id: string) => void
@@ -74,7 +73,7 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
             }}>
               <TooltipTrigger asChild>
                 <Button variant="ghost" type="button" role="tab" aria-selected={active} aria-label={t.label}
-                        tabIndex={active || (editing && t.id === 'chat') ? 0 : -1}
+                        tabIndex={active || ((editing || current === 'task') && t.id === 'chat') ? 0 : -1}
                         className="wb-console-tab" data-active={active || undefined}
                         onClick={() => onChange(t.id)}
                         onKeyDown={(event) => {
@@ -123,6 +122,12 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
           </DropdownMenu>
         )}
       </div>
+      <HintTooltip label="查看执行记录" side="bottom">
+        <Button type="button" variant="ghost" size="icon-sm" className="wb-console-toggle-btn"
+          aria-label="查看执行记录" aria-pressed={!editing && current === 'task'} onClick={() => onChange('task')}>
+          <UiIcon icon={SemIcons.clock} size="sm" />
+        </Button>
+      </HintTooltip>
       {trailing}
     </div>
   )

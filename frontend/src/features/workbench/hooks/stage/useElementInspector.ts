@@ -353,24 +353,6 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     return () => { observer.disconnect(); window.removeEventListener('resize', reanchor) }
   }, [target, previewMediaRef])
 
-  /* 空格切换播放：焦点在输入框里（含对话区 LeiBox 的 Shadow DOM 输入框）时不抢 */
-  useEffect(() => {
-    if (!enabled) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
-      const editing = e.composedPath().some((node) => node instanceof HTMLElement
-        && (node.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(node.tagName) || node.getAttribute('role') === 'slider'))
-      if (editing) return
-      const media = previewMediaRef.current
-      if (!(media instanceof HTMLVideoElement)) return
-      e.preventDefault()
-      if (media.paused) void media.play().catch(() => undefined)
-      else media.pause()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [enabled, previewMediaRef])
-
   /** 无位置文字保留实际播放头，避免暂停事件按旧帧号撤销选择。 */
   const pickFromList = (element: SceneEditElement) => {
     const media = previewMediaRef.current

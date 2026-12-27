@@ -666,13 +666,18 @@ const WorkbenchAiBlock = memo(function WorkbenchAiBlock({ author, face, renderOu
   }, [block.turn, onCancelCreation])
   const avatar = useMemo(() => (
     <>
-      {face ?? <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />}
+      {face ?? (block.isLast
+        ? <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />
+        : <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+            <circle cx="10" cy="10" r="10" fill="var(--tx)" />
+            <path d="M7 8v4m6-4v4" stroke="var(--panel)" strokeWidth="2" strokeLinecap="round" />
+          </svg>)}
       <span className="wb-ai-who">
         <b>{author ?? 'FengMotion'}</b>
         {block.m.at ? <time dateTime={new Date(block.m.at).toISOString()}>{clockOf(block.m.at)}</time> : null}
       </span>
     </>
-  ), [author, face, block.m.at])
+  ), [author, face, block.m.at, block.isLast])
   return (
     <div className="wb-fold" ref={wrapRef}>
       <AiMessageBlock {...block} m={aiMsg} outcome={null} runVariant="compact"

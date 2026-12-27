@@ -18,7 +18,7 @@
 
 - 精确元素由 `CreateRequest.SourceNote` 配对要求与 JSX，`SourceTargetService` 负责按文件检测冲突并重新解析候选。单处与多处共用副本、写锁、快照和取消检查。
 
-- `CreationScope` 的多条批注可含画面区域。按原始帧的几何和时间检查每个子范围。`CreateRequest` 限制参考图和范围的组合，图片仍经现有创作作业的单图通道传递。精确源码修改仍由 `SourceTargetService` 单独执行。
+- `CreationScope` 对单帧、单区域和批注里的区域共用原始画面的几何与时间检查。实时目标以预览报告时长为准，`ProjectCreationService` 复核工作稿版本与指纹。`CreateRequest` 限制参考图和范围的组合，图片仍经现有创作作业的单图通道传递。精确源码修改仍由 `SourceTargetService` 单独执行。
 
 - 多条轨道批注由 `CreationScope.Annotation` 表达指令与范围的对应关系。外层范围负责数量、同源、基线与去重检查。单条时间和片段约束复用已有校验。批注共同使用一个创作作业、工作稿基线和重试标识。
 

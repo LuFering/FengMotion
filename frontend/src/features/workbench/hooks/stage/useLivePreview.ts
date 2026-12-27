@@ -1,4 +1,5 @@
 import { CLIP_NAME_MAX_LEN, cleanTrackText, qualifiedName } from '../../../../../../backend/remotion/clip-path.mjs'
+import { isLiveShortcut } from '../../../../../live-preview/harness/bridge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
@@ -6,6 +7,7 @@ import { captureWorktreeFrame } from '@/api/sourceRender'
 import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import { categoryOf } from '@/features/workbench/model/timelineGroups'
 import { diffLayers } from '@/features/workbench/model/layerChanges'
+import { createPlaybackClock } from '../../model/playbackClock'
 import { useWorktreeState } from './useWorktreeState'
 import {
   isLiveEvent, type LiveCommand, type LiveCompositionMeta, type LiveElementInfo, type LiveLayerItem, type LiveRect, type LiveSequence, type TrackSample,
@@ -96,7 +98,7 @@ export type LiveSelection =
 
 export interface PageBox { left: number; top: number; width: number; height: number }
 
-/** 预览窗口「源码已更新」遮罩与元素轨采集的时间线状态：reloading = 遮罩显示中；layersPending = 采集未回，时间线锁定 */
+/** 刷新遮罩与采集进度独立。采集未回时已登记的片段仍可使用。 */
 export interface LiveRefreshState { reloading: boolean; layersPending: boolean }
 
 /**
@@ -465,6 +467,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
       sortKey: native ? `native:${native.id}:${seq.id}` : identity,
       ancestorNames,
       clip: { id: clipId, name: rawName, kind, start: frames.start / fps, duration: frames.duration / fps,
+        ...(seq.src && kind !== 'audio' ? { src: seq.src } : {}),
         ...(seq.mediaName ? { mediaName: seq.mediaName } : {}),
         ...(seq.sample?.image ? { thumbnail: seq.sample.image } : {}),
         ...(seq.sample?.audio ? { audio: seq.sample.audio } : {}) },
@@ -526,16 +529,18 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
   })
 }
 
-/** 选中的元素对应元素轨上的哪个片段：链上任一层的源码位置对得上，且当前帧落在片段里 */
+/** 优先匹配元素轨；尚未采到元素时，用链上最近的可视 Sequence 兜底。 */
 export function layerClipFor(tracks: SequenceTrack[], chainSrcs: (string | null)[], seconds: number): { trackId: string; clipId: string } | null {
+  let sequence: { trackId: string; clipId: string } | null = null
   for (const src of chainSrcs) {
     if (!src) continue
     for (const t of tracks) for (const c of t.clips) {
-      if (!c.id.startsWith(`${LAYER_CLIP_PREFIX}${src}@`)) continue
-      if (seconds >= c.start - 1e-6 && seconds < c.start + c.duration + 1e-6) return { trackId: t.id, clipId: c.id }
+      if (seconds < c.start - 1e-6 || seconds >= c.start + c.duration) continue
+      if (c.id.startsWith(`${LAYER_CLIP_PREFIX}${src}@`)) return { trackId: t.id, clipId: c.id }
+      if (!sequence && c.id.startsWith('seq:') && c.src === src) sequence = { trackId: t.id, clipId: c.id }
     }
   }
-  return null
+  return sequence
 }
 
 /**
@@ -647,12 +652,15 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const [meta, setMeta] = useState<LiveCompositionMeta | null>(null)
   const [frame, setFrame] = useState(0)
+  const [clock] = useState(createPlaybackClock)
   const [playing, setPlaying] = useState(false)
   const [samples, setSamples] = useState<Record<string, TrackSample>>({})
   const [sequences, setSequences] = useState<LiveSequence[]>([])
   /* 元素采集结果和「改过的元素」放一起：改动要拿新旧两次采集比，必须在同一次更新里算 */
   const [layerState, setLayerState] = useState<{ items: LiveLayerItem[]; changed: Set<string>; seeded: boolean }>(() => ({ items: [], changed: new Set(), seeded: false }))
-  const layers = layerState.items
+  // 粗采只为首屏填充，不能参与刷新前后的改动比较。
+  const [partialLayers, setPartialLayers] = useState<LiveLayerItem[] | null>(null)
+  const layers = partialLayers ?? layerState.items
   /* 刚写回源码的元素：写成了就标出来（等不到下一次采集） */
   const committing = useRef<string | null>(null)
   /** 同步防重入锁：commitEdit / undo 发出后在回话前阻断并发连点，不依赖 React 异步 state 刷新 */
@@ -681,6 +689,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [stateFor, setStateFor] = useState(url)
   if (stateFor !== url) {
     setStateFor(url)
+    setPartialLayers(null)
     setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
     setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
   }
@@ -707,6 +716,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
 
   useEffect(() => {
     if (!url) return
+    clock.setTime(0)
+    let advancing = false
+    let rate = 30
     let staleTimer: number | null = null
     const onMessage = (e: MessageEvent) => {
       const frame = iframeRef.current
@@ -717,16 +729,33 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           setPlaying(false)
           /* 原址刷新重连后旧页面不会再发 commit-result：收口挂起的写入锁，避免后续编辑/撤销永久卡死 */
           if (commitInFlight.current) settleCommit()
+          advancing = false
+          rate = ev.composition.fps
+          clock.setTime(ev.frame / rate)
           setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null); setBuildError(null)
           /* 刷新后预览窗口会自己选回原元素；选不回来（元素不在这一帧了）就收起工具条 */
           if (staleTimer !== null) window.clearTimeout(staleTimer)
           staleTimer = window.setTimeout(() => { staleTimer = null; setSelection((prev) => (prev?.stale ? null : prev)) }, 1500)
           break
-        case 'frame': setFrame(ev.frame); break
-        case 'playing': setPlaying(ev.playing); if (ev.playing) setSelection(null); break
+        case 'frame':
+          clock.setTime(ev.frame / rate)
+          if (!advancing) setFrame(ev.frame)
+          break
+        case 'playing':
+          advancing = ev.playing
+          setPlaying(advancing)
+          if (advancing) setSelection(null)
+          else setFrame(Math.round(clock.getTime() * rate))
+          break
         case 'track-samples': setSamples(ev.samples); break
         case 'tracks': setSequences(ev.sequences); break
         case 'layers':
+          if (ev.partial) {
+            setPartialLayers(ev.items)
+            setRefresh((s) => ({ ...s, layersPending: false }))
+            break
+          }
+          setPartialLayers(null)
           /* 第一次采集是基线；之后每次刷新都和上一次比，改过的元素记下来 */
           setLayerState((prev) => prev.seeded
             ? { items: ev.items, changed: diffLayers(prev.items, ev.items, prev.changed), seeded: true }
@@ -735,9 +764,16 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           break
         case 'select': setSelection({ kind: 'element', fromTimeline: ev.fromTimeline, element: ev.element, anchor: toPage(ev.client), box: boxToPage(ev.element.box) }); break
         case 'region': {
-          /* 框选区域：工具条按区域本身摆（归一化矩形换回 iframe 里画布的像素位置） */
-          const a = toPage(ev.client)
-          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: a, box: { left: a.x, top: a.y, width: 0, height: 0 } })
+          // 新壳按画布实测（含上下或两侧留白），旧壳按 iframe 近似还原。
+          const { x, y, w, h } = ev.rect
+          const box = boxToPage(ev.box ?? { x: x * frame.clientWidth, y: y * frame.clientHeight, w: w * frame.clientWidth, h: h * frame.clientHeight })
+          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: toPage(ev.client), box })
+          break
+        }
+        case 'shortcut': {
+          if (!isLiveShortcut(ev) || document.activeElement !== frame) break
+          const { key, code, shiftKey, ctrlKey, metaKey, repeat } = ev
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, shiftKey, ctrlKey, metaKey, repeat, bubbles: true, cancelable: true }))
           break
         }
         case 'selection-box': setSelection((prev) => (prev ? { ...prev, box: boxToPage(ev.box) } : prev)); break
@@ -763,6 +799,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         case 'disconnected': disconnect('与实时预览的连接已断开，请重启预览。'); break
         case 'reloading':
           setSamples({})
+          setPartialLayers([])
           void refreshWorktree().catch(() => undefined)
           setPlaying(false); setBuildError(null); setRuntimeError(null)
           setRefresh({ reloading: true, layersPending: true })
@@ -773,6 +810,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         case 'build-error': setBuildError(ev.message); if (ev.message) setRefresh(clearRefreshOnTerminalError); if (ev.message) settleCommit(); break
         case 'runtime-error':
         case 'no-composition': {
+          setPartialLayers(null)
           // 热更新后旧播放器已失效。错误放在工作台外层，回看成片时也能看到修复入口。
           settleCommit()
           setRefresh(clearRefreshOnTerminalError)
@@ -790,7 +828,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           captures.current.delete(ev.requestId)
           done(ev.ok
             ? { ok: true, image: ev.image, width: ev.width, height: ev.height, frame: ev.frame }
-            : { ok: false, message: ev.message || '截帧失败', frame: ev.frame, requiresSourceFrame: ev.requiresSourceFrame })
+            : { ok: false, message: ev.message || '截帧失败', frame: ev.frame, requiresSourceFrame: true })
           break
         }
       }
@@ -806,7 +844,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       settlePendingCaptures(pendingCaptures)
       abortInFlightCaptures(activeAborts)
     }
-  }, [url, origin, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
+  }, [url, origin, clock, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
 
   const send = useCallback((cmd: LiveCommand extends infer C ? (C extends { fm: 'live' } ? Omit<C, 'fm'> : never) : never) => {
     if (!origin) return
@@ -838,7 +876,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       setAttempt((value) => value + 1)
     },
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
-    bindFrame, meta, frame, disconnect, setLoop,
+    bindFrame, meta, frame, clock, disconnect, setLoop,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */
     frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
     fps, time: frame / fps, duration: meta ? meta.durationInFrames / fps : 0,
@@ -902,7 +940,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     dismissCommitError: () => setCommit((c) => ({ ...c, error: null })),
     /**
      * 截取一帧真实画面：给了帧号先停住并跳到那一帧。width / height 是画面原尺寸（视频像素）。
-     * 预览窗口是旧外壳（不认识 capture）时 4 秒后返回失败，调用方如实提示，不发无图的目标。
+     * 预览窗口不响应或无法可靠截帧时，按同帧回退到工作稿精确取帧。
      */
     capture: (atFrame?: number) => new Promise<LiveCaptureResult>((resolve) => {
       if (!origin || !iframeRef.current?.contentWindow) { resolve({ ok: false, message: '实时画面还没就绪', frame }); return }
@@ -914,13 +952,14 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       }
       const requestId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       const timer = window.setTimeout(() => {
+        const done = captures.current.get(requestId)
         if (!captures.current.delete(requestId)) return
-        finish({ ok: false, message: '实时画面没有回应截帧（预览外壳可能是旧版本，重新打开实时预览后再试）', frame })
+        done?.({ ok: false, message: '实时画面没有回应截帧（预览外壳可能是旧版本）', frame: atFrame ?? frame, requiresSourceFrame: true })
       }, 4000)
       captures.current.set(requestId, (r) => {
         window.clearTimeout(timer)
         if (r.ok || !r.requiresSourceFrame) { finish(r); return }
-        // iframe 的像素无法通过父页面 SVG 克隆取得；用版本和源码指纹锁定后台取帧，并跟踪 AbortController。
+        // 用版本和源码指纹锁定后台取帧，并跟踪 AbortController。取消和断开不会触发回退。
         const controller = new AbortController()
         const inFlightEntry: InFlightCaptureAbort = {
           controller,
@@ -932,6 +971,11 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
             inFlightCaptures.current.delete(inFlightEntry)
             if (controller.signal.aborted) {
               finish({ ok: false, message: '实时预览已关闭', frame: r.frame })
+              return
+            }
+            if ((worktree && (shot.baseVersion !== worktree.version || shot.sourceHash !== worktree.sourceHash))
+              || (meta && (shot.fps !== meta.fps || shot.width !== meta.width || shot.height !== meta.height))) {
+              finish({ ok: false, message: '取帧结果与所选工作稿不一致，请重新选帧。', frame: r.frame })
               return
             }
             finish({ ok: true, image: shot.dataUrl, width: shot.width, height: shot.height, frame: shot.frame })

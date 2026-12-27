@@ -1,9 +1,10 @@
-import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
+import type { PlaybackClock } from '../model/playbackClock'
+import { acceptsTimelineShortcut, frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
 import { TimelineFilmstrip } from './Filmstrip'
 import { useAudioPeaks } from '../hooks/useAudioPeaks'
 import { AudioWaveform } from './timeline/AudioWaveform'
 import type { TimelinePlayback } from '@/features/workbench/components/timeline/TimelineHead'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
 import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
@@ -12,23 +13,26 @@ import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } fr
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import '@/features/workbench/styles/workbench-timeline.css'
 import { TimelineAnnotation, type TimelineTarget } from './timeline/TimelineAnnotation'
+import { SpanElements } from './timeline/SpanElements'
 import { TimelineLocator } from './timeline/TimelineLocator'
 import { TimelineHead } from '@/features/workbench/components/timeline/TimelineHead'
-import { adjacentBoundary, adjacentFrame, lastFrameOfRange, anchoredViewStart, clamp, clipLabel, displayClip, filmstripSampleCount, focusWindow, playheadLabel, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
+import { adjacentBoundary, adjacentFrame, lastFrameOfRange, anchoredViewStart, clamp, clipLabel, clipPickTime, displayClip, filmstripSampleCount, focusWindow, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { TimelineRows, TrackControls } from '@/features/workbench/components/timeline/TimelineRows'
+import { TimelineRows, TrackControls, TrackPick } from '@/features/workbench/components/timeline/TimelineRows'
 import { TimelineRuler, TimelineNotes } from '@/features/workbench/components/timeline/TimelineRuler'
 import { HoverFrame } from '@/features/workbench/components/timeline/HoverFrame'
 import {
-  adjacentCut, categoryOf, cutPoints, defaultCollapsed, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
+  adjacentCut, categoryOf, cutPoints, initialTrackCounts, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
   type SpanElement, type TrackGroup,
 } from '@/features/workbench/model/timelineGroups'
 
 export type WorkbenchTimelineSpan = { start: number; end: number }
 
 export interface WorkbenchTimelineProps {
-  transport?: (reveal: (time: number) => void, locator: ReactNode) => ReactNode
+  transport?: (reveal: (time: number) => void, tools: { start: ReactNode; end: ReactNode }) => ReactNode
+  clock?: PlaybackClock
+  onRevealTimeline?: () => void
   onPause: () => number
   reviewCues?: import('../model/reviewCues').TimelineReview
   videoUrl: string
@@ -57,15 +61,14 @@ export interface WorkbenchTimelineProps {
     canAppend?: boolean
     blocked: boolean
     stageSelected: boolean
-    add: (target: TimelineTarget, text: string, append?: boolean) => boolean
+    add: (target: TimelineTarget, text: string, append?: boolean, sendNow?: boolean) => boolean | Promise<boolean>
   }
   onClear: () => void
-  onToggleLoop: () => void
+  onToggleLoop: (clipRange?: WorkbenchTimelineSpan) => void
   /** 播放 / 暂停；不给就不显示播放键 */
   playback?: TimelinePlayback
-  /** 成片播放时逐帧读它的时间画播放头（timeupdate 每秒只有约 4 次，播放头会一跳一跳）；实时模式不给 */
-  filmMediaRef?: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
-  filmPlaying?: boolean
+  trackActionBlockedReason?: string
+  trackReplacesRange?: boolean
   /** 轨道显隐与静音在原确认条中等待确认。 */
   pending?: { brief: string; label?: string } | null
   onPendingAccept?: () => void
@@ -116,11 +119,11 @@ const TICK_CHAR_PX = 7
 /** 拖动 / 点击离切点这么近（像素）就贴上去 */
 const SNAP_PX = 6
 
-export function WorkbenchTimeline({
-  transport, onPause, reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
+export const WorkbenchTimeline = memo(function WorkbenchTimeline({
+  transport, onRevealTimeline, onPause, reviewCues, clock, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
   onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
-  persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
+  trackActionBlockedReason, trackReplacesRange, persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
   const [dense, setDense] = usePlaybackPreference('dense')
@@ -131,7 +134,7 @@ export function WorkbenchTimeline({
   const drag = useRef<Drag | null>(null)
 
   const [dragging, setDragging] = useState(false)
-  // 画面联动只高亮。用户主动选中轨道目标时，工具行才显示批注操作。
+  // 画面联动只高亮，主动选中片段时才显示就地批注操作。
   const [activeTool, setActiveTool] = useState<string | null>(null)
   const [toolContext, setToolContext] = useState(annotation.key)
   if (toolContext !== annotation.key || (activeTool && annotation.stageSelected)) {
@@ -182,6 +185,8 @@ export function WorkbenchTimeline({
   }, [videoUrl, tracksVerified, tracks, limit])
   // 片带负责整片定位。只有清单或实时采集到的轨道能作为独立图层选中。
   const safeTrackAction = tracksVerified && !editsDisabled ? onTrackAction : undefined
+  const blockedReason = trackActionBlockedReason || (editsDisabled ? '制作中，请完成后再调整轨道' : !tracksVerified ? trackStatus : undefined)
+  const now = () => clock?.getTime() ?? currentTime
   const unavailable = disabled || limit === 0 || !(timelineOpsCapability?.allowed ?? true)
   const opsDisabledReason = timelineOpsCapability && !timelineOpsCapability.allowed
     ? timelineOpsCapability.reason
@@ -214,6 +219,7 @@ export function WorkbenchTimeline({
   }
 
   const setZoomTo = (value: number, anchor?: { time: number; ratio: number }) => {
+    const currentTime = now()
     const next = clamp(value, 1, Math.max(1, maxZoomForFps))
     const nextWidth = limit / next
     if (anchor) {
@@ -310,7 +316,7 @@ export function WorkbenchTimeline({
       return
     }
     const next = nextSpan(d, time)
-    /* 拉出了时间选区：顶栏改显示选区（和里面的元素），不再显示之前点的片段 */
+    /* 时间选区与单片段互斥。 */
     if (next.end > next.start) {
       pickRange(next)
       onSeek(d.kind === 'end' ? lastFrameOfRange(next.start, next.end, frameFps) : next.start)
@@ -343,7 +349,7 @@ export function WorkbenchTimeline({
     else if (e.key === 'End') value = limit
     else return
     e.preventDefault()
-    const next = nextSpan({ pointerId: 0, kind: edge, anchor: 0, x: 0, originalTime: currentTime, original: span, moved: true, viewStart, viewWidth: width }, value)
+    const next = nextSpan({ pointerId: 0, kind: edge, anchor: 0, x: 0, originalTime: now(), original: span, moved: true, viewStart, viewWidth: width }, value)
     pickRange(next)
     const at = edge === 'start' ? next.start : lastFrameOfRange(next.start, next.end, frameFps)
     onSeek(at)
@@ -361,9 +367,15 @@ export function WorkbenchTimeline({
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
   const hitCats = useMemo(() => new Set(hits?.map((h) => categoryOf(h.track)) ?? []), [hits])
-  const isCollapsed = (g: TrackGroup) =>
-    !hitCats.has(g.category) && !g.tracks.some(track => track === pickedTrack) &&
-    (groupCollapsed[g.category] ?? (tracks.length > 8 && rowGroups.length > 2 && defaultCollapsed(g)))
+  const defaults = useMemo(() => initialTrackCounts(rowGroups), [rowGroups])
+  // 用户选择与搜索优先，未设置的分组只展开核心轨道。
+  const visibleCount = (g: TrackGroup) => {
+    if (g.tracks.length === 1 || hitCats.has(g.category) || (pickedTrack && g.tracks.includes(pickedTrack))) return g.tracks.length
+    const collapsed = groupCollapsed[g.category]
+    if (collapsed !== undefined) return collapsed ? 0 : g.tracks.length
+    return defaults.get(g.category) ?? 0
+  }
+  const isCollapsed = (g: TrackGroup) => visibleCount(g) === 0
   const layersRequired = !!hits || !!changed?.size || (!!pickedTrack && pickedTrack !== filmMainSeq)
   const compactFilm = tracks.length > 0 && !showLayers && !layersRequired
 
@@ -376,10 +388,10 @@ export function WorkbenchTimeline({
     if (span) onClear()
     setPickedId(clipKey(row.id, clip.id))
     setActiveTool(clipKey(row.id, clip.id))
-    const t = at ?? clip.start
+    const t = clipPickTime(clip, now(), frameFps, at)
     onSeek(t)
     reveal(t)
-    onClipPick?.(clip, row, at)
+    onClipPick?.(clip, row, t)
   }
   /* 跳到某个片段时它所在的抽屉要打开，不然选中了也看不见 */
   const pickAndOpen = (clip: SequenceEntry, row: SequenceTrack) => {
@@ -394,11 +406,9 @@ export function WorkbenchTimeline({
     setSearchIndex(next)
     pickClip(hits[next].clip, hits[next].track)
   }
-  const cutPrev = adjacentCut(points, currentTime, -1)
-  const cutNext = adjacentCut(points, currentTime, 1)
   const goCut = (direction: -1 | 1) => {
     if (unavailable) return
-    const t = direction < 0 ? cutPrev : cutNext
+    const t = adjacentCut(points, now(), direction)
     if (t === null) return
     onSeek(t)
     reveal(t)
@@ -413,7 +423,8 @@ export function WorkbenchTimeline({
   const jumpChange = (within: SequenceTrack[]) => {
     const list = changedClips(within)
     if (!list.length) return
-    const hit = list.find((x) => x.clip.start > currentTime + 0.02) ?? list[0]
+    const time = now()
+    const hit = list.find((x) => x.clip.start > time + 0.02) ?? list[0]
     pickAndOpen(hit.clip, hit.track)
   }
   const changedCount = new Set(changedClips(tracks).map((x) => x.clip.src)).size
@@ -514,7 +525,7 @@ export function WorkbenchTimeline({
 
   const stepFrame = (direction: -1 | 1) => {
     if (!frameFps || unavailable) return
-    const next = adjacentFrame(currentTime, direction, frameFps, limit)
+    const next = adjacentFrame(now(), direction, frameFps, limit)
     onSeek(next)
     if (next < viewStart || next > viewEnd) setStart(clamp(next - width / 2, 0, Math.max(0, limit - width)))
   }
@@ -556,30 +567,8 @@ export function WorkbenchTimeline({
   const spanStart = span ? Math.max(viewStart, span.start) : 0
   const spanEnd = span ? Math.min(viewEnd, span.end) : 0
   const playheadVisible = currentTime >= viewStart && currentTime <= viewEnd
-  /* 成片播放中：逐帧把播放头（轨道竖线 + 刻度顶帽）挪到视频当前时间，直接写 DOM，不重渲染整条时间线。
-     暂停 / 拖动 / 跳转仍走 currentTime；播放中 React 偶尔按 timeupdate 写回的位置，下一帧即被纠正。 */
-  useEffect(() => {
-    const media = filmMediaRef?.current
-    const host = root.current
-    if (!filmPlaying || !(media instanceof HTMLVideoElement) || !host || width <= 0) return
-    let raf = 0
-    const tick = () => {
-      const pctVal = ((media.currentTime - viewStart) / width) * 100
-      const left = `${pctVal}%`
-      host.querySelectorAll<HTMLElement>('.wb-tl-playhead').forEach((el) => { el.style.left = left })
-      const flag = host.querySelector<HTMLElement>('.wb-tl-playhead-flag')
-      if (flag) {
-        flag.style.left = left
-        const { label, edge } = playheadLabel(media.currentTime, frameFps, limit, pctVal, laneWidth)
-        if (flag.dataset.edge !== edge) flag.dataset.edge = edge
-        if (flag.textContent !== label) flag.textContent = label
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [filmMediaRef, filmPlaying, viewStart, width, frameFps, limit, laneWidth])
-  const playhead = playheadVisible ? <span className="wb-tl-playhead" style={{ left: `${pct(currentTime)}%` }} aria-hidden="true" /> : null
+  const playhead = <span className="wb-tl-playhead" hidden={!playheadVisible || currentTime === viewStart}
+    style={{ transform: `translate3d(${pct(currentTime) * laneWidth / 100}px,0,0)` }} aria-hidden="true" />
   const reply = !span && !unavailable && reviewCues?.cues.find(cue => cue.reply)
   const hoverGuide = <>
     {reply && reply.end != null && reply.time < viewEnd && reply.end > viewStart && (
@@ -592,9 +581,7 @@ export function WorkbenchTimeline({
   const frameRateLabel = frameFps ? `${Number(frameFps.toFixed(2))} fps` : ''
   const focusRange = picked ?? (span && { start: span.start, duration: span.end - span.start })
   const focusTarget = focusRange && focusWindow(focusRange, limit, maxZoomForFps, frameFps)
-  const focusLabel = picked ? '聚焦片段' : '聚焦选区'
   const timelineTarget: TimelineTarget | null = picked && pickedTrack && activeTool === pickedId
-    && tracksVerified && (trackClipCapability?.allowed ?? true)
     ? { clip: picked, track: pickedTrack, span: { start: picked.start, end: picked.start + picked.duration } }
     : !picked && span && activeTool === 'range' ? { span } : null
   const filmMeta = filmMainSeq ? `${filmMainSeq.clips.length} 段 · ${Number(limit.toFixed(1))}s` : versionLabel
@@ -606,6 +593,41 @@ export function WorkbenchTimeline({
       : videoUrl
         ? (previewNote || '主画面')
         : '时间范围'
+
+  const onTimelineKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (unavailable || !acceptsTimelineShortcut(event)) return
+    const key = event.key.toLowerCase()
+    if (key === 'escape') {
+      if (cancelDrag()) event.preventDefault()
+      else if (pickedId) { event.preventDefault(); clearPick() }
+      else if (span) { event.preventDefault(); onClear() }
+      return
+    }
+    if (key === 'arrowleft' || key === 'arrowright') {
+      if (!frameFps) return
+      event.preventDefault()
+      stepFrame(key === 'arrowleft' ? -1 : 1)
+      return
+    }
+    if (key === '[' || key === ']') {
+      event.preventDefault()
+      goCut(key === '[' ? -1 : 1)
+      return
+    }
+    if (!['=', '+', '-', '_', '0', 'i', 'o', '/'].includes(key) || (key === '/' && !tracks.length)) return
+    event.preventDefault()
+    if (!transport) onRevealTimeline?.()
+    if (key === '=' || key === '+') setZoomTo(effectiveZoom * 1.5)
+    if (key === '-' || key === '_') setZoomTo(effectiveZoom / 1.5)
+    if (key === '0') { setStart(0); setZoom(1) }
+    if (key === 'i' || key === 'o') markBoundary(key === 'i' ? 'start' : 'end')
+    if (key === '/') requestAnimationFrame(() => searchInput.current?.focus())
+  })
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => onTimelineKey(event)
+    window.addEventListener('keydown', listen)
+    return () => window.removeEventListener('keydown', listen)
+  }, [])
 
   return (
     <section
@@ -619,10 +641,8 @@ export function WorkbenchTimeline({
       ref={root}
       aria-label="时间线"
       aria-disabled={unavailable}
-      /* 可聚焦：I / O 标入出点、+ / - 缩放、[ / ] 跳剪辑点都挂在这一层的 onKeyDown 上。
-         原先 section 不可聚焦，点轨道后焦点落到 body，快捷键永远收不到；键盘用户也 Tab 不进来。 */
       tabIndex={0}
-      aria-keyshortcuts="I O + - 0 [ ] ArrowLeft ArrowRight"
+      aria-keyshortcuts="I O + - 0 [ ] / ArrowLeft ArrowRight"
       onKeyDownCapture={(e) => {
         if (!unavailable) return
         const target = e.target as HTMLElement | null
@@ -631,60 +651,16 @@ export function WorkbenchTimeline({
         e.preventDefault()
         e.stopPropagation()
       }}
-      onKeyDown={(e) => {
-        if (unavailable) return
-        const target = e.target as HTMLElement | null
-        if (target && (!e.currentTarget.contains(target) || target.closest('.fw-transport') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
-        if (e.defaultPrevented || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          if (frameFps && !target?.closest('[role="slider"]')) {
-            e.preventDefault()
-            stepFrame(e.key === 'ArrowLeft' ? -1 : 1)
-          }
-          return
-        }
-        if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoomTo(effectiveZoom * 1.5); return }
-        if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoomTo(effectiveZoom / 1.5); return }
-        if (e.key === '0') { e.preventDefault(); setStart(0); setZoom(1); return }
-        if (e.key === '[' || e.key === ']') { e.preventDefault(); goCut(e.key === '[' ? -1 : 1); return }
-        if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); markBoundary('start'); return }
-        if ((e.key === 'o' || e.key === 'O') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); markBoundary('end'); return }
-        if (e.key === '/') { e.preventDefault(); searchInput.current?.focus(); return }
-        if (e.key !== 'Escape') return
-        e.preventDefault()
-        if (cancelDrag()) return
-        if (pickedId) { clearPick(); return }
-        if (span) onClear()
-      }}
     >
       {/* ── 1. 播放与时间线工具 ── */}
       <TimelineHead
-        focusAction={timelineTarget && !dragging && !unavailable ? (
-          <TimelineAnnotation key={JSON.stringify([annotation.key, activeTool, timelineTarget.span])}
-            root={root} viewStart={viewStart} viewEnd={viewEnd} target={timelineTarget}
-            hasTarget={annotation.hasTarget} canAppend={annotation.canAppend} disabled={annotation.blocked || editsDisabled} add={annotation.add}
-            focus={() => applyWindow(focusTarget ?? { start: 0, zoom: 1 })}
-            seek={edge => {
-              const { start, end } = timelineTarget.span
-              const at = edge === 'start' ? start : lastFrameOfRange(start, end, frameFps)
-              reveal(at)
-              onSeek(at)
-            }}
-            dismiss={() => setActiveTool(null)}
-            cancel={picked ? clearPick : onClear} />
-        ) : !timelineTarget && focusTarget && effectiveZoom <= 1.001 ? (
-          <Button type="button" size="xs" variant="ghost" className="wb-tl-focus-window" disabled={unavailable}
-            aria-label={focusLabel} title={focusLabel} onClick={() => applyWindow(focusTarget)}>
-            <UiIcon icon={SemIcons.scan} size="xs" /><span>{focusLabel}</span>
-          </Button>
-        ) : undefined}
+        transport={transport && (tools => transport(reveal, tools))}
         layerSwitch={rowGroups.length > 0 ? (
           <Button type="button" size="xs" variant="ghost" className="wb-tl-layers" aria-expanded={!compactFilm}
             disabled={layersRequired}
             aria-label={compactFilm ? '展开图层轨道' : '收起图层轨道'} onClick={() => setShowLayers(!showLayers)}>
             <UiIcon icon={SemIcons.layers} size="xs" />
-            <span>时间线</span><span className="wb-tl-track-count">{tracks.length} 轨</span>
-            <UiIcon icon={compactFilm ? SemIcons.chevronDown : SemIcons.chevronUp} size="xs" />
+            <span className="wb-tl-track-count">{tracks.length} 轨</span>
           </Button>
         ) : <span className="wb-tl-title">时间线</span>}
         densityAction={rowGroups.length > 0 && !compactFilm ? (
@@ -699,44 +675,15 @@ export function WorkbenchTimeline({
             </Button>
           </div>
         ) : undefined}
-        transport={transport?.(reveal, <TimelineLocator
-          key={annotation.key} time={currentTime} duration={limit} tracks={tracks}
-          referenceOnly={!tracksVerified || trackClipCapability?.allowed === false}
-          selected={picked ? { start: picked.start, end: picked.start + picked.duration } : span}
-          disabled={unavailable} pause={onPause}
-          focusTimeline={() => root.current?.focus({ preventScroll: true })}
-          onClip={({ clip, track: row }, at) => {
-            setQuery('')
-            setSearchIndex(-1)
-            pickClip(clip, row, at)
-          }}
-          onRange={next => {
-            pickRange(next)
-            onSeek(next.start)
-            if (next.start < viewStart || next.end > viewEnd) {
-              applyWindow(focusWindow({ start: next.start, duration: next.end - next.start }, limit, maxZoomForFps, frameFps)
-                ?? { start: 0, zoom: 1 })
-            }
-          }}
-        />)}
+        clock={clock}
         currentTime={currentTime}
-        frameFps={frameFps}
         limit={limit}
-        looping={looping}
         markBoundary={markBoundary}
         maxZoom={maxZoomForFps}
-        onClear={onClear}
-        onToggleLoop={onToggleLoop}
         opsDisabledReason={opsDisabledReason}
-        picked={picked}
-        pickedTrack={pickedTrack}
-        clearPick={clearPick}
         setStart={setStart}
         setZoom={setZoom}
         setZoomTo={setZoomTo}
-        span={span}
-        stepFrame={stepFrame}
-        trackClipCapability={trackClipCapability}
         tracksVerified={tracksVerified}
         unavailable={unavailable}
         zoom={effectiveZoom}
@@ -745,9 +692,6 @@ export function WorkbenchTimeline({
           setQuery: (q) => { setQuery(q); setSearchIndex(-1) },
         }}
         searchInput={searchInput}
-        cut={{ prev: cutPrev, next: cutNext, go: goCut }}
-        spanElements={spanElements}
-        onSpanPick={pickSpanElement}
         changes={changedCount ? { count: changedCount, next: () => jumpChange(tracks), clear: () => onClearChanges?.() } : null}
         trackCount={tracks.length}
         trackStatus={trackStatus}
@@ -756,11 +700,47 @@ export function WorkbenchTimeline({
         viewWindow={effectiveZoom > 1.001 ? `${formatTenths(viewStart)}–${formatTenths(viewEnd)}` : undefined}
       />
 
+      {timelineTarget && !dragging && !unavailable && !pending && transport && (
+        <TimelineAnnotation key={JSON.stringify([annotation.key, activeTool, timelineTarget.span])}
+          root={root} viewStart={viewStart} viewEnd={viewEnd} target={timelineTarget}
+          hasTarget={annotation.hasTarget} canAppend={annotation.canAppend} disabled={annotation.blocked || editsDisabled}
+          referenceReason={picked && (!tracksVerified || trackClipCapability?.allowed === false)
+            ? trackClipCapability?.reason || '轨道尚未核对，仅供定位' : undefined}
+          add={annotation.add}
+          looping={looping}
+          toggleLoop={() => {
+            if (picked) pickRange(timelineTarget.span)
+            onToggleLoop(picked ? timelineTarget.span : undefined)
+          }}
+          locator={<TimelineLocator duration={limit} selected={timelineTarget.span} disabled={unavailable} pause={onPause}
+            focusTimeline={() => root.current?.focus({ preventScroll: true })}
+            onRange={next => {
+              pickRange(next)
+              onSeek(next.start)
+              if (next.start < viewStart || next.end > viewEnd) {
+                applyWindow(focusWindow({ start: next.start, duration: next.end - next.start }, limit, maxZoomForFps, frameFps)
+                  ?? { start: 0, zoom: 1 })
+              }
+            }} />}
+          elements={!picked && span && spanElements.length > 0
+            ? <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={pickSpanElement} /> : undefined}
+          focus={() => applyWindow(focusTarget ?? { start: 0, zoom: 1 })}
+          seek={edge => {
+            const { start, end } = timelineTarget.span
+            const at = edge === 'start' ? start : lastFrameOfRange(start, end, frameFps)
+            reveal(at)
+            onSeek(at)
+          }}
+          dismiss={() => setActiveTool(null)}
+          cancel={picked ? clearPick : onClear} />
+      )}
+
       {/* ── 2. 待确认修改浮层（若存在，浮在顶部通知，不挤压内容） ── */}
       {pending && (
         <div className="wb-tl-pending" role="status">
           <div className="wb-tl-pending-copy">
             <strong>{pending.label ? `待交给 AI · ${pending.label}` : '待交给 AI 修改'}</strong>
+            {trackReplacesRange && <strong>确认后将替换当前选区</strong>}
             <span title={pending.brief}>{pending.brief}</span>
           </div>
           <button type="button" className="wb-tl-pending-drop" onClick={onPendingDrop}>取消</button>
@@ -774,6 +754,7 @@ export function WorkbenchTimeline({
           header={(
             <>
               <TimelineRuler
+                clock={clock}
                 currentTime={currentTime}
                 frameFps={frameFps}
                 limit={limit}
@@ -797,8 +778,10 @@ export function WorkbenchTimeline({
                 unavailable={unavailable}
               />
 
-              <div className="wb-tl-ruler-film" data-segmented={filmMainSeq ? true : undefined}>
+              <div className="wb-tl-ruler-film" data-selected={!!filmMainSeq && filmMainSeq === pickedTrack || undefined} data-segmented={filmMainSeq ? true : undefined}>
                 <div className="wb-tl-film-gutter" title={filmMeta ? `${filmGutterTitle} · ${filmMeta}` : filmGutterTitle}>
+                  {filmMainSeq && <TrackPick track={filmMainSeq} clock={clock} time={currentTime}
+                    disabled={unavailable} onPick={pickClip} />}
                   <span className="wb-tl-gutter-icon" data-cat="scene" aria-hidden="true">
                     <UiIcon icon={videoUrl ? SemIcons.film : SemIcons.clock} size="sm" />
                   </span>
@@ -810,7 +793,7 @@ export function WorkbenchTimeline({
                   </span>
                   {filmMainSeq && (
                     <TrackControls track={filmMainSeq} title={filmGutterTitle} audio={false}
-                      disabled={unavailable || editsDisabled} onTrackAction={safeTrackAction} />
+                      disabled={unavailable} blockedReason={blockedReason} onTrackAction={safeTrackAction} />
                   )}
                 </div>
                 <div className="wb-tl-lane">
@@ -857,6 +840,8 @@ export function WorkbenchTimeline({
                               data-film-clip-id={clip.id}
                               data-picked={pickedSeg || undefined}
                               data-live={liveSeg || undefined}
+                              data-live-from={clip.start}
+                              data-live-to={clip.start + clip.duration}
                               data-cut-in={clip.start < viewStart || undefined}
                               data-match={hitKeys?.has(key) || undefined}
                               data-dim={hitKeys && !hitKeys.has(key) || undefined}
@@ -930,7 +915,7 @@ export function WorkbenchTimeline({
                     <span className="wb-tl-track-ctls" data-placeholder aria-hidden="true" />
                   </span>
                   <div className="wb-tl-mix-lane">
-                    <AudioWaveform audio={audioPeaks} visibleStart={viewStart} visibleEnd={viewEnd} playedUntil={currentTime} />
+                    <AudioWaveform audio={audioPeaks} visibleStart={viewStart} visibleEnd={viewEnd} clock={clock} playedUntil={currentTime} />
                     {/* 选中片段在混音上的时段投影：只标范围，不代表该轨自己的波形 */}
                     {!span && picked && picked.start < viewEnd && picked.start + picked.duration > viewStart && (
                       <span className="wb-tl-mix-proj" aria-hidden="true"
@@ -963,9 +948,10 @@ export function WorkbenchTimeline({
           ticks={spacedTicks}
           laneWidth={laneWidth}
           isCollapsed={isCollapsed}
+          visibleCount={visibleCount}
           onToggleGroup={(g) => {
             if (pickedTrack && g.tracks.includes(pickedTrack)) clearPick()
-            setCollapsedFor(g.category, !isCollapsed(g))
+            setCollapsedFor(g.category, visibleCount(g) === g.tracks.length)
           }}
           fps={frameFps}
           pct={pct}
@@ -993,6 +979,9 @@ export function WorkbenchTimeline({
           viewEnd={viewEnd}
           viewStart={viewStart}
           currentTime={currentTime}
+          clock={clock}
+          trackActionBlockedReason={blockedReason}
+          hasMix={audioPeaks.status === 'ready'}
           onTrackAction={safeTrackAction}
         />
 
@@ -1037,6 +1026,6 @@ export function WorkbenchTimeline({
       </div>
     </section>
   )
-}
+})
 
 export default WorkbenchTimeline

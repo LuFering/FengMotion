@@ -30,6 +30,8 @@ export interface UseTimelineManifestArgs {
   remoteCreationBusy: boolean
   sceneFilmMeta: { fps: number | undefined; sourceHash: string | undefined } | null
   sessionDraft: ReturnType<typeof useSessionDraft>
+  /** 快速预渲染只开放播放与时间线，不作为画面或片段来源。 */
+  timelinePreview?: StageVisual | null
   viewedPreview: StageVisual | null
   viewedStanding: VersionStanding
 }
@@ -38,7 +40,7 @@ export interface UseTimelineManifestArgs {
  * 时间线序列清单与修改能力判定：读取并核对当前视频的独立清单，据当前画面与工程版本
  * 评估时间线操作、片段引用、画面/时间段修改与直接编辑是否可用；另存拖动元素条得到的待发调整。
  */
-export function useTimelineManifest({ activeLive, backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding }: UseTimelineManifestArgs) {
+export function useTimelineManifest({ activeLive, backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, timelinePreview, viewedPreview, viewedStanding }: UseTimelineManifestArgs) {
   const artifactPath = timelineArtifactPath(projectId, viewedPreview)
   const manifestKey = JSON.stringify([projectId, viewedPreview?.id, artifactPath])
   type ManifestStatus = 'loading' | 'missing' | 'invalid' | 'ready' | 'error'
@@ -87,6 +89,7 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
   // 与实际提交分支 100% 对齐的目标有效性评估，按真实提交能力严格判断，绝不让不支持的目标滑入无范围整片修改
   const worktree = activeLive?.worktree
   const liveTimeline: LiveClipTimeline | null = activeLive?.meta && worktree?.projectId === projectId && worktree.sourceHash
+    && Number.isSafeInteger(worktree.version) && worktree.version >= 0 && Number.isFinite(activeLive.duration) && activeLive.duration > 0
     && !worktree.operationBusy && !activeLive.buildError && !activeLive.runtimeError && !activeLive.reloading
     ? {
         version: worktree.version, sourceHash: worktree.sourceHash, duration: activeLive.duration,
@@ -162,11 +165,12 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
     })
   }, [projectId, viewedPreview, sceneFilmMeta?.sourceHash, documentsVersion])
 
+  const hasEffectivePreview = Boolean(viewedPreview || activeLive)
   const timelineOpsCapability = evaluateTimelineOpsCapability({
-    hasPreview: Boolean(viewedPreview),
+    hasPreview: hasEffectivePreview || Boolean(timelinePreview),
     previewReady,
-    previewDuration,
-    previewFailed,
+    previewDuration: activeLive?.duration ?? previewDuration,
+    previewFailed: !activeLive && previewFailed,
     isBusy: realModifyBusy || realRenderBusy || remoteCreationBusy,
   })
 
@@ -183,8 +187,8 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
   })
 
   const aiModifyTargetCapability = evaluateAiModifyTargetCapability({
-    hasPreview: Boolean(viewedPreview),
-    previewReady,
+    hasPreview: hasEffectivePreview,
+    previewReady: previewReady && (!activeLive || Boolean(liveTimeline)),
     isHistorical: isHistoricalVersion,
     modifyBlock,
     backendCapability,
@@ -193,8 +197,8 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
 
   /* 时间段修改不需要图像接收能力：单独评估，避免被画面能力缺失连坐。 */
   const spanModifyCapability = evaluateAiModifyTargetCapability({
-    hasPreview: Boolean(viewedPreview),
-    previewReady,
+    hasPreview: hasEffectivePreview,
+    previewReady: previewReady && (!activeLive || Boolean(liveTimeline)),
     isHistorical: isHistoricalVersion,
     modifyBlock,
     backendCapability,

@@ -266,7 +266,7 @@ export function evaluateExecutableLocalTarget(
     const live = notes.entries[0]?.source?.visualId === liveVisualId(persisted.projectId)
     const hash = live ? persisted.live?.sourceHash : persisted.sourceHash ?? timelineManifest?.sourceHash
     const version = snapshot.version
-    if (!hash || hash !== notes.sourceHash || version === null ||
+    if (!hash || hash !== notes.sourceHash || version === null || !Number.isSafeInteger(version) || version < (live ? 0 : 1) ||
         version !== (live ? persisted.live?.version : viewedPreview?.revision) ||
         !notes.entries.length || notes.entries.length > 8 || notes.entries.at(-1)?.id !== target.id) {
       return reject('批注的预览版本已变化或引用缺失，请重新选择。')
@@ -293,7 +293,7 @@ export function evaluateExecutableLocalTarget(
         if (notes.entries.length === 1) {
           const image = region.frame.image
           return { status: 'valid_frame', target, image, capture: { ...entry.capture, image },
-            annotationBase: { version, sourceHash: hash, live } }
+            annotationBase: { version, sourceHash: hash, live, ...region.scope.live } }
         }
         if (frames.length && (region.frame.frameWidth !== frames[0].frameWidth || region.frame.frameHeight !== frames[0].frameHeight)) {
           return error('画面尺寸已变化，请重新选择。')
@@ -324,6 +324,18 @@ export function evaluateExecutableLocalTarget(
 
   // 1. 检查是否为画面单帧/框选区域修改
   if (target.kind === 'preview' && target.endTimeSeconds === undefined && (target.timeSeconds !== undefined || target.bbox || target.id.endsWith(':image:'))) {
+    if (persisted && (snapshot?.liveFrame || target.source?.visualId === liveVisualId(persisted.projectId))) {
+      // 即使内存中还留着同一时刻的图，也只能使用与本次工作稿指纹绑定的截帧。
+      const { projectId, live } = persisted
+      const capture = live && restoredFrameCapture(snapshot, target, projectId, null, {
+        visualId: liveVisualId(projectId), sourceHash: live.sourceHash, version: live.version, duration: live.duration,
+      })
+      if (!capture || !live || !snapshot?.liveFrame) {
+        return { status: 'unsupported_target', target, reason: '引用的实时画面已失效或工作稿已变化，请在实时预览中重新选择。' }
+      }
+      return { status: 'valid_frame', target, image: capture.image, capture,
+        annotationBase: { version: live.version, live: true, sourceHash: live.sourceHash, liveDurationMs: snapshot.liveFrame.liveDurationMs } }
+    }
     if (!viewedPreview || target.source?.visualId !== viewedPreview.id) {
       return { status: 'unsupported_target', target, reason: '引用画面已不可用或已切换版本，请重新在当前画面中选择或框选。' }
     }
@@ -409,7 +421,7 @@ export type ScopeKind = Exclude<CreationScope['kind'], 'annotations'>
 
 export interface ScopeInput {
   kind: ScopeKind
-  annotationBase?: { version: number; sourceHash: string; live: boolean }
+  annotationBase?: { version: number; sourceHash: string; live: boolean; liveDurationMs?: number }
   liveDurationMs?: number
   clip?: CreationScope['clip']
   baseVersion: number
@@ -434,7 +446,13 @@ const ms = (seconds: number) => Math.round(seconds * 1000)
 export function buildCreationScope(input: ScopeInput): ScopeBuild {
   const { kind, baseVersion, span, atSeconds, regionPx, bboxNorm, frameWidth, frameHeight } = input
   const liveRange = kind === 'timeRange' && input.liveDurationMs !== undefined
-  const liveTarget = liveRange || (kind === 'trackClip' && input.clip?.origin === 'live')
+  const frameBase = input.annotationBase
+  const liveFrame = (kind === 'region' || kind === 'frame') && frameBase?.live === true
+  if (frameBase && (!frameBase.sourceHash || frameBase.version !== baseVersion || (kind !== 'region' && kind !== 'frame')
+      || (!liveFrame && frameBase.liveDurationMs !== undefined))) {
+    return { ok: false, reason: '引用画面的版本或指纹已失效，请重新选择。' }
+  }
+  const liveTarget = liveRange || liveFrame || (kind === 'trackClip' && input.clip?.origin === 'live')
   if (!Number.isSafeInteger(baseVersion) || baseVersion < (liveTarget ? 0 : 1)) return { ok: false, reason: '无法确认基准版本，请先切到当前版本后再选择目标。' }
   if (kind === 'trackClip' && !input.clip) return { ok: false, reason: '缺少轨道片段，请重新选择。' }
   if (kind === 'timeRange' || kind === 'trackClip') {
@@ -450,27 +468,47 @@ export function buildCreationScope(input: ScopeInput): ScopeBuild {
   if (typeof atSeconds !== 'number' || !Number.isFinite(atSeconds) || atSeconds < 0) {
     return { ok: false, reason: '引用画面缺少截帧时间，请重新引用当前帧。' }
   }
-  if (!frameWidth || !frameHeight || frameWidth <= 0 || frameHeight <= 0) {
+  if (!frameWidth || !frameHeight || !Number.isSafeInteger(frameWidth) || !Number.isSafeInteger(frameHeight)
+      || frameWidth <= 0 || frameHeight <= 0) {
     return { ok: false, reason: '画面尺寸尚未就绪，请等预览加载后重新引用。' }
   }
-  const base: CreationScope = { kind, baseVersion, atMs: ms(atSeconds), frameWidth: Math.round(frameWidth), frameHeight: Math.round(frameHeight) }
-  if (kind === 'frame') return { ok: true, scope: base }
+  const atMs = ms(atSeconds)
+  if (!Number.isSafeInteger(atMs)) return { ok: false, reason: '截帧时间无效，请重新引用。' }
+  const base: CreationScope = { kind, baseVersion, atMs, frameWidth, frameHeight }
+  if (liveFrame) {
+    const duration = frameBase.liveDurationMs
+    if (!duration || !Number.isSafeInteger(duration) || duration <= 0 || atMs > duration || span || input.clip) {
+      return { ok: false, reason: '实时画面超出工作稿时长或范围无效，请重新选择。' }
+    }
+    base.live = { liveDurationMs: duration }
+  }
+  if (kind === 'frame') {
+    if (regionPx || bboxNorm) return { ok: false, reason: '单帧引用不能包含画面区域，请重新选择。' }
+    return { ok: true, scope: base }
+  }
   if (regionPx) {
+    if (![regionPx.x, regionPx.y, regionPx.width, regionPx.height].every(Number.isFinite)
+        || (liveFrame && (regionPx.x < 0 || regionPx.y < 0 || regionPx.x + regionPx.width > frameWidth || regionPx.y + regionPx.height > frameHeight))) {
+      return { ok: false, reason: '框选区域超出画面，请重新框选。' }
+    }
     const x = Math.max(0, Math.round(regionPx.x)), y = Math.max(0, Math.round(regionPx.y))
     const width = Math.min(Math.round(frameWidth) - x, Math.round(regionPx.width))
     const height = Math.min(Math.round(frameHeight) - y, Math.round(regionPx.height))
     if (width <= 0 || height <= 0) return { ok: false, reason: '框选区域太小，请重新框选。' }
     return { ok: true, scope: { ...base, region: { x, y, width, height } } }
   }
-  if (!bboxNorm) return { ok: false, reason: '框选区域缺失，请重新框选。' }
+  if (!bboxNorm || ![bboxNorm.x, bboxNorm.y, bboxNorm.w, bboxNorm.h].every(Number.isFinite)) return { ok: false, reason: '框选区域缺失，请重新框选。' }
+  if (liveFrame && (bboxNorm.x < 0 || bboxNorm.y < 0 || bboxNorm.x + bboxNorm.w > 1 || bboxNorm.y + bboxNorm.h > 1)) {
+    return { ok: false, reason: '框选区域超出画面，请重新框选。' }
+  }
   const clamp = (v: number) => Math.min(1, Math.max(0, v))
   const x0 = clamp(bboxNorm.x), y0 = clamp(bboxNorm.y)
   const x1 = clamp(bboxNorm.x + bboxNorm.w), y1 = clamp(bboxNorm.y + bboxNorm.h)
   const region = {
     x: Math.round(x0 * frameWidth),
     y: Math.round(y0 * frameHeight),
-    width: Math.round((x1 - x0) * frameWidth),
-    height: Math.round((y1 - y0) * frameHeight),
+    width: Math.round(x1 * frameWidth) - Math.round(x0 * frameWidth),
+    height: Math.round(y1 * frameHeight) - Math.round(y0 * frameHeight),
   }
   if (region.width <= 0 || region.height <= 0) return { ok: false, reason: '框选区域太小，请重新框选。' }
   return { ok: true, scope: { ...base, region } }

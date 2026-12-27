@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-28 · 工作台选区、播放与时间线
+
+- **源码已改**。无成片时可引用工作稿单帧或区域。预渲染可逐帧定位，返回实时后按源帧率定位。轨道与画面联动，支持直接发送单处批注和保留多处待发。
+- **源码已改**。播放头与时码订阅播放器时钟，播放期间暂停离屏采样和组件树扫描。合并控制带，保留右栏宽度，缩略帧按视频串行解码。见[工作台决策](docs/decisions/2026-12-28-工作台播放与修改目标.md)。
+- **已通过**。工作稿范围与预渲染定向测试、Chromium 实时探针、工作稿请求及预渲染往返，见[前端验证记录](frontend/docs/dev/开发进度.md)。**未执行**安装、部署或公开发布，本轮为源码修复。
+
 ## 2026-12-27 · 视频预览区「渲染后播放」快速预渲染打通
 
 - **源码已改**。后端新增 `PreviewRenderService` / `PreviewRenderController`（`/api/projects/{projectId}/preview-render`），使用 `ProjectFilmRenderer.Quality.PREVIEW`（0.5× + `veryfast`）将工作稿渲染至 `.fengmotion/preview-renders/<hash16>.mp4`（保留最新 3 份，不创建正式版本、支持取消中断与 HTTP Range 拖动）；前端新增 `api/previewRender.ts`、`usePreviewRender.ts`，并在 `MonitorTransport`、`MonitorVisual`、`WorkbenchMonitor`、`Workbench` 打通「渲染播放 / 渲染进度取消 / 完成后自动播放 / 源码改动自动失效 / 返回实时」及保留轨道展示。

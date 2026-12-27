@@ -143,7 +143,7 @@ test('顶栏独立入口、实时规格和全屏画面工具保持可用', () =>
   assert.ok(bar.includes('打开场景编辑器') && bar.includes('编辑当前画面') && bar.includes('sceneEdit.reason'))
   assert.ok(bar.includes('liveSpec?.width') && bar.includes('liveSpec?.fps'))
   assert.equal((bar.match(/<span>源码异常恢复<\/span>/g) ?? []).length, 1, '更多菜单中「源码异常恢复」只出现一次')
-  assert.ok(wb.includes('stageTools={!comparison && (viewedPreview || liveFrameReady)'))
+  assert.ok(wb.includes('stageTools={!comparison && !previewRenderVisual && (viewedPreview || liveFrameReady)'))
 })
 
 test('第 4 轮交叉复核回归：未改 JSON 时不覆盖画布编辑、导出中离开提示、bridge.js 校验 ok', () => {

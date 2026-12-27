@@ -67,7 +67,7 @@ test('top-bar render broadcasts project-rendered; monitor autoplays in live and 
   /* 实时播放键走 toggleLive（先回 0） */
   assert.match(monitor, /onToggle: tl\?\.meta \? toggleLive : toggleFilm/)
   assert.match(monitor, /rewindOnPlay\(tl\.time, at\.t\)\) \{ tl\.seekFrame\(0\); tl\.play\(\); return \}/)
-  assert.match(monitor, /toggleLiveRef\.current\(\)/)
+  assert.match(monitor, /onPlaybackKey = useEffectEvent[\s\S]*?if \(tl\) toggleLive\(\)/)
   const wb = read('src/features/workbench/Workbench.tsx')
   assert.match(wb, /onProjectRendered\(/)
   assert.match(wb, /setSelectedStageVisual\(null\)/)

@@ -182,7 +182,7 @@ test('#29 禁用态快捷键守卫：覆盖方向键 / 选区 / 缩放，不误�
     /onKeyDownCapture=\{\(e\) => \{\s+if \(!unavailable\) return[\s\S]*?isTimelineShortcutKey\(e\.key\)[\s\S]*?e\.stopPropagation\(\)/,
     '不可用时捕获阶段拦截快捷键',
   )
-  assert.match(code, /onKeyDown=\{\(e\) => \{[\s\S]*?if \(unavailable\) return[\s\S]*?setZoomTo\(effectiveZoom \* 1\.5\)/)
+  assert.match(code, /const onTimelineKey =[\s\S]*?if \(unavailable \|\| !acceptsTimelineShortcut\(event\)\) return[\s\S]*?setZoomTo\(effectiveZoom \* 1\.5\)/)
   assert.match(code, /const keyHandle =[\s\S]*?if \(unavailable\) return\s+if \(!span\) return/)
   assert.match(code, /const markBoundary =[\s\S]*?if \(unavailable\) return/)
   assert.match(code, /if \(unavailable\) return\s+if \(zoom <= 1\.001\) return/)

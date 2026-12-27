@@ -187,7 +187,7 @@ export interface FilmProjectState {
 export interface CreationScope {
   kind: 'timeRange' | 'region' | 'frame' | 'trackClip' | 'annotations'
   items?: Array<{ instruction: string; scope: CreationScope }>
-  /** 仅限 annotations 下的实时画面区域，轨道选区沿用 timeRange.liveDurationMs。 */
+  /** 实时单帧、区域（含批注中的区域）报告预览时长。时间段用 timeRange.liveDurationMs。 */
   live?: { liveDurationMs: number }
   clip?: { origin: 'live' | 'film'; trackId: string; trackName: string; clipId: string; clipName: string }
   baseVersion: number

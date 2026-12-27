@@ -65,11 +65,11 @@ export function planDraftTargetRestore(args: {
       ? { kind: 'restore', reference: entry as AgentReference, rangeSpan: null }
       : { kind: 'invalidate', reason: '实时画面不属于当前项目，请重新选择。' }
   }
-  if (snapshot?.liveRangeHash) {
+  if (snapshot?.liveFrame || snapshot?.liveRangeHash) {
     const ref = snapshot.references?.find(r => r.role === 'target' && r.kind === 'preview') as AgentReference | undefined
-    return ref?.kind === 'preview' && ref.source.projectId === projectId && ref.source.visualId === liveVisualId(projectId)
+    return ref?.kind === 'preview' && ref.source?.projectId === projectId && ref.source.visualId === liveVisualId(projectId)
       ? { kind: 'restore', reference: ref, rangeSpan: snapshot.rangeSpan ?? null }
-      : { kind: 'invalidate', reason: '实时选区不属于当前项目，请重新选择。' }
+      : { kind: 'invalidate', reason: '实时引用不属于当前项目，请重新选择。' }
   }
   if (snapshot?.annotation?.source) return { kind: 'noop' } // 源码批注在发送时独立校验，无需成片身份。
   // 工作稿没有 MP4 身份，挂载时先还原引用。每次提交再按当前运行轨道、指纹和工作稿版本复核。
@@ -422,7 +422,7 @@ export function useTimeRangeTarget({ liveTimeline, setNotice, previewMediaRef, p
       return
     }
     // 保留失效片段快照，阻止下一次发送静默扩大到整片。用户可重选或明确移除引用。
-    if (sessionDraft.draft.targetSnapshot?.annotation || sessionDraft.draft.targetSnapshot?.rangeSpan || extractSavedClipIdentity(sessionDraft.draft.targetSnapshot)) {
+    if (sessionDraft.draft.targetSnapshot?.liveFrame || sessionDraft.draft.targetSnapshot?.annotation || sessionDraft.draft.targetSnapshot?.rangeSpan || extractSavedClipIdentity(sessionDraft.draft.targetSnapshot)) {
       setNotice(plan.reason)
       return
     }

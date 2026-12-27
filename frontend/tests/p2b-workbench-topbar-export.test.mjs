@@ -234,11 +234,13 @@ test('状态组件都改用 STATUS_ICONS，并保留 role 与无障碍名称', (
   assert.doesNotMatch(reviewSrc, /WorkflowExecutionLog|工作流演示记录/, '演示工作流日志不应再渲染')
 })
 
-test('顶栏既有的无障碍名称与紧凑阈值保持不变', () => {
+test('顶栏保留保存当前帧和无障碍名称，引用帧只在对话快捷入口出现', () => {
   const topbar = src(topbarPath)
   const tools = src('features/workbench/components/topbar/TopBarTools.tsx')
   for (const label of ['编辑台工具', '更多工作台操作', '画面工具']) assert.ok(topbar.includes(`aria-label="${label}"`) || tools.includes(`aria-label="${label}"`), label)
-  for (const text of ["'引用当前帧'", '"保存当前帧 (PNG)"']) assert.ok(tools.includes(text), text)
+  assert.ok(tools.includes('"保存当前帧 (PNG)"'))
+  assert.doesNotMatch(tools, /引用当前帧/)
+  assert.match(src('features/workbench/components/rightpanel/FrameShortcut.tsx'), /引用当前帧/)
   assert.doesNotMatch(tools, /框选区域/)
   assert.match(topbar, /const COMPACT_BELOW = 600/)
 })

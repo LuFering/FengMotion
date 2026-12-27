@@ -34,6 +34,7 @@ export function isEquivalentSnapshot(a: TargetSnapshot | null, b: TargetSnapshot
   if (a.label !== b.label) return false
   if (JSON.stringify(a.timelineNotes) !== JSON.stringify(b.timelineNotes)) return false
   if (a.liveRangeHash !== b.liveRangeHash) return false
+  if (a.liveFrame?.sourceHash !== b.liveFrame?.sourceHash || a.liveFrame?.liveDurationMs !== b.liveFrame?.liveDurationMs) return false
   if (JSON.stringify(a.sourceNotes) !== JSON.stringify(b.sourceNotes)) return false
   if (JSON.stringify(a.annotation) !== JSON.stringify(b.annotation)) return false
   if (a.pinned !== b.pinned) return false

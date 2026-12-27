@@ -100,7 +100,7 @@ export function useRealModify(args: UseRealModifyArgs) {
     const span = range && 'start' in range ? range : undefined
     /* 画面尺寸取自同一视频元素（目标身份已由评估器核对为当前视频），是视频真实像素，不是舞台尺寸。 */
     let scopeHint = scopeHintIn
-    if (scopeHint && (scopeHint.kind === 'region' || scopeHint.kind === 'frame') && !(scopeHint.frameWidth && scopeHint.frameHeight)) {
+    if (scopeHint && !scopeHint.annotationBase?.live && (scopeHint.kind === 'region' || scopeHint.kind === 'frame') && !(scopeHint.frameWidth && scopeHint.frameHeight)) {
       const media = previewMediaRef.current
       const w = media instanceof HTMLVideoElement ? media.videoWidth : media?.naturalWidth
       const h = media instanceof HTMLVideoElement ? media.videoHeight : media?.naturalHeight
@@ -109,8 +109,8 @@ export function useRealModify(args: UseRealModifyArgs) {
     if (!prompt.trim()) { setRealModifyError('请先写下制作要求'); focusFeedback(); return false }
     /* 时间段修改的基准是**当前工程版本**，不是画面列表首项：
        首项可能是编辑器试片，拿它比会把「看着当前工程版本」误判成历史。 */
-    const liveClip = batch?.live || selection && (!selection.clip || selection.clip.origin === 'live')
-    if (span && !liveClip && (!viewedPreview || viewedPreview.id !== projectVersionLead?.id || !Number.isFinite(previewDuration) || span.start < 0 || span.end <= span.start || span.end > previewDuration)) {
+    const liveTarget = batch?.live || scopeHint?.annotationBase?.live || (selection && (!selection.clip || selection.clip.origin === 'live'))
+    if (span && !liveTarget && (!viewedPreview || viewedPreview.id !== projectVersionLead?.id || !Number.isFinite(previewDuration) || span.start < 0 || span.end <= span.start || span.end > previewDuration)) {
       setRealModifyError('请选择当前最新视频中有效的时间范围；历史版本请先恢复后再修改。')
       return false
     }
@@ -153,14 +153,14 @@ export function useRealModify(args: UseRealModifyArgs) {
         setRealModifyError('当前查看的是历史版本，请切回最新版本或先恢复此版，再提交修改。')
         return false
       }
-      if (!liveClip && (span || previewImage || batch) && (viewedPreview?.origin !== 'scene' || !baseline.scene || viewedPreview.revision !== baseline.scene.version || viewedPreview.id !== projectVersionLead?.id)) {
+      if (!liveTarget && (span || previewImage || batch) && (viewedPreview?.origin !== 'scene' || !baseline.scene || viewedPreview.revision !== baseline.scene.version || viewedPreview.id !== projectVersionLead?.id)) {
         setRealModifyError('当前预览无法确认与项目最新工程版本一致，请先切换或恢复到当前版本。')
         return false
       }
       if (!baseline.scene && !context.initialized && !filmProject?.ready) {
         throw new Error(baseline.failure.message || '无法读取项目当前版本')
       }
-      if (target || selection || batch || filmProject?.ready || context.initialized || !baseline.scene?.initialized) {
+      if (target || selection || batch || liveTarget || filmProject?.ready || context.initialized || !baseline.scene?.initialized) {
         return await submitFilmCorrection(engine ? { ...args, submissionEngine: engine } : args, { prompt, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText })
       }
 

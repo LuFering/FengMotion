@@ -42,7 +42,7 @@ function previewBindingFor(key: string, snapshot: TargetSnapshot | null) {
     ? snapshot.references.find((ref) => ref?.role === 'target')?.id
     : undefined
   return JSON.stringify([key, snapshot.version, snapshot.versionSeries ?? null, snapshot.scope,
-    snapshot.timelineNotes?.sourceHash ?? null, snapshot.label ?? null, snapshot.bbox ?? null, target ?? null])
+    snapshot.timelineNotes?.sourceHash ?? snapshot.liveFrame ?? null, snapshot.label ?? null, snapshot.bbox ?? null, target ?? null])
 }
 
 /** 超出内联上限、必须单独保存的截图；小截图仍随文字一起存。 */

@@ -59,7 +59,7 @@ export function LiveStage({ live, annotation, busy, fallbackRatio, loopSpan }: {
           </div>
         )}
 
-        {annotation && !(live.selection?.kind === 'element' && live.selection.fromTimeline) && <LiveEditBar live={live} drawer={drawer} setDrawer={setDrawer} annotation={annotation} busy={busy} />}
+        {annotation && <LiveEditBar live={live} drawer={drawer} setDrawer={setDrawer} annotation={annotation} busy={busy} />}
       </div>
     </div>
   )

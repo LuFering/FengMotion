@@ -13,7 +13,7 @@ export interface AnnotationActions {
   hasTarget: boolean
   canAppend?: boolean
   canAppendSource?: boolean
-  add: (target: AnnotationTarget, text: string, current: () => boolean, append?: boolean) => Promise<boolean>
+  add: (target: AnnotationTarget, text: string, current: () => boolean, append?: boolean, sendNow?: boolean) => Promise<boolean>
 }
 
 /** 工作稿在撰写批注期间可能发生变化，连同文件和项目身份一起复核。 */

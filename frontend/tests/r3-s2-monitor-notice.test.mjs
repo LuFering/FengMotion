@@ -1,28 +1,11 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { createServer } from 'vite'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
 
-/* R3-S2：监看器 notice 只显示一处，且任何状态下都有一处显示。 */
-let server, m
-before(async () => {
-  server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
-  m = await server.ssrLoadModule('/src/features/workbench/model/monitorNotice.ts')
-})
-after(async () => { await server?.close() })
-
-test('有画面且非实时：只用画面浮条', () => {
-  assert.equal(m.monitorNoticePlacement(true, false), 'inline')
-})
-
-test('无画面 / 实时画面：只用底部状态条', () => {
-  assert.equal(m.monitorNoticePlacement(false, false), 'bar')
-  assert.equal(m.monitorNoticePlacement(true, true), 'bar')
-  assert.equal(m.monitorNoticePlacement(false, true), 'bar')
-})
-
-test('四种组合都恰好落在一处', () => {
-  for (const a of [true, false]) for (const b of [true, false]) {
-    assert.ok(['inline', 'bar'].includes(m.monitorNoticePlacement(a, b)))
-  }
+test('各播放模式共享画面外上沿一处操作提示', () => {
+  const read = name => readFileSync(new URL(`../src/features/workbench/components/stage/${name}.tsx`, import.meta.url), 'utf8')
+  const monitor = read('WorkbenchMonitor')
+  assert.equal(monitor.match(/\{notice\}/g)?.length, 1)
+  assert.ok(monitor.indexOf('{notice}') < monitor.indexOf('<MonitorVisual'))
+  assert.doesNotMatch(read('MonitorVisual'), /fw-mon-notice-inline|\{notice\}/)
 })
