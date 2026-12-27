@@ -5,6 +5,27 @@ import type { DemoFlag, Id, IsoDateTime, PageQuery } from './common'
 
 export type ProjectStage = 'idea' | 'draft' | 'editing' | 'rendering' | 'done'
 
+export type ProjectWorkStateKind =
+  | 'creating'
+  | 'rendering'
+  | 'awaiting_info'
+  | 'failed'
+  | 'draft_dirty'
+  | 'rendered'
+  | 'preview_ready'
+  | 'idle'
+
+/** 后端基于任务记录、当前成片版本与工作稿入口文件实时派生的项目状态（不覆写人工 stage）。 */
+export interface ProjectWorkState {
+  state: ProjectWorkStateKind
+  hasWorktree: boolean
+  latestRenderVersion: number
+  activeJobKind?: 'creation' | 'render' | null
+  activeJobPhase?: string | null
+  lastTurnState?: string | null
+  lastActivityAt: IsoDateTime
+}
+
 export interface ProjectCounts {
   scenes: number
   /** 定稿场景数。 */
@@ -31,6 +52,8 @@ export interface ProjectSummary {
   targetDurationMs?: number
   /** 新版项目列表随条目返回，旧后端可能缺省。 */
   settings?: ProjectSettings
+  /** 基于真实任务、成片版本与工作稿入口派生的状态；旧后端可能缺省。 */
+  workState?: ProjectWorkState
   counts: ProjectCounts
   coverUrl: string | null
   /** 项目根目录绝对路径，用于「在文件管理器中打开」。 */

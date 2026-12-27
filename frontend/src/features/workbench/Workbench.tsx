@@ -1335,7 +1335,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
                 dirty: draftDirty,
                 onReconnect: live.reconnect,
               }}
-              framing={!stageAvailability && !workbenchBusy && !sourceCreationBusy && !stage.hasRun && !currentSession?.messagesError
+              framing={!stageAvailability && !stage.hasRun && !currentSession?.messagesError
                 && !(currentSession && threads?.isSessionLoadingMessages(currentSession.id)) && !viewedPreview && !filmProject?.ready ? {
                 key: projectId,
                 project: projectSpec(project.settings, project.targetDuration),

@@ -1,4 +1,5 @@
-import { STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
+import { resolveProjectStatus } from '@/features/project/model/projectLiveStatus'
+import type { ProjectSummary } from '@/features/project/model/projects'
 
 export interface QuickPage {
   id: string
@@ -31,7 +32,7 @@ export function sortRecent(projects: ProjectSummary[]): ProjectSummary[] {
 }
 
 export function stageLabelOf(project: ProjectSummary): string {
-  return STAGE_LABEL[project.stage] ?? '状态未确认'
+  return resolveProjectStatus(project).label
 }
 
 function queryTokens(query: string): string[] {

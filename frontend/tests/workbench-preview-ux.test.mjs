@@ -19,13 +19,22 @@ before(async () => {
 
 after(async () => { await server?.close() })
 
-test('A1：WorkbenchMonitor 常驻底部时间线骨架槽且仅在有真实主体时跳过首帧', () => {
+test('A1：WorkbenchMonitor 常驻清爽空态时间线、隐藏运行态左上角状态条、拆开读写锁且仅在有真实主体时跳过首帧', () => {
   const src = readFileSync(new URL('../src/features/workbench/components/stage/WorkbenchMonitor.tsx', import.meta.url), 'utf8')
   assert.match(src, /const hasTimelineMedia = viewedPreview\?\.media === 'video' \|\| Boolean\(tl\?\.meta\)/)
   assert.match(src, /data-empty=\{!hasTimelineMedia \|\| undefined\}/)
   assert.match(src, /wb-tl-empty-slot/)
-  assert.match(src, /画面生成后自动载入多轨时间线与播放控制/)
+  assert.match(src, /0 轨/)
+  assert.match(src, /wb-tl-empty-ruler/)
+  assert.doesNotMatch(src, /画面生成后自动载入多轨时间线与播放控制/)
+  assert.match(src, /monitorStatus\.kind !== 'running'/)
+  assert.match(src, /disabled=\{tl \? !tl\.meta : !previewReady\}/)
+  assert.match(src, /editsDisabled=\{realModifyBusy \|\| realRenderBusy \|\| remoteCreationBusy\}/)
   assert.match(src, /opening\.reason !== 'subject'/)
+  const visualSrc = readFileSync(new URL('../src/features/workbench/components/stage/MonitorVisual.tsx', import.meta.url), 'utf8')
+  assert.match(visualSrc, /issue && !realRunning/)
+  const wbSrc = readFileSync(new URL('../src/features/workbench/Workbench.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(wbSrc, /framing=\{!stageAvailability && !workbenchBusy && !sourceCreationBusy/)
 })
 
 test('A2：MonitorStageEmpty 在有 framing 时空态、制作中、实时启动共用 .wb-framing-paper 并锁定规格条', () => {
@@ -44,7 +53,8 @@ test('A2：MonitorStageEmpty 在有 framing 时空态、制作中、实时启动
   assert.match(runningHtml, /wb-framing-paper/)
   assert.match(runningHtml, /data-busy="running"/)
   assert.match(runningHtml, /data-locked="true"/)
-  assert.match(runningHtml, /正在写入主场景/)
+  assert.match(runningHtml, /正在创作首版画面/)
+  assert.doesNotMatch(runningHtml, /正在写入主场景|已执行|段思考|已运行/)
   assert.doesNotMatch(runningHtml, /wb-progress-frame|\/qa\.png/)
 
   const startingHtml = renderToStaticMarkup(createElement(MonitorStageEmpty, { projectName: '示例', stage, framing, liveStarting: true }))

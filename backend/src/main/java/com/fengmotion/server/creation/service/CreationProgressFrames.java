@@ -52,7 +52,7 @@ public final class CreationProgressFrames {
     private static final long MAX_SOURCE_BYTES = 32L * 1024 * 1024;
     private static final Duration RETAIN = Duration.ofHours(2);
     private static final Pattern PASS = Pattern.compile("\\d{1,4}");
-    private static final Pattern FRAME = Pattern.compile("frame-\\d{1,7}\\.png");
+    private static final Pattern FRAME = Pattern.compile("frame-\\d{1,7}\\.(?i:png|jpe?g)");
     private static final Pattern IMAGE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,100}\\.(?i:png|jpg|jpeg|webp)");
     private static final Pattern SAFE_KEY = Pattern.compile("[A-Za-z0-9._-]{1,180}");
     private static final Set<String> IGNORED_SUBDIRS = Set.of("node_modules", "dist", "build", "__pycache__", "venv");

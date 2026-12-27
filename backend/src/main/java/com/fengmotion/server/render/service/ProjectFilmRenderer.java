@@ -197,6 +197,8 @@ public class ProjectFilmRenderer {
         if (stills != null) {
             command.add("--stills");
             command.add(stills.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+            command.add("--stills-format");
+            command.add("png");
             command.add("--out-dir");
             command.add(stillsDir.toString());
         } else if (output == null) {

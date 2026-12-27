@@ -602,7 +602,9 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   )
   return (
     <div className="fw-monitor" ref={monitorRef}>
-      <MonitorStatusLine status={monitorStatus} />
+      {monitorStatus && monitorStatus.kind !== 'running' && (
+        <MonitorStatusLine status={monitorStatus} />
+      )}
       <MonitorVisual
         availability={availability}
         onRetryAvailability={onRetryAvailability}
@@ -752,7 +754,8 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
            一帧约占视野 1/12，足以逐帧对照。原来固定 1.5 秒视野，
            4 秒的片子只能放到 2.7 倍，根本看不到细节。 */
         maxZoom={Math.max(1, Math.min(240, (tl?.meta ? tl.duration * tl.fps : previewDuration * 30) / 12))}
-        disabled={(tl ? !tl.meta : !previewReady) || realModifyBusy || realRenderBusy || remoteCreationBusy}
+        disabled={tl ? !tl.meta : !previewReady}
+        editsDisabled={realModifyBusy || realRenderBusy || remoteCreationBusy}
         onToggleLoop={() => {
           const media = previewMediaRef.current
           if (!loopSpan && range.span && tl?.meta) {
@@ -828,30 +831,58 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
           },
         }}
       />
-          ) : (
-            <div className="wb-tl wb-tl-empty-slot" aria-label="多轨时间线">
-              <div className="wb-tl-head">
-                <MonitorTransport
-                  key={viewKey}
-                  {...transportProps}
-                  disabled
-                  currentTime={0}
-                  duration={0}
-                  cuts={[]}
-                  playing={false}
-                  onSeek={() => {}}
-                />
-              </div>
-              <div className="wb-tl-empty-bed">
-                <div className="wb-tl-empty-tracks" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
+          ) : (() => {
+            const targetSec = framing?.project?.targetDurationMs ? Math.max(1, framing.project.targetDurationMs / 1000) : 0
+            const rulerSec = targetSec > 0 ? targetSec : 10
+            const rulerStep = rulerSec <= 6 ? 1 : rulerSec <= 15 ? 2 : rulerSec <= 30 ? 5 : 10
+            const rulerTicks: number[] = []
+            for (let t = rulerStep; t < rulerSec; t += rulerStep) rulerTicks.push(t)
+            rulerTicks.push(rulerSec)
+            const emptyFps = framing?.project?.fps ?? (timelineFps || 30)
+            return (
+              <div className="wb-tl wb-tl-empty-slot" aria-label="多轨时间线">
+                <div className="wb-tl-head wb-tl-empty-head">
+                  <MonitorTransport
+                    key={viewKey}
+                    {...transportProps}
+                    disabled
+                    currentTime={0}
+                    duration={targetSec}
+                    cuts={[]}
+                    playing={false}
+                    onSeek={() => {}}
+                  />
+                  <div className="wb-tl-toolbar wb-tl-empty-toolbar">
+                    <span className="wb-tl-empty-title">
+                      <UiIcon icon={SemIcons.layers} size="xs" />
+                      <span>时间线</span>
+                      <span className="wb-tl-track-count">0 轨</span>
+                    </span>
+                    <span className="wb-tl-empty-spec">{Number(emptyFps.toFixed(2))} fps</span>
+                  </div>
                 </div>
-                <p>画面生成后自动载入多轨时间线与播放控制</p>
+                <div className="wb-tl-empty-workspace">
+                  <div className="wb-tl-empty-ruler" aria-hidden="true">
+                    <span className="wb-tl-empty-gutter">{Number(emptyFps.toFixed(2))} fps</span>
+                    <div className="wb-tl-empty-scale">
+                      <span className="wb-tl-empty-origin">0帧</span>
+                      {rulerTicks.map((t) => (
+                        <span
+                          key={t}
+                          className="wb-tl-empty-tick"
+                          style={{ left: `${(t / rulerSec) * 100}%` }}
+                          data-edge={t === rulerSec ? 'end' : undefined}
+                        >
+                          {Number.isInteger(t) ? `${t}s` : `${t.toFixed(1)}s`}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="wb-tl-empty-bed" aria-hidden="true" />
+                </div>
               </div>
-            </div>
-          )}
+            )
+          })()}
           </div>
         </>
       )}

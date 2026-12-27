@@ -29,6 +29,41 @@ public class LocalStateStore {
             catch(Exception failure) { throw new IllegalStateException("本机文档无法读取",failure); }
         },namespace,projectId,limit);
     }
+
+    /** 批量读取多个项目在指定命名空间下各自最新的一条未删除记录（用于项目状态派生，避免 N+1）。 */
+    public java.util.Map<String, java.util.Map<String, Document>> findLatestByProjects(
+            Set<String> namespaces, java.util.Collection<String> projectIds) {
+        if (namespaces.isEmpty() || projectIds.isEmpty()) return java.util.Map.of();
+        if (!NAMES.containsAll(namespaces)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "文档查询类型无效");
+        }
+        var ids = projectIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return java.util.Map.of();
+        if (ids.size() > 201) throw new IllegalArgumentException("项目状态批量查询最多201项");
+        var orderedNs = namespaces.stream().sorted().toList();
+        String nsPlaceholders = String.join(",", java.util.Collections.nCopies(orderedNs.size(), "?"));
+        String idPlaceholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        var params = new java.util.ArrayList<Object>(orderedNs.size() + ids.size());
+        params.addAll(orderedNs);
+        params.addAll(ids);
+        java.util.Map<String, java.util.Map<String, Document>> result = new java.util.HashMap<>();
+        String sql = "SELECT namespace, document_id, project_id, revision, data, updated_at FROM local_documents "
+                + "WHERE deleted=0 AND namespace IN (" + nsPlaceholders + ") AND project_id IN (" + idPlaceholders + ") "
+                + "ORDER BY updated_at DESC, document_id DESC";
+        jdbc.query(sql, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            String pid = rs.getString("project_id");
+            String ns = rs.getString("namespace");
+            var byNs = result.computeIfAbsent(pid, k -> new java.util.HashMap<>());
+            if (byNs.containsKey(ns)) return;
+            try {
+                byNs.put(ns, new Document(ns, rs.getString("document_id"), pid, rs.getLong("revision"),
+                        mapper.readTree(rs.getString("data")), false, rs.getString("updated_at")));
+            } catch (Exception ignored) {
+                // 单条损坏文档不影响其他项目列表展示
+            }
+        }, params.toArray());
+        return result;
+    }
     @PostConstruct
     void init() {
         jdbc.execute("""

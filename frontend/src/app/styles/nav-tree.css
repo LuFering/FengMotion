@@ -640,13 +640,30 @@ body.studio-shell .hm-rail-recent-all:hover {
   background: color-mix(in srgb, var(--ph) 70%, transparent);
 }
 
-.hm-rail-stage-dot[data-stage="done"] { background: var(--ok); }
-html[data-theme="tactile"] .hm-rail-stage-dot[data-stage="done"] { background: var(--acc-fg, var(--acc)); }
-.hm-rail-stage-dot[data-stage="rendering"] {
+.hm-rail-stage-dot[data-stage="done"],
+.hm-rail-stage-dot[data-tone="done"] { background: var(--ok); }
+html[data-theme="tactile"] .hm-rail-stage-dot[data-stage="done"],
+html[data-theme="tactile"] .hm-rail-stage-dot[data-tone="done"] { background: var(--acc-fg, var(--acc)); }
+.hm-rail-stage-dot[data-stage="rendering"],
+.hm-rail-stage-dot[data-tone="running"] {
   background: var(--acc);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 25%, transparent);
 }
-.hm-rail-stage-dot[data-stage="editing"] { background: var(--warn, #f5b83d); }
+.hm-rail-stage-dot[data-stage="editing"],
+.hm-rail-stage-dot[data-tone="waiting"],
+.hm-rail-stage-dot[data-tone="dirty"] { background: var(--warn); }
+.hm-rail-stage-dot[data-tone="failed"] { background: var(--bad); }
+.hm-rail-stage-dot[data-tone="preview"] { background: color-mix(in srgb, var(--acc) 68%, var(--ok)); }
+@keyframes hm-rail-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 28%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 10%, transparent); }
+}
+.hm-rail-stage-dot[data-tone="running"] {
+  animation: hm-rail-pulse 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hm-rail-stage-dot[data-tone="running"] { animation: none; }
+}
 
 .hm-rail-recent-item[aria-current="page"] {
   background: var(--fm-rail-hover, var(--hm-hover));

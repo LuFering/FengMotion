@@ -838,19 +838,33 @@ export async function renderProject(options) {
     }
     await mkdir(options.outDir, { recursive: true })
     stills = []
+    const format = resolveStillsFormat(options.stillFormat)
+    const ext = format === 'png' ? 'png' : 'jpg'
     const baseScale = stillScale(composition)
     for (const frame of frames) {
-      const file = path.join(options.outDir, `frame-${String(frame).padStart(5, '0')}.png`)
-      await renderStill({
+      const file = path.join(options.outDir, `frame-${String(frame).padStart(5, '0')}.${ext}`)
+      const renderOpts = {
         ...shared,
         frame,
-        imageFormat: 'png',
+        imageFormat: format,
+        ...(format === 'jpeg' ? { jpegQuality: 82 } : {}),
         ...(baseScale < 1 ? { scale: baseScale } : {}),
         output: file,
-      })
+      }
+      await renderStill(renderOpts)
       const info = await stat(file)
-      if (baseScale < 1 && info.size > 900_000) {
-        const fallbackScale = Number((baseScale * 0.75).toFixed(4))
+      if (format === 'jpeg' && info.size > 350_000) {
+        const fallbackScale = Number((Math.min(baseScale, 1) * 0.8).toFixed(4))
+        await renderStill({
+          ...shared,
+          frame,
+          imageFormat: 'jpeg',
+          jpegQuality: 70,
+          scale: fallbackScale,
+          output: file,
+        })
+      } else if (format === 'png' && info.size > 900_000) {
+        const fallbackScale = Number((Math.min(baseScale, 1) * 0.75).toFixed(4))
         await renderStill({ ...shared, frame, imageFormat: 'png', scale: fallbackScale, output: file })
       }
       process.stderr.write(`still ${frame} ${file}\n`)
@@ -957,16 +971,29 @@ export function renderGl(
   return undefined
 }
 
-export function resolveStillsMaxEdge(value = process.env.FENGMOTION_STILLS_MAX_EDGE) {
+export function resolveStillsFormat(value = process.env.FENGMOTION_STILLS_FORMAT) {
+  if (value === undefined || value === '') return 'jpeg'
+  const normalized = String(value).trim().toLowerCase()
+  if (normalized === 'jpg' || normalized === 'jpeg') return 'jpeg'
+  if (normalized === 'png') return 'png'
+  throw new Error(`stills_format_invalid: 不支持的静图格式 ${value}（仅支持 jpeg / png）`)
+}
+
+export function resolveStillsMaxEdge(
+  value = process.env.FENGMOTION_STILLS_MAX_EDGE,
+  unbounded = process.env.FENGMOTION_STILLS_UNBOUNDED === '1',
+) {
   if (value === undefined || value === '') return 960
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed < 0) return 960
-  return parsed
+  if (unbounded) return parsed
+  if (parsed === 0) return 1280
+  return Math.min(parsed, 1280)
 }
 
 /**
- * 自检静图缩放倍率：默认将长边缩放到不超过 960px（如 1920×1080 → 0.5 / 960×540），
- * 保持合法 `frame-xxxxx.png` 命名同时确保单张 PNG 体积远低于模型 1 MB 看图硬上限。
+ * 自检静图缩放倍率：默认将长边缩放到不超过 960px（硬上限 1280px，防 1920px 高频噪声图爆上下文 413）；
+ * 默认输出 JPEG（quality 82，单张 ~80–150 KB），确需无损对比时显式传 `--stills-format png`。
  */
 export function stillScale(composition, maxEdge = resolveStillsMaxEdge()) {
   if (!maxEdge) return 1

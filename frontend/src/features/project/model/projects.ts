@@ -1,4 +1,4 @@
-import type { ProjectSettings } from '@/api/contracts'
+import type { ProjectSettings, ProjectWorkState } from '@/api/contracts'
 import { PRODUCTION_FACTS } from '@/demo/productionData'
 
 /**
@@ -49,6 +49,8 @@ export interface ProjectSummary {
   /** 目标时长（秒）—— planned 项目还没有成片 */
   targetDuration?: number
   settings?: ProjectSettings
+  /** 后端真实派生状态（与人工 stage 解耦） */
+  workState?: ProjectWorkState
 }
 
 export const STAGE_LABEL: Record<ProjectStage, string> = {

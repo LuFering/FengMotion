@@ -6,7 +6,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import type { StageState } from '@/features/workbench/model/stageVisual'
 import type { ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
-import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
 import { Button } from '@/shared/ui/button'
 import { SemIcons, STATUS_ICONS, UiIcon } from '@/shared/icons/UiIcon'
 import type { AwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
@@ -19,48 +18,13 @@ export interface ProgressFrameGalleryItem {
   shortLabel: string
 }
 
-function formatLiveAction(activity: ActiveCreationLiveActivity | null | undefined): string {
-  if (!activity) return '正在制作第一份画面'
-  if (activity.activeActivity === 'tool' && activity.activeToolName) {
-    const name = activity.activeToolName.toLowerCase()
-    if (name === 'read_image' || name === 'imageview' || name === 'view_image') return '正在审看生成的画面'
-    if (name === 'write' || name === 'edit' || name === 'filechange' || name === 'apply_patch') return '正在编写工程源码'
-    if (name === 'read') return '正在读取文件'
-    if (name === 'bash' || name === 'commandexecution' || name === 'shell') return '正在执行命令'
-    if (name === 'web_search' || name === 'web_fetch' || name === 'websearch') return '正在检索参考资料'
-    if (name === 'plan') return '正在制定执行计划'
-    if (name === 'imagegeneration') return '正在生成视觉参考'
-    return `正在调用 ${activity.activeToolName}`
-  }
-  if (activity.activeActivity === 'diagnostic') {
-    const d = activity.activeDiagnosticDetail?.trim()
-    return d ? (d.length > 48 ? `${d.slice(0, 48)}…` : d) : '模型连接波动，正在自动重试'
-  }
-  if (activity.activeActivity === 'thinking') return '正在思考'
-  if (activity.activeActivity === 'text') return '正在回复'
-  return creationPhaseLabel(activity.phase)
-}
-
-function formatToolHint(args: string | null | undefined): string | null {
-  if (!args || !args.trim()) return null
-  const oneLine = args.replace(/\s+/g, ' ').trim()
-  return oneLine.length > 96 ? `${oneLine.slice(0, 96)}…` : oneLine
-}
-
-function formatElapsed(startedAt: number | null | undefined, nowMs: number): string | null {
-  if (!startedAt || startedAt <= 0) return null
-  const secs = Math.max(0, Math.floor((nowMs - startedAt) / 1000))
-  const mm = Math.floor(secs / 60)
-  const ss = String(secs % 60).padStart(2, '0')
-  return `${mm}:${ss}`
-}
-
 /**
- * 监看画面区的空状态与制作中实时状态。
+ * 监看画面区的空状态与制作中安静画幅状态。
  * 有项目画幅配置时，空态、制作中与启动实时预览全程复用同一块 .wb-framing-paper 画布，避免硬切与高度跳动。
+ * 制作过程文字、计数与计时由顶栏灵动岛与右侧对话区承接，此处不再重复。
  * 显式开启样图确认模式（awaitingSketch）时仍展示待确认方向样图。
  */
-export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, onReconnectLive, pendingQuestion = null, onAnswerQuestion, onRealRender, realRenderBusy, renderBlockedReason = null }: {
+export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, awaitingSketch = null, onChooseSketch, onOtherDirection, availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, onReconnectLive, pendingQuestion = null, onAnswerQuestion, onRealRender, realRenderBusy, renderBlockedReason = null }: {
   framing?: FramingOptions
   projectName: string
   stage: StageState
@@ -104,20 +68,6 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, r
   renderTargetLabel?: string
 }) {
   const running = Boolean(realRunning) || stage.lastRunStatus === 'running'
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  useEffect(() => {
-    if (!running || !runStartedAt) return
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [running, runStartedAt])
-
-  const actionText = formatLiveAction(liveActivity)
-  const elapsed = formatElapsed(runStartedAt, nowMs)
-  const stepParts: string[] = []
-  if (liveActivity && liveActivity.toolCount > 0) stepParts.push(`已执行 ${liveActivity.toolCount} 步操作`)
-  if (liveActivity && liveActivity.reasoningCount > 0) stepParts.push(`${liveActivity.reasoningCount} 段思考`)
-  if (elapsed) stepParts.push(`已运行 ${elapsed}`)
-  const toolHint = liveActivity?.activeActivity === 'tool' ? formatToolHint(liveActivity.activeToolArgs) : null
 
   if (!running && awaitingSketch) {
     return (
@@ -257,21 +207,17 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, r
     )
   }
 
-  const runningTitle = realRunning ? actionText : '正在执行项目工作流'
   const waiting = !running && stage.lastRunStatus === 'awaiting_info'
-  const title = running ? runningTitle
-    : waiting ? '查看对话中的回复'
-      : stage.lastRunStatus === 'failed' ? '制作遇到了问题'
-        : stage.lastRunStatus === 'cancelled' ? '已暂停这次制作'
-          : '等待首版画面'
+  const title = waiting ? '查看对话中的回复'
+    : stage.lastRunStatus === 'failed' ? '制作遇到了问题'
+      : stage.lastRunStatus === 'cancelled' ? '已暂停这次制作'
+        : '等待首版画面'
   const starting = !running && !waiting && stage.lastRunStatus !== 'failed' && stage.lastRunStatus !== 'cancelled'
   if (starting && framing) return <FramingPreview key={framing.key} framing={framing} onWrite={onOtherDirection} />
 
   if (running) {
     const isDiagnostic = Boolean(realRunning && liveActivity?.activeActivity === 'diagnostic')
-    const detailText = (realRunning && liveActivity?.latestNarration)
-      ? liveActivity.latestNarration
-      : '画面生成后将直接在此画布播放。'
+    const badgeLabel = isDiagnostic ? '连接波动 · 自动重试中' : (realRunning ? '正在创作首版画面' : '工作流执行中')
     if (framing) {
       return (
         <FramingPreview
@@ -280,11 +226,10 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, r
           onWrite={onOtherDirection}
           busyState={{
             kind: 'running',
-            badge: isDiagnostic ? '连接波动 · 自动重试中' : (realRunning ? '实时制作中' : '工作流执行中'),
-            title,
-            detail: detailText,
+            badge: badgeLabel,
+            title: '',
+            detail: '',
             tone: isDiagnostic ? 'warn' : 'running',
-            toolLabel: realRunning && toolHint ? `${liveActivity?.activeToolName}: ${toolHint}` : null,
           }}
         />
       )
@@ -292,37 +237,11 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, r
     return (
       <div className="wb-preflight wb-studio-preflight" aria-live="polite">
         <div className="wb-waiting-stage" data-running="true">
-          <div className="wb-waiting-content wb-running-card">
-            {realRunning ? (
-              <span className="wb-running-badge" data-tone={isDiagnostic ? 'warn' : 'running'}>
-                <UiIcon icon={isDiagnostic ? SemIcons.warning : STATUS_ICONS.running} size="xs" />
-                <span>{isDiagnostic ? '连接波动 · 自动重试中' : '实时同步中'}</span>
-              </span>
-            ) : null}
-            <span className="wb-waiting-symbol" data-tone={isDiagnostic ? 'warn' : 'running'} aria-hidden="true">
-              <UiIcon icon={STATUS_ICONS.running} size="lg" />
+          <div className="wb-waiting-content wb-running-card wb-running-minimal">
+            <span className="wb-running-badge" data-tone={isDiagnostic ? 'warn' : 'running'}>
+              <UiIcon icon={isDiagnostic ? SemIcons.warning : STATUS_ICONS.running} size="xs" />
+              <span>{badgeLabel}</span>
             </span>
-            <h2>{title}</h2>
-            {realRunning && liveActivity?.latestNarration ? (
-              <p className="wb-live-narration">{liveActivity.latestNarration}</p>
-            ) : (
-              <p className="wb-waiting-desc">
-                画面生成后在这里播放。
-              </p>
-            )}
-            {realRunning && stepParts.length > 0 ? (
-              <div className="wb-live-metrics" aria-label="当前任务进度统计">
-                {stepParts.map((part) => (
-                  <span key={part} className="wb-live-metric">{part}</span>
-                ))}
-              </div>
-            ) : null}
-            {realRunning && toolHint ? (
-              <div className="wb-live-tool-hint" title={`${liveActivity?.activeToolName}: ${toolHint}`}>
-                <UiIcon icon={SemIcons.terminal} size="xs" />
-                <code>{liveActivity?.activeToolName}: {toolHint}</code>
-              </div>
-            ) : null}
           </div>
         </div>
       </div>
@@ -512,8 +431,8 @@ function FramingPreview({ framing, onWrite, busyState = null }: { framing: Frami
                       <UiIcon icon={busyState.tone === 'warn' ? SemIcons.warning : STATUS_ICONS.running} size="xs" />
                       <span>{busyState.badge}</span>
                     </span>
-                    <span className="wb-framing-title">{busyState.title}</span>
-                    <p className="wb-framing-busy-detail">{busyState.detail}</p>
+                    {busyState.title ? <span className="wb-framing-title">{busyState.title}</span> : null}
+                    {busyState.detail ? <p className="wb-framing-busy-detail">{busyState.detail}</p> : null}
                     {busyState.toolLabel ? (
                       <div className="wb-framing-busy-tool" title={busyState.toolLabel}>
                         <UiIcon icon={SemIcons.terminal} size="xs" />

@@ -806,8 +806,8 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
   max-height: max(156px, min(440px, 54cqh, 100cqh - 208px));
 }
 .fw-tl-slot[data-empty]:not([data-sized]) {
-  height: 176px;
-  min-height: 156px;
+  height: 186px;
+  min-height: 168px;
 }
 .wb-tl-empty-slot {
   display: flex;
@@ -817,54 +817,110 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
   background: var(--panel);
   border-top: 1px solid var(--line);
 }
-.wb-tl-empty-slot > .wb-tl-head {
-  grid-template-rows: var(--wb-tl-head-h, 50px);
+#pane-flow .wb-a2 .wb-tl-empty-slot > .wb-tl-empty-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: var(--wb-tl-head-h, 50px) 36px;
+  align-items: center;
+  gap: 0;
+  padding: 0;
   border-bottom: 1px solid var(--line);
 }
-.wb-tl-empty-bed {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  padding: 12px var(--monitor-inset, 16px);
-  overflow: hidden;
-  background: color-mix(in srgb, var(--panel2) 48%, var(--panel));
+#pane-flow .wb-a2 .wb-tl-empty-slot > .wb-tl-empty-head .fw-transport-position {
+  padding-left: var(--monitor-inset, 16px);
 }
-.wb-tl-empty-tracks {
-  position: absolute;
-  inset: 12px var(--monitor-inset, 16px);
+#pane-flow .wb-a2 .wb-tl-empty-slot > .wb-tl-empty-head .fw-transport-side {
+  padding-right: var(--monitor-inset, 16px);
+}
+#pane-flow .wb-a2 .wb-tl-empty-slot .wb-tl-empty-toolbar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 var(--monitor-inset, 16px);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.wb-tl-empty-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tx2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.wb-tl-empty-title .wb-tl-track-count {
+  margin-left: 2px;
+}
+.wb-tl-empty-spec {
+  display: none;
+}
+.wb-tl-empty-workspace {
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
-  pointer-events: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--panel);
 }
-.wb-tl-empty-tracks > span {
-  display: block;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px dashed color-mix(in srgb, var(--line2) 72%, transparent);
-  background: color-mix(in srgb, var(--tx) 2.2%, transparent);
-}
-.wb-tl-empty-bed > p {
-  position: relative;
-  z-index: 1;
-  margin: 0;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+.wb-tl-empty-ruler {
+  display: grid;
+  grid-template-columns: var(--wb-tl-gutter, 148px) minmax(0, 1fr);
+  align-items: center;
+  height: 26px;
+  padding-inline: var(--monitor-inset, 16px);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel2) 45%, var(--panel));
   color: var(--tx3);
-  font-size: 12px;
-  line-height: 18px;
+  font: 400 10.5px/16px var(--p-mono, var(--font-mono));
+  font-variant-numeric: tabular-nums;
+}
+.wb-tl-empty-gutter {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-tl-empty-scale {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.wb-tl-empty-origin {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tx) 8%, transparent);
+  color: var(--tx2);
+  font-size: 10px;
+  line-height: 14px;
+}
+.wb-tl-empty-tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.wb-tl-empty-tick[data-edge='end'] {
+  transform: translate(-100%, -50%);
+}
+.wb-tl-empty-bed {
+  flex: 1 1 auto;
+  min-height: 76px;
+  background: var(--panel);
 }
 html[data-theme='tactile'] .wb-tl-empty-slot {
   border-top: 1.5px solid var(--line2);
 }
-html[data-theme='tactile'] .wb-tl-empty-bed > p {
-  border: 1px solid var(--line2);
-  background: var(--raised);
-  color: var(--tx2);
+html[data-theme='tactile'] .wb-tl-empty-toolbar {
+  border-top: 1px solid var(--line2);
+}
+html[data-theme='tactile'] .wb-tl-empty-ruler {
+  border-bottom: 1px solid var(--line2);
 }
 @container (height < 510px) {
   .fw-tl-slot .wb-tl-sticky-head { position: relative; }

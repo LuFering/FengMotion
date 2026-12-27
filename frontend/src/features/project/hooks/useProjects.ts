@@ -54,6 +54,7 @@ function toProject(p: ApiProject): ProjectSummary {
     cover: p.coverUrl ?? '', path: p.rootPath, updatedAt: p.updatedAt,
     genome: p.genomeId ?? undefined,
     settings,
+    ...(p.workState ? { workState: p.workState } : {}),
     targetDuration: p.targetDurationMs == null ? undefined : p.targetDurationMs / 1000,
   }
 }

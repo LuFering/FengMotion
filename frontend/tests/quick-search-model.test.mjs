@@ -65,7 +65,7 @@ test('多关键词按空白拆分且需全部命中；无结果时 flat 为空',
 
 test('formatProjectMeta：不把合成数当版本数，时长为 0 时不编造', () => {
   assert.equal(m.formatProjectMeta(project('x', 'n', '2026-12-17T08:00:00', { compositions: 5 })), '草稿')
-  assert.equal(m.formatProjectMeta(project('x', 'n', '2026-12-17T08:00:00', { stage: 'done', duration: 48.43 })), '已完成 · 48.4 秒')
+  assert.equal(m.formatProjectMeta(project('x', 'n', '2026-12-17T08:00:00', { stage: 'done', duration: 48.43 })), '已出片 · 48.4 秒')
 })
 
 test('formatRecentTime：刚刚 / N 分钟前 / N 小时前 / 昨天 / M/D / 旧年带年份', () => {

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {renderAcceleration, renderConcurrency, renderGl, stillScale} from '../../remotion/render-shared.mjs'
+import {renderAcceleration, renderConcurrency, renderGl, resolveStillsFormat, resolveStillsMaxEdge, stillScale} from '../../remotion/render-shared.mjs'
 test('desktop rendering uses one page by default and accepts explicit bounded concurrency',()=>{
  assert.equal(renderConcurrency(''),1)
  for(const n of ['1','2','4'])assert.equal(renderConcurrency(n),Number(n))
@@ -28,4 +28,17 @@ test('stillScale downscales high-res stills to fit 960px longest edge and keeps 
 test('hardware encoding is optional and independent of GL', () => {
  assert.equal(renderAcceleration('auto'), 'if-possible')
  for (const mode of ['software', '', 'unknown']) assert.equal(renderAcceleration(mode), 'disable')
+})
+
+test('stills format defaults to jpeg and clamps maxEdge unless unbounded is set', () => {
+ assert.equal(resolveStillsFormat(''), 'jpeg')
+ assert.equal(resolveStillsFormat('jpg'), 'jpeg')
+ assert.equal(resolveStillsFormat('JPEG'), 'jpeg')
+ assert.equal(resolveStillsFormat('png'), 'png')
+ assert.throws(() => resolveStillsFormat('bmp'), /stills_format_invalid/)
+ assert.equal(resolveStillsMaxEdge('', false), 960)
+ assert.equal(resolveStillsMaxEdge('1920', false), 1280)
+ assert.equal(resolveStillsMaxEdge('0', false), 1280)
+ assert.equal(resolveStillsMaxEdge('1920', true), 1920)
+ assert.equal(resolveStillsMaxEdge('0', true), 0)
 })

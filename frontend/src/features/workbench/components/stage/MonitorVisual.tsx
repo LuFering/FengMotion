@@ -192,8 +192,8 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
           )}
         </div>
       )}
-      {/* 实时预览出错：画面下方一条，不遮画面；详细报错放进 title，悬停可见 */}
-      {issue && (viewedPreview || liveStage === 'live') && (
+      {/* 实时预览出错：仅在非制作中展示，避免 AI 改稿中途瞬态编译错闪红条；结束后仍损坏再提示修复 */}
+      {issue && !realRunning && (viewedPreview || liveStage === 'live') && (
         <NoticeBanner className="fw-live-issue" tone="error" title={issue.kind} meta={issue.note} tooltip={issue.detail}
           body={<div className="fw-live-issue-detail">{issue.detail}</div>}
           action={{ label: '交给 AI 修复', disabled: workbenchBusy,

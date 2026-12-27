@@ -708,6 +708,7 @@ function AppContent() {
                 onOpenProject={openCreation}
                 activities={activities}
                 onOpenActivity={openActivity}
+                onActivitySettled={() => void projects.refresh()}
                 memberProjectId={view === 'bots' ? botProject : view === 'production' ? openProject : undefined}
                 onOpenMember={openMember}
                 onNewProject={openNewProject}>

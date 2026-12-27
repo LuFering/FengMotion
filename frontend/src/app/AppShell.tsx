@@ -1,5 +1,7 @@
 import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
+import { useIslandActivities } from './useIslandActivities'
+import { resolveProjectStatus, sortProjectsByActivity } from '@/features/project/model/projectLiveStatus'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavigationDivider } from './NavigationDivider'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
@@ -17,7 +19,7 @@ import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { QuickSearch } from '@/app/QuickSearch'
 import { ProjectThumb } from '@/app/ProjectThumb'
-import { formatProjectMeta, formatRecentTime, sortRecent, type QuickPage } from '@/app/quickSearchModel'
+import { formatRecentTime, type QuickPage } from '@/app/quickSearchModel'
 import type { Settings } from '@/features/settings/model/settings-model'
 
 /** 参考片段拖拽时的参数包暂存键（与 RefLibrary 共用） */
@@ -119,7 +121,7 @@ export function AppShell({
   view, onNavigate, onOpenLibrary, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
-  activities = [], onOpenActivity, memberProjectId, onOpenMember,
+  activities = [], onOpenActivity, onActivitySettled, memberProjectId, onOpenMember,
   children,
 }: {
   view: ViewId
@@ -141,6 +143,7 @@ export function AppShell({
   onOpenProject?: (id: string) => void
   onNewProject?: () => void
   activities?: Activity[]
+  onActivitySettled?: () => void
   memberProjectId?: string | null
   onOpenMember?: (target: MemberTarget, excerpt?: string) => void
   onOpenActivity?: (target: IslandTarget) => void
@@ -176,7 +179,31 @@ export function AppShell({
     return () => ro.disconnect()
   }, [updateScrollFade, projects.length])
 
-  const recentProjects = useMemo(() => sortRecent(projects).slice(0, 12), [projects])
+  const { items: liveActivities } = useIslandActivities(activities, false)
+  const prevRunningRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const runningNow = new Set(
+      liveActivities.filter((item) => item.status === 'running' && !item.mock).map((item) => item.id),
+    )
+    let settled = false
+    for (const prevId of prevRunningRef.current) {
+      if (!runningNow.has(prevId)) { settled = true; break }
+    }
+    prevRunningRef.current = runningNow
+    if (!settled || !onActivitySettled) return
+    const timer = window.setTimeout(onActivitySettled, 400)
+    return () => window.clearTimeout(timer)
+  }, [liveActivities, onActivitySettled])
+  /* 侧栏相对时间每分钟轻量刷新，确保「刚刚 / 16 分钟前」持续准确 */
+  const [, setTimeTick] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTimeTick((n) => n + 1), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const recentProjects = useMemo(
+    () => sortProjectsByActivity(projects, liveActivities).slice(0, 12),
+    [projects, liveActivities],
+  )
 
   const quickPages = useMemo<QuickPage[]>(() => {
     const owner = navOwnerOf(view)
@@ -394,6 +421,7 @@ export function AppShell({
                   ) : (
                     recentProjects.map((project) => {
                       const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
+                      const status = resolveProjectStatus(project, liveActivities)
                       return (
                         <li key={project.id}>
                           <HintTooltip label={project.name}>
@@ -409,9 +437,9 @@ export function AppShell({
                                   <strong>{project.name}</strong>
                                 </span>
                                 <span className="hm-rail-recent-meta">
-                                  <i className="hm-rail-stage-dot" data-stage={project.stage} aria-hidden="true" />
-                                  <span>{formatProjectMeta(project)}</span>
-                                  <small>{formatRecentTime(project.updatedAt)}</small>
+                                  <i className="hm-rail-stage-dot" data-tone={status.tone} data-live={status.live || undefined} aria-hidden="true" />
+                                  <span>{status.label}</span>
+                                  <small>{formatRecentTime(status.activityAt)}</small>
                                 </span>
                               </span>
                               {isSelected && <span className="sr-only">（当前项目）</span>}

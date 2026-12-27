@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS, type StatusIconKey } from '@/shared/icons/UiIcon'
-import { STAGE_LABEL, type ProjectSummary } from './model/projects'
+import { type ProjectSummary } from './model/projects'
+import { resolveProjectStatus } from './model/projectLiveStatus'
 import {
   buildChronicleSummary,
   buildDateStamp,
@@ -59,14 +60,20 @@ const isAwaitingJob = (job: CreationJob | null | undefined) => job?.state === 'a
 const isFailedJob = (job: CreationJob | null | undefined) => job?.state === 'failed' || job?.state === 'interrupted'
 
 function describeStatus(p: ProjectSummary, s: Snapshot | undefined): { tone: StatusTone; label: string } {
-  if (!s) return { tone: 'unknown', label: '读取中…' }
-  if (s.error) return { tone: 'unknown', label: '状态未确认' }
-  if (isActiveJob(s.job)) return { tone: 'running', label: '正在制作' }
-  if (isAwaitingJob(s.job)) return { tone: 'idle', label: '等待补充' }
-  if (isFailedJob(s.job)) return { tone: 'failed', label: '需要处理' }
-  const stage = STAGE_LABEL[p.stage]
-  if (!stage) return { tone: 'unknown', label: '状态未确认' }
-  return { tone: p.stage === 'done' ? 'done' : p.stage === 'rendering' ? 'running' : 'idle', label: stage }
+  if (!s && !p.workState) return { tone: 'unknown', label: '读取中…' }
+  if (s && s.error) return { tone: 'unknown', label: '状态未确认' }
+  if (s && isActiveJob(s.job)) return { tone: 'running', label: '正在制作' }
+  if (s && isAwaitingJob(s.job)) return { tone: 'idle', label: '待确认' }
+  if (s && isFailedJob(s.job)) return { tone: 'failed', label: '需处理' }
+  const resolved = resolveProjectStatus(p)
+  const tone: StatusTone = resolved.tone === 'done'
+    ? 'done'
+    : resolved.tone === 'running'
+      ? 'running'
+      : resolved.tone === 'failed'
+        ? 'failed'
+        : 'idle'
+  return { tone, label: resolved.label }
 }
 
 function describeFocusAction(p: ProjectSummary, s: Snapshot | undefined): string {
@@ -722,7 +729,7 @@ export function ProjectsHome({
                             <span className="pj-frame-index" aria-hidden="true">{frameCode}</span>
                             <strong className="pj-frame-name" title={p.name}>{p.name}</strong>
                             {aspect && <span className="pj-frame-aspect">{aspect}</span>}
-                            <span className="pj-mono-meta">{s?.version ? `v${s.version}` : STAGE_LABEL[p.stage]}</span>
+                            <span className="pj-mono-meta">{s?.version ? `v${s.version}` : resolveProjectStatus(p).label}</span>
                           </span>
                         </button>
                       )

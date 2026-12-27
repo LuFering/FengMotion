@@ -99,30 +99,29 @@ test('空项目不重复提示填写要求，等待时显示中性入口，制�
   assert.doesNotMatch(emptyMarkup({}), /wb-start-brief/)
 })
 
-test('真实任务收到自检帧时主画面不再切为 QA 过程图片画廊，稳定展示制作中态', () => {
+test('真实任务收到自检帧时主画面不再切为 QA 过程图片画廊，稳定展示极简制作中态', () => {
   const html = emptyMarkup({ realRunning: true, progressFrame })
-  assert.match(html, /正在制作第一份画面/)
+  assert.match(html, /正在创作首版画面/)
   assert.doesNotMatch(html, /wb-progress-frame|wb-progress-strip|\/current-progress\.jpg/)
-  assert.doesNotMatch(html, /等待第一份画面|（演示）/)
+  assert.doesNotMatch(html, /等待第一份画面|（演示）|已执行|段思考|已运行/)
 })
 
-test('真实任务没有帧时如实显示制作中，覆盖上一轮的待补充状态', () => {
+test('真实任务没有帧时如实显示极简制作中，覆盖上一轮的待补充状态', () => {
   const html = emptyMarkup({ stage: stage('awaiting_info'), realRunning: true })
-  assert.match(html, /正在制作第一份画面/)
-  assert.match(html, /画面生成后在这里播放/)
-  assert.doesNotMatch(html, /等待你补充制作要求|AI 将据此继续完善画面|（演示）/)
+  assert.match(html, /正在创作首版画面/)
+  assert.doesNotMatch(html, /等待你补充制作要求|AI 将据此继续完善画面|（演示）|画面生成后在这里播放/)
 })
 
 test('没有运行任务的待补充态不显示遗留过程帧', () => {
   const html = emptyMarkup({ stage: stage('awaiting_info'), realRunning: false, progressFrame })
   assert.match(html, /查看对话中的回复/)
-  assert.doesNotMatch(html, /wb-progress-frame|正在制作/)
+  assert.doesNotMatch(html, /wb-progress-frame|正在创作首版画面/)
 })
 
 test('失败、暂停和项目运行使用各自的真实状态文案', () => {
   assert.match(emptyMarkup({ stage: stage('failed') }), /制作遇到了问题/)
   assert.match(emptyMarkup({ stage: stage('cancelled') }), /已暂停这次制作/)
-  assert.match(emptyMarkup({ stage: stage('running') }), /正在执行项目工作流/)
+  assert.match(emptyMarkup({ stage: stage('running') }), /工作流执行中/)
 })
 
 function visualTree(overrides = {}) {
@@ -143,7 +142,7 @@ test('真实帧先于任务列表到达时仍按制作中态处理，待补充�
   assert.equal(empty.props.realRunning, true)
   assert.equal(empty.props.stage.lastRunStatus, 'none')
   const html = renderToStaticMarkup(empty)
-  assert.match(html, /正在制作第一份画面/)
+  assert.match(html, /正在创作首版画面/)
   assert.doesNotMatch(html, /wb-progress-frame|查看对话中的回复/)
 })
 
@@ -179,7 +178,7 @@ test('activeCreationOf 仍保留过程帧元数据解析供后台/兼容调用�
     ],
   })
   assert.doesNotMatch(html, /wb-progress-strip|wb-progress-frame/)
-  assert.match(html, /正在制作第一份画面/)
+  assert.match(html, /正在创作首版画面/)
 })
 
 test('画幅容器在空态、制作中与启动实时预览间保持连续，失败和待补充保留对应状态卡', () => {

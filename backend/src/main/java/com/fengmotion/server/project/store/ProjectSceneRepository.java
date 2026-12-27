@@ -25,6 +25,15 @@ public interface ProjectSceneRepository {
 
     java.util.Map<String, JsonNode> findCurrentFilms(List<String> projectIds);
 
+    /** 批量读取项目当前成片摘要（版本号、film JSON 与更新时间），用于派生项目真实状态。 */
+    default java.util.Map<String, ProjectScene> findCurrentSummaries(List<String> projectIds) {
+        if (projectIds.isEmpty()) return java.util.Map.of();
+        var films = findCurrentFilms(projectIds);
+        java.util.Map<String, ProjectScene> out = new java.util.HashMap<>();
+        films.forEach((pid, film) -> out.put(pid, new ProjectScene(pid, film == null ? 0 : 1, film, null, null)));
+        return java.util.Map.copyOf(out);
+    }
+
     /**
      * 条件写入新场景。
      *

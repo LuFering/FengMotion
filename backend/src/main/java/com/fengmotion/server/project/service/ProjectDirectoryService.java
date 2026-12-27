@@ -461,7 +461,7 @@ public class ProjectDirectoryService {
 
                 ## 出片与回复
 
-                - 真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
+                - 真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检（默认输出轻量 JPEG、长边不超过 960px，避免多图导致上下文 413；仅确需无损对比时加 `--stills-format png`）后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
                 """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 kitSourceDir(runtime), starterCommand(runtime), stillsCommand(runtime),

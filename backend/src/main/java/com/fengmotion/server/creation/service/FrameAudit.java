@@ -46,7 +46,7 @@ public final class FrameAudit {
     static final int EDGE_DELTA = 12;
     /** 边界覆盖不足时仅提示疑似空镜（0.4%）。 */
     static final double DETAIL_MIN = 0.004;
-    private static final Pattern FILE = Pattern.compile("frame-(\\d+)\\.png");
+    private static final Pattern FILE = Pattern.compile("frame-(\\d+)\\.(?i:png|jpe?g)");
     private static final Pattern WANTS_BLACK = Pattern.compile("黑场|黑屏|全黑|淡出到黑|淡入黑|渐黑|fade to black", Pattern.CASE_INSENSITIVE);
     private static final Pattern BLACK_REQUEST = Pattern.compile(
             "(?:要|用|做|加|留|允许|保留|安排|可以|需要|希望|结尾|开头|片尾|片头).{0,12}$|(?:please|add|use|keep|allow)\\s*$", Pattern.CASE_INSENSITIVE);

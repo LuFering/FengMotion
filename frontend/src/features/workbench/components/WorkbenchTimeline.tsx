@@ -44,6 +44,8 @@ export interface WorkbenchTimelineProps {
   multitrackSplit?: { allowed: boolean; reason?: string; onTrigger: () => void }
   span: WorkbenchTimelineSpan | null
   disabled: boolean
+  /** 仅禁用写/提交操作（AI 制作中允许只读浏览时间线、展开轨组、点选片段与拖动播放头） */
+  editsDisabled?: boolean
   looping: boolean
   maxZoom: number
   onSeek: (seconds: number) => void
@@ -115,7 +117,7 @@ const TICK_CHAR_PX = 7
 const SNAP_PX = 6
 
 export function WorkbenchTimeline({
-  transport, onPause, reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, looping, maxZoom,
+  transport, onPause, reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
   onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
   persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
@@ -179,6 +181,7 @@ export function WorkbenchTimeline({
     return { filmMainSeq, groups, rowGroups }
   }, [videoUrl, tracksVerified, tracks, limit])
   // 片带负责整片定位。只有清单或实时采集到的轨道能作为独立图层选中。
+  const safeTrackAction = tracksVerified && !editsDisabled ? onTrackAction : undefined
   const unavailable = disabled || limit === 0 || !(timelineOpsCapability?.allowed ?? true)
   const opsDisabledReason = timelineOpsCapability && !timelineOpsCapability.allowed
     ? timelineOpsCapability.reason
@@ -659,7 +662,7 @@ export function WorkbenchTimeline({
         focusAction={timelineTarget && !dragging && !unavailable ? (
           <TimelineAnnotation key={JSON.stringify([annotation.key, activeTool, timelineTarget.span])}
             root={root} viewStart={viewStart} viewEnd={viewEnd} target={timelineTarget}
-            hasTarget={annotation.hasTarget} canAppend={annotation.canAppend} disabled={annotation.blocked} add={annotation.add}
+            hasTarget={annotation.hasTarget} canAppend={annotation.canAppend} disabled={annotation.blocked || editsDisabled} add={annotation.add}
             focus={() => applyWindow(focusTarget ?? { start: 0, zoom: 1 })}
             seek={edge => {
               const { start, end } = timelineTarget.span
@@ -761,7 +764,7 @@ export function WorkbenchTimeline({
             <span title={pending.brief}>{pending.brief}</span>
           </div>
           <button type="button" className="wb-tl-pending-drop" onClick={onPendingDrop}>取消</button>
-          <button type="button" className="wb-tl-pending-go" disabled={unavailable} onClick={onPendingAccept}>交给 AI</button>
+          <button type="button" className="wb-tl-pending-go" disabled={unavailable || editsDisabled} title={editsDisabled ? 'AI 正在制作，完成后可提交修改' : undefined} onClick={onPendingAccept}>交给 AI</button>
         </div>
       )}
 
@@ -807,7 +810,7 @@ export function WorkbenchTimeline({
                   </span>
                   {filmMainSeq && (
                     <TrackControls track={filmMainSeq} title={filmGutterTitle} audio={false}
-                      disabled={unavailable} onTrackAction={tracksVerified ? onTrackAction : undefined} />
+                      disabled={unavailable || editsDisabled} onTrackAction={safeTrackAction} />
                   )}
                 </div>
                 <div className="wb-tl-lane">
@@ -990,7 +993,7 @@ export function WorkbenchTimeline({
           viewEnd={viewEnd}
           viewStart={viewStart}
           currentTime={currentTime}
-          onTrackAction={tracksVerified ? onTrackAction : undefined}
+          onTrackAction={safeTrackAction}
         />
 
         {hover && videoUrl && !dragging && !unavailable && <HoverFrame src={videoUrl} time={hover.time} ratio={hover.ratio} fps={frameFps} note={previewNote} />}

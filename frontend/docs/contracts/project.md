@@ -22,6 +22,7 @@
 | `durationMs` | number | 是 | 当前成片时长；未排完为 0 |
 | `targetDurationMs` | number | 否 | 目标时长；未定不出现 |
 | `settings` | ProjectSettings | 否 | 当前服务的列表会携带画面规格，旧版未返回时工作台标注默认预览 |
+| `workState` | ProjectWorkState | 否 | 由数据库最新作业、当前成片版本与工作稿入口文件实时派生，不覆写人工 `stage`；旧版可能缺省 |
 | `counts` | ProjectCounts | 是 | `scenes`/`doneScenes`/`storyboardSegments`/`compositions`/`timelineClips` |
 | `coverUrl` | string \| null | 是 | 封面；无封面为 null |
 | `rootPath` | string | 是 | 项目根目录绝对路径 |
@@ -38,6 +39,16 @@
 | `fps` | number | 帧率（30） |
 | `targetDurationMs` | number | 目标时长 |
 | `genomeId` | string \| null | 片型 |
+
+| `workState` 字段 | 类型 | 说明 |
+|---|---|---|
+| `state` | `creating`/`rendering`/`awaiting_info`/`failed`/`draft_dirty`/`rendered`/`preview_ready`/`idle` | 派生运行/作品状态（优先反映活跃出片/创作作业，其次待确认/失败/待重出/已出片/可预览/未开始） |
+| `hasWorktree` | boolean | 项目目录是否存在 `film.config.json`（单文件检查，不递归哈希源码） |
+| `latestRenderVersion` | number | 当前成片版本号，未出片为 0 |
+| `activeJobKind` | `creation`/`render` \| null | 当前活跃作业类型 |
+| `activeJobPhase` | string \| null | 当前活跃作业阶段 |
+| `lastTurnState` | string \| null | 最近一次创作/出片记录状态 |
+| `lastActivityAt` | ISO 8601 | 取项目、创作记录、出片记录与当前版本更新时间中的最新值 |
 
 ### 当前后端摘要来源（2026-11-23）
 

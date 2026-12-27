@@ -59,6 +59,26 @@ public class SqliteProjectSceneRepository implements ProjectSceneRepository {
     }
 
     @Override
+    public java.util.Map<String, ProjectScene> findCurrentSummaries(List<String> projectIds) {
+        if (projectIds.isEmpty()) return java.util.Map.of();
+        if (projectIds.size() > 201) throw new IllegalArgumentException("项目摘要批量查询最多201项");
+        String placeholders = String.join(",", java.util.Collections.nCopies(projectIds.size(), "?"));
+        java.util.Map<String, ProjectScene> result = new java.util.HashMap<>();
+        jdbc.query("SELECT project_id, version, film_json, task_id, updated_at FROM project_scenes WHERE project_id IN (" + placeholders + ")",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    String pid = rs.getString("project_id");
+                    String updated = rs.getString("updated_at");
+                    Instant at = null;
+                    if (updated != null && !updated.isBlank()) {
+                        try { at = Instant.parse(updated); } catch (RuntimeException ignored) { }
+                    }
+                    result.put(pid, new ProjectScene(pid, rs.getLong("version"),
+                            readJson(rs.getString("film_json")), rs.getString("task_id"), at));
+                }, projectIds.toArray());
+        return java.util.Map.copyOf(result);
+    }
+
+    @Override
     public Optional<Long> updateIfVersionMatches(String projectId, long expectedVersion,
                                                  JsonNode film, String taskId) {
         return writeCurrentScene(projectId, expectedVersion, film, taskId);

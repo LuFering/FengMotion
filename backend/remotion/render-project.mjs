@@ -33,6 +33,7 @@ import {
   runtimeVersions,
   stageWritableCopy,
   parseStills,
+  resolveStillsFormat,
   describeRenderError,
 } from './render-shared.mjs'
 
@@ -126,7 +127,8 @@ async function main() {
 
   try {
     if (timeline) await writeFile(entryInWorkDir, shotAssembly(timeline))
-    const result = await renderProject({
+    const stillFormat = stillFrames ? resolveStillsFormat(args['stills-format']) : undefined
+  const result = await renderProject({
       nodeModules,
       workDir,
       entryPoint: entryInWorkDir,
@@ -140,6 +142,7 @@ async function main() {
       metaOnly,
       stillFrame: args.frame === undefined ? undefined : Number(args.frame),
       stillFrames,
+      stillFormat,
       outDir: stillsOutDir,
       assemblyTimeline: timeline ? shotTracks(timeline) : undefined,
     }).catch((error) => {

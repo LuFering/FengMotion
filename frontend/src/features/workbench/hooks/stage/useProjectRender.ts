@@ -191,6 +191,25 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
       .catch(() => { if (active) setFilmProject(null) })
     return () => { active = false }
   }, [projectId, runsTick, editorExportTick, remoteCreationBusy])
+  /* 首版制作进行中定期轻量探测工作稿入口：源码与 film.config.json 一旦落盘，立刻接入实时预览，不用等整轮结束。 */
+  useEffect(() => {
+    if ((!realModifyBusy && !remoteCreationBusy) || filmProject?.ready) return
+    let active = true
+    const timer = window.setInterval(() => {
+      void studioHttpApi().workflowContext.film(projectId)
+        .then((state) => {
+          if (active && state?.ready) {
+            setFilmProject(state)
+            window.clearInterval(timer)
+          }
+        })
+        .catch(() => undefined)
+    }, 4500)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [projectId, realModifyBusy, remoteCreationBusy, filmProject?.ready])
 
   // 核对结果按会话和任务去重；用户此时选择的目标、草稿与消息取自最新的一次提交。
   const applySavedState = useEffectEvent((saved: CreationState) => {

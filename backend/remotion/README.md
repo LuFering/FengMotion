@@ -25,7 +25,7 @@
 node render.mjs --props /tmp/film.json --out /tmp/film.mp4
 node render-project.mjs --project /path/to/project --entry src/index.tsx --composition Main --out /tmp/project.mp4
 node render-project.mjs --project /path/to/snapshot --entry src/index.tsx --composition Main --timeline-only true
-node render-project.mjs --project . --stills 0,75,149 --out-dir qa/passes/01   # 自检静图，入口读 film.config.json
+node render-project.mjs --project . --stills 0,75,149 --out-dir qa/passes/01   # 自检静图（默认 JPEG q=82、长边上限 960px，防 413）；需无损时加 --stills-format png
 node project-starter.mjs --project . --width 1920 --height 1080 --fps 30 --seconds 5
 ```
 
