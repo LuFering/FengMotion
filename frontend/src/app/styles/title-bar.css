@@ -29,10 +29,6 @@ body.studio-shell #app > header.fm-titlebar,
   padding-right: 0;
 }
 
-.fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-center {
-  inset: 0 360px;
-}
-
 .fm-titlebar[data-desktop="true"] {
   -webkit-app-region: drag;
   app-region: drag;
@@ -43,6 +39,9 @@ body.studio-shell #app > header.fm-titlebar,
 .fm-titlebar[data-desktop="true"] input,
 .fm-titlebar[data-desktop="true"] select,
 .fm-titlebar[data-desktop="true"] [role="button"],
+.fm-titlebar[data-desktop="true"] .fm-tb-leading,
+.fm-titlebar[data-desktop="true"] .fm-tb-trailing,
+.fm-titlebar[data-desktop="true"] .fm-tb-center,
 .fm-titlebar[data-desktop="true"] .fm-traffic-lights,
 .fm-titlebar[data-desktop="true"] .fm-win-controls,
 .fm-titlebar[data-desktop="true"] .fm-tb-social,
@@ -73,13 +72,14 @@ body.wb-fullscreen-active .fm-titlebar {
 
 .fm-tb-leading,
 .fm-tb-trailing {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
   min-width: 0;
   height: 100%;
-  z-index: 2;
+  z-index: 4;
 }
 
 /* ── macOS 风格三色窗口控制栏（参考 MailX traffic lights 补丁）── */
@@ -92,6 +92,7 @@ body.wb-fullscreen-active .fm-titlebar {
 }
 
 .fm-tl-btn {
+  position: relative;
   display: inline-grid;
   place-items: center;
   width: 12px;
@@ -102,6 +103,12 @@ body.wb-fullscreen-active .fm-titlebar {
   cursor: pointer;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15);
   transition: background-color .1s ease, filter .12s ease, transform .1s ease;
+}
+
+.fm-tl-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 
 html[data-theme="dark"] .fm-tl-btn {
@@ -344,7 +351,11 @@ html[data-theme="tactile"] .fm-tb-icon-btn:active {
 /* 外壳固定在顶栏中线。内容宽度独立于弹簧，收起时不会把文字挤成多行。 */
 .fm-tb-center {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: fit-content;
   display: flex;
   align-items: center;
   justify-content: center;

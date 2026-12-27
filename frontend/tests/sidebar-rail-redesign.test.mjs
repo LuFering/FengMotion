@@ -77,4 +77,11 @@ test('AppShell & AppTitleBar & DynamicIsland & SidebarNav：L 型一体外壳、
   assert.match(brand, /--fm-island:/)
   assert.match(brand, /--fm-nav-active-bg:/)
   assert.match(css, /\.hm-sheet-viewport\s*\{[\s\S]*border-radius:\s*16px;/)
+
+  // 防止居中灵动岛容器全宽覆盖左右窗口控制栏的 no-drag 命中区域
+  const titlebarCss = readRel('src/app/styles/title-bar.css')
+  assert.doesNotMatch(titlebarCss, /\.fm-tb-center\s*\{[^}]*inset:\s*0\s*;/)
+  assert.match(titlebarCss, /\.fm-tb-center\s*\{[^}]*width:\s*fit-content;/)
+  assert.match(titlebarCss, /\.fm-tb-leading[\s\S]*?z-index:\s*4;/)
+  assert.match(titlebarCss, /\.fm-tb-leading[\s\S]*?no-drag/)
 })

@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-27 · 修复桌面顶栏左上角窗口控制栏被拖拽层覆盖
+
+- **源码已改 / 本机已部署**。合入 `feat/ui-v0.2.1` 后 `.fm-tb-center`（`inset: 0; z-index: 3`）覆盖 `.fm-tb-leading`（`z-index: 2`）并继承 `app-region: drag`，导致左上角三色控制按钮点击被系统拦截为拖动窗口。已将 `.fm-tb-center` 收窄为居中内容盒（`left: 50%; transform: translateX(-50%); width: fit-content`），提升 `.fm-tb-leading` / `.fm-tb-trailing` 至 `z-index: 4` 并显式标 `no-drag`，同时为 `.fm-tl-btn` 扩展 4px 透明点击热区；补充 `sidebar-rail-redesign.test.mjs` 回归断言。
+
 ## 2026-12-27 · 全量合入 5 个远程更新/新增分支并重建桌面端
 
 - **源码已改**。在 `feat/desktop-integrated-v0.2.1` 按序合入远程全部更新/新增特性分支：
