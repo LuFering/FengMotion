@@ -4,7 +4,7 @@ import type * as React from 'react'
 import { useMemo, useRef, useEffect, useEffectEvent } from 'react'
 import type { AgentReference, TaskRequest, PreviewSource, ModificationConstraints } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
-import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
+import { formatTenths, formatSelectionRange } from '@/shared/lib/time'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
 import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
@@ -260,8 +260,8 @@ export function useTimeRangeTarget({ liveTimeline, setNotice, previewMediaRef, p
     const tierLabel = live ? '工作稿' : viewedPreview?.tierLabel
     const targetLabel = clip?.label
       ?? (clip
-        ? `${tierLabel} · ${clipTargetLabel(clip.trackName ?? clip.trackId, clip.clipName ?? clip.clipId)} · ${formatTenthsRange(span.start, span.end)}`
-        : `${tierLabel} · ${formatTenthsRange(span.start, span.end)}`)
+        ? `${tierLabel} · ${clipTargetLabel(clip.trackName ?? clip.trackId, clip.clipName ?? clip.clipId)} · ${formatSelectionRange(span.start, span.end)}`
+        : `${tierLabel} · ${formatSelectionRange(span.start, span.end)}`)
     const targetId = clip
       ? buildClipTargetId(source.visualId, clip.trackId, clip.clipId)
       : `preview:${source.visualId}:${span.start}:${span.end}`

@@ -6,9 +6,10 @@ import { parsePlaybackTime } from '@/features/workbench/model/timeRange'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { adjacentCut } from '@/features/workbench/model/timelineGroups'
-import { playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
+import { adjacentFrame, playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
 
 export interface MonitorTransportProps {
+  locator?: React.ReactNode
   immersive: boolean
   onToggleImmersive: () => void
   timelineOpen?: boolean
@@ -27,7 +28,7 @@ export interface MonitorTransportProps {
   onSeek: (seconds: number) => void
 }
 
-export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, cuts, playing, onToggle, muted = false, onToggleMuted, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
+export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, cuts, playing, onToggle, muted = false, onToggleMuted, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
   const off = disabled || !Number.isFinite(duration) || duration <= 0
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const clockButton = useRef<HTMLButtonElement>(null)
@@ -38,9 +39,11 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
     requestAnimationFrame(() => clockButton.current?.focus({ preventScroll: true }))
   }
   const ratio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
-  const frame = fps && fps > 0 ? 1 / fps : 0
+  const frameRate = fps && fps > 0 && Number.isFinite(fps) ? fps : 0
+  const nextFrame = frameRate ? adjacentFrame(currentTime, 1, frameRate, duration) : null
+  const prevFrame = frameRate ? adjacentFrame(currentTime, -1, frameRate, duration) : null
   const [clock, setClock] = usePlaybackPreference('clock')
-  const display = (seconds: number) => clock === 'frames' && fps && fps > 0 ? Math.round(seconds * fps) + 'f'
+  const display = (seconds: number) => clock === 'frames' && frameRate ? Math.round(seconds * frameRate) + 'f'
     : clock === 'seconds' ? seconds.toFixed(2) + 's' : playbackClock(seconds)
   const previous = adjacentCut(cuts, currentTime, -1)
   const next = adjacentCut(cuts, currentTime, 1)
@@ -144,8 +147,8 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
                 aria-label="上一个切点" title="上一个切点" onClick={() => previous !== null && onSeek(previous)}>
           <UiIcon icon={SemIcons.skipBack} size="sm" />
         </Button>
-        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || frame === 0}
-                aria-label="上一帧" title="上一帧" onClick={() => onSeek(clamp(currentTime - frame))}>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || prevFrame === null || prevFrame >= currentTime}
+                aria-label="上一帧" title="上一帧" onClick={() => prevFrame !== null && onSeek(prevFrame)}>
           <UiIcon icon={SemIcons.chevronLeft} size="sm" />
         </Button>
         <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-play" disabled={off}
@@ -153,8 +156,8 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
                 aria-label={playing ? '暂停' : '播放'} title={`${playing ? '暂停' : '播放'} (空格)`} onClick={onToggle}>
           <UiIcon icon={playing ? SemIcons.pause : SemIcons.play} size="md" />
         </Button>
-        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || frame === 0}
-                aria-label="下一帧" title="下一帧" onClick={() => onSeek(clamp(currentTime + frame))}>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || nextFrame === null || nextFrame <= currentTime}
+                aria-label="下一帧" title="下一帧" onClick={() => nextFrame !== null && onSeek(nextFrame)}>
           <UiIcon icon={SemIcons.chevronRight} size="sm" />
         </Button>
         <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || next === null}
@@ -163,6 +166,7 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
         </Button>
       </div>
       <div className="fw-transport-side">
+        {locator}
         {!immersive && onToggleTimeline && (
           <Button type="button" variant="ghost" size="sm" className="fw-transport-btn fw-timeline-toggle"
                   aria-expanded={timelineOpen} onClick={onToggleTimeline}

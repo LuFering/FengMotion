@@ -314,201 +314,232 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
   border-color: color-mix(in srgb, var(--tx) 20%, var(--line));
 }
 
-/* 首次构图预览：突出实际画幅比例、精致光学取景边界与轻量提示，无重复入口。 */
+/* 工作流画布同样的点阵仅在画面外。辅助线和安全区都以真实画幅为准。 */
 .wb-framing {
-  display: flex; flex-direction: column; flex: 1; min-height: 0; container-type: inline-size;
-  color: var(--tx); background: transparent;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+  color: var(--tx);
 }
 .wb-framing-stage {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
-  background: var(--panel2);
+  min-width: 0;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--panel2) 65%, var(--panel));
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--tx3) 17%, transparent) .75px, transparent 1px);
+  background-size: 20px 20px;
+  background-position: center;
   border: 1px solid var(--line);
   border-radius: var(--fm-radius-card);
-  overflow: hidden;
 }
 .wb-framing-header, .wb-framing-heading, .wb-framing-tools, .wb-framing-formats {
-  display: flex; align-items: center; gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .wb-framing-header {
-  flex: none;
-  justify-content: space-between;
-  padding: 10px 14px 4px;
-  font-size: 12px;
+  padding: 12px 16px 0;
   color: var(--tx2);
 }
 .wb-framing-heading {
-  gap: 6px;
-  font-size: 11.5px;
+  margin-right: auto;
+  font-size: 13px;
   font-weight: 550;
-  color: var(--tx2);
-  letter-spacing: .01em;
+  white-space: nowrap;
 }
-.wb-framing-heading .ico { color: var(--tx3); }
-.wb-framing-guide-btn {
-  height: 26px;
-  padding-inline: 8px;
+.wb-framing-save { white-space: nowrap; }
+.wb-framing-save button { color: inherit; }
+.wb-framing .wb-framing-guide-btn {
+  height: 28px;
+  padding-inline: 10px;
   border: 1px solid transparent;
-  border-radius: var(--fm-radius-ctl);
-  color: var(--tx3);
-  font-size: 11.5px;
-  gap: 5px;
+  border-radius: 999px;
+  color: var(--tx2);
+  font-size: 12px;
+  gap: 6px;
 }
-.wb-framing-guide-btn:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
-.wb-framing-guide-btn[aria-pressed='true'] {
+.wb-framing .wb-framing-guide-btn[aria-pressed='true'] {
   color: var(--tx);
   background: var(--raised);
-  border-color: var(--line);
+  border-color: var(--line2);
 }
+.wb-framing .wb-framing-guide-btn:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
 .wb-framing-space {
   flex: 1;
   min-height: 0;
   display: grid;
   place-items: center;
   container-type: size;
-  padding: clamp(18px, 3.8cqh, 34px) clamp(22px, 6cqw, 52px) clamp(42px, 6.2cqh, 54px);
+  padding: 16px clamp(16px, 5cqw, 54px) 30px;
+}
+.wb-framing-content {
+  --framing-gap: clamp(16px, 3.5cqh, 28px);
+  --framing-tools-h: 42px;
+  --framing-controls: calc(var(--framing-gap) + var(--framing-tools-h));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100cqw;
+  gap: var(--framing-gap);
 }
 .wb-framing-paper {
   position: relative;
-  display: grid;
-  place-items: center;
-  container-type: inline-size;
-  border-radius: 3px;
+  container: framing-paper / size;
+  border-radius: var(--fm-radius-mark);
   background: var(--raised);
   border: 1px solid var(--line2);
   box-shadow: var(--fm-shadow-card);
-  transition: width 180ms var(--fm-ease);
+  flex: none;
 }
-/* 三分构图线（发丝线，避免抢夺画幅外框层次） */
 .wb-framing-paper[data-guides]::before,
 .wb-framing-paper[data-guides]::after {
   content: '';
   position: absolute;
   pointer-events: none;
+  border: solid color-mix(in srgb, var(--tx3) 20%, transparent);
 }
-.wb-framing-paper[data-guides]::before {
-  inset: 0 33.3333%;
-  border-inline: 1px solid color-mix(in srgb, var(--tx3) 20%, transparent);
-}
-.wb-framing-paper[data-guides]::after {
-  inset: 33.3333% 0;
-  border-block: 1px solid color-mix(in srgb, var(--tx3) 20%, transparent);
-}
-/* 动作/标题安全区虚线框 */
+.wb-framing-paper[data-guides]::before { inset: 0 33.3333%; border-width: 0 1px; }
+.wb-framing-paper[data-guides]::after { inset: 33.3333% 0; border-width: 1px 0; }
 .wb-framing-safe {
   position: absolute;
   inset: 7.5%;
-  border: 1px dashed color-mix(in srgb, var(--tx3) 22%, transparent);
-  border-radius: 2px;
+  border: 1px dashed color-mix(in srgb, var(--tx3) 23%, transparent);
   pointer-events: none;
 }
-/* 四角光学取景角标 */
-.wb-framing-corners {
+.wb-framing-safe::before {
+  content: '';
   position: absolute;
-  inset: -7px;
-  border: 1.5px solid color-mix(in srgb, var(--tx2) 48%, transparent);
-  pointer-events: none;
-  mask: linear-gradient(to right, black 14px, transparent 14px calc(100% - 14px), black 0),
-        linear-gradient(to bottom, black 14px, transparent 14px calc(100% - 14px), black 0);
+  inset: -1px;
+  border: 1px solid color-mix(in srgb, var(--tx2) 54%, transparent);
+  mask: linear-gradient(to right, black 12px, transparent 12px calc(100% - 12px), black 0),
+        linear-gradient(to bottom, black 12px, transparent 12px calc(100% - 12px), black 0);
   mask-composite: intersect;
 }
-/* 画幅参数读数：居中悬于画框正下方，竖屏窄框下仍完整可见 */
-.wb-framing-spec {
-  position: absolute;
-  top: calc(100% + 14px);
-  left: 50%;
-  transform: translateX(-50%);
-  color: var(--tx2);
-  font-size: 11.5px;
-  line-height: 16px;
-  letter-spacing: .01em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .wb-framing-placeholder {
-  position: relative;
-  z-index: 1;
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 12px 16px;
+  gap: 12px;
   text-align: center;
 }
 .wb-framing-mark {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  margin-bottom: 4px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--panel2);
-  color: var(--tx2);
+  width: 54px;
+  height: 42px;
+  margin-bottom: 2px;
+}
+.wb-framing-mark::before, .wb-framing-mark > span {
+  grid-area: 1 / 1;
+  width: 44px;
+  height: 32px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+}
+.wb-framing-mark::before {
+  content: '';
+  background: var(--panel);
+  transform: translate(-4px, -3px) rotate(-12deg);
+}
+.wb-framing-mark > span {
+  display: grid;
+  place-items: center;
+  transform: translate(3px, 3px) rotate(5deg);
+  color: var(--acc-tx);
+  background: color-mix(in srgb, var(--acc) 12%, var(--raised));
+  border-color: color-mix(in srgb, var(--acc) 40%, var(--line2));
 }
 .wb-framing-title {
-  color: var(--tx2);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-.wb-framing-hint {
-  color: var(--tx3);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-@container (max-width: 240px) {
-  .wb-framing-placeholder { padding: 8px 10px; gap: 4px; }
-  .wb-framing-mark { width: 30px; height: 30px; margin-bottom: 2px; border-radius: 8px; }
-  .wb-framing-title { font-size: 11.5px; }
-  .wb-framing-hint { display: none; }
-}
-.wb-framing-tools {
-  flex: none;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 0 4px;
-}
-.wb-framing .wb-spec-trigger {
-  height: 32px;
-  padding-inline: 10px;
-  gap: 7px;
-  border-radius: var(--fm-radius-ctl);
-  border: 1px solid var(--line);
-  background: var(--raised);
-  color: var(--tx2);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.wb-framing .wb-spec-trigger:hover:not(:disabled),
-.wb-framing .wb-spec-trigger[aria-expanded='true'] {
-  background: var(--hover);
-  border-color: var(--line2);
   color: var(--tx);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
 }
-.wb-spec-trigger-meta {
-  padding-left: 7px;
-  border-left: 1px solid var(--line);
-  font-size: 11.5px;
-  color: var(--tx3);
-  font-variant-numeric: tabular-nums;
-}
-.wb-spec-trigger-chevron { color: var(--tx3); margin-left: 1px; }
 .wb-framing .wb-write-brief {
   height: 32px;
-  border-radius: var(--fm-radius-ctl);
-  background: var(--fm-nav-active-bg);
-  color: var(--fm-nav-active-fg);
-  padding-inline: 14px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--tx);
+  padding-inline: 15px 10px;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .wb-framing .wb-write-brief:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--fm-nav-active-bg) 88%, var(--fm-nav-active-fg));
-  color: var(--fm-nav-active-fg);
+  background: var(--sel);
+  border-color: var(--acc);
+  color: var(--acc-tx);
+}
+/* 画幅和规格共用一个工具条。长读数和竖画幅均使用画布可用宽度。 */
+.wb-framing-tools {
+  flex: none;
+  justify-content: center;
+  height: var(--framing-tools-h);
+  max-width: 100%;
+  padding: 4px;
+  gap: 6px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: var(--fm-shadow-card);
+  font-variant-numeric: tabular-nums;
+}
+.wb-framing-formats { flex: none; gap: 2px; }
+.wb-framing .wb-spec-trigger, .wb-framing-formats button {
+  height: 32px;
+  padding-inline: 12px;
+  gap: 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tx2);
+}
+.wb-framing .wb-spec-trigger { min-width: 0; }
+.wb-framing-spec { overflow: hidden; text-overflow: ellipsis; }
+.wb-framing-tools::before {
+  content: '';
+  width: 1px;
+  height: 18px;
+  order: 1;
+  background: var(--line2);
+}
+.wb-framing .wb-spec-trigger { order: 2; }
+.wb-framing .wb-spec-trigger:is(:hover:not(:disabled), [aria-expanded='true']),
+.wb-framing-formats button:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+.wb-framing-formats i { flex: none; height: 14px; border: 1.5px solid currentColor; border-radius: 2px; }
+.wb-framing-formats button:first-child i { height: 10px; }
+.wb-framing-formats button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tx) 10%, var(--raised));
+  color: var(--tx);
+}
+.wb-framing-formats button[aria-pressed='true'] i { color: var(--acc-tx); background: var(--sel); }
+@container (width < 570px) {
+  .wb-framing-formats button span { display: none; }
+  .wb-framing .wb-spec-trigger, .wb-framing-formats button { padding-inline: 8px; gap: 5px; }
+}
+@container (width < 434px) {
+  .wb-framing-content { --framing-tools-h: 78px; }
+  .wb-framing-tools { flex-direction: column; gap: 4px; border-radius: var(--fm-radius-card); }
+  .wb-framing-tools::before { display: none; }
+  .wb-framing .wb-spec-trigger { max-width: 100%; }
+}
+@container framing-paper (height < 335px) or (width < 475px) {
+  .wb-framing-placeholder { gap: 8px; }
+  .wb-framing-title { font-size: 14px; }
+}
+@container framing-paper (height < 235px) or (width < 200px) {
+  .wb-framing-mark { display: none; }
+}
+@container framing-paper (height < 116px) or (width < 158px) {
+  .wb-framing-title { display: none; }
+  .wb-framing .wb-write-brief { padding-inline: 8px; }
 }
 .wb-picture-spec[data-slot=popover-content] {
   border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float);
@@ -523,17 +554,9 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
 .wb-picture-spec strong { font-size: 14px; }
 .wb-picture-spec p { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.6; }
 .wb-picture-spec p.wb-spec-error { color: var(--bad); }
-.wb-framing-formats { display: flex; gap: 3px; background: var(--hm-hover); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
-.wb-framing-formats button { flex: 1; gap: 5px; color: var(--dim); font-size: 12px; padding-inline: 4px; border-radius: 6px; }
-.wb-framing-formats i { display: block; flex: none; height: 14px; border: 1.4px solid currentColor; border-radius: 2px; }
-.wb-framing-formats button:first-child i { height: 10px; }
-.wb-framing-formats span { font-size: 11px; opacity: .78; font-variant-numeric: tabular-nums; }
 .wb-spec-row { display: grid; grid-template-columns: 98px 1fr; align-items: center; color: var(--dim); }
 .wb-spec-row input, .wb-spec-row button { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
 .wb-spec-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wb-framing-formats button[aria-pressed='true'] {
-  background: var(--surf); color: var(--fg); box-shadow: var(--shadow-control);
-}
 .wb-spec-row input:focus-visible { border-color: var(--dim); box-shadow: none; }
 
 /* 触感纸面主题（tactile）同步校色：浓墨描边、纸雕硬影、暖金高亮 */
@@ -557,19 +580,12 @@ html[data-theme='tactile'] .wb-framing-paper {
   border: 1.5px solid var(--line2);
   box-shadow: 3px 3px 0 var(--line2);
 }
-html[data-theme='tactile'] .wb-framing-corners {
-  border-color: var(--line2);
-}
-html[data-theme='tactile'] .wb-framing-mark {
-  border: 1.5px solid var(--line2);
-  background: var(--panel);
-}
-html[data-theme='tactile'] .wb-framing-guide-btn[aria-pressed='true'] {
+html[data-theme='tactile'] .wb-framing .wb-framing-guide-btn[aria-pressed='true'] {
   border: 1.5px solid var(--line2);
   background: var(--sel);
   color: var(--tx);
 }
-html[data-theme='tactile'] .wb-framing .wb-spec-trigger,
+html[data-theme='tactile'] .wb-framing-tools,
 html[data-theme='tactile'] .wb-framing .wb-write-brief {
   border: 1.5px solid var(--line2);
   box-shadow: var(--fm-shadow-card);
@@ -577,10 +593,6 @@ html[data-theme='tactile'] .wb-framing .wb-write-brief {
 html[data-theme='tactile'] .wb-picture-spec[data-slot=popover-content] {
   border: 1.5px solid var(--line2);
   box-shadow: var(--fm-shadow-float);
-}
-html[data-theme='tactile'] .wb-framing-formats {
-  border: 1.5px solid var(--line2);
-  background: var(--hole);
 }
 html[data-theme='tactile'] .wb-framing-formats button[aria-pressed='true'] {
   background: var(--acc);

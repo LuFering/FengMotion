@@ -2,7 +2,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react'
 import { Button } from '@/shared/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { formatTenthsRange } from '@/shared/lib/time'
+import { formatSelectionRange } from '@/shared/lib/time'
 import { visibleTimelineAnchor } from '../../model/timelineAnnotationAnchor'
 import type { PlacementRect } from '../../model/annotationPlacement'
 import type { TimeSpan } from '../../model/timeRange'
@@ -24,7 +24,7 @@ interface Props {
   canAppend?: boolean
   add: (target: TimelineTarget, text: string, append?: boolean) => boolean
   focus: () => void
-  seek: () => void
+  seek: (edge: 'start' | 'end') => void
   dismiss: () => void
   cancel: () => void
   disabled: boolean
@@ -35,7 +35,7 @@ type Position = { anchor: PlacementRect; stage: PlacementRect }
 /** 只测量实际渲染的片段。滚出视口时保留尚未确认的文字，滚回原位继续编辑。 */
 export function TimelineAnnotation({ root, viewStart, viewEnd, target, hasTarget, canAppend, add, focus, seek, dismiss, cancel, disabled }: Props) {
   const [writing, setWriting] = useState(false)
-  const [position, setPosition] = useState<(Position & { hidden: boolean }) | null>(null)
+  const [position, setPosition] = useState<Position | null>(null)
   const { clip, track, span } = target
   const label = clip && track ? clipTargetLabel(track.name, clip.name) : '时间选区'
   const selector = clip ? '.wb-tl-clip[data-picked], .wb-tl-film-seg[data-picked]' : '.wb-tl-range'
@@ -52,14 +52,15 @@ export function TimelineAnnotation({ root, viewStart, viewEnd, target, hasTarget
       const anchor = item && visibleTimelineAnchor(item.getBoundingClientRect(), {
         top, bottom: view.bottom, left: view.left, right: view.right,
       })
-      // 上方留给工具条，水平约束在原时间线内，不跨入对话区。
-      const next = anchor && { anchor, stage: { left: view.left, right: view.right, top: 0, bottom: anchor.bottom } }
+      // 操作留在工具行。展开的批注跟随可见片段，滚出视野后仍可在工具行旁继续写。
+      const visible = anchor ?? host.querySelector('.wb-tl-selection')?.getBoundingClientRect()
+      if (!visible) return
+      const next = { anchor: visible, stage: { left: view.left, right: view.right, top: 0, bottom: visible.bottom } }
       setPosition(old => {
-        if (!next) return old && !old.hidden ? { ...old, hidden: true } : old
-        if (old && !old.hidden && old.anchor.top === next.anchor.top && old.anchor.bottom === next.anchor.bottom &&
+        if (old && old.anchor.top === next.anchor.top && old.anchor.bottom === next.anchor.bottom &&
             old.anchor.left === next.anchor.left && old.anchor.right === next.anchor.right &&
             old.stage.left === next.stage.left && old.stage.right === next.stage.right) return old
-        return { ...next, hidden: false }
+        return next
       })
     }
     measure()
@@ -86,17 +87,17 @@ export function TimelineAnnotation({ root, viewStart, viewEnd, target, hasTarget
     root.current?.focus({ preventScroll: true })
   }
   return <AnnotationEditor {...position} timeline label={label}
-    time={formatTenthsRange(span.start, span.end)} disabled={disabled} hasTarget={hasTarget} canAppend={canAppend}
+    time={formatSelectionRange(span.start, span.end)} disabled={disabled} hasTarget={hasTarget} canAppend={canAppend}
     expanded={writing} collapse={collapse} close={dismiss} add={(text, _current, append) => add(target, text, append)}
     tools={<span className="wb-annotation-label"><UiIcon icon={clip ? SemIcons.layers : SemIcons.clock} size="xs" />
       <span className="truncate">{label}</span></span>}
-    compact={!writing && <div className="wb-annotation-card wb-timeline-actions" role="toolbar" aria-label={label + ' 的时间线操作'}>
+    compact={!writing && <div className="wb-timeline-actions" role="toolbar" aria-label={label + ' 的时间线操作'}>
       <Button type="button" size="xs" variant="ghost" className="lve-btn" disabled={disabled} onClick={() => setWriting(true)}>
         <UiIcon icon={SemIcons.aiSpark} size="xs" />AI 修改
       </Button>
       <i className="lve-sep" aria-hidden="true" />
       <Button type="button" size="xs" variant="ghost" className="lve-btn" onClick={focus} aria-label={clip ? '聚焦片段' : '聚焦选区'}>
-        <UiIcon icon={SemIcons.scan} size="xs" />聚焦
+        <UiIcon icon={SemIcons.scan} size="xs" /><span>聚焦</span>
       </Button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
@@ -105,7 +106,8 @@ export function TimelineAnnotation({ root, viewStart, viewEnd, target, hasTarget
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" className="z-[70]">
-          <DropdownMenuItem onSelect={seek}>跳到起点</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => seek('start')}>跳到起点</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => seek('end')}>跳到末帧</DropdownMenuItem>
           <DropdownMenuItem onSelect={cancel}>取消选择</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

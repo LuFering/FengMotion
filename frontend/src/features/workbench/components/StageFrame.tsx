@@ -97,7 +97,7 @@ export function StageFrame({ visual, mediaRef, onTime, onDuration, location, cur
           类名 wb-videojs-skin 保留：stage-card.css 靠它按视频比例定尺寸 */}
       <video ref={(el) => { mediaRef.current = el }} className="fw-stage-media" crossOrigin="anonymous" src={visual.file} {...(visual.posterUrl ? { poster: visual.posterUrl } : {})} playsInline onTimeUpdate={(e) => { const media = e.currentTarget
         /* timeupdate 作为后台节流时的补充，播放中的短选区由逐帧检查处理。 */
-        if (loopSpan && loopSpan.end > loopSpan.start && media.currentTime >= loopSpan.end) {
+        if (!media.paused && loopSpan && loopSpan.end > loopSpan.start && media.currentTime >= loopSpan.end) {
           media.currentTime = loopSpan.start
           onTime(loopSpan.start)
           return

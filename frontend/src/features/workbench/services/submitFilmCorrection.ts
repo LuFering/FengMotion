@@ -1,7 +1,7 @@
 import { readWorktreeState } from './worktreeClient'
 import { correctionRecordKey, noteTargetedCorrection } from './correctionRecordGuard'
 import { studioHttpApi } from '@/api'
-import { formatTenthsRange } from '@/shared/lib/time'
+import { formatSelectionRange } from '@/shared/lib/time'
 import type { ChatMessage as ContractMessage } from '@/api/contracts'
 import { libraryReferences, creationIntent } from '@/features/creation/services/creationResources'
 import { submitCreation } from '@/features/creation/services/creationClient'
@@ -209,7 +209,7 @@ export async function submitFilmCorrection(
       kind: 'project',
       projectId,
       /* 工作台统一读数 m:ss.s（R5 F4-2）；精确毫秒在结构化 scope.timeRange 里 */
-      label: batch ? `${batch.scope.items?.length} 处${previewImage ? '' : '轨道'}批注` : selection?.clip && span ? `${clipTargetLabel(selection.clip.trackName, selection.clip.clipName)}（${formatTenthsRange(span.start, span.end)}）` : span ? `时间段修改（${formatTenthsRange(span.start, span.end)}）` : target?.annotationLabel ?? (previewImage ? scopedRequestReferences.find(ref => ref.role === 'target')?.label : null) ?? '工作台创作修改',
+      label: batch ? `${batch.scope.items?.length} 处${previewImage ? '' : '轨道'}批注` : selection?.clip && span ? `${clipTargetLabel(selection.clip.trackName, selection.clip.clipName)}（${formatSelectionRange(span.start, span.end)}）` : span ? `时间段修改（${formatSelectionRange(span.start, span.end)}）` : target?.annotationLabel ?? (previewImage ? scopedRequestReferences.find(ref => ref.role === 'target')?.label : null) ?? '工作台创作修改',
       action: 'workflow_modify',
     }
     const creationReferences: NonNullable<ContractMessage['references']> = [targetRef,...libraryReferences(scopedRequestReferences)] as NonNullable<ContractMessage['references']>

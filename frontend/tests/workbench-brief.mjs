@@ -37,6 +37,9 @@ const shot = async name => {
 try {
   if (process.env.UI_DIST) {
     const root = resolve(process.env.UI_DIST)
+    await page.addInitScript(baseUrl => {
+      localStorage.setItem('fengmotion:api-config:v1', JSON.stringify({ baseUrl }))
+    }, origin + '/api')
     await page.route('**/*', async route => {
       const url = new URL(route.request().url())
       const file = resolve(root, decodeURIComponent(url.pathname.slice(1)) || 'index.html')
@@ -51,6 +54,7 @@ try {
     const post = req.method() === 'POST'
     const patch = req.method() === 'PATCH'
     if (req.method() !== 'GET' && !path.startsWith('/api/local-documents/')) writes.push(`${req.method()} ${path}`)
+    if (path.endsWith('/models')) return send({ items: [{ id: 'deepseek-chat', label: 'DeepSeek Chat', default: true }] })
     if (path === '/api/harnesses') return send({ items: [{ id: 'dsh-sdk', name: 'DeepSeek', status: 'available' }] })
     if (path.endsWith('/models')) return send({ items: [{ id: 'local', label: '本地模型', isDefault: true }] })
     if (path.endsWith('/workflow-binding')) return send(null)
@@ -135,8 +139,6 @@ try {
 
   // 手写文案后调整画面规格：直接保存到项目，不污染输入框
   await field.fill('清晨，街角的咖啡店开门了。')
-  await btn('画面规格').click()
-  assert.equal(await btn('加入制作要求').count(), 0)
   await page.getByRole('button', { name: /竖屏/ }).click()
   await page.getByText('已保存').waitFor()
   await shot('spec-saved-light')
@@ -146,6 +148,8 @@ try {
   assert.equal(specPatches[0].fps, 29.97)
   assert.equal(specPatches[0].targetDurationMs, 12000)
   assert.equal(await field.inputValue(), '清晨，街角的咖啡店开门了。')
+  await btn('画面规格').click()
+  assert.equal(await btn('加入制作要求').count(), 0)
   await btn('完成').click()
 
   // 刷新后项目规格与草稿均保持干净恢复

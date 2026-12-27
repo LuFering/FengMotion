@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   4–5. 接触印相片带（帧窗 + 四列题注带）与通用轨道控件
+   4–5. 接触印相片带（帧窗 + 片段题注）与通用轨道控件
    ═══════════════════════════════════════════════════════════════ */
 
 .wb-tl-ruler-film {
@@ -14,7 +14,7 @@
 .wb-tl-ruler-film .wb-tl-lane,
 .wb-tl-track { height: var(--wb-tl-film-h); }
 
-/* 接触印相底座：帧窗 + 24px 四列题注带共用圆角底座 */
+/* 接触印相底座：帧窗 + 24px 片段题注共用圆角底座 */
 #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-lane {
   border-radius: var(--p-r-film);
   background: var(--p-plate);
@@ -87,12 +87,11 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .
   border-right: none;
 }
 
-/* ── 主序列分段：上 = 干净帧窗，下 = 接触印相四列题注带 ─────── */
+/* ── 主序列分段：上 = 干净帧窗，下 = 接触印相片段题注 ─────── */
 .wb-tl-film-segments {
   position: absolute;
   inset: 0;
   z-index: 2;
-  counter-reset: fmseg;
   pointer-events: none;
 }
 .wb-tl-film-segments .wb-tl-film-seg {
@@ -108,7 +107,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .
   background: transparent;
   box-shadow: none;
   overflow: visible;
-  counter-increment: fmseg;
   pointer-events: auto;
   cursor: pointer;
   box-sizing: border-box;
@@ -143,7 +141,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-film-segments .wb-tl-film-se
 .wb-tl-film-segments .wb-tl-film-seg:last-child::after { right: 0; border-radius: 0 var(--p-r-film) var(--p-r-film) 0; }
 .wb-tl-film-segments .wb-tl-film-seg:hover::after { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .7); }
 .wb-tl-film-segments .wb-tl-film-seg[data-picked]::after {
-  box-shadow: inset 0 0 0 2px var(--p-pick-bg), inset 0 0 0 3px rgb(0 0 0 / .4);
+  box-shadow: inset 0 0 0 2px var(--fm-playhead), inset 0 0 0 3px rgb(0 0 0 / .4);
 }
 html[data-theme='light'] #pane-flow .wb-a2 .wb-tl-film-segments .wb-tl-film-seg[data-picked]::after {
   box-shadow: inset 0 0 0 2px #18181b, inset 0 0 0 3px rgb(255 255 255 / .7);
@@ -156,110 +154,42 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-film-segments .wb-tl-film-se
 .wb-tl-film-seg[data-dim]::after { background: rgb(8 9 12 / .5); }
 .wb-tl-film-seg[data-dim] .wb-tl-film-seg-meta { opacity: .45; }
 
-/* 四列题注带：01 片号 · 名称 · 入点 · 时长 */
+/* 片号来自完整主序列。窄段优先保留片名。 */
 .wb-tl-film-seg-meta {
   position: absolute;
-  inset: auto 0 0 0;
+  inset: auto 0 0;
   height: var(--p-band);
-  padding: 0 8px;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 0;
-  background: none;
+  gap: 8px;
+  padding: 0 10px;
+  overflow: hidden;
   text-align: left;
   pointer-events: none;
-}
-.wb-tl-film-seg-meta::before {
-  content: counter(fmseg, decimal-leading-zero);
-  flex: none;
-  margin: 0 8px 0 0;
-  padding: 0 4px;
-  height: 16px;
-  border-radius: var(--p-r-mark);
-  font: 500 10.5px/16px var(--p-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--tx2);
-  background: color-mix(in srgb, var(--tx) 7%, transparent);
 }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg-meta::before {
-  background: transparent;
-  color: #22231f;
-  box-shadow: inset 0 0 0 1.5px #22231f;
+.wb-tl-film-seg-index, .wb-tl-film-seg-dur {
+  flex: none;
+  font: 400 11px/1 var(--p-mono);
+  color: var(--tx2);
 }
 .wb-tl-film-seg-name {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--tx2);
-  font: 500 12px/16px var(--font-sans);
-  text-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tx);
 }
-.wb-tl-film-seg-in {
-  flex: none;
-  margin-left: 8px;
-  font: 400 10.5px/16px var(--p-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--p-meta);
+.wb-tl-film-seg:not(:last-child) .wb-tl-film-seg-meta { border-right: var(--p-cut) solid var(--panel); }
+.wb-tl-film-seg[data-live] .wb-tl-film-seg-index { color: var(--acc-tx); font-weight: 600; }
+.wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta {
+  background: var(--p-pick-bg);
+  box-shadow: inset 0 -2px var(--fm-playhead);
 }
-.wb-tl-film-seg-dur {
-  flex: none;
-  margin-left: 8px;
-  color: var(--tx2);
-  font: 400 10.5px/16px var(--p-mono);
-  font-variant-numeric: tabular-nums;
-  text-shadow: none;
-}
-.wb-tl-film-seg-in + .wb-tl-film-seg-dur::before {
-  content: '·';
-  margin-right: 6px;
-  color: var(--p-meta);
-}
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg:not(:last-child) .wb-tl-film-seg-meta {
-  box-shadow: inset -1px 0 0 var(--p-plate-ring);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg:not(:last-child) .wb-tl-film-seg-meta {
-  box-shadow: inset -1.5px 0 0 rgb(34 35 31 / .5);
-}
-.wb-tl-film-seg:hover .wb-tl-film-seg-name { color: var(--tx); }
-
-/* 在播镜头：片号反白 + 名称转实墨 + 题注底边进度条 */
-.wb-tl-film-seg[data-live] .wb-tl-film-seg-meta::before {
-  background: var(--p-live);
-  color: var(--p-flag-fg);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-live] .wb-tl-film-seg-meta::before {
-  background: #f7c948;
-  color: #22231f;
-  box-shadow: inset 0 0 0 1.5px #22231f;
-}
-.wb-tl-film-seg[data-live] .wb-tl-film-seg-name { color: var(--tx); font-weight: 600; }
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-live]:not([data-picked]) .wb-tl-film-seg-meta {
-  background:
-    linear-gradient(var(--p-live), var(--p-live)) left bottom / calc(var(--clip-progress, 0) * 100%) 2px no-repeat,
-    linear-gradient(color-mix(in srgb, var(--p-live) 14%, transparent), color-mix(in srgb, var(--p-live) 14%, transparent)) left bottom / 100% 2px no-repeat;
-}
-
-/* 选中镜头：题注格整格反白成导航黑胶囊 */
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta {
-  background: var(--fm-nav-active-bg);
-  box-shadow: none;
-  border-radius: 0 0 var(--p-r-mark) var(--p-r-mark);
-}
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta :is(.wb-tl-film-seg-name, .wb-tl-film-seg-in, .wb-tl-film-seg-dur),
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta::before {
-  color: var(--fm-nav-active-fg);
-}
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta::before {
-  background: color-mix(in srgb, var(--fm-nav-active-fg) 16%, transparent);
-  box-shadow: none;
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta {
-  background: #22231f;
-}
-.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-in { opacity: .7; }
+.wb-tl-film-seg[data-picked] .wb-tl-film-seg-name { font-weight: 600; }
 .wb-tl:has(.wb-tl-ruler-film:not([data-segmented])) .wb-tl-film-seg-meta { display: none; }
 
 /* 小窗高度档位：保证帧窗可读；过矮时撤掉题注带，帧内右下留时长角标 */
@@ -269,10 +199,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .
 @container (height < 510px) {
   #pane-flow .wb-a2 .wb-tl { --wb-tl-film-h: 40px; --p-band: 0px; }
   #pane-flow .wb-a2 .wb-tl-film-seg-meta { inset: auto 4px 4px auto; height: 16px; padding: 0; }
-  #pane-flow .wb-a2 .wb-tl-film-seg-name,
-  #pane-flow .wb-a2 .wb-tl-film-seg-in { display: none; }
-  #pane-flow .wb-a2 .wb-tl-film-seg-meta::before,
-  #pane-flow .wb-a2 .wb-tl-film-seg-in + .wb-tl-film-seg-dur::before { content: none; }
+  #pane-flow .wb-a2 :is(.wb-tl-film-seg-index, .wb-tl-film-seg-name) { display: none; }
   #pane-flow .wb-a2 .wb-tl-film-seg-dur {
     margin-left: 0;
     padding: 0 5px;

@@ -571,6 +571,13 @@ html[data-theme="tactile"] .wb-topbar-source button[aria-checked="true"] {
 .wb-topbar[data-compact] .wb-topbar-row { gap: 6px; }
 .wb-topbar[data-compact] .wb-topbar-sep { margin: 0 2px; }
 .wb-topbar[data-compact] .wb-topbar-note { display: none; }
+/* 紧凑时先截项目名，避免版本菜单随容器收缩后覆盖实时切换。 */
+.wb-topbar[data-compact] .wb-topbar-identity { flex: none; }
+.wb-topbar[data-compact] .wb-topbar-version-name {
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .wb-topbar[data-compact] .wb-topbar-source button { padding: 0 7px; gap: 4px; }
 
 /* ═══════════════════════════════════════════════════════════════════

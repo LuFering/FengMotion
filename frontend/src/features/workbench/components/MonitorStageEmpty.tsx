@@ -510,9 +510,18 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
       <div className="wb-framing-stage">
         <div className="wb-framing-header">
           <span className="wb-framing-heading">
-            <UiIcon icon={SemIcons.film} size="sm" />
+            <UiIcon icon={SemIcons.monitor} size="md" />
             <span>画面预览</span>
           </span>
+          {!open && statusText && (
+            <div className="wb-framing-save wb-spec-status" role="status" data-state={saveError ? 'error' : justSaved ? 'saved' : undefined}>
+              {saveError ? (
+                <Button type="button" variant="ghost" size="xs" onClick={() => commitSpec(lastAttempt.current)}>
+                  <UiIcon icon={SemIcons.refresh} size="xs" />保存失败，重试
+                </Button>
+              ) : statusText}
+            </div>
+          )}
           <HintTooltip label={guides ? '隐藏构图与安全区辅助线' : '显示构图与安全区辅助线'} side="bottom" sideOffset={6}>
             <Button type="button" variant="ghost" size="xs" className="wb-framing-guide-btn" aria-pressed={guides} onClick={() => setGuides(!guides)}>
               <UiIcon icon={SemIcons.thirdsGuides} size="sm" />构图线
@@ -520,102 +529,102 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
           </HintTooltip>
         </div>
         <div className="wb-framing-space">
-          <div className="wb-framing-paper" data-guides={guides || undefined}
-            style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}>
-            {guides ? <i className="wb-framing-safe" aria-hidden="true" /> : null}
-            <i className="wb-framing-corners" aria-hidden="true" />
-            <div className="wb-framing-placeholder">
-              <span className="wb-framing-mark" aria-hidden="true">
-                <UiIcon icon={SemIcons.film} size="lg" />
-              </span>
-              <span className="wb-framing-title">工作稿将在这里预览</span>
-              <span className="wb-framing-hint">
-                {framing.showChat && onWrite ? '点击下方入口描述想法即可开始制作' : '在右侧描述想法即可开始制作'}
-              </span>
-            </div>
-            <span className="wb-framing-spec" aria-live="polite">
-              {format ? format.ratio + ' · ' : ''}{specSummary(spec)}
-            </span>
-          </div>
-        </div>
-      </div>
-      <div className="wb-framing-tools">
-        <Popover open={open} onOpenChange={nextOpen => {
-          if (!nextOpen) flushDurationSave()
-          setOpen(nextOpen)
-        }}>
-          <PopoverTrigger asChild>
-            <Button type="button" variant="ghost" size="sm" className="wb-spec-trigger" aria-label="画面规格">
-              <UiIcon icon={SemIcons.sliders} size="sm" />
-              <span>画面规格</span>
-              <span className="wb-spec-trigger-meta">{saveError ? '保存失败，点击重试' : format ? format.ratio : size(spec)}</span>
-              <UiIcon icon={SemIcons.collapse} size="xs" className="wb-spec-trigger-chevron" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent side="top" align="start" sideOffset={10} className="wb-picture-spec" aria-label="画面规格">
-            <div className="wb-spec-body">
-              <div className="wb-spec-head">
-                <strong>画面规格</strong>
-                {statusText ? (
-                  <span className="wb-spec-status" data-state={saveError ? 'error' : justSaved ? 'saved' : undefined}>
-                    {statusText}
-                  </span>
-                ) : null}
+          <div className="wb-framing-content">
+            <div className="wb-framing-paper" data-guides={guides || undefined}
+              style={{ aspectRatio: ratio, width: `min(100cqw, calc((100cqh - var(--framing-controls)) * ${ratio}))` }}>
+              {guides && <i className="wb-framing-safe" aria-hidden="true" />}
+              <div className="wb-framing-placeholder">
+                <span className="wb-framing-mark" aria-hidden="true">
+                  <span><UiIcon icon={SemIcons.play} size="lg" /></span>
+                </span>
+                <span className="wb-framing-title">工作稿将在这里预览</span>
+                {onWrite && (
+                  <Button type="button" variant="ghost" size="sm" className="wb-write-brief" onClick={onWrite}>
+                    {framing.showChat ? '打开对话' : '描述想法'}
+                    <UiIcon icon={SemIcons.chevronRight} size="sm" />
+                  </Button>
+                )}
               </div>
+            </div>
+            <div className="wb-framing-tools">
               <div className="wb-framing-formats" role="group" aria-label="画幅比例">
                 {briefFormats.map(option => (
                   <Button type="button" key={option.ratio} size="sm" variant="ghost" aria-pressed={format === option}
-                    onClick={() => commitSpec(resizeSpec(spec, option))}>
+                    aria-label={option.label + ' ' + option.ratio} disabled={saving}
+                    onClick={() => { if (format !== option) commitSpec(resizeSpec(spec, option)) }}>
                     <i aria-hidden="true" style={{ aspectRatio: option.width / option.height }} />
-                    {option.label} <span>{option.ratio}</span>
+                    <span>{option.label}</span>{option.ratio}
                   </Button>
                 ))}
               </div>
-              <div className="wb-spec-row">分辨率
-                <MenuSelect label="" field ariaLabel="分辨率" value={size(spec)} disabled={!format}
-                  options={sizes.map(s => ({ value: size(s), label: size(s) }))}
-                  onChange={value => {
-                    const next = sizes.find(s => size(s) === value)
-                    if (next) commitSpec(next)
-                  }} />
-              </div>
-              <div className="wb-spec-row">帧率
-                <MenuSelect label="" field ariaLabel="帧率" value={String(spec.fps)}
-                  options={[...new Set([24, 25, 30, 50, 60, spec.fps])].sort((a,b) => a-b).map(fps => ({ value: String(fps), label: fps + ' fps' }))}
-                  onChange={value => commitSpec({ ...spec, fps: Number(value) })} />
-              </div>
-              <label className="wb-spec-row">时长（秒）
-                <Input type="number" min="0.001" step="0.001" placeholder="不限" value={spec.targetDurationMs / 1000 || ''}
-                  onChange={event => {
-                    const raw = event.target.valueAsNumber
-                    const targetDurationMs = Number.isFinite(raw) && raw > 0 ? Math.round(raw * 1000) : 0
-                    scheduleDurationSave({ ...spec, targetDurationMs })
-                  }}
-                  onBlur={flushDurationSave}
-                  onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); flushDurationSave() } }} />
-              </label>
-              {saveError ? (
-                <p className="wb-spec-error" role="alert">{saveError} 草稿已保留。
-                  <Button type="button" variant="ghost" size="sm" onClick={() => commitSpec(lastAttempt.current)}>重试保存</Button>
-                </p>
-              ) : (
-                <p>自动保存到当前项目设置，制作时生效，不会写入对话内容。</p>
-              )}
-              <div className="wb-spec-actions">
-                <Button type="button" variant="ghost" size="sm" disabled={isDefault || saving}
-                  onClick={() => commitSpec(null)}>
-                  恢复默认
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => { flushDurationSave(); setOpen(false) }}>
-                  完成
-                </Button>
-              </div>
+              <Popover open={open} onOpenChange={nextOpen => {
+                if (!nextOpen) flushDurationSave()
+                setOpen(nextOpen)
+              }}>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm" className="wb-spec-trigger" aria-label="画面规格" aria-describedby="wb-current-picture-spec">
+                    <UiIcon icon={SemIcons.sliders} size="sm" />
+                    <span id="wb-current-picture-spec" className="wb-framing-spec">
+                      {format && <span className="sr-only">{format.ratio} · </span>}{specSummary(spec)}
+                    </span>
+                    <UiIcon icon={SemIcons.chevronDown} size="xs" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="end" sideOffset={8} className="wb-picture-spec" aria-label="画面规格">
+                  <div className="wb-spec-body">
+                    <div className="wb-spec-head">
+                      <strong>画面规格</strong>
+                      {statusText ? (
+                        <span className="wb-spec-status" data-state={saveError ? 'error' : justSaved ? 'saved' : undefined}>
+                          {statusText}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="wb-spec-row">分辨率
+                      <MenuSelect label="" field ariaLabel="分辨率" value={size(spec)} disabled={!format}
+                        options={sizes.map(s => ({ value: size(s), label: size(s) }))}
+                        onChange={value => {
+                          const next = sizes.find(s => size(s) === value)
+                          if (next) commitSpec(next)
+                        }} />
+                    </div>
+                    <div className="wb-spec-row">帧率
+                      <MenuSelect label="" field ariaLabel="帧率" value={String(spec.fps)}
+                        options={[...new Set([24, 25, 30, 50, 60, spec.fps])].sort((a,b) => a-b).map(fps => ({ value: String(fps), label: fps + ' fps' }))}
+                        onChange={value => commitSpec({ ...spec, fps: Number(value) })} />
+                    </div>
+                    <label className="wb-spec-row">时长（秒）
+                      <Input type="number" min="0.001" step="0.001" placeholder="不限" value={spec.targetDurationMs / 1000 || ''}
+                        onChange={event => {
+                          const raw = event.target.valueAsNumber
+                          const targetDurationMs = Number.isFinite(raw) && raw > 0 ? Math.round(raw * 1000) : 0
+                          scheduleDurationSave({ ...spec, targetDurationMs })
+                        }}
+                        onBlur={flushDurationSave}
+                        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); flushDurationSave() } }} />
+                    </label>
+                    {saveError ? (
+                      <p className="wb-spec-error" role="alert">{saveError} 草稿已保留。
+                        <Button type="button" variant="ghost" size="sm" onClick={() => commitSpec(lastAttempt.current)}>重试保存</Button>
+                      </p>
+                    ) : (
+                      <p>自动保存到当前项目设置，制作时生效，不会写入对话内容。</p>
+                    )}
+                    <div className="wb-spec-actions">
+                      <Button type="button" variant="ghost" size="sm" disabled={isDefault || saving}
+                        onClick={() => commitSpec(null)}>
+                        恢复默认
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => { flushDurationSave(); setOpen(false) }}>
+                        完成
+                      </Button>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
-          </PopoverContent>
-        </Popover>
-        {framing.showChat && onWrite && <Button type="button" variant="ghost" size="sm" className="wb-write-brief" onClick={onWrite}>
-          <UiIcon icon={SemIcons.chat} size="sm" />打开对话
-        </Button>}
+          </div>
+        </div>
       </div>
     </div>
   )

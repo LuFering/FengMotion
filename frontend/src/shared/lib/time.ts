@@ -47,7 +47,7 @@ export function formatClockRange(start: number, end: number, sep = ' – '): str
 
 /**
  * 工作台统一读数 `m:ss.s`：固定一位小数（`0:00.5`、`0:05.1`、`12:05.0`），
- * 顶栏、画面、时间线、对比、选区胶囊同一把尺子；毫秒精确值放悬停（formatMediaTime）。
+ * 顶栏、画面、时间线概览、对比共用。具体选区用 formatSelectionRange 保留毫秒。
  * 2026-11-26 新增，不改 formatClock 的既有行为。
  */
 export function formatTenths(seconds: number): string {
@@ -60,6 +60,12 @@ export function formatTenths(seconds: number): string {
 /** 起止范围的 `m:ss.s` 写法：`0:00.5–0:02.8` */
 export function formatTenthsRange(start: number, end: number, sep = '–'): string {
   return `${formatTenths(start)}${sep}${formatTenths(end)}`
+}
+
+/** 已选范围和对应批注保留有效毫秒，至少一位小数，避免两个相邻帧读数相同。 */
+export function formatSelectionRange(start: number, end: number): string {
+  const stamp = (time: number) => formatMediaTime(time).replace(/^0(?=\d:)/, '').replace(/(\.\d+?)0+$/, '$1')
+  return `${stamp(start)}–${stamp(end)}`
 }
 
 /** 时长的人话写法：「4 秒」「4.5 秒」「1 分 5 秒」。 */

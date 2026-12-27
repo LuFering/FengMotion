@@ -4,7 +4,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import '@/features/chat/styles/components/target-pill.css'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 import { resolveSendPlan, describeSendPlan } from '@/features/chat/model/sendPlan'
-import { formatDuration, formatMediaTime, formatTenths, formatTenthsRange } from '@/shared/lib/time'
+import { formatDuration, formatMediaTime, formatTenths, formatSelectionRange } from '@/shared/lib/time'
 
 export interface TargetSummaryPillProps {
   /** 目标版本号 */
@@ -162,7 +162,7 @@ export function TargetSummaryPill({
   const clip = effectiveRange && targetSnapshot?.references?.find(ref => ref.role === 'target' && ref.kind === 'preview')?.clipIdentity
   const clipLabel = typeof clip?.clipName === 'string' ? clip.clipName.trim() : ''
   const liveClip = clipLabel && typeof clip.visualId === 'string' && clip.visualId.startsWith('worktree:')
-  const rangeLabel = effectiveRange ? formatTenthsRange(effectiveRange.start, effectiveRange.end) : null
+  const rangeLabel = effectiveRange ? formatSelectionRange(effectiveRange.start, effectiveRange.end) : null
   const effectiveScope = targetSnapshot?.scope ?? scope
   const hasBbox = Boolean(targetSnapshot?.bbox)
   const frame = !batch && !effectiveRange && effectiveScope !== 'project'

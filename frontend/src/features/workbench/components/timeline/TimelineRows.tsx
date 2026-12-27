@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
 import { preferredClipForTrack } from './multitrackUpgrade'
 import { Button } from '@/shared/ui/button'
@@ -63,14 +63,43 @@ function cleanTrackName(name: string, groupLabel: string): string {
   const stripped = name.replace(new RegExp(`^${escaped}\\s*[·・:/\\-]\\s*`), '').trim()
   return stripped || name.trim()
 }
-/** 轨头段数徽章：只读真实片段数；读数细节放进 title，不在轨头堆数字 */
+/** 仅在多片段轨或折叠组补充数量 */
 function CountBadge({ count, title }: { count: number; title: string }) {
+  if (count === 1) return null
   return <span className="wb-tl-head-count" title={title} aria-label={title}>{count}</span>
 }
 /** 缝隙只占右侧，片段起点始终与标尺对齐。 */
 const CLIP_GAP = 2
 /** 悬停多久出提示（规范 §7：350ms） */
 const TIP_DELAY = 350
+
+/** 固定周期的音纹是音频类型标识。只有单列的「成片混音」显示可读数的峰值。 */
+function SoundRibbon() {
+  const pattern = useId()
+  return (
+    <svg className="wb-tl-sound-ribbon" aria-hidden="true" width="100%" height="24">
+      <defs>
+        <pattern id={pattern} width="72" height="24" patternUnits="userSpaceOnUse">
+          <g stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M2 11v2 M6 9v6 M10 6v12 M14 3v18 M18 5v14 M22 8v8 M26 10v4 M30 11v2" />
+            <path opacity=".64" d="M34 10v4 M38 8v8 M42 6v12 M46 8v8 M50 10v4 M54 11v2 M58 10v4 M62 8v8 M66 10v4 M70 11v2" />
+          </g>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${pattern})`} />
+    </svg>
+  )
+}
+
+/** 几何轮廓作为图形轨标识，与素材形状、动画关键帧无关。 */
+function ShapeMark() {
+  return (
+    <svg className="wb-tl-shape-mark" width="24" height="18" viewBox="0 0 24 18" aria-hidden="true">
+      <rect x="1" y="3" width="12" height="12" rx="2" fill="currentColor" opacity=".46" />
+      <circle cx="15" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  )
+}
 
 type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
 
@@ -113,12 +142,18 @@ export function TimelineRows(props: TimelineRowsProps) {
     const clip = host?.querySelector<HTMLElement>('.wb-tl-clip[data-picked]')
     const header = host?.querySelector('.wb-tl-sticky-head')
     if (!host || !clip || !header) return
-    const bounds = host.getBoundingClientRect()
-    const top = getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : bounds.top
-    const bottom = bounds.bottom
-    const rect = clip.getBoundingClientRect()
-    if (rect.top < top) host.scrollTop -= top - rect.top
-    else if (rect.bottom > bottom) host.scrollTop += rect.bottom - bottom
+    const reveal = () => {
+      const bounds = host.getBoundingClientRect()
+      const top = getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : bounds.top
+      const rect = clip.getBoundingClientRect()
+      if (rect.top < top) host.scrollTop -= Math.ceil(top - rect.top)
+      else if (rect.bottom > bounds.bottom) host.scrollTop += Math.ceil(rect.bottom - bounds.bottom)
+    }
+    reveal()
+    // 放大后平移条出现，或分栏改变高度时，末轨依然要露出完整片段。
+    const observer = new ResizeObserver(reveal)
+    observer.observe(host)
+    return () => observer.disconnect()
   }, [pickedId, rowCount])
   /* 轨上有「在播」片段（与片段 data-live 同口径：贯穿全片的底板 / 配乐不算） */
   const trackLive = (track: SequenceTrack) => !track.hidden && track.clips.some(c => !c.hidden && c.duration < duration * 0.9 && currentTime >= c.start && currentTime < c.start + c.duration)
@@ -139,32 +174,26 @@ export function TimelineRows(props: TimelineRowsProps) {
     const picked = pickedId === key
     const shown = displayClip(clip.displayName ? { ...clip, name: clip.displayName } : clip, index)
     const { lead } = clipLabel(shown)
-    const durText = `${Number(clip.duration.toFixed(1))}s`
+    const durText = `${Number(clip.duration.toFixed(3))}s`
     const end = clip.start + clip.duration
-    /* 元数据分级：名称优先。默认只露时长；入点（或「全片」）只在选中 / 悬停时出现，宽档悬停再补出点 */
-    const whole = clip.start <= 0.001 && end >= duration - (fps ? 1 / fps : 0.04)
-    const inText = whole ? '全片' : formatTenths(clip.start)
-    const outText = formatTenths(end)
+    // 轨内只放名称和时长，精确入出点由悬停提示、选中工具和读屏标签提供。
     const media = category === 'media' || category === 'scene'
-    const room = pixels - 16 - (category === 'audio' ? 18 : 0) - (category === 'shape' ? 12 : 0) - (category === 'background' ? 12 : 0)
-    const nameW = category === 'text' ? textWidth(lead, 12.5) + 10 : textWidth(lead, 12) + 8
-    const fileW = category === 'audio' && lead !== clip.name ? textWidth(clip.name, 10.5, true) + 6 : 0
-    const fullW = whole ? textWidth(`全片 · ${durText}`, 10.5) + 4 : textWidth(`${inText} · ${durText}`, 10.5, true)
-    const durW = textWidth(durText, 10.5, true)
-    const hoverW = textWidth(`${inText} – ${outText} · ${durText}`, 10.5, true)
-    const meta = tiny ? 'none' : media ? (nameW + durW + (thumbnail ? 66 : 36) <= pixels ? 'dur' : 'none')
-      : !whole && nameW + hoverW <= room ? 'wide' : nameW + fullW <= room ? 'full' : nameW + durW <= room ? 'dur' : 'none'
-    const metaW = meta === 'none' ? 0 : meta === 'dur' ? durW : fullW
-    const fileShown = !!fileW && nameW + fileW + metaW <= room
+    // 给引号、几何符号、音纹等留足空间。窄段先收时长，再收名称。
+    const room = pixels - CLIP_GAP - (category === 'audio' ? 100 : category === 'shape' ? 86 : category === 'text' ? 84 : 60)
+    const nameW = textWidth(lead, 13)
+    const durW = textWidth(durText, 11, true) + 12
+    const showDuration = nameW + durW <= room && !media
+    const fileW = category === 'audio' && lead !== clip.name ? textWidth(clip.name, 11, true) + 6 : 0
+    const fileShown = !!fileW && nameW + fileW + durW <= room
     /* 贯穿全片（≥ 90%）的底板 / 配乐永远在播，不标，免得「在播」失去意义 */
     const live = !clip.hidden && !track.hidden && clip.duration < duration * 0.9 && currentTime >= clip.start && currentTime < end
-    const progress = live ? Math.min(1, Math.max(0, (currentTime - clip.start) / clip.duration)) : 0
+    const film = false
     return (
       <button
         key={clip.id}
         type="button"
         className="wb-tl-clip"
-        style={{ left: `${pct(left)}%`, width: `max(4px, calc(${widthPct}% - ${CLIP_GAP}px))`, '--clip-progress': progress } as React.CSSProperties}
+        style={{ left: `${pct(left)}%`, width: `max(4px, calc(${widthPct}% - ${CLIP_GAP}px))` }}
         aria-label={`${shown.name} ${clipTime(clip.start, fps)}–${clipTime(end, fps)}`}
         disabled={unavailable}
         data-cat={category}
@@ -175,9 +204,7 @@ export function TimelineRows(props: TimelineRowsProps) {
         data-hidden={clip.hidden || track.hidden || undefined}
         data-muted={track.muted || undefined}
         data-tiny={tiny || undefined}
-        data-size={pixels < 60 ? 'xs' : undefined}
-        data-meta={meta}
-        data-whole={whole || undefined}
+        data-size={pixels < 84 ? 'xs' : pixels < 136 ? 'sm' : undefined}
         data-picked={picked || undefined}
         data-related={!picked && !!pickedSrc && clip.src === pickedSrc || undefined}
         data-match={matches?.has(key) || undefined}
@@ -195,7 +222,10 @@ export function TimelineRows(props: TimelineRowsProps) {
         onClick={() => onClipActivate(clip, track)}
         onDoubleClick={() => onClipZoom(clip)}
       >
+        {tiny && category === 'audio' && <SoundRibbon />}
         {!tiny && <span className="wb-tl-clip-row">
+          {category === 'shape' && <ShapeMark />}
+          {category === 'text' && <span className="wb-tl-quote" aria-hidden="true">“</span>}
           {thumbnail && <img src={thumbnail} className="wb-tl-layer-sample" alt="" draggable={false} />}
           {media && !thumbnail && (
             <UiIcon icon={clip.kind === 'image' ? SemIcons.image : SemIcons.film} size="sm" />
@@ -209,24 +239,23 @@ export function TimelineRows(props: TimelineRowsProps) {
             </span>
           )}
           {fileShown && <span className="wb-tl-audio-file">{clip.name}</span>}
-          {/* mono 元数据：默认只露时长；入点 / 「全片」在选中、悬停时出现（data-meta：wide / full / dur / none） */}
-          {meta !== 'none' && <span className="wb-tl-clip-meta">
-            {meta !== 'dur' && <span className="wb-tl-clip-in" data-word={whole || undefined}>{inText}</span>}
-            {meta === 'wide' && <span className="wb-tl-clip-out">{outText}</span>}
-            <span className="wb-tl-clip-duration">{durText}</span>
+          {category === 'audio' && <SoundRibbon />}
+          {!film && category !== 'audio' && <span className="wb-tl-continuation" aria-hidden="true">
+            {category === 'shape' && <svg width="100%" height="16" viewBox="0 0 120 16" preserveAspectRatio="none">
+              <path d="M0 12 C60 12 60 4 120 4" fill="none" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
+            </svg>}
           </span>}
+          {showDuration && <span className="wb-tl-clip-meta">{durText}</span>}
+          {category === 'text' && <span className="wb-tl-quote" aria-hidden="true">”</span>}
         </span>}
-        {/* 在播：播放头在片段里走到哪，底边 2px 进度轨就走到哪（currentTime 与片段起止） */}
-        {live && !tiny && <span className="wb-tl-clip-progress" aria-hidden="true" />}
       </button>
     )
   }
 
   /* 泳道里的空档：两段之间（及片头 / 片尾）没有元素的时长，只读真实起止。
-     默认不显示；只在悬停这条轨、或选中片段就在这条轨上时浮出，免得每条泳道都挂着读数 */
+     只在悬停这条轨时浮出，避免选中时和片段时长混读 */
   const gapNodes = (track: SequenceTrack) => {
     if (!duration || unavailable) return null
-    const mine = !!pickedId && track.clips.some(c => clipKey(track.id, c.id) === pickedId)
     const sorted = track.clips.filter(c => c.duration > 0).slice().sort((a, b) => a.start - b.start)
     const out: React.JSX.Element[] = []
     let cursor = 0
@@ -234,7 +263,7 @@ export function TimelineRows(props: TimelineRowsProps) {
       const l = Math.max(from, viewStart)
       const r = Math.min(to, viewEnd)
       if (!(r > l) || (pct(r) - pct(l)) * laneWidth / 100 < 88 || to - from < 0.5) return
-      out.push(<span key={`gap-${from}`} className="wb-tl-gap" aria-hidden="true" data-show={mine || undefined}
+      out.push(<span key={`gap-${from}`} className="wb-tl-gap" aria-hidden="true"
         style={{ left: `${pct(l)}%`, width: `${pct(r) - pct(l)}%` }}>{`${Number((to - from).toFixed(1))}s`}</span>)
     }
     for (const c of sorted) { if (c.start > cursor) push(cursor, c.start); cursor = Math.max(cursor, c.start + c.duration) }
@@ -471,9 +500,11 @@ function Density({ group, viewStart, viewEnd, disabled, onPick }: { group: Track
           return (
             <span
               key={clipKey(track.id, clip.id)}
+              data-muted={track.muted || undefined}
+              data-hidden={track.hidden || clip.hidden || undefined}
               style={{
                 left: `${((left - viewStart) / range) * 100}%`,
-                width: `max(3px, ${((right - left) / range) * 100}%)`,
+                width: `max(3px, calc(${((right - left) / range) * 100}% - ${CLIP_GAP}px))`,
                 top: `${topPct}%`,
               }}
             />
@@ -495,6 +526,7 @@ function ClipTip({ tip, fps, changed }: { tip: Tip; fps: number | undefined; cha
   return createPortal(
     <div className="wb-tl-tip" role="tooltip" style={{ left: x, top: rect.top - 6 }}>
       <strong>{lead}{changed && <em>改过</em>}</strong>
+      {clip.kind === 'audio' && <span className="wb-tl-tip-text">音纹标识音频片段，不表示音量</span>}
       {sub && <span className="wb-tl-tip-text">{sub}</span>}
       <span className="wb-tl-tip-time">{clipTime(clip.start, fps)} – {clipTime(end, fps)}<i>{clip.duration.toFixed(clip.duration < 10 ? 2 : 1)}s</i></span>
       <span className="wb-tl-tip-src">{track.name}{clip.src ? ` · ${shortSrc(clip.src)}` : ''}</span>
