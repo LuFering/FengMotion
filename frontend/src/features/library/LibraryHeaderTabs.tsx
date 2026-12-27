@@ -1,3 +1,4 @@
+import { useViewIntent } from '@/shared/navigation/viewIntent'
 import type { ViewId } from '@/shared/navigation/views'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { HintTooltip } from '@/shared/ui/tooltip'
@@ -12,16 +13,26 @@ const TABS = [
   { id: 'knowledge', label: '特效库', icon: SemIcons.fx },
 ] as const
 
+const IMPORT_LABEL = { assets: '导入素材', reference: '导入参考片', knowledge: '导入来源' }
+
 /** 导入目标取自当前分区。窄窗收起次级动作的文字，保留名称与待发送数量。 */
 export function LibraryHeaderTabs({
   active, onSwitch, importAction, onBack, backLabel = '返回首页',
 }: {
   active: typeof TABS[number]['id']
   onSwitch?: (id: ViewId) => void
-  importAction?: { label: string; onClick: () => void; disabled?: boolean; title?: string }
+  importAction?: { label?: string; onClick: () => void; disabled?: boolean; title?: string }
   onBack?: () => void
   backLabel?: string
 }) {
+  const importLabel = importAction?.label ?? IMPORT_LABEL[active]
+  const importContent = (
+    <>
+      <UiIcon icon={active === 'knowledge' ? SemIcons.github : SemIcons.upload} size="sm" />
+      <span>{importLabel}</span>
+    </>
+  )
+  const intent = useViewIntent()
   const openPending = usePendingDrawer()
   const { items: pendingItems } = usePendingAssets()
   return (
@@ -29,7 +40,7 @@ export function LibraryHeaderTabs({
       <h1>资源库</h1>
       <nav className="lib-tabs" aria-label="资源库分区">
         {TABS.map((tab) => (
-          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab"
+          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab" {...intent(tab.id)}
             aria-current={active === tab.id ? 'page' : undefined}
             onClick={() => { if (tab.id !== active) onSwitch?.(tab.id) }}>
             <UiIcon icon={tab.icon} size="sm" />
@@ -57,15 +68,15 @@ export function LibraryHeaderTabs({
             </Button>
           </HintTooltip>
         )}
-        {importAction && (
-          <HintTooltip label={importAction.title ?? importAction.label} side="bottom">
-            <Button size="sm" type="button" className="lib-import-btn" disabled={importAction.disabled}
-              aria-label={importAction.label} onClick={importAction.onClick}>
-              <UiIcon icon={active === 'knowledge' ? SemIcons.github : SemIcons.upload} size="sm" />
-              <span>{importAction.label}</span>
+        {/* 加载、空库或读取失败时保留导入动作的宽度，避免返回和待发送在点击前移位。 */}
+        {importAction ? (
+          <HintTooltip label={importAction.title ?? importLabel} side="bottom">
+            <Button size="sm" type="button" className="lib-import-slot lib-import-btn" disabled={importAction.disabled}
+              aria-label={importLabel} onClick={importAction.onClick}>
+              {importContent}
             </Button>
           </HintTooltip>
-        )}
+        ) : <span className="lib-import-slot" aria-hidden="true">{importContent}</span>}
       </div>
     </header>
   )

@@ -12,7 +12,10 @@ import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTime
 import { SceneVersionPanel } from '@/features/workbench/components/SceneVersionPanel'
 import { BriefDrawer } from '@/features/workbench/components/console/BriefDrawer'
 import { RecordPanel } from '@/features/workbench/components/console/RecordPanel'
-import { lazy, useRef, useState } from 'react'
+import { lazyView } from '@/shared/components/lazyView'
+import { LoadingCaption } from '@/shared/components/fm/LoadingState'
+import { ChatSkeleton } from '@/features/chat/components/ChatSkeleton'
+import { useRef, useState } from 'react'
 import { clearRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useSubmitQueue } from '@/features/workbench/hooks/submit/useSubmitQueue'
@@ -37,7 +40,8 @@ import type { WorkflowDef, WorkflowRun } from '@/features/workflow/services/work
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { UploadReferenceScope } from '@/features/workbench/hooks/review/useReviewContext'
 
-const RightPanel = lazy(() => import('@/features/workbench/components/RightPanel').then(module => ({ default: module.RightPanel })))
+const RightPanel = lazyView('对话区', async () => (await import('@/features/workbench/components/RightPanel')).RightPanel,
+  <div className="wb-side-page gap-5 p-4"><LoadingCaption label="正在打开对话" /><ChatSkeleton /></div>)
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 
 export interface WorkbenchConsoleProps {

@@ -47,6 +47,7 @@ interface LibraryChoice<T extends string> {
   id: T
   label: string
   count?: number | string
+  disabled?: boolean
 }
 
 /** 即时筛选的单选分组与进入多选的操作按钮使用不同样式。 */
@@ -60,7 +61,7 @@ export function LibraryChoices<T extends string>({ label, value, options, onChan
     <div className="lib-choices" role="group" aria-label={label}>
       {options.map(option => (
         <Button key={option.id} type="button" variant="ghost" size="sm"
-          aria-pressed={value === option.id} onClick={() => onChange(option.id)}>
+          disabled={option.disabled} aria-pressed={value === option.id} onClick={() => onChange(option.id)}>
           {option.label}
           {option.count !== undefined && <span className="num">{option.count}</span>}
         </Button>

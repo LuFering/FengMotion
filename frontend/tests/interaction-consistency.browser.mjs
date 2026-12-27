@@ -22,11 +22,15 @@ const project = {
 const video = { id: 'sample', title: '开店', durationMs: 4000, tags: [], status: 'pending', createdAt: now,
   segmentCount: 1, source: 'local', description: '', fileUrl: null, thumbnailUrl: null }
 const segment = { id: 'clip', videoId: video.id, index: 0, startMs: 0, endMs: 4000, status: 'pending', analysis: {} }
+let otherSessionReads = 0
 let listError = false, versionsError = false, delayList
 await page.addInitScript(() => {
   localStorage.clear()
   sessionStorage.clear()
   const params = new URLSearchParams(location.search)
+  if (params.get('view') === 'render' && !params.has('project')) {
+    localStorage.setItem('fengmotion:active-session:v1', 'recent')
+  }
   localStorage.setItem('fengmotion:settings', JSON.stringify({
     sendKey: params.get('mode') || 'enter', reduceMotion: params.has('reduce'),
   }))
@@ -51,6 +55,7 @@ await page.route('**/*', async route => {
   }
   if (pathname === '/api/projects/coffee') return json(project)
   if (pathname === '/api/projects/other/chat-sessions' && page.url().includes('view=render')) {
+    otherSessionReads++
     return json({ items: [{ id: 'recent', projectId: 'other', title: '上次打开的对话', messageCount: 0, createdAt: now, updatedAt: now }] })
   }
   if (pathname.endsWith('/scene/versions') && versionsError) return unavailable()
@@ -175,8 +180,9 @@ try {
   await open('render&project=absent')
   await pane.getByText('这个项目暂时不在列表中').waitFor()
   await open('render')
-  await page.waitForFunction(() => localStorage.getItem('fengmotion:active-session:v1') === 'recent')
   await pane.getByText('还没有打开的项目').waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('fengmotion:active-session:v1')), 'recent')
+  assert.equal(otherSessionReads, 0, '交付页不扫描其他项目的会话，也不默认采用上次会话的项目')
   assert.equal(new URL(page.url()).searchParams.get('project'), null)
   console.log('✓ 交付读取、重试、原项目、空项目、缺失项目、版本失败、无版本')
 

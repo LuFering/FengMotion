@@ -20,6 +20,7 @@
 .fx-cmp,
 .rfc,
 .rf-page,
+.lib-wait,
 .lib-popover,
 #pane-flow {
   --panel: #121214;
@@ -53,6 +54,7 @@ html[data-theme='light'] .fx-wf,
 html[data-theme='light'] .fx-cmp,
 html[data-theme='light'] .rfc,
 html[data-theme='light'] .rf-page,
+html[data-theme='light'] .lib-wait,
 html[data-theme='light'] .lib-popover,
 html[data-theme='light'] #pane-flow {
   --panel: #FFFFFF;
@@ -81,6 +83,7 @@ html[data-theme='tactile'] .fx-wf,
 html[data-theme='tactile'] .fx-cmp,
 html[data-theme='tactile'] .rfc,
 html[data-theme='tactile'] .rf-page,
+html[data-theme='tactile'] .lib-wait,
 html[data-theme='tactile'] .lib-popover,
 html[data-theme='tactile'] #pane-flow {
   --panel: #f3efe4;

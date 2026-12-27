@@ -8,7 +8,7 @@
 
 ## 加载与交互边界
 
-- **资源库往返**　`app/appLocation.ts` 区分创作来处和地址参数。`app/App.tsx` 核对项目与会话，向清单提供目标和容量。`features/assets/model/pendingDelivery.ts` 计算本次选择，`app/pendingDelivery.ts` 在写入草稿前重新校验。工作台负责展开对话与聚焦，用已有输入框接收直接引用。
+- **资源库往返**　`features/library/LibraryHeaderTabs.tsx` 在分包加载与实际页面中复用，按分区保留导入位置。`app/appLocation.ts` 区分创作来处和地址参数。`app/App.tsx` 核对项目与会话，向清单提供目标和容量。`features/assets/model/pendingDelivery.ts` 计算本次选择，`app/pendingDelivery.ts` 在写入草稿前重新校验。工作台负责展开对话与聚焦，用已有输入框接收直接引用。`features/assets/components/PendingAssets.tsx` 常驻入口、弹窗与焦点管理，首次打开时通过 `lazyView` 加载 `PendingList.tsx`，由清单查询素材详情、计算容量并处理选择。
 
 - **局部搜索**　`shared/hooks/useSearchShortcut.ts` 接收页面的聚焦回调。项目页可先打开目录，工作流和三库直接聚焦。输入框、菜单与弹层自行处理按键。`shared/components/SearchField.tsx` 处理组字保护、清词与首项定位，结果选择和筛选仍由各页维护。
 - **状态与反馈**　未开始的制作单元、项目和步骤共用 `shared/lib/status.ts` 的初始标签。工作流编辑器分别读取画布修改标记和本机文档同步状态。参考片与特效的操作提示经 `shared/lib/toast.ts` 发给 `app/AppToast.tsx`。非必要滚动和高亮读取 `shared/hooks/useReducedMotion.ts`。
@@ -20,6 +20,10 @@
 - **发送快捷键**　`features/chat/model/imeEnter.ts` 提供发送键匹配与输入法守卫。`features/chat/hooks/composer/useSendShortcut.ts` 供首页、工作台、Bot 首轮与分配编辑器订阅设置并生成键帽提示。Bot 常规追问在 `leibox/useLeiBoxMount.ts` 内对 Shadow DOM 使用同一匹配规则。各入口自行判断当前能否发送。
 - **模态与页签**　`shared/ui/dialog.tsx` 中的 `InlineDialog` 在场景编辑和参考片播放器内保留原有布局，复用 Radix 的焦点循环、Esc 和嵌套菜单处理。`app/AppShell.tsx` 在模态任务期间拦截全局搜索和侧栏快捷键。
 - **交付读取**　`app/App.tsx` 在工作台和交付页共用项目列表的加载、失败重试与缺失提示。交付页保留导航指定的项目，项目切换时重新挂载 `features/creation/RenderDelivery.tsx`，由它独立管理版本读取和重试。
+
+- **启动**　`index.html` 在模块到达前恢复主题、显示启动状态与重载入口。`src/main.tsx` 等待入口样式生效，桌面桥存在时并行调用 `initDesktopApiBase`，就绪后挂载 React。
+- **页面与局部面板**　`app/App.tsx` 登记入口和预取映射，`shared/navigation/viewIntent.ts` 在短暂停留、指针按下或聚焦时通知应用壳预取。`shared/components/lazyView.tsx` 复用在途导入，管理局部 Suspense、错误边界和重试。工作台控制台、对话和时间线各自持有边界。详见[分区加载决策](../docs/decisions/2026-12-27-界面分区加载.md)。
+- **项目数据**　应用壳持有 `useProjects`，工作流目录复用该列表。`features/project/ProjectsHome.tsx` 决定搜索范围，`features/project/hooks/useProjectSnapshots.ts` 复用摘要，分别核对版本和制作记录，按帧合并并轮询活跃项。成片交付订阅本地工作流就绪状态，独立读取场景、文件大小和编辑器试片。
 
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 

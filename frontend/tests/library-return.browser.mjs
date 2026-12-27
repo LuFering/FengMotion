@@ -131,6 +131,67 @@ async function expectDraft() {
 }
 
 try {
+  if (!baseline) {
+    // 故意让两个资源库模块和项目会话落后于项目条，覆盖跨页面加载时的返回与投递目标。
+    const scripts = Promise.withResolvers()
+    const sessions = Promise.withResolvers()
+    const list = Promise.withResolvers()
+    let listReads = 0
+    await page.route(/\/PendingList-.*\.js$/, async route => {
+      listReads++
+      if (listReads > 1) return route.fallback()
+      await list.promise
+      return route.abort()
+    })
+    await page.route(/\/Assets-.*\.js$/, async route => { await scripts.promise; await route.fallback() }, { times: 1 })
+    await page.route('**/projects/coast/chat-sessions*', async route => { await sessions.promise; await route.fallback() })
+    await visit('render', 'light', 'project=coast&items=a0')
+    await page.locator('.pj-tabs button').first().click()
+    await page.locator('.lib-wait .lib-back-btn').waitFor()
+    await expectReturn('回成片交付 · ' + project.name)
+    const headerState = () => header.evaluate(el => ({
+      selected: getComputedStyle(el.querySelector('[aria-current]')).backgroundColor,
+      controls: [...el.querySelectorAll('.lib-back-btn, .lib-pending-btn')].map(btn => btn.getBoundingClientRect().x),
+    }))
+    await page.evaluate(() => document.fonts.ready)
+    const waiting = await headerState()
+    await shot('delivery-loading')
+    scripts.resolve()
+    await page.locator('.mya-card').first().waitFor()
+    await expectReturn('回成片交付 · ' + project.name)
+    assert.deepEqual(await headerState(), waiting)
+    await shot('delivery-ready')
+    assert.equal(listReads, 0, '进入资源库不提前下载清单')
+    await header.locator('.lib-pending-btn').click()
+    await drawer.getByRole('status', { name: '正在打开待发送清单' }).waitFor()
+    await drawer.getByRole('button', { name: '关闭' }).click()
+    await page.waitForFunction(() => document.activeElement?.matches('.lib-pending-btn'))
+    await header.locator('.lib-pending-btn').click()
+    await drawer.getByRole('status', { name: '正在打开待发送清单' }).waitFor()
+    await shot('list-wait')
+    list.resolve()
+    await drawer.getByText('待发送清单未能打开').waitFor()
+    await shot('list-failed')
+    assert.deepEqual(await pending(), ['a0'])
+    await drawer.getByRole('button', { name: '重试', exact: true }).click()
+    await drawer.locator('.fmp-list').waitFor()
+    assert.equal(listReads, 2, '重复打开复用在途请求，只有重试才重新下载')
+    assert.equal(await drawer.locator('dd').count(), 0)
+    sessions.resolve()
+    await drawer.getByText(session.title, { exact: true }).waitFor()
+    assert.deepEqual(await drawer.locator('dd').allTextContents(), [project.name, session.title])
+    await page.keyboard.press('Escape')
+    const reference = Promise.withResolvers()
+    await page.route(/\/RefLibrary-.*\.js$/, async route => { await reference.promise; await route.fallback() }, { times: 1 })
+    await header.getByRole('button', { name: '参考片库' }).click()
+    await page.locator('.lib-wait .lib-back-btn').waitFor()
+    await expectReturn('回成片交付 · ' + project.name)
+    await back.click()
+    await expectView('render')
+    reference.resolve()
+    await page.locator('.pj-bar-name').waitFor()
+    assert.equal(await page.locator('.pj-bar-name').innerText(), project.name)
+  }
   await visit('render', 'light', 'project=coast')
   await shot('delivery')
   await page.locator('.pj-tabs button').first().click()

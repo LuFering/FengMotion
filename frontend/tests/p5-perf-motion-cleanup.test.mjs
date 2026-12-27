@@ -93,13 +93,15 @@ test('markdown.css：.md-img-wrap 预留最小高度与底色，.md-inline-img �
 /* 6. Route-Level React.lazy Splitting                                 */
 /* ------------------------------------------------------------------ */
 
-test('App.tsx：五个二级重视图全部转为 lazy + Suspense，并保留 P1-C 与 Stage 3 契约', () => {
+test('App.tsx：二级视图通过 lazyView 按需加载并支持局部重试，并保留 P1-C 与 Stage 3 契约', () => {
   const code = readRel('src/app/App.tsx')
-  for (const name of ['Workflow', 'Assets', 'RefLibrary', 'FxLibrary', 'SettingsScreen']) {
-    assert.match(code, new RegExp(`const ${name} = lazy\\(`), `${name} 应通过 React.lazy 按需加载`)
+  for (const name of ['Workflow', 'Assets', 'RefLibrary', 'FxLibrary', 'SettingsScreen', 'ProjectsHome', 'Bots', 'Workbench', 'RenderDelivery']) {
+    assert.match(code, new RegExp(`const ${name} = lazyView\\([^\n]*import\\(`), `${name} 应通过 React.lazy 按需加载`)
     assert.doesNotMatch(code, new RegExp(`^import\\s*\\{[^}]*\\b${name}\\b`, 'm'), `${name} 不应静态 eager 导入`)
   }
-  assert.match(code, /<Suspense\b/)
+  const helper = readRel('src/shared/components/lazyView.tsx')
+  assert.match(helper, /lazy\(read\)/)
+  assert.match(helper, /<ErrorBoundary[\s\S]*<Suspense\b/)
   assert.match(code, /CreationGate/)
   assert.match(code, /startBlankCreation/)
   assert.match(code, /locationRef/)

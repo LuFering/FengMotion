@@ -464,7 +464,14 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   padding: 40px 24px;
 }
 
+.pj-version-progress {
+  flex: none;
+  color: var(--dim);
+  font-size: var(--fm-text-sub);
+  font-variant-numeric: tabular-nums;
+}
 .pj-skeleton-stack {
+  animation: fm-loading-in 120ms ease-out 130ms backwards;
   display: flex;
   flex-direction: column;
   gap: 16px;

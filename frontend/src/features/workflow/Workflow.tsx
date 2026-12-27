@@ -14,7 +14,8 @@ import '@/features/workflow/styles/workflow-page-chrome.css'
  * Structured 是按需的阶段+Gate 协议（次级入口）；来源技能步骤流程同步后端台账只读摘要。
  * 数据经 workflowService 与 skillWorkflow.summaries。
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazyView } from '@/shared/components/lazyView'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import { workflowRunStatus } from './model/editorNodes'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -36,7 +37,7 @@ import {
   type SkillWorkflowOverallStatus,
   type SkillWorkflowSummary,
 } from '@/api/skillWorkflow'
-import { useProjects } from '@/features/project/hooks/useProjects'
+import type { useProjects } from '@/features/project/hooks/useProjects'
 import { displayWorkflowName, workflowDeleteWarning, workflowBrief, workflowProjectLabel, workflowUpdatedAt } from './services/workflowPresentation'
 import { WorkflowGraphPreview } from './components/WorkflowGraphPreview'
 import {
@@ -54,7 +55,8 @@ import './styles/workflow-nodes.css'
 import './styles/workflow-controls.css'
 
 // 目录只绘制静态缩略图，进入编辑时再载入画布及拖动、缩放依赖。
-const WorkflowEditor = lazy(() => import('./WorkflowEditor').then(module => ({ default: module.WorkflowEditor })))
+const WorkflowEditor = lazyView('工作流画布', async () => (await import('./WorkflowEditor')).WorkflowEditor,
+  <LoadingState variant="list" rows={3} label="正在打开工作流" />)
 
 type Page = { kind: 'home' } | { kind: 'create' } | { kind: 'editor'; id: string; step?: WorkflowLaunch['step'] }
 type QuickStartKind = 'prompt-first' | 'structured' | 'blank'
@@ -102,13 +104,14 @@ export function resolveWorkflowLaunchId(
 }
 
 export interface WorkflowProps {
+  projects: Pick<ReturnType<typeof useProjects>, 'list' | 'loading' | 'error' | 'refresh'>
   onOpenProject?: (projectId: string) => void
   onOpenWorkbench?: (projectId: string) => void
   launch?: WorkflowLaunch | null
   onLaunchConsumed?: () => void
 }
 
-export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaunchConsumed }: WorkflowProps = {}) {
+export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = null, onLaunchConsumed }: WorkflowProps) {
   const docState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const [page, setPage] = useState<Page>({ kind: 'home' })
   const [failedLaunch, setFailedLaunch] = useState<WorkflowLaunch | null>(null)
@@ -193,9 +196,7 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
   if (page.kind === 'editor') {
     return (
       <div className="wfl">
-        <Suspense fallback={<LoadingState variant="list" rows={3} label="正在打开工作流" />}>
-          <WorkflowEditor workflowId={page.id} initialStep={page.step} onOpenCanvas={id => setPage({ kind: 'editor', id })} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
-        </Suspense>
+        <WorkflowEditor workflowId={page.id} initialStep={page.step} onOpenCanvas={id => setPage({ kind: 'editor', id })} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
       </div>
     )
   }
@@ -221,6 +222,7 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
         action={{ label: '重试', onClick: () => { setRetryLaunch({ ...failedLaunch }); setFailedLaunch(null) } }}
         dismiss={{ label: '关闭提示', onClick: () => setFailedLaunch(null) }} />}
       <WorkflowHome
+        projects={projects}
         workflows={library.workflows}
         runs={library.runs}
         backendReady={library.ready}
@@ -256,6 +258,7 @@ interface EnrichedWorkflow {
 }
 
 function WorkflowHome(props: {
+  projects: WorkflowProps['projects']
   workflows: WorkflowDef[]
   runs: WorkflowRun[]
   libraryRevision: string
@@ -267,7 +270,7 @@ function WorkflowHome(props: {
   onOpenPresets: () => void
   onChanged: () => void
 }) {
-  const { list: projectList, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects()
+  const { list: projectList, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = props.projects
   const [query, setQuery] = useState('')
   const deleteTrigger = useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState<'all' | 'skill' | 'used'>('all')
@@ -744,7 +747,7 @@ function WorkflowHome(props: {
               : q
                 ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清空搜索', onClick: () => { setQuery(''); searchInputRef.current?.focus() } }} />
               : !props.backendReady && !props.workflows.length
-                ? <p>正在读取工作流…</p>
+                ? <LoadingState variant="list" rows={3} label="正在读取工作流" />
               : filter !== 'all'
                 ? <EmptyState icon="workflow" title={filter === 'used' ? '还没有运行记录' : '还没有技能工作流'} action={{ label: '查看全部工作流', onClick: () => setFilter('all') }} />
                 : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '导入技能', onClick: props.onOpenPresets }} />}

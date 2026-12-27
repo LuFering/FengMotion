@@ -1,4 +1,5 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazyView } from '@/shared/components/lazyView'
+import { useMemo, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
@@ -14,8 +15,7 @@ import { useNow } from './botHooks'
 import { rereadBotRun } from '../services/botRunner'
 import type { BotThreadState } from './useBotThread'
 
-const ExecutionThread = lazy(() => import('@/features/workbench/components/rightpanel/RightPanelThread')
-  .then(({ ExecutionThread }) => ({ default: ExecutionThread })))
+const ExecutionThread = lazyView('执行记录', async () => (await import('@/features/workbench/components/rightpanel/RightPanelThread')).ExecutionThread, <ChatSkeleton rows={3} />)
 
 /** 每条项目会话独立挂载，收起右栏不影响当前作业。 */
 export function BotExecution({ bot, projectId, sessionId, thread, runs, task, projectName, adoptedAt, running, stopping, queued, label, onClose,
@@ -109,13 +109,13 @@ export function BotExecution({ bot, projectId, sessionId, thread, runs, task, pr
             {waiting ? '回到对话回答' : '查看本轮交付'}<UiIcon icon={SemIcons.chevronRight} size="xs" />
           </Button>}
         </div>
-      </section> : <Suspense fallback={<ChatSkeleton rows={3} />}>
+      </section> : (
         <ExecutionThread projectId={projectId} messages={messages}
           currentSession={{ id: sessionId, origin: 'server', messagesLoaded: thread.loaded, messagesError: thread.error ?? undefined }}
           execution={{ author: who.name, face, readOnly, scrollKey: 'bot-flow:' + sessionId, startedAt: latest ? Date.parse(latest.startedAt) : undefined, onCancel }}
           executionPhase={latest?.phase ? creationPhaseLabel(latest.phase) : label} realModifyBusy={running}
           onRetryMessages={thread.reload} send={onSend} retryLastRound={onRetry} followSignal={followSignal} />
-      </Suspense>}
+      )}
     </>
   )
 }

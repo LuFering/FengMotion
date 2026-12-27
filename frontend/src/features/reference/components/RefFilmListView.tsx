@@ -185,6 +185,9 @@ function hideMissingFrame(event: React.SyntheticEvent<HTMLImageElement>) {
 }
 
 export interface RefFilmListViewProps {
+  notice?: React.ReactNode
+  segmentsReady?: boolean
+  preferencesReady?: boolean
   analysisGate: AnalysisGate
   videos: ServerVideo[]
   segments: LocalSegment[]
@@ -209,6 +212,7 @@ export interface RefFilmListViewProps {
  * 工具栏：参考片计数 · 搜索 · 范围分段（全部 / 收藏 / 最近浏览）· 分析状态与运镜筛选 · 能力说明 · 导入参考片。
  */
 export function RefFilmListView({
+  notice, segmentsReady = true, preferencesReady = true,
   analysisGate,
   videos,
   segments,
@@ -279,6 +283,7 @@ export function RefFilmListView({
     )
   if (tab === 'recent') films.sort((a, b) => a.recent - b.recent)
   const hitCount = films.reduce((n, f) => n + f.hits.length, 0)
+  const canFilterByPreference = preferencesReady && segmentsReady
   const filtered = tab !== 'all' || status !== 'all' || move !== 'all'
   const resetFilters = () => { setTab('all'); setStatus('all'); setMove('all') }
 
@@ -293,11 +298,12 @@ export function RefFilmListView({
   return (
     <div className="rf-page rf-listpage">
       <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
+        importAction={{ label: importing ? '导入中…' : undefined, disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
       <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
 
+      {notice}
       <LibraryToolbar
-        scope={<span className="rf-scope"><b>参考片</b><span className="num">{films.length} 部 · {hitCount} 段</span></span>}
+        scope={<span className="rf-scope"><b>参考片</b><span className="num">{films.length} 部 · {segmentsReady ? hitCount : '—'} 段</span></span>}
         query={query}
         setQuery={setQuery}
         placeholder="搜索片名、标签、观察"
@@ -307,10 +313,10 @@ export function RefFilmListView({
           <>
             <LibraryChoices label="范围" value={tab} onChange={setTab} options={[
               { id: 'all', label: '全部' },
-              { id: 'favorites', label: '收藏', count: favSet.size },
-              { id: 'recent', label: '最近浏览', count: recentOrder.size },
+              { id: 'favorites', label: '收藏', disabled: !canFilterByPreference, count: canFilterByPreference ? favSet.size : '—' },
+              { id: 'recent', label: '最近浏览', disabled: !canFilterByPreference, count: canFilterByPreference ? recentOrder.size : '—' },
             ]} />
-            <MenuSelect label="" quiet ariaLabel="分析状态" value={status} allValue="all" alwaysShowValue
+            <MenuSelect label="" quiet ariaLabel="分析状态" disabled={!segmentsReady} value={status} allValue="all" alwaysShowValue
               onChange={v => setStatus(v as 'all' | ReferenceStatus)} options={statusOptions} />
             {(moves.length > 0 || move !== 'all') && (
               <MenuSelect label="" quiet ariaLabel="运镜" value={move} allValue="all" alwaysShowValue
@@ -361,17 +367,17 @@ export function RefFilmListView({
                   <div className="rf-b">
                     <div className="rf-h">
                       <h3 title={v.title}>{v.title}</h3>
-                      <span className="rf-meta num">{seconds > 0 ? fmtDurText(seconds) : '时长未知'} · {v.source} · {filmSegs.length} 段</span>
+                      <span className="rf-meta num">{seconds > 0 ? fmtDurText(seconds) : '时长未知'} · {v.source} · {segmentsReady ? filmSegs.length : '—'} 段</span>
                       <span className="rf-state" data-status={stKey}>
                         <span className="dot" data-s={stKey === 'analyzed' ? 'done' : stKey === 'partial' ? 'waiting' : undefined} aria-hidden="true" />
-                        {stLabel}
+                        {segmentsReady ? stLabel : '片段暂未同步'}
                       </span>
                     </div>
 
                     {v.description && <p className="rf-d">{v.description}</p>}
 
-                    <ReferenceStrip video={v} segments={filmSegs} hits={hitSet} favorites={favSet}
-                      onOpenFilm={onOpenFilm} onOpenSegment={onOpenSegment} />
+                    {segmentsReady && <ReferenceStrip video={v} segments={filmSegs} hits={hitSet} favorites={favSet}
+                      onOpenFilm={onOpenFilm} onOpenSegment={onOpenSegment} />}
                   </div>
                 </article>
               )

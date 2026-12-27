@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useEffectEvent } from 'react'
 import { listReferenceVideos, listSegments, loadPreferences, listCollections, type LocalSegment, type ServerVideo } from '@/features/reference/services/referenceApiService'
 import type { StoredLibrary } from '@/features/reference/model/refLibraryStore'
 
@@ -51,50 +51,64 @@ export function normalizeRefCatalogPayload(
   }
 }
 
-/** 进入参考片库时从服务端载入目录数据并设定默认选中项，同时维护加载中与读取失败状态。 */
-export function useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos }: UseRefCatalogLoadArgs) {
+/** 附属数据单独结算、单独重试，不重置已选的影片、片段和筛选。 */
+function useCatalogPart<T>(label: string, read: () => Promise<T>, accept: (value: T) => void) {
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const commit = useEffectEvent(accept)
+  useEffect(() => {
+    let alive = true
+    void read().then(value => {
+      if (!alive) return
+      commit(value)
+      setState('ready')
+    }).catch(() => { if (alive) setState('failed') })
+    return () => { alive = false }
+  }, [read, attempt])
+  return { label, state, retry: () => { setState('loading'); setAttempt(n => n + 1) } }
+}
+
+export function useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegments, setStored, setVideos }: UseRefCatalogLoadArgs) {
   const [attempt, setAttempt] = useState(0)
   const reload = useCallback(() => { setCatalogLoading(true); setCatalogError(null); setAttempt(n => n + 1) }, [setCatalogLoading, setCatalogError])
-  /* 首次加载：视频、片段、偏好、集合全部从服务端读。
-     旧版收藏与最近浏览在 localStorage 里，这里不再迁移 —— 参考片片段是
-     服务端生成的 ID，旧演示片段的 ID 在新库里不存在，硬迁移只会产生一堆
-     「收藏了但查不到」的孤儿记录。 */
   useEffect(() => {
     let alive = true
     void (async () => {
       try {
-        const [vs, segs, prefs, colls] = await Promise.all([
-          listReferenceVideos(),
-          listSegments(),
-          loadPreferences(),
-          listCollections(),
-        ])
+        const vs = await listReferenceVideos()
         if (!alive) return
-        const { videos: safeVs, segments: safeSegs, collections: safeColls, stored } = normalizeRefCatalogPayload(vs, segs, prefs, colls)
-        setVideos(safeVs)
-        setSegments(safeSegs)
-        setCollections(safeColls)
-        setStored(stored)
-        // 默认选中第一条视频与它的第一个片段
-        const firstVideo = safeVs[0]
-        if (firstVideo) {
-          setFilmId(firstVideo.id)
-          const firstSeg = safeSegs.find((sg) => sg.videoId === firstVideo.id)
-          if (firstSeg) setSegmentId(firstSeg.id)
-        }
-        if (safeColls[0]) setCollId(safeColls[0].id)
+        const videos = Array.isArray(vs) ? vs : []
+        setVideos(videos)
+        setFilmId(prev => videos.some(v => v.id === prev) ? prev : videos[0]?.id ?? '')
         setCatalogError(null)
       } catch (error) {
-        if (!alive) return
-        // 重试/刷新失败时保留已加载的目录数据，仅上报错误，不清空旧列表
-        setCatalogError(error instanceof Error && error.message ? error.message : '读取参考片库失败')
+        if (alive) setCatalogError(error instanceof Error && error.message ? error.message : '读取参考片库失败')
       } finally {
         if (alive) setCatalogLoading(false)
       }
     })()
-    return () => {
-      alive = false
-    }
-  }, [attempt, setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos])
-  return { reload }
+    return () => { alive = false }
+  }, [attempt, setCatalogError, setCatalogLoading, setFilmId, setVideos])
+
+  const segments = useCatalogPart('片段', listSegments, list => {
+    setSegments(Array.isArray(list) ? list : [])
+  })
+  const preferences = useCatalogPart('收藏和最近浏览', loadPreferences, prefs => {
+    const { favorites, recent } = normalizeRefCatalogPayload(null, null, prefs, null).stored
+    setStored(prev => ({ ...prev, favorites, recent }))
+  })
+  const collections = useCatalogPart('参考集合', listCollections, list => {
+    const { collections, stored } = normalizeRefCatalogPayload(null, null, null, list)
+    setCollections(collections)
+    setStored(prev => ({ ...prev, memberships: stored.memberships }))
+    setCollId(prev => collections.some(c => c.id === prev) ? prev : collections[0]?.id ?? '')
+  })
+  const parts = [segments, preferences, collections]
+  const failed = parts.filter(p => p.state === 'failed')
+  return {
+    reload, segmentsReady: segments.state === 'ready', preferencesReady: preferences.state === 'ready',
+    pending: parts.filter(p => p.state === 'loading').map(p => p.label).join('、'),
+    warning: failed.map(p => p.label).join('、'),
+    retry: () => failed.forEach(p => p.retry()),
+  }
 }

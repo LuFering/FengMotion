@@ -14,6 +14,8 @@
   font-size: 13px;
 }
 .rf-listpage { position: relative; }
+.rf-listpage > .fm-notice { margin: 0 var(--lib-inset) 14px; }
+.rf-tabs .rf-tab:disabled { color: var(--dim); cursor: default; }
 
 .rf-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 1px 6px; }
 .rf-scope b { font-weight: 600; }

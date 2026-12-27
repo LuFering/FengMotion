@@ -16,7 +16,7 @@ const sizes = await Promise.all(scripts.map(async file => ({ file, bytes: (await
 const largest = sizes.sort((a, b) => b.bytes - a.bytes)[0]
 assert.ok(largest.bytes < 500000, largest.file + ' 过大')
 const html = await readFile(resolve(dist, 'index.html'), 'utf8')
-assert.doesNotMatch(html, /(?:Workbench|RightPanel|Workflow|codeHighlighter|mediabunny-|SceneEditor|ProjectsHome)-/)
+assert.doesNotMatch(html, /(?:Workbench|RightPanel|PendingList|Workflow|codeHighlighter|mediabunny-|SceneEditor|ProjectsHome)-/)
 const entryBytes = (await Promise.all(Array.from(html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+\.js)"/g), async match => (await stat(resolve(dist, match[1]))).size))).reduce((a,b) => a+b, 0)
 assert.ok(entryBytes < 1100000, '入口依赖过大 ' + entryBytes)
 

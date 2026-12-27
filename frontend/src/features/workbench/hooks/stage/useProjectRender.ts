@@ -276,7 +276,10 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     restoredCreationAtRef.current = null
   }, [boundSessionId, restoredCreationAtRef])
 
-  const refreshScene = useEffectEvent((current: () => boolean) => {
+  const refreshScene = useEffectEvent((current: () => boolean, initial?: CreationState) => {
+    // 挂载时已有版本和场景请求。恢复记录明确指向尚未读到的新成片时仍要补读。
+    if (initial && (initial.state !== 'rendered' || initial.version == null ||
+      sceneVersions.versions.some(v => v.version === initial.version))) return
     void sceneVersions.refresh(true)
     void tasks.currentScene(projectId).then(probe => {
       if (current() && probe.scene) setCurrentSceneState(probe.scene)
@@ -291,11 +294,13 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     })
   }, [projectId, readCurrentScene, refreshVersions, setCurrentSceneState])
 
+  const restoredProject = useRef<string | null>(null)
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let request = 0
     let lastError = ''
+    // 首次挂载已有场景和版本读取。只为后续状态变化、恢复可见或重试补读。
     const restore = async () => {
       if (!active || document.hidden) return
       const id = ++request
@@ -308,6 +313,8 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
           setRealModifyError(existing => existing === resolved ? '' : existing)
           lastError = ''
         }
+        const firstRead = id === 1 && restoredProject.current !== projectId
+        restoredProject.current = projectId
         if (!saved) {
           const snapshot = creationSnapshot(projectId)
           const hasRunning = snapshot.jobs.some(job => isRunningState(job.state))
@@ -317,8 +324,9 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
         }
         applySavedState(saved)
         const running = saved.state === 'running'
-        if (!running) refreshScene(current)
-        else if (!document.hidden) timer = setTimeout(() => void restore(), 4000)
+        if (!running) {
+          refreshScene(current, firstRead ? saved : undefined)
+        } else if (!document.hidden) timer = setTimeout(() => void restore(), 4000)
       } catch (error) {
         if (!current()) return
         lastError = '读取创作记录失败：' + errorMessage(error, '本机服务暂时不可用，恢复连接后会自动重试。')

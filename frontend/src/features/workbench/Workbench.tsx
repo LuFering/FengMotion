@@ -81,7 +81,9 @@ import { useUnsavedReplies } from '@/features/workbench/hooks/session/useUnsaved
 import { WorkbenchProjectBar } from '@/features/workbench/components/WorkbenchProjectBar'
 import { WorkbenchMonitor } from '@/features/workbench/components/stage/WorkbenchMonitor'
 import { ConsoleRail } from './components/ConsoleChrome'
-import { lazy } from 'react'
+import { lazyView } from '@/shared/components/lazyView'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
+import { Button } from '@/shared/ui/button'
 import { useDraftText } from '@/features/workbench/hooks/session/useDraftText'
 import { useBoundSession } from '@/features/workbench/hooks/session/useBoundSession'
 import { PanelDivider } from '@/shared/components/PanelDivider'
@@ -98,7 +100,16 @@ import { isSourceRecoveryRequired } from '@/features/workbench/hooks/stage/usePr
 import { stepBackTarget } from '@/features/workbench/model/stepBackVersion'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 
-const WorkbenchConsole = lazy(() => import('./components/console/WorkbenchConsole').then(m => ({ default: m.WorkbenchConsole })))
+const WorkbenchConsole = lazyView('控制台', async () => (await import('./components/console/WorkbenchConsole')).WorkbenchConsole,
+  <LoadingState variant="list" rows={3} label="正在打开控制台" />,
+  ({ narrow, collapsed, onCollapse, editMode }, content) => (
+    <div id="wb-console" className="open-workbench-conversation" data-collapsed={collapsed || undefined} inert={collapsed}
+      role={narrow && !editMode ? 'dialog' : 'region'} aria-label="工作台控制台"
+      onKeyDown={event => { if (narrow && !editMode && event.key === 'Escape') onCollapse() }}>
+      {narrow && !editMode && <Button className="self-end" variant="ghost" size="sm" onClick={onCollapse}>收起控制台</Button>}
+      {content}
+    </div>
+  ))
 
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 

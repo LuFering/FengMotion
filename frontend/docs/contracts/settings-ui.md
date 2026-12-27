@@ -2,6 +2,10 @@
 
 2026-12-27。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
 
+### 启动与打开设置
+
+启动占位读取本机主题、跟随系统与减弱动效偏好。桌面端提供 `window.fengmotion.runtimeConfig` 时，先读取 `apiBaseUrl` 再挂载业务界面。读取失败时显示重载入口，普通浏览器沿用现有地址配置。入口样式失败保留启动反馈和手动重载。聚焦设置入口可预取代码，等待框与正式弹窗使用相同的响应式尺寸，首次打开期间按 Esc 关闭会归还焦点，代码晚到不会再次弹出设置。
+
 ### 引擎与模型参数
 
 - `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。已知引擎包括 `dsh-sdk`、`codex`、`claude` 和 `opencode`，未知品牌沿用目录名称和 ID。旧值 `deepseek` 映射到 `dsh-sdk`。设置页隐藏占位的 `agy`，创作入口不可选用或重测它。检测失败时保留上次目录供查阅，过期模型不可选用或提交。

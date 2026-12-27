@@ -1,0 +1,128 @@
+{
+  "environment": "Chromium, Vite production, synthetic data, intercepted HTTP",
+  "directory": [
+    {
+      "projects": 1,
+      "matched": 1,
+      "phase": "initial",
+      "requests": 5,
+      "counts": {
+        "projects": 1,
+        "local-documents": 1,
+        "scene": 1,
+        "creation-jobs": 1,
+        "chat-sessions": 1
+      }
+    },
+    {
+      "projects": 8,
+      "matched": 1,
+      "phase": "initial",
+      "requests": 26,
+      "counts": {
+        "projects": 1,
+        "local-documents": 1,
+        "scene": 8,
+        "creation-jobs": 8,
+        "chat-sessions": 8
+      }
+    },
+    {
+      "projects": 8,
+      "matched": 1,
+      "phase": "poll-1",
+      "requests": 16,
+      "counts": {
+        "projects": 0,
+        "local-documents": 0,
+        "scene": 8,
+        "creation-jobs": 8,
+        "chat-sessions": 0
+      }
+    },
+    {
+      "projects": 40,
+      "matched": 1,
+      "phase": "initial",
+      "requests": 122,
+      "counts": {
+        "projects": 1,
+        "local-documents": 1,
+        "scene": 40,
+        "creation-jobs": 40,
+        "chat-sessions": 40
+      }
+    },
+    {
+      "projects": 100,
+      "matched": 1,
+      "phase": "initial",
+      "requests": 302,
+      "counts": {
+        "projects": 1,
+        "local-documents": 1,
+        "scene": 100,
+        "creation-jobs": 100,
+        "chat-sessions": 100
+      }
+    }
+  ],
+  "homePointerSweep": {
+    "pointerEntries": 14,
+    "firstToLastMs": 364.5,
+    "files": 43,
+    "decodedBodyBytes": 1994705,
+    "js": {
+      "files": 31,
+      "decodedBodyBytes": 1323545
+    },
+    "css": {
+      "files": 12,
+      "decodedBodyBytes": 671160
+    }
+  },
+  "workbenchObservedPaths": {
+    "empty": [
+      "/projects/sample-0/chat-sessions",
+      "/local-documents",
+      "/projects",
+      "/projects/sample-0/creation-jobs",
+      "/skills",
+      "/projects/sample-0/skill-choice",
+      "/projects/sample-0/tracks",
+      "/projects/sample-0/workflow-binding",
+      "/projects/sample-0/workflow/preview-image-capability",
+      "/projects/sample-0/scene",
+      "/projects/sample-0/scene/versions",
+      "/projects/sample-0/workflow/unsaved-replies",
+      "/projects/sample-0/workflow/film",
+      "/projects/sample-0/tasks",
+      "/projects/sample-0/skill-films",
+      "/capabilities",
+      "/harnesses",
+      "/projects/sample-0/creation-jobs"
+    ],
+    "completed": [
+      "/projects/sample-0/chat-sessions",
+      "/local-documents",
+      "/projects",
+      "/projects/sample-0/creation-jobs",
+      "/skills",
+      "/projects/sample-0/skill-choice",
+      "/projects/sample-0/tracks",
+      "/projects/sample-0/workflow-binding",
+      "/projects/sample-0/workflow/preview-image-capability",
+      "/projects/sample-0/scene",
+      "/projects/sample-0/scene/versions",
+      "/projects/sample-0/workflow/unsaved-replies",
+      "/projects/sample-0/workflow/film",
+      "/projects/sample-0/tasks",
+      "/projects/sample-0/skill-films",
+      "/capabilities",
+      "/harnesses",
+      "/projects/sample-0/creation-jobs",
+      "/projects/sample-0/scene/versions",
+      "/projects/sample-0/scene"
+    ]
+  }
+}

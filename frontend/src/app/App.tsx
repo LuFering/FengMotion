@@ -1,10 +1,10 @@
+import { studioHttpApi } from '@/api'
 import { notifyRender } from '@/features/settings/model/notifications'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import '@/styles/card-details.css'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
-import { initDesktopApiBase } from '@/api'
 import { newIdempotencyKey } from '@/api/config'
 import { useSessions } from '@/features/chat/hooks/useSessions'
 import { NewProjectDialog, type NewProjectState } from '@/features/project/components/NewProjectDialog'
@@ -32,7 +32,10 @@ import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { RenderDelivery } from '@/features/creation/RenderDelivery'
+import { lazyView } from '@/shared/components/lazyView'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
+import { ViewIntentContext, type ViewIntent } from '@/shared/navigation/viewIntent'
+import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
 import { isTrustedNavMessage } from './navigationMessage'
 import { GlobalTooltipBridge } from './GlobalTooltipBridge'
 import { TooltipProvider } from '@/shared/ui/tooltip'
@@ -63,15 +66,56 @@ type View = ViewId
 const NARROW_NAV_QUERY = '(max-width: 1100px)'
 const WORKBENCH_NAV_QUERY = '(max-width: 1199px)'
 
-const loadWorkbench = () => import('@/features/workbench/Workbench')
-const Workbench = lazy(() => loadWorkbench().then(m => ({ default: m.Workbench })))
-const ProjectsHome = lazy(() => import('@/features/project/ProjectsHome').then(m => ({ default: m.ProjectsHome })))
-const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
-const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ default: m.Assets })))
-const FxLibrary = lazy(() => import('@/features/fx/FxLibrary').then((m) => ({ default: m.FxLibrary })))
-const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m) => ({ default: m.RefLibrary })))
-const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
-const Bots = lazy(() => import('@/features/bots/Bots').then((m) => ({ default: m.Bots })))
+function libraryFrame(active: 'assets' | 'knowledge' | 'reference') {
+  return (props: { onSwitchLibrary?: (id: ViewId) => void; onBack?: () => void; backLabel?: string }, content: ReactNode) => (
+    <div className="lib-wait">
+      <LibraryHeaderTabs active={active} onSwitch={props.onSwitchLibrary} onBack={props.onBack} backLabel={props.backLabel} />
+      {content}
+    </div>
+  )
+}
+
+const Workbench = lazyView('工作台', async () => (await import('@/features/workbench/Workbench')).Workbench,
+  <LoadingState variant="workspace" label="正在打开工作台" />)
+const ProjectsHome = lazyView('我的创作', async () => (await import('@/features/project/ProjectsHome')).ProjectsHome,
+  <LoadingState rows={6} label="正在打开我的创作" />)
+const SettingsScreen = lazyView('设置', async () => (await import('@/features/settings/SettingsScreen')).SettingsScreen,
+  <LoadingState variant="settings" label="正在打开设置" />,
+  ({ open, onClose }, content) => open && (
+    <Dialog open onOpenChange={next => { if (!next) onClose() }}>
+      <DialogContent className="fm-settings-wait" aria-describedby={undefined} onCloseAutoFocus={event => event.preventDefault()}>
+        <DialogTitle className="sr-only">设置</DialogTitle>
+        {content}
+      </DialogContent>
+    </Dialog>
+  ))
+const Assets = lazyView('我的素材', async () => (await import('@/features/assets/Assets')).Assets,
+  <LoadingState rows={8} label="正在打开我的素材" />, libraryFrame('assets'))
+const FxLibrary = lazyView('特效库', async () => (await import('@/features/fx/FxLibrary')).FxLibrary,
+  <LoadingState rows={10} label="正在打开特效库" />, libraryFrame('knowledge'))
+const RefLibrary = lazyView('参考片库', async () => (await import('@/features/reference/RefLibrary')).RefLibrary,
+  <LoadingState variant="list" label="正在打开参考片库" />, libraryFrame('reference'))
+const Workflow = lazyView('工作流', async () => (await import('@/features/workflow/Workflow')).Workflow,
+  <LoadingState rows={4} variant="list" label="正在打开工作流" />)
+const Bots = lazyView('Bot', async () => (await import('@/features/bots/Bots')).Bots,
+  <LoadingState rows={4} variant="list" label="正在打开 Bot" />)
+const RenderDelivery = lazyView('成片交付', async () => (await import('@/features/creation/RenderDelivery')).RenderDelivery,
+  <LoadingState variant="preview" label="正在打开成片交付" />)
+
+const preload: Partial<Record<ViewIntent, () => void>> = {
+  conversation: ProjectsHome.preload, methods: Workflow.preload, bots: Bots.preload,
+  assets: Assets.preload, knowledge: FxLibrary.preload, reference: RefLibrary.preload,
+  production: Workbench.preload, render: RenderDelivery.preload, settings: SettingsScreen.preload,
+}
+
+function prepareWorkbench() {
+  Workbench.preload()
+  // 进入工作台后需要的两个分包并行读取，避免等控制台挂载后才下载对话。
+  void Promise.allSettled([
+    import('@/features/workbench/components/console/WorkbenchConsole'),
+    import('@/features/workbench/components/RightPanel'),
+  ])
+}
 
 export default function App() {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
@@ -114,8 +158,17 @@ function AppContent() {
    * 共用一个 ViewId（production），但页面完全不同。
    */
   const [openProject, setOpenProject] = useState<string | null>(initialQuery.get('project'))
+  const prepareView = useCallback((target: ViewIntent) => {
+    preload[target === 'library' ? lastLibraryView : target]?.()
+  }, [lastLibraryView])
+  useEffect(() => {
+    // 深链或恢复上次项目时，代码下载与项目列表并行。
+    if (view === 'production' && openProject) prepareWorkbench()
+    if (view === 'render' && openProject) RenderDelivery.preload()
+    if (view === 'assets' && openProject) Assets.preload()
+  }, [view, openProject])
   const tasks = useAgentTasks()
-  const projects = useProjects()
+  const projects = useProjects(openProject)
   /**
    * 侧栏 / 列表「新建项目」的同步互斥锁（#12）：双击或两个入口同帧触发时只建一个项目 + 一个会话。
    * 用普通变量而不是 state，因为 `disabled` 要到下一次渲染才生效，挡不住同帧的第二下点击。
@@ -164,22 +217,36 @@ function AppContent() {
     const projectPage = view === 'conversation' || view === 'production' || view === 'render'
     document.title = currentProjectName && projectPage ? `${currentProjectName} · ${pageName} · FengMotion` : `${pageName} · FengMotion`
   }, [view, currentProjectName])
-  /** 项目加载完成后读取各项目的已存会话（后端契约 agent.md §2）。
-      只读一次/项目：refresh 内部按项目去重，切换视图不会反复打请求。 */
   const refreshSessionsForProjects = threads.refresh
-  const loadedProjectIds = projects.list.map((p) => p.id).join(',')
-  /** 按需拉取项目会话：首页启动时不并发轰炸全部项目接口，仅在进入业务视图或有当前项目时加载。 */
+  const loadedProjectIds = JSON.stringify(projects.list.map(p => p.id))
   useEffect(() => {
     if (projects.loading) return
-    if (view === 'home') {
-      if (openProject) void refreshSessionsForProjects([openProject])
+    // 直接打开项目时只读它的会话。工作台在下面强制重读，其他页面复用缓存。
+    const locatingSession = deepLinkSession && !deepLinkConsumed.current && !initialQuery.has('project')
+    if (openProject && !locatingSession) {
+      if (view !== 'production') void refreshSessionsForProjects([openProject])
       return
     }
-    for (const id of loadedProjectIds ? loadedProjectIds.split(',') : []) {
-      void refreshSessionsForProjects([id])
-    }
-    // loadedProjectIds 以字符串作依赖：projects.list 每次渲染是新数组，会让 effect 每帧重跑
-  }, [projects.loading, loadedProjectIds, refreshSessionsForProjects, view, openProject])
+    // 目录自身不需要会话。只有明确恢复目标时查询归属，旧服务不支持详情时再逐个找深链。
+    const session = locatingSession ? deepLinkSession : view === 'conversation' ? activeAtStart.current : null
+    if (!session || deepLinkConsumed.current) return
+    let active = true
+    const ids: string[] = JSON.parse(loadedProjectIds)
+    void (async () => {
+      const detail = await studioHttpApi().chat.getSession(session).catch(() => null)
+      if (!active || deepLinkConsumed.current) return
+      if (detail?.id === session && ids.includes(detail.projectId)) {
+        await refreshSessionsForProjects([detail.projectId])
+        return
+      }
+      if (!locatingSession) return
+      for (const id of ids) {
+        if (!active || deepLinkConsumed.current) break
+        await refreshSessionsForProjects([id])
+      }
+    })()
+    return () => { active = false }
+  }, [projects.loading, loadedProjectIds, refreshSessionsForProjects, view, openProject, deepLinkSession, initialQuery])
   /* 进入工作台或切换项目时强制重读当前项目的会话列表。 */
   const productionVisible = view === 'production'
   const reloadSessions = threads.reload
@@ -351,12 +418,6 @@ function AppContent() {
      否则更新检查等于没做（主进程早就发状态，但此前没人接收）。 */
   const [updateStatus, setUpdateStatus] = useState<string | null>(null)
   const chat = useChat()
-  /**
-   * 壳注入后端地址的完成信号。
-   * 引擎探测等依赖 API 客户端的视图要等它就绪，否则会用默认地址发第一个请求。
-   */
-  const [, setApiBaseReady] = useState(0)
-
   /** 切视图**不清**项目上下文：项目管理组的子视图（素材/交付）都挂在
       当前项目上；要回列表就走 openList()（项目条上的「全部项目」或总览的返回）。 */
   const go = (v: string) => {
@@ -474,12 +535,14 @@ function AppContent() {
    * ⚠️ 侧栏与主区的大量尺寸规则挂在 `body.studio-shell` 下；
    *    首页纸片样式挂在 `body.homeon` 下。不加这两个类，布局会塌。
    */
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme)
+  useLayoutEffect(() => {
+    const theme = settings.followSystemTheme
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : settings.theme
+    document.documentElement.setAttribute('data-theme', theme)
     document.body.classList.add('studio-shell')   // 本产品所有视图都在 shell 内
     /* 侧栏隐藏状态的恢复见上方「窄窗自动收起」effect */
     document.body.classList.toggle('flowon', view === 'production')
-  }, [view, settings.theme])
+  }, [view, settings.theme, settings.followSystemTheme])
   /* 视图 / 项目 / 会话 ⇄ 地址栏（J1-4）：刷新或 Electron 重载回到原处，不再按 startView 掉回首页。
      换视图 pushState（可后退），同视图换项目/会话 replaceState；拼装规则见 app/appLocation.ts。
      首屏仍由 initialQuery 读入（上方 view / openProject / deepLinkSession）。 */
@@ -496,7 +559,10 @@ function AppContent() {
     ? { view: 'production', project: current.id, session: activeWorkbenchSessionId }
     : { view: 'home', project: null, session: null })
   const returnProject = projects.list.find(project => project.id === returnLocation.project)
-  const returnSession = threads.sessions.find(session => session.id === returnLocation.session
+  // 交付页可先于会话列表打开。仅补齐同一项目晚到的会话，不替换已有目标或全局入口。
+  const returnSessionId = returnLocation.session ?? (returnLocation.view === 'render' && returnProject?.id === openProject
+    ? activeWorkbenchSessionId : null)
+  const returnSession = threads.sessions.find(session => session.id === returnSessionId
     && session.projectId === returnProject?.id && !session.archived)
   const returnToCreation = resourceView ? {
     label: creationReturnLabel(returnLocation.view, returnProject?.name),
@@ -602,19 +668,6 @@ function AppContent() {
   }, [settings, setSettings])
 
   /**
-   * 桌面壳初始化：把壳运行时才知道的后端地址注入 API 客户端。
-   *
-   * 必须在任何数据请求之前完成，否则第一个请求会用默认的 8080 地址发出去。
-   * 浏览器里跑时是空操作。
-   */
-  useEffect(() => {
-    let cancelled = false
-    void initDesktopApiBase().then(() => {
-      if (!cancelled) setApiBaseReady((n) => n + 1)
-    })
-    return () => { cancelled = true }
-  }, [])
-  /**
    * 订阅桌面壳的更新状态。
    *
    * 壳的 preload 可能没有这个通道（老版本），所以按可选处理：
@@ -627,7 +680,7 @@ function AppContent() {
   }, [])
 
   /** 界面字号：同步到根属性，作用于全局与对话正文阅读尺度 */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (settings.fontScale === 'normal') {
       delete document.documentElement.dataset.fontScale
     } else {
@@ -636,16 +689,18 @@ function AppContent() {
   }, [settings.fontScale])
 
   /** 减弱动效：手动开启时压平全局动画/过渡（CSS 见 settings.css） */
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.motion = settings.reduceMotion ? 'reduce' : 'normal'
   }, [settings.reduceMotion])
 
   /** 制作工作台：必须有当前项目（列表已归项目管理，这里不再兼当目录） */
   const isFlow = view === 'production' && current !== null
-  /** production 无项目时不再落项目列表（已移除），回对话视图 */
-  const isCatalog = false
-  const SUB_VIEWS = ['assets', 'render']
-  const isSub = SUB_VIEWS.includes(view as string)
+  const libraryNav = {
+    onSwitchLibrary: (id: ViewId) => go(id),
+    onBack: returnToCreation?.onReturn,
+    backLabel: returnToCreation?.label,
+  }
+  const openGlobalLibrary = { label: '打开全局素材库', onClick: () => setOpenProject(null) }
 
   const activities = useMemo(() => localActivities(chat.messages, tasks.records, openProject), [chat.messages, tasks.records, openProject])
   const [activityRound, setActivityRound] = useState<{ projectId: string; sessionId: string; messageId: string } | null>(null)
@@ -685,6 +740,7 @@ function AppContent() {
 
   return (
     <TooltipProvider delayDuration={180} skipDelayDuration={260}>
+      <ViewIntentContext value={prepareView}>
       <AppShell view={view as ViewId} onNavigate={go}
                 onOpenLibrary={() => go(lastLibraryView)}
                 theme={settings.theme}
@@ -732,7 +788,7 @@ function AppContent() {
               homeStarting.current = true
               const source = document.querySelector<HTMLElement>('#pane-home .hf-composer')
               // 与创建请求并行预取工作台和对话分包，不阻塞创建和发送。
-              void Promise.allSettled([loadWorkbench(), import('@/features/workbench/components/console/WorkbenchConsole')])
+              prepareWorkbench()
               try {
                 const project = payload.workdir ? projects.list.find((p) => p.path === payload.workdir!.path) : null
                 let projectId: string | null = project?.id ?? null
@@ -789,7 +845,6 @@ function AppContent() {
         {view === 'conversation' && (
           <div id="pane-conversation" className="hm-main">
             <div className="hm-content" data-view="projects">
-              <Suspense fallback={<LoadingState rows={4} variant="grid" label="正在加载我的创作" />}>
               <ProjectsHome
                 currentProjectId={openProject}
                 projects={projects.list}
@@ -808,7 +863,6 @@ function AppContent() {
                   if (openProject === id) setOpenProject(null)
                 }}
               />
-              </Suspense>
             </div>
           </div>
         )}
@@ -821,9 +875,6 @@ function AppContent() {
         {isFlow && current && (
           <div id="pane-flow" data-home-arrival={arrival ? '' : undefined}>
             {arrival && <HomeSendTransition arrival={arrival} onFinish={finishArrival} />}
-            <Suspense fallback={arrival
-              ? <span className="sr-only" role="status">正在打开工作台对话</span>
-              : <LoadingState rows={4} variant="list" label="正在加载工作台" />}>
             <Workbench key={openProject!} chat={chat} tasks={tasks}
                        pendingFocus={pendingFocus}
                        onPendingFocusConsumed={() => setPendingFocus(null)}
@@ -856,7 +907,6 @@ function AppContent() {
                        onOpenSettings={openSettings}
                        onBack={openList}
                        onSwitchProject={openCreation} />
-            </Suspense>
           </div>
         )}
 
@@ -864,59 +914,46 @@ function AppContent() {
             home 必须排除：它上面已有专门的一屏（#pane-home + 首页动效），
             这里再进来一次会生成一个空的 .hm-main，顶着同一个 id，
             把 #app 撑高一整个视口 —— 页面多出一屏空白、滚动条乱跳。 */}
-        {!isFlow && !isCatalog && view !== 'conversation' && view !== 'home' && (
+        {!isFlow && view !== 'conversation' && view !== 'home' && (
           <div id={`pane-${view}`} className="hm-main">
             <div className="hm-content" data-view={view}>
               {/* 项目管理组的视图都挂在当前项目上：顶上先给一条项目条
                   （创作资产 = 全幅复刻页，无项目条） */}
-              {isSub && current && view !== 'assets' && (
+              {current && view === 'render' && (
                 <ProjectBar project={current} view={view}
                             onNav={(id) => go(id)} onBack={openList}
                             onOpenWorkbench={() => setView('production')} />
               )}
-              {/* 交付和工作台共用项目读取与恢复入口。保留请求中的项目，重试不改变导航。 */}
-              {(view === 'render' || view === 'production') && !current && (
-                projects.loading ? <LoadingState rows={3} variant="list" label="正在读取项目" />
-                  : projects.error ? <ErrorState title="暂时读不到项目" body="本地服务没有返回项目列表，现有项目和文件不会因此丢失。" onRetry={() => void projects.refresh()} />
+              {/* 项目尚未读回时不可判为空。切换项目后也不复用上一项目的交付结果。 */}
+              {(view === 'production' || view === 'render') && !current && (
+                projects.loading ? <LoadingState variant={view === 'production' ? 'workspace' : 'preview'} label="正在读取项目" />
+                  : projects.error ? <ErrorState title="暂时读不到项目" body="本地服务没有返回项目列表，请检查服务后重试。"
+                      onRetry={() => void projects.refresh()} secondary={{ label: '去我的创作', onClick: openList }} />
                   : <EmptyState icon="folder-open" title={openProject ? '这个项目暂时不在列表中' : '还没有打开的项目'}
                             body={openProject ? '它可能已归档或移除。返回「我的创作」选择一个项目。'
                               : view === 'render' ? '先在「我的创作」里选择要交付的项目。' : '先在「我的创作」里选一个项目，或从首页开始。'}
                             action={{ label: '去我的创作', onClick: openList }}
                             secondary={view === 'production' ? { label: '回首页新建', onClick: () => go('home') } : undefined} />
               )}
-              {/* 创作资产是例外：既可作为项目内的上下文视图，
-                  也可作为不带项目过滤的全局入口 */}
-              {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
-              {isSub && view === 'assets' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载素材库" />}>
-                  <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
-                          projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
-                          onSwitchLibrary={(id) => go(id)}
-                          onBack={returnToCreation?.onReturn}
-                          backLabel={returnToCreation?.label} />
-                </Suspense>
+              {/* 项目范围未确认时保留切库入口，避免把全局素材误当成项目内容。 */}
+              {view === 'assets' && (
+                openProject && !current ? libraryFrame('assets')(libraryNav,
+                  projects.loading ? <LoadingState rows={8} label="正在读取项目素材范围" />
+                    : projects.error ? <ErrorState title="暂时无法确认项目素材范围" body="项目列表读取失败，请重试或打开全局素材库。"
+                        onRetry={() => void projects.refresh()} secondary={openGlobalLibrary} />
+                    : <EmptyState icon="folder-open" title="这个项目暂时不在列表中" body="它可能已归档或移除。"
+                        action={openGlobalLibrary} secondary={{ label: '去我的创作', onClick: openList }} />,
+                ) : <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
+                            projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
+                            {...libraryNav} />
               )}
-              {isSub && current && view === 'render' && (
+              {current && view === 'render' && (
                 <RenderDelivery key={current.id} project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
-              {view === 'knowledge' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
-                  <FxLibrary projects={projects}
-                             onSwitchLibrary={(id) => go(id)}
-                             onBack={returnToCreation?.onReturn}
-                             backLabel={returnToCreation?.label} />
-                </Suspense>
-              )}
-              {view === 'reference' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
-                  <RefLibrary onSwitchLibrary={(id) => go(id)}
-                              onBack={returnToCreation?.onReturn}
-                              backLabel={returnToCreation?.label} />
-                </Suspense>
-              )}
+              {view === 'knowledge' && <FxLibrary projects={projects} {...libraryNav} />}
+              {view === 'reference' && <RefLibrary {...libraryNav} />}
               {view === 'methods' && (
-                <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作流" />}>
-                  <Workflow launch={workflowLaunch}
+                  <Workflow launch={workflowLaunch} projects={projects}
                             onLaunchConsumed={() => setWorkflowLaunch(null)}
                             onOpenProject={(id) => {
                     setBotReturnSession(null)
@@ -929,10 +966,8 @@ function AppContent() {
                     threads.setActiveId(sessionForProject(id))
                     setView('production')
                   }} />
-                </Suspense>
               )}
               {view === 'bots' && (
-                <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
                   <Bots projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
                         launch={botLaunch} onProjectChange={setBotProject}
                         workbench={returnLocation.view === 'production' && returnLocation.project && returnToCreation
@@ -953,21 +988,18 @@ function AppContent() {
                             })
                           })
                         }} />
-                </Suspense>
               )}
             </div>
           </div>
         )}
         {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），首次打开时按需加载 */}
         {settingsMounted && (
-          <Suspense fallback={null}>
             <SettingsScreen open={settingsOpen} onClose={closeSettings}
                             settings={settings} onChange={setSettings}
                             persistenceError={!settingsPersisted}
                             onRetrySave={() => setSettingsPersisted(saveSettings(settings))}
                             onThemeChange={changeTheme}
                             updateStatus={updateStatus} />
-          </Suspense>
         )}
 
         {newProject && (
@@ -978,6 +1010,7 @@ function AppContent() {
           />
         )}
       </AppShell>
+      </ViewIntentContext>
       <GlobalTooltipBridge />
     </TooltipProvider>
   )

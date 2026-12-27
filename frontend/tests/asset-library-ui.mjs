@@ -102,8 +102,14 @@ try {
   stall = new Promise(r => { release = r })
   await pager.getByRole('button', { name: '下一页' }).click()
   await page.locator('.mya-scroll[aria-busy="true"]').waitFor()
-  assert.equal(await first(), pageOne)
-  assert.equal(await top(), 575)
+  // 跳过短请求防闪烁的过渡，确认慢翻页时提示实际可见。
+  await page.waitForFunction(() => {
+    const loader = document.querySelector('.mya-scroll .fm-state-loading')
+    return loader && getComputedStyle(loader).opacity === '1'
+  })
+  await scroll.getByText('正在读取素材').waitFor()
+  assert.equal(await files.count(), 0, '切页等待时不能选取上一页的素材')
+  assert.equal(await pager.count(), 0, '新页未确认时不能沿用旧页码')
   await shot('paging-wait')
   stall = undefined
   release()
@@ -132,14 +138,18 @@ try {
   assert.equal(await top(), 381)
   fail = true
   await pager.getByRole('button', { name: '下一页' }).click()
-  await page.locator('.mya-page-warning').waitFor()
-  assert.equal(await first(), pageTwo)
-  assert.equal(await top(), 381)
+  await scroll.getByText('素材库读取失败').waitFor()
+  assert.equal(await files.count(), 0, '目标页失败时不混入上一页结果')
+  assert.equal(await pager.count(), 0)
   await shot('paging-error')
   fail = false
-  await page.locator('.mya-page-warning').getByText('重试').click()
+  await scroll.getByRole('button', { name: '重试', exact: true }).click()
   await ready()
   assert.equal(await jump.inputValue(), '3')
+  assert.notEqual(await first(), pageTwo)
+  await setPage(2)
+  assert.equal(await first(), pageTwo)
+  assert.equal(await top(), 381, '切页失败与恢复不覆盖已记录的滚动位置')
   await pager.getByRole('button', { name: '最后一页' }).click()
   await ready()
   assert.equal(await jump.inputValue(), '313')

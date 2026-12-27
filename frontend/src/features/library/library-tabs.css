@@ -8,7 +8,13 @@
   gap: 8px;
   padding: 18px var(--lib-inset) 16px;
 }
-:where(.mya-library, .rf-page, .fxlib) {
+.hm-main:has(.lib-wait) { padding: 0 !important; overflow: hidden; }
+.hm-content:has(> .lib-wait) { max-width: none; margin: 0; height: 100%; }
+.lib-wait {
+  display: flex; flex-direction: column; height: 100%;
+}
+.lib-wait > .fm-state-loading { overflow: hidden; padding-inline: var(--lib-inset); }
+:where(.mya-library, .rf-page, .fxlib, .lib-wait) {
   --lib-inset: clamp(14px, 2vw, 32px);
   --lib-well: color-mix(in srgb, var(--panel2) 85%, var(--panel));
   --lib-pressed: 0 0 0 1px var(--line), 0 1px 3px color-mix(in srgb, var(--tx) 10%, transparent);
@@ -27,7 +33,7 @@
 }
 .lib-tabs { flex: none; padding: 3px; background: var(--lib-well); border-radius: 10px; }
 .lib-top-right { margin-left: auto; min-width: 0; }
-.lib-top button:is(.lib-tab, .lib-back-btn, .lib-pending-btn, .lib-import-btn) {
+.lib-top :is(button.lib-tab, button.lib-back-btn, button.lib-pending-btn, .lib-import-slot) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -52,7 +58,10 @@
   font-weight: 600;
 }
 .lib-top button.lib-tab[aria-current] svg { color: var(--acc-fg); }
-.lib-top button.lib-import-btn {
+.lib-top span.lib-import-slot { visibility: hidden; }
+.lib-top :is(button, span).lib-import-slot {
+  flex-shrink: 0;
+  letter-spacing: normal;
   margin-left: 6px;
   background: var(--acc);
   color: var(--on-accent);
@@ -61,7 +70,7 @@
 .lib-top button.lib-import-btn:hover { background: var(--acc-d); color: var(--on-accent); }
 .lib-top button.lib-back-btn { min-width: 32px; flex-shrink: 1; }
 .lib-back-btn span { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
-.lib-pending-btn em {
+.lib-top .lib-pending-btn em {
   font: 500 11px/18px var(--font-mono);
   padding-inline: 5px;
   border-radius: 6px;
@@ -80,13 +89,13 @@ html[data-theme='tactile'] .lib-top :is(.lib-tab[aria-current], .lib-import-btn)
   .lib-top button.lib-tab { padding-inline: 9px; }
 }
 @container library-head (max-width: 480px) {
-  .lib-top button.lib-tab svg, .lib-top button.lib-import-btn span { display: none; }
-  .lib-top button:is(.lib-tab,.lib-import-btn) { padding-inline: 7px; margin: 0; }
+  .lib-top button.lib-tab svg, .lib-top .lib-import-slot span { display: none; }
+  .lib-top :is(button.lib-tab,.lib-import-slot) { padding-inline: 7px; margin: 0; }
   .lib-tabs, .lib-top-right { gap: 0; }
 }
 @container library-head (max-width: 330px) {
   .lib-top button.lib-tab { font-size: 12px; padding-inline: 4px; }
-  .lib-top button:is(.lib-pending-btn,.lib-back-btn,.lib-import-btn) { padding-inline: 4px; min-width: 24px; }
+  .lib-top :is(button.lib-pending-btn,button.lib-back-btn,.lib-import-slot) { padding-inline: 4px; min-width: 24px; }
 }
 
 /* 统一范围列与搜索起点。检查器、侧栏展开时按实际剩余宽度换行。 */

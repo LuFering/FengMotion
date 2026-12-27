@@ -62,6 +62,8 @@
 - 轻提示使用 `shared/lib/toast.ts` 的 `toast(text, options?)`。参考片和特效也使用同一入口。普通回执在中上方，带操作的通知在右下方。两个位置独立计时，悬停或聚焦暂停关闭，超长正文可滚动。
 - 项目目录、工作流与三库使用 `SearchField`。按 `/` 聚焦，Esc 清词，Enter 或 ↓ 聚焦首项。中文组字期间保留候选操作。目录页的版本条件与工作流分类独立于搜索词。
 - 空 / 错 / 加载状态：`shared/components/fm/{EmptyState,ErrorState,LoadingState}`。`EmptyState` 的 `action` 为主动作，`secondary` 为次动作（灰阶），不要反过来用。
+- 页面骨架按区域选择 `grid`、`list`、`workspace` 或 `preview`，小区域沿用 `inline`、`list-row` 或复用 `LoadingCaption`。等待 5 秒后补充说明，有可核对的计数才展示进度。分包由 `shared/components/lazyView` 在出错区域重试，预取不挂载页面，业务重试仍由数据所有者处理。鼠标停留 130 毫秒再预取，离开取消，按下或键盘聚焦立即预取。分包重试包括失败的样式。键盘重试时若用户已转移焦点，不抢焦点。目录没有指定会话时不逐项目扫描会话。恢复已有会话通过会话详情定位项目，无项目的会话深链可回退到逐项目查找。
+- 三库分包占位与页面共用 `LibraryHeaderTabs`、`onBack` 和完整的 `backLabel`，不再次拼接返回文案。当前分区决定默认导入名称，暂无导入动作时保留等宽的非交互占位。`LibraryChoices` 允许按单项设置 `disabled`。
 - 侧栏收起：`body.hm-nav-hidden`。窄于 1024px 由壳层自动收起；功能目录只有工作台全屏（`wb-fullscreen-active`）既有逻辑可以切换它。
 - **工作台两个独立状态（Phase 1 后语义）**：`panelOpen` 只表示左侧控制台开合（setter 仍以 `setPanelOpen` 传给 S3 的 `useWorkbenchExport` 等，签名不变）；`immersive` 只表示用户显式进入的沉浸全屏。窄窗（≤ 900px）初始与跨过 900px 时由 S2 自动开合 `panelOpen`，**不会**进入 `immersive`。需要「把画面让出来」的功能调用 `setPanelOpen(false)`，不得自行挂全屏类名。
 - **工作台全屏类名 `body.wb-fullscreen-active`**：只在用户于工作台**显式**进入沉浸全屏时挂载；窄窗自动收起右栏、面板初始收起等非用户意图的状态**不得**挂载（它会连带隐藏壳层把手与项目栏，用户没有出口）。离开工作台、切走视图或工作台卸载时必须清理，并恢复进入前的 `hm-nav-hidden` 状态。

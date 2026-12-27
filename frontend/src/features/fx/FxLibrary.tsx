@@ -194,7 +194,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   return (
     <div className="fxlib fxlib-v2">
       <LibraryHeaderTabs active="knowledge" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={hideLibraryChrome ? undefined : { label: '导入来源', onClick: () => setImportOpen(true) }} />
+        importAction={hideLibraryChrome ? undefined : { onClick: () => setImportOpen(true) }} />
       <CapabilityImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={() => {
         void listTechniques().then((list) => { setTechniques(list); setCatalogError(null) })
           .catch(() => setCatalogError('刷新技法库失败'))

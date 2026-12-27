@@ -62,7 +62,7 @@ export function Assets({
   const [dockTagText, setDockTagText] = useState('')
 
   const { assets, setAssets, folders, setFolders, folderFailure, retryFolders, legacyPending, setLegacyPending,
-    migration, setMigration, loadVersion, setLoadVersion, snapshot, busy, loading, loadError, visible } =
+    migration, setMigration, loadVersion, setLoadVersion, snapshot, busy, changingQuery, loading, loadError, visible } =
     useAssetLoad(query, selected, detailId)
   const detail = assets.find(asset => asset.id === detailId)
   const page = snapshot?.data
@@ -161,7 +161,7 @@ export function Assets({
   const importTarget = importDestination({ folderId: importFolderId, projectId: importProjectId }, folders, projects)
   const scopeHint = importProjectId ? (importProjectId === currentProjectId ? '当前项目素材' : '项目素材') : '全局素材库'
   const initialUnavailable = !page && (loading || loadError)
-  const countsState = loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
+  const countsState = changingQuery ? loadError ? 'unknown' : 'loading' : loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
 
   const retryInitial = () => {
     setLoadVersion((v) => v + 1)
@@ -192,7 +192,7 @@ export function Assets({
   return (
     <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
       <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={initialUnavailable || page?.libraryTotal === 0 ? undefined : { label: importing ? '导入中…' : '导入素材', disabled: importing,
+        importAction={initialUnavailable || page?.libraryTotal === 0 ? undefined : { label: importing ? '导入中…' : undefined, disabled: importing,
           title: importTarget ? '导入到 ' + importTarget : undefined, onClick: () => inputRef.current?.click() }} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
@@ -270,7 +270,7 @@ export function Assets({
           {importState && <AssetImportStatus state={importState} importing={importing} folders={folders} projects={projects} onRetry={retryImport} onDismiss={dismissImport} />}
           <AssetCanvas
             addToPending={addToPending}
-            page={page}
+            page={changingQuery ? undefined : page}
             onPage={goToPage}
             storageKey={storageKey}
             position={JSON.stringify([snapshot?.query, viewMode])}
@@ -308,7 +308,7 @@ export function Assets({
           />
         </div>
 
-        {detail && (
+        {detail && !changingQuery && (
           <AssetInspector
             key={detail.id}
             addToPending={addToPending}
@@ -355,7 +355,7 @@ export function Assets({
             {allVisibleSelected ? '取消本页全选' : '全选本页 (' + visible.length + ')'}
           </Button>
 
-          {selected.size > 0 && (
+          {selected.size > 0 && !changingQuery && (
             <>
               <span className="mya-pickbar-sep" />
               <Popover modal open={dockPop === 'actions'} onOpenChange={open => setDockPop(open ? 'actions' : null)}>
@@ -447,7 +447,7 @@ export function Assets({
           <Button size="sm"
             type="button"
             className="mya-primary"
-            disabled={selected.size === 0}
+            disabled={selected.size === 0 || changingQuery}
             onClick={() => {
               if (pickMode) {
                 confirmPick()

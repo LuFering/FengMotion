@@ -283,7 +283,7 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
       {catalogLoading ? (
         /* 加载中与「没有技法」必须分开：技法目录来自服务端，
            还没读到时显示「空的」会让用户以为库是空的。 */
-        <div className="fx-loading"><LoadingState rows={10} /></div>
+        <div className="fx-loading"><LoadingState rows={10} label="正在读取特效库" /></div>
       ) : catalogError ? (
         <ErrorState title="特效库暂时无法读取" body={catalogError}
           onRetry={onRetryCatalog} />

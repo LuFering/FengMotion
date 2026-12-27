@@ -594,14 +594,15 @@ export function AssetCanvas({
           </button>
         </div>
       )}
-      {loadError && page && <div role="alert" className="mya-page-warning">
+      {loadError && page && visible.length > 0 && <div role="alert" className="mya-page-warning">
         <Icon name="circle-alert" />未能更新，仍显示上次的结果
         <Button type="button" size="sm" variant="ghost" onClick={() => setLoadVersion(v => v + 1)}>重试</Button>
       </div>}
       <div className="mya-scroll" ref={scrollRef} aria-busy={busy} data-refreshing={busy && !!page || undefined}>
-        {loading ? (
-          <LoadingState variant="grid" rows={8} />
-        ) : loadError && !page ? (
+        {loading || (busy && visible.length === 0) ? (
+          <LoadingState variant={viewMode === 'list' ? 'list' : 'grid'} rows={8}
+            label={search.trim() ? `正在搜索「${search.trim()}」` : node === 'all' ? '正在读取素材' : `正在读取「${scopeLabel}」的素材`} />
+        ) : loadError && !visible.length ? (
           <ErrorState title="素材库读取失败"
             body="暂时无法读取素材库，请检查本地服务后重试。"
             onRetry={onRetryInitial ?? (() => setLoadVersion((v) => v + 1))}

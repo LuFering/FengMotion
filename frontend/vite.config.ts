@@ -40,6 +40,23 @@ export default defineConfig(({ mode }) => {
           return code.replace('loadInter()', "loadInter('normal', { subsets: ['latin', 'latin-ext'] })")
         },
       },
+      {
+        name: 'nonblocking-boot-styles',
+        apply: 'build',
+        // Vite 8.3 的 preloadOnce 按 href 是否存在去重，失败时仍留下值为 undefined 的键。
+        // 只清除失败记录，与 index.html 删除失败链接配合，保留成功缓存和并发共享。
+        transform(code, id) {
+          if (id !== '\0vite/preload-helper.js') return
+          const fixed = code.replace(/seen\[href\] = void 0;(?=\s*throw err;)/, 'delete seen[href];')
+          if (fixed === code) this.warn('请核对 Vite 样式重试行为，并运行 interface-loading-ui.mjs')
+          return fixed
+        },
+        // 首屏占位使用内联样式。主样式先下载，加载完成后再启用并挂载 React。
+        transformIndexHtml: {
+          order: 'post',
+          handler: html => html.replaceAll('<link rel="stylesheet"', '<link rel="stylesheet" data-boot-style media="print" fetchpriority="high"'),
+        },
+      },
       packAudioWorker(),
       react(), tailwindcss(),
     ],
