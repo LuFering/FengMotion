@@ -133,6 +133,24 @@ final class AcpHarnesses {
         }
     }
 
+    /** Only for the registered OpenCode CLI in a fresh, empty working directory. */
+    RunResult readText(Selection selection, Path cwd, String prompt, DshSdkSession.Listener listener,
+                       Duration budget, String cancelKey) throws IOException {
+        var builder = launcher.build(selection.harness(), cwd, "acp");
+        var env = builder.environment();
+        env.put("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+        env.put("OPENCODE_DISABLE_EXTERNAL_SKILLS", "1");
+        env.put("OPENCODE_CONFIG_CONTENT", "{\"permission\":{\"*\":\"deny\"},\"tools\":{\"*\":false}}");
+        env.put("OPENCODE_PERMISSION", "{\"*\":\"deny\"}");
+        var process = new DshProcess(builder.redirectError(ProcessBuilder.Redirect.DISCARD).start(), true);
+        var session = new AcpSession(process, json);
+        try (var registration = ActiveProcessRegistry.register(cancelKey, session::cancel, process::close)) {
+            return session.run(selection, cwd, prompt, null, List.of(), listener, budget, null);
+        } catch (Exception failure) {
+            throw new IOException("只读分析中断", failure);
+        } finally { process.close(); }
+    }
+
     RunResult run(Selection selection, Path cwd, String prompt, Supplier<String> fallback,
                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener, Duration budget,
                   Consumer<DshProcess> registered, String resumeId, String cancelKey, boolean readOnly) throws IOException {

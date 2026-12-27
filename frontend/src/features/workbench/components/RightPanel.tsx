@@ -1,3 +1,4 @@
+import { CrewMention } from '@/features/bots/components/CrewCards'
 import { isRestoringDraftImages } from '@/features/chat/model/draft/draftImages'
 import { canStartBrief, withExample } from '../model/briefFormat'
 import { FrameShortcut, type FrameAction } from '@/features/workbench/components/rightpanel/FrameShortcut'
@@ -993,6 +994,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
                 {resolved.brand.short} 不支持只读讨论，请切换模型或选择「可制作」。
               </div>
             )}
+            {!discussing && <CrewMention draft={sessionDraft.draft.text} change={text => sessionDraft.updateDraft({ text })} />}
             <WorkbenchComposer
               key={sessionDraft.key}
               projectId={projectId}

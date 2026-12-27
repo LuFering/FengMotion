@@ -1,3 +1,6 @@
+import { useCrew } from '@/features/bots/components/crewContext'
+import { TrackCrew } from '@/features/bots/components/TrackCrew'
+import { quietSpans } from '../model/crewReview'
 import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
 import { TimelineFilmstrip } from './Filmstrip'
 import { useAudioPeaks } from '../hooks/useAudioPeaks'
@@ -117,7 +120,7 @@ const TICK_CHAR_PX = 7
 const SNAP_PX = 6
 
 export function WorkbenchTimeline({
-  transport, onPause, reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
+  transport, onPause, reviewCues: originalReview, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
   onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
   persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
@@ -356,7 +359,18 @@ export function WorkbenchTimeline({
   const hasAudioTrack = rowGroups.some(group => group.category === 'audio')
   /* 工程清单只提供时间信息。成片音频是混音，不能复制成每条素材的波形。
      视频不是当前时间线对应的成片时（实时模式下的「上次出片」）不解码：时长对不上，画出来会被拉伸错位。 */
-  const audioPeaks = useAudioPeaks(videoUrl, filmMix && hasAudioTrack && !disabled && limit > 0 && limit <= 600)
+  const audioPeaks = useAudioPeaks(videoUrl, filmMix && (hasAudioTrack || !!originalReview?.auditAudio) && !disabled && limit > 0 && limit <= 600)
+  const crew = useCrew()
+  const reviewCues = useMemo(() => {
+    if (!originalReview) return undefined
+    const cues = [...originalReview.cues, ...(originalReview.auditAudio ? quietSpans(audioPeaks) : [])]
+    return { cues, onReveal: (id: string) => {
+      const issue = cues.find(cue => cue.messageId === id)
+      if (issue && id.startsWith('crew:') && crew?.append) {
+        crew.append('请复核 ' + formatTenths(issue.time) + ' 的审片提示「' + issue.text + '」，修复后请 @白白 复验。')
+      } else originalReview.onReveal(id)
+    } }
+  }, [originalReview, audioPeaks, crew])
   /* 搜索：命中的片段按时间排；有命中的抽屉自动展开 */
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
@@ -799,9 +813,13 @@ export function WorkbenchTimeline({
 
               <div className="wb-tl-ruler-film" data-segmented={filmMainSeq ? true : undefined}>
                 <div className="wb-tl-film-gutter" title={filmMeta ? `${filmGutterTitle} · ${filmMeta}` : filmGutterTitle}>
-                  <span className="wb-tl-gutter-icon" data-cat="scene" aria-hidden="true">
-                    <UiIcon icon={videoUrl ? SemIcons.film : SemIcons.clock} size="sm" />
-                  </span>
+                  <TrackCrew id={filmMainSeq?.id ?? 'main-film'} name={filmGutterTitle} role="review" disabled={unavailable}
+                    tracks={groups.flatMap(group => group.tracks.map(t => ({ id: t.id,
+                      role: group.category === 'text' ? 'subtitle' as const : group.category === 'media' ? 'visual' as const :
+                        group.category === 'audio' ? 'polish' as const : 'review' as const })))}
+                    selection={{ atSeconds: currentTime, span }} fallback={<span className="wb-tl-gutter-icon" data-cat="scene" aria-hidden="true">
+                      <UiIcon icon={videoUrl ? SemIcons.film : SemIcons.clock} size="sm" />
+                    </span>} />
                   <span className="wb-tl-head-text">
                     <span className="wb-tl-film-gutter-title">{filmGutterTitle}</span>
                     {filmCount

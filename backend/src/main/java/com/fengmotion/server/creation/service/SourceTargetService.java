@@ -28,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class SourceTargetService {
+    @org.springframework.beans.factory.annotation.Autowired private BotProjectTasks botTasks;
     private final ProjectRepository projects;
     private final ProjectWorktreeService worktrees;
     private final SourceTargetInspector inspector;
@@ -77,8 +78,16 @@ public class SourceTargetService {
                     + "目标改稿只改指定片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动；不要顺手做多轨重构，"
                     + "旧工程多轨化仅在用户明确要求时进行并保持原画面内容与帧时序不变。\n"
                     + "<selected-jsx>\n" + request.target().code() + "\n</selected-jsx>";
-            var outcome = agent.run(workspace.path(), task, resources, request.previewImage(), projectId,
-                    request.sessionId(), request.requestId(), request.engineSelection());
+            var prepared = resources;
+            java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> agent.run(workspace.path(),
+                    task, prepared, request.previewImage(), projectId, request.sessionId(), request.requestId(), request.engineSelection());
+            CreateAgentRunner.AgentOutcome outcome;
+            if (Boolean.TRUE.equals(request.botDispatch())) {
+                // 选区副本独立续接，工程检查只出建议，不得绕过 checkedEdits 写入项目。
+                try (var bots = new BotTurn(workspace.path(), projectId, request, botTasks, prepared)) {
+                    outcome = agent.withPersistentSession(workspace.path(), request.sessionId(), task, bots, run);
+                }
+            } else outcome = run.get();
             CreationCancellation.requireRunning();
             var editedFiles = checkedEdits(workspace.path(), targets, batch, preparedHash);
             boolean changed = !editedFiles.isEmpty();

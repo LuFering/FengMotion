@@ -10,13 +10,15 @@ import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-const [, , flag, jar, entry] = process.argv
-assert(!entry || entry === '--browser', '额外参数只支持 --browser')
+const [, , flag, jar, entry, harness, modelId, effort, ...extra] = process.argv
+const explicit = entry === '--engine'
+assert(!extra.length && (explicit ? flag === '--live' && ['codex','claude','opencode','dsh-sdk'].includes(harness) && modelId && effort
+  : (!entry || entry === '--browser') && !harness), '在线可选 --engine <引擎> <模型> <强度> 或 --browser')
 let client
 const offline = flag === '--protocol'
 assert((offline || flag === '--live') && jar && existsSync(jar), '需指定 --protocol 或 --live 及后端 JAR 路径')
 const frontend = fileURLToPath(new URL('..', import.meta.url))
-const engine = { harness: 'codex', model: offline ? 'fixture-subtitle' : 'gpt-6.3-astra', reasoningEffort: 'medium' }
+const engine = explicit ? { harness, model: modelId, reasoningEffort: effort } : { harness: 'codex', model: offline ? 'fixture-subtitle' : 'gpt-6.3-astra', reasoningEffort: 'medium' }
 const output = mkdtempSync(join(tmpdir(), 'fm-dispatch-'))
 console.log(offline ? '离线协议替身' : '在线模型', '隔离验收目录', output)
 const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
@@ -29,10 +31,10 @@ const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/ja
   '--fengmotion.remotion.node-modules=' + join(frontend, 'node_modules'),
   '--fengmotion.live-preview.project-dir=' + join(frontend, 'live-preview'),
   '--fengmotion.harness.working-directory=' + output,
-  '--fengmotion.harness.bin=' + join(output, 'disabled'),
+  ...(engine.harness === 'dsh-sdk' ? [] : ['--fengmotion.harness.bin=' + join(output, 'disabled')]),
   ...(offline ? ['--fengmotion.harness.codex-bin=' + join(frontend, 'tests/support/codex-bot-protocol.mjs')] : []),
   '--fengmotion.workflow.agent-timeout-seconds=150',
-  ...['opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
+  ...['opencode', 'claude'].filter(id => id !== engine.harness).map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
 ], { cwd: output, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(output, 'server.log'))
 server.stdout.pipe(log, { end: false })
@@ -68,9 +70,12 @@ async function verify(origin) {
     if (!res.ok) throw new Error(path + ' HTTP ' + res.status + ' ' + (await res.text()).slice(0, 250))
     return res.json()
   }
-  const { items } = await api('/harnesses/codex/models')
-  const model = items.find(item => item.id === engine.model)
-  assert(model?.reasoningEfforts?.includes(engine.reasoningEffort), 'Codex 目录缺少指定模型或强度')
+  const { items } = await api('/harnesses/' + engine.harness + '/models')
+  assert(items.some(item => item.id === engine.model), '模型不在引擎目录中')
+  const options = engine.harness === 'opencode'
+    ? (await api('/harnesses/opencode/options', { model: engine.model })).items : items
+  const model = options.find(item => item.id === engine.model)
+  assert(model?.reasoningEfforts?.includes(engine.reasoningEffort), engine.harness + ' 目录缺少指定模型或强度')
   console.log('已查验模型目录', engine)
   const project = await api('/projects', {
     name: '山谷茶园 · 春日短片', targetDurationMs: 15000, width: 1280, height: 720, fps: 30,
@@ -78,7 +83,7 @@ async function verify(origin) {
   const root = '/projects/' + project.id
   assert(resolve(project.rootPath).startsWith(join(output, 'projects') + sep))
   await api(root + '/workflow/init', { prompt: '为山谷茶园写一条 15 秒的采茶短片，稍后检查字幕。' })
-  const intent = '帮我看看下面这几行字幕，每行最多六个字，哪几行超了？告诉我每行有几个字就好，先别改视频。\n山风起\n茶山上的第一缕阳光\n采茶人出发了\n露水还挂在茶叶上'
+  const intent = (explicit ? '请在本回合使用工作台 fm_bot_list、fm_bot_dispatch、fm_bot_status、fm_bot_result，委托小字 subtitle.line_length.v1。只核对下列四行，拿到报告再回复。' : '') + '帮我看看下面这几行字幕，每行最多六个字，哪几行超了？告诉我每行有几个字就好，先别改视频。\n山风起\n茶山上的第一缕阳光\n采茶人出发了\n露水还挂在茶叶上'
   const before = await api(root + '/source/state')
   const url = root + '/creation-jobs'
   let body, job
@@ -113,13 +118,13 @@ async function verify(origin) {
     await api(root + '/workflow/create', body, bad)
     await api(url, { ...body, outputMode: 'ask' }, bad)
     await api(url, { ...body, userMessageId: 'missing' }, bad)
-    await api(url, { ...body, harness: 'claude' }, unavailable)
-    await api(url, { ...body, target: { file: 'src/Card.tsx', line: 1, column: 1, code: '<Title />' } }, unavailable)
+    await api(url, { ...body, harness: 'unknown-engine' }, unavailable)
+    await api(url, { ...body, sessionId: '', target: { file: 'src/Card.tsx', line: 1, column: 1, code: '<Title />' } }, bad)
   }
   job ??= await api(url, body)
   assert.equal((await api(url, body)).requestId, job.requestId)
   if (offline) await api(url, { ...body, botDispatch: false }, [409, 'task_idempotency_conflict'])
-  const deadline = Date.now() + 170000
+  const deadline = Date.now() + (explicit ? 420000 : 170000)
   let current = job
   while (['accepted', 'queued', 'running', 'pending'].includes(current.state) && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 500))

@@ -195,20 +195,20 @@ class BotTurnTest {
         }
     }
 
-    @Test void onlyExplicitCodexDraftCanEnableToolsAndSkillResolutionPreservesOptIn() throws Exception {
+    @Test void registeredDraftEnginesAndPreciseTargetsCanEnableTools() throws Exception {
         var body = json.createObjectNode().put("sessionId", "chat").put("userMessageId", "user")
                 .put("requestId", "request").put("outputMode", "draft").put("harness", "codex").put("botDispatch", true);
         var valid = json.treeToValue(body, CreateRequest.class).withSkill("none").withSkillStep(null);
         assertTrue(valid.botDispatch());
         valid.validateOutputMode();
-        for (var invalid : List.of(body.deepCopy().put("outputMode", "ask"), body.deepCopy().put("harness", "claude"),
+        for (var invalid : List.of(body.deepCopy().put("outputMode", "ask"), body.deepCopy().put("harness", "unknown"),
                 body.deepCopy().put("sessionId", ""), body.deepCopy().put("skillStep", "step"))) {
             assertThrows(ApiException.class, () -> json.treeToValue(invalid, CreateRequest.class).validateOutputMode());
         }
         var precise = body.deepCopy().put("sourceHash", "files=0;sha256=empty").put("baseVersion", 0);
         precise.putObject("target").put("file", "src/Card.tsx").put("line", 1).put("column", 2).put("code", "<Title />");
-        var error = assertThrows(ApiException.class, () -> json.treeToValue(precise, CreateRequest.class).validateOutputMode());
-        assertEquals("capability_unavailable", error.getCode());
+        for (String engine : List.of("codex", "claude", "opencode", "dsh-sdk"))
+            json.treeToValue(precise.put("harness", engine), CreateRequest.class).validateOutputMode();
         body.remove("botDispatch");
         assertFalse(json.valueToTree(json.treeToValue(body, CreateRequest.class)).has("botDispatch"));
     }

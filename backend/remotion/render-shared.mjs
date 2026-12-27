@@ -753,7 +753,7 @@ export async function renderProject(options) {
   process.chdir(options.workDir)
 
   const collector = createTimelineCollector()
-  const adapter = await timelineAdapter(options.workDir, options.nodeModules, collector.prefix)
+  const adapter = await timelineAdapter(options.workDir, options.nodeModules, collector.prefix, options.captions)
   let reportedBundle = -25
   /* 动效组件包：项目里 import '@fengmotion/kit'，按项目锁定的版本解析到运行时里的 kit/vN。 */
   const kitVersion = normalizeKitVersion(options.kitVersion)
@@ -878,8 +878,10 @@ export async function renderProject(options) {
   } else if (options.metaOnly) {
     /* 只取合成元数据（时长、尺寸、帧率）给需求核对用：不渲染任何帧。打包结果按内容缓存，随后出片不会重复打包。 */
   } else if (options.timelineOnly) {
-    if (!options.assemblyTimeline) await renderFrames({...shared, imageFormat: 'none', outputDir: null,
-      concurrency: 1, onStart: () => {}, onFrameUpdate: () => {}})
+    if (options.captions || !options.assemblyTimeline) await renderFrames({...shared, imageFormat: 'none', outputDir: null,
+      concurrency: 1, onStart: () => {}, onFrameUpdate: n => {
+        if (options.captions && n % 100 === 0) process.stderr.write(`caption frame ${n}\n`)
+      }})
   } else await renderMedia({
     ...shared,
     codec: 'h264',
@@ -912,7 +914,7 @@ export async function renderProject(options) {
     bundleSource: bundled.source,
     quality: quality.name,
     /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
-    ...(stills ? { stills } : options.metaOnly ? {} : { sequences: options.assemblyTimeline ?? collector.manifest(composition) }),
+    ...(stills ? { stills } : options.metaOnly ? {} : { sequences: options.captions ? collector.bounds(composition, options.captions.length) : options.assemblyTimeline ?? collector.manifest(composition) }),
   }
   } finally {
     await server.close()

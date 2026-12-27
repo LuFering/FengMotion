@@ -156,3 +156,54 @@ test('本轮进度默认不展开历史和长表，区分停止、失败、未�
   assert.doesNotMatch(panel('unknown'), /重新执行/)
   assert.match(panel('completed', { adoptedAt: task.updatedAt }), /稿件采用.*已写入项目方案.*工作稿.*本轮只回复，未写入工作稿/)
 })
+
+test('工作台按实际职责识别自定义成员，未知能力与角色错配不可采用', () => {
+  const custom = { ...task, role: 'subtitle', botId: 'member-one' }
+  assert.equal(tasks.knownProjectTask(custom), true)
+  assert.equal(tasks.knownProjectTask({ ...custom, role: 'review' }), false)
+  assert.equal(tasks.knownProjectTask({ ...custom, capability: 'other' }), false)
+  assert.equal(tasks.canApplyTask({ ...custom, state: 'reviewed' }), false)
+  assert.equal(tasks.markAnsweredTasks([{ ...custom, state: 'awaiting_info' }, { ...task, taskId: 'next', previousTaskId: task.taskId }])[0].answered, undefined)
+})
+
+test('同一审片的每条问题钉有独立标识，选中后保留对应轨道与时间', async () => {
+  const { crewReviewCues } = await server.ssrLoadModule('/src/features/workbench/model/crewReview.ts')
+  const cues = crewReviewCues({ ...task, pins: [
+    { time: 0, end: 1, kind: 'black', label: '疑似黑帧' },
+    { time: 3, end: 4, kind: 'subtitle', label: '字幕过长', track: 'captions/b.json' },
+  ] })
+  const selected = cues.find(cue => cue.messageId === cues[1].messageId)
+  assert.equal(selected.time, 3)
+  assert.match(selected.text, /字幕过长 · captions\/b.json/)
+})
+
+test('成片审片只标记真实 RMS 持续偏低的区间，无法解码不推断静音', async () => {
+  const { quietSpans } = await server.ssrLoadModule('/src/features/workbench/model/crewReview.ts')
+  assert.deepEqual(quietSpans({ status: 'silent', duration: 20 }), [])
+  const spans = quietSpans({ status: 'ready', rms: Float32Array.from([1, 0, 0, 0, 1, 0]), duration: 6 })
+  assert.deepEqual(spans.map(({ time, end }) => [time, end]), [[1, 4]])
+})
+
+test('审片弹窗跟随追问的同源续答，忽略无关会话', () => {
+  const first = { ...task, state: 'awaiting_info' }
+  const second = { ...first, taskId: 'second', previousTaskId: first.taskId }
+  const third = { ...task, taskId: 'third', previousTaskId: 'second' }
+  assert.equal(tasks.latestTask([{ ...third, sessionId: 'elsewhere' }, third, second, first], first.taskId), third)
+})
+
+test('连续审片保留声道幅度、短脉冲、近满幅与末窗实际时长', async () => {
+  const { measureLevels } = await server.ssrLoadModule('/live-preview/harness/audioPeaks.ts')
+  const { quietSpans } = await server.ssrLoadModule('/src/features/workbench/model/crewReview.ts')
+  const left = new Float32Array(8000 * 7)
+  const right = left.slice()
+  right.fill(1, 24000, 25600)
+  right[41001] = 1
+  const levels = await measureLevels([left, right], 8000)
+  assert.equal(levels.rms.length, 70)
+  assert(levels.rms[51] > 0.005)
+  const pins = quietSpans({ levels, duration: 7, status: 'ready' })
+  assert.deepEqual(pins.map(p => [p.time, p.end]), [[0, 3], [3, 3.2]])
+  assert.match(pins[1].text, /满幅/)
+  assert.deepEqual(quietSpans({ levels, duration: 2.99 }), [])
+  assert.equal(quietSpans({ levels: await measureLevels([left], 8000), status: 'silent', duration: 7 })[0].end, 7)
+})

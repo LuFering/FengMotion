@@ -1,16 +1,18 @@
+import { CrewCard } from './CrewCards'
+import type { Crew } from './crewContext'
 import { useState } from 'react'
 import { isApiError } from '@/api/errors'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { Button } from '@/shared/ui/button'
-import { canApplyTask, canCancelTask, projectFileLabel, projectTaskState, projectTaskTitle, type ProjectBotTask } from '../model/projectTasks'
+import { canApplyTask, canCancelTask, projectFileLabel, projectTaskState, projectTaskTitle, roleFor, type ProjectBotTask } from '../model/projectTasks'
 import type { Bot } from '../model/types'
 import type { TaskAction } from '../services/projectTasks'
 import { identity } from '../model/team'
 import { MemberFace } from './BotParts'
 import { fmtStamp } from './botFormat'
 
-const icons = { subtitle: SemIcons.text, visual: SemIcons.image, review: SemIcons.film }
+const icons = { script: SemIcons.fileText, polish: SemIcons.text, subtitle: SemIcons.text, visual: SemIcons.image, review: SemIcons.film }
 
 export function ProjectTaskLink({ task, onOpen, expanded, projectName }: {
   task: ProjectBotTask
@@ -21,7 +23,7 @@ export function ProjectTaskLink({ task, onOpen, expanded, projectName }: {
   const state = projectTaskState(task)
   return (
     <Button type="button" variant="ghost" className="bt-dispatch-link" onClick={onOpen} aria-expanded={expanded}>
-      <span className="bt-record-icon"><UiIcon icon={icons[task.botId]} size="md" /></span>
+      <span className="bt-record-icon"><UiIcon icon={icons[roleFor(task)]} size="md" /></span>
       <span>
         <b>{projectTaskTitle(task)}{projectName && ' · ' + projectName}</b>
         <small><i className="fm-dot" data-s={state.s} aria-hidden="true" />{state.label}
@@ -35,7 +37,8 @@ export function ProjectTaskLink({ task, onOpen, expanded, projectName }: {
 }
 
 /** 操作限定于此项目的这一项服务端派遣。追问和再次派遣都回原会话。 */
-export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, onClose, onBack, stale }: {
+export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, onClose, onBack, stale, crew }: {
+  crew?: Crew
   task: ProjectBotTask
   bot: Bot
   projectName: string
@@ -71,7 +74,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
       <header className="bt-flow-head">
         <MemberFace bot={bot} size={40} />
         <div>
-          <h2>{identity(bot).name} · {projectTaskTitle(task)}</h2>
+          <h2>{task.botName ?? identity(bot).name} · {projectTaskTitle(task)}</h2>
           <p>工作台派遣 · {fmtStamp(task.updatedAt)}</p>
         </div>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="收起派遣详情" onClick={onClose}>
@@ -79,6 +82,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
         </Button>
       </header>
       <section className="bt-flow-summary" aria-label="工作台派遣详情">
+        {crew && task.manual ? <CrewCard key={task.taskId} task={task} crew={crew} /> : <>
         <div className="bt-flow-state" role="status"><i className="fm-dot" data-s={state.s} aria-hidden="true" />{state.label}</div>
         <p className="bt-flow-project"><UiIcon icon={SemIcons.folder} size="xs" />{projectName}</p>
         {task.summary && task.summary !== task.question && <p>{task.summary}</p>}
@@ -86,6 +90,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
           {!!task.choices?.length && <ul>{task.choices.map((choice, index) => <li key={index}>{choice}</li>)}</ul>}
         </div>}
         {task.error && task.error !== task.summary && <p className="bt-err">{task.error}</p>}
+        {task.copy && <div><h3>成员稿件</h3><p>{task.copy}</p></div>}
         {task.track && <div><h3>原字幕轨</h3><p>{task.track}{!!task.maxChars && ' · 每行最多 ' + task.maxChars + ' 字'}</p></div>}
         {task.replacement && <div><h3>{task.match === 'expectedSha256' ? '指纹匹配的原件' : '指定的替代图片'}</h3><p>{task.replacement}</p></div>}
         {!!files.length && <div><h3>{task.state === 'applied' ? '已写入工作稿' : '涉及文件'}</h3>
@@ -105,6 +110,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
             {waiting ? '去工作台回答' : retry ? '回工作台重新派遣' : '查看来源对话'}<UiIcon icon={SemIcons.external} size="sm" />
           </Button>
         </div>
+        </>}
         {(task.sourceHash || abbreviated.length > 0) && <details className="bt-fingerprints">
           <summary>{abbreviated.length ? '文件路径和指纹' : '文件指纹'}<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
           {abbreviated.map((file) => <p key={file}><code>{file}</code></p>)}

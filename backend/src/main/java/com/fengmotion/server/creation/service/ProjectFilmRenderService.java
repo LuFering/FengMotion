@@ -184,6 +184,10 @@ public class ProjectFilmRenderService {
      * @param root 工程目录（可以是 Agent 的工作副本）
      * @return 规格
      */
+    JsonNode inspectCaptionBounds(Path workspace, JsonNode cues) {
+        return renderer.inspectCaptionBounds(workspace, configs.read(workspace), cues);
+    }
+
     RequirementChecks.Meta readMeta(Path root) {
         var config = configs.read(root);
         if (config.shotTimeline() != null) {

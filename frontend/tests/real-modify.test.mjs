@@ -132,7 +132,7 @@ test('时间段不在当前最新视频内：拦下并说明', async () => {
 
 /* ── Remotion 工程路径（submitFilmCorrection） ──────────────── */
 
-test('仅 Codex 工作台改稿会话请求派遣，精确 JSX 副本和其他引擎沿用原请求', async () => {
+test('工作台改稿在精确 JSX 副本和其他引擎也请求派遣', async () => {
   const args = makeArgs({ submissionEngine: { harness: 'codex', model: 'm1' } })
   const { submitRealModify } = useRealModify(args)
   assert.equal(await submitRealModify('帮我看看字幕有没有超长'), true)
@@ -145,7 +145,7 @@ test('仅 Codex 工作台改稿会话请求派遣，精确 JSX 副本和其他�
   assert.equal(bodies.length, 3)
   assert.equal(bodies[0].botDispatch, true)
   assert.deepEqual(bodies[1].target, precise.target)
-  for (const body of bodies.slice(1)) assert.equal('botDispatch' in body, false)
+  for (const body of bodies.slice(1)) assert.equal(body.botDispatch, true)
 })
 
 test('工程修改成功：先落用户消息与修改意见，再发起创作，回复落盘并刷新版本', async () => {

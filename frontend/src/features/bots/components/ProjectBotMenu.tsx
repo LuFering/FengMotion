@@ -1,3 +1,8 @@
+import { Switch } from '@/shared/ui/switch'
+import { useCrewAction, useCrew } from './crewContext'
+import { CrewCard, CrewWorkshop } from './CrewCards'
+import { TrackCrew } from './TrackCrew'
+import { projectTaskActive, projectTaskState } from '../model/projectTasks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -108,8 +113,11 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
     .sort((a, b) => Date.parse(b.adoptedAt) - Date.parse(a.adoptedAt)), [projectId, adoptions])
   const chosen = adopted.find((a) => a.id === preview)
   const source = chosen && adoptedReference(projectId, chosen, bots, runs, adoptions)
-  const running = tasks.filter((task) => task.state === 'running' || task.state === 'submitting').length
-  const pending = tasks.filter((task) => ['pending', 'failed', 'unknown', 'awaiting_info', 'completed'].includes(task.state)).length
+  const crew = useCrew()
+  const { run, pending: dispatching, error: dispatchError } = useCrewAction()
+  const server = crew?.items ?? []
+  const running = server.filter(projectTaskActive).length + tasks.filter((task) => task.state === 'running' || task.state === 'submitting').length
+  const pending = server.filter(task => projectTaskState(task).s === 'waiting').length + tasks.filter((task) => ['pending', 'failed', 'unknown', 'awaiting_info', 'completed'].includes(task.state)).length
   const summary = running ? running + ' 项进行中' : pending ? pending + ' 项待看' : 'Bot 任务'
   const launch = (target: BotLaunch) => {
     setOpen(false)
@@ -151,7 +159,7 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
               <UiIcon icon={SemIcons.back} size="sm" />
             </Button>
           </HintTooltip>}
-          <strong>{source ? '引用采用稿' : '手动分配的任务'}</strong>
+          <strong>{source ? '引用采用稿' : '项目委托'}</strong>
           <span>{projectName}</span>
         </header>
         {saveError && <p role="alert">{saveError}</p>}
@@ -170,16 +178,35 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
           <SegmentedControl ariaLabel="Bot 记录" options={[{ value: 'tasks', label: '任务' }, { value: 'adopted', label: '已采用' }]}
             value={tab} onChange={setTab} />
           <div className="bt-project-scroll" key={tab}>
+            {tab === 'tasks' && crew && <>
+              {crew.error && <p role="alert">连接中断，正在重试 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></p>}
+              {crew.roster && <div className="bt-crew-actions">
+                <TrackCrew role="review" name="出片前检查" label="审片与委托" />
+                <Button type="button" variant="outline" size="xs" disabled={dispatching || !!crew.error || !!server.filter(projectTaskActive).length}
+                  onClick={() => void run(async () => {
+                    const results = await Promise.allSettled(['review', 'subtitle', 'visual'].map(botId => crew.dispatch({ botId })))
+                    const failed = results.filter(r => r.status === 'rejected')
+                    if (failed.length) throw new Error(failed.length + ' 项未派出，请核对任务记录')
+                  })}>三人并行检查</Button>
+              </div>}
+              {dispatchError && <p role="alert">{dispatchError}</p>}
+              {crew.roster && crew.setPreflight && <label className="bt-crew-preflight">
+                本次工作台出片前请白白审片
+                <Switch checked={crew.preflight} onCheckedChange={crew.setPreflight} />
+              </label>}
+              {server.map(task => <CrewCard key={task.taskId} task={task} crew={crew} />)}
+              <CrewWorkshop crew={crew} />
+            </>}
             {tab === 'tasks' ? tasks.length ? tasks.map((task) => (
               <TaskRow key={task.bot.id} task={task} projectId={projectId} open={launch} stopping={!!task.run && stopping.has(task.run.id)} />
-            )) : !saveError && <EmptyState icon="bot" title="还没有手动分配的任务" body="选一位项目成员，写分镜、润色口播或讨论画面。" />
+            )) : !server.length && !saveError && <EmptyState icon="bot" title="还没有手动分配的任务" body="选一位项目成员，写分镜、润色口播或讨论画面。" />
               : adopted.length ? adopted.map((item) => (
                 <AdoptedRow key={item.id} item={item} source={adoptedReference(projectId, item, bots, runs, adoptions)}
                   onPreview={() => { setVoice(false); setPreview(item.id) }} />
               )) : !saveError && <EmptyState icon="file-text" title="还没有采用稿" body="在 Bot 对话中采用稿件后，可以在这里预览和引用。" />}
           </div>
           <footer>
-            <small>{tab === 'tasks' ? '每人最近一项 · 自动检查见对话' : '本机记录 · 采用时的原文'}</small>
+            <small>{tab === 'tasks' ? '工程委托与本机稿件' : '本机记录 · 采用时的原文'}</small>
             <Button type="button" variant="ghost" size="sm" onClick={() => launch({ projectId, view: 'members', assign: true })}>
               <UiIcon icon={SemIcons.plus} size="xs" />分配任务
             </Button>

@@ -139,6 +139,7 @@ async function main() {
       browser: args.browser,
       quality: args.quality,
       timelineOnly,
+      captions: timelineOnly && args['caption-cues'] ? JSON.parse(await readFile(args['caption-cues'], 'utf8')) : undefined,
       metaOnly,
       stillFrame: args.frame === undefined ? undefined : Number(args.frame),
       stillFrames,

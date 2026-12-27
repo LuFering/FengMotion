@@ -266,7 +266,7 @@ public class SourceDraftService {
                     workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
             CreateAgentRunner.AgentOutcome outcome;
             if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
-                try (var bots = new BotTurn(root, projectId, request, botTasks, startHash, effectiveResources)) {
+                try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
                     outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
                 }
             } else {

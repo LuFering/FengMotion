@@ -1,0 +1,37 @@
+.bt-crew-card, .bt-crew-form, .bt-crew-panel[data-slot] {
+  min-width: 0; font-size: 13px; line-height: 1.55; color: var(--tx); overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums; text-align: left;
+}
+.bt-crew-panel[data-slot] {
+  width: min(316px, calc(100vw - 24px)); padding: 14px; overflow: auto;
+  max-height: min(540px, var(--radix-popover-content-available-height)); background: var(--fm-island);
+  border: 1px solid var(--line); border-radius: var(--fm-radius-panel, 14px);
+}
+.bt-crew-form > * + * { margin-top: 8px; }
+.bt-crew-form > :is(small, label, strong) { display: block; }
+.bt-crew-form label { display: flex; align-items: center; justify-content: space-between; }
+.bt-crew-form label input { width: 90px; }
+.bt-crew-form :is(input, textarea) { font-size: 13px; }
+.bt-crew-form textarea { max-height: 140px; }
+.bt-crew-card {
+  display: grid; gap: 6px; padding: 11px 12px; margin: 8px 0; border: 1px solid var(--line);
+  border-radius: var(--fm-radius-ctl, 9px); background: var(--fm-island);
+}
+.bt-crew-line, .bt-crew-actions, .bt-crew-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.bt-crew-card .bt-crew-actions:empty { display: none; }
+.bt-crew-state { margin-left: auto; }
+.bt-crew-card p { margin: 0; white-space: pre-wrap; }
+.bt-crew-card summary, .bt-crew-form summary { cursor: pointer; color: var(--acc-fg, var(--acc)); }
+.bt-crew-card small, .bt-crew-form small, .bt-crew-state { font-size: 11px; color: var(--tx2); }
+.bt-crew-diff { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; white-space: pre-wrap; margin-block: 6px; }
+.bt-crew-diff span { color: var(--tx2); }
+.bt-crew-actions button { max-width: 100%; height: auto; min-height: 26px; white-space: normal; }
+.bt-crew-trigger[data-slot] { display: inline-flex; position: relative; flex: none; height: 26px; padding: 0 2px; gap: 5px; }
+.bt-crew-trigger .fm-dot { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 1px var(--fm-island); }
+.bt-crew-trigger .bt-member-face { width: 22px; height: 22px; }
+.bt-crew-card [role="alert"], .bt-crew-form [role="alert"] { color: var(--warn); }
+.bt-crew-images { display: flex; align-items: center; gap: 4px; }
+.bt-crew-images img { min-width: 0; max-width: 100%; flex: 1; border-radius: 4px; }
+.bt-crew-form[open] { padding-block: 8px; }
+.bt-crew-actions .bt-crew-trigger[data-slot] { padding-inline: 6px; }
+.bt-crew-preflight { display: flex; align-items: center; justify-content: space-between; margin: 10px 4px; font-size: 12px; }

@@ -10,13 +10,15 @@
 
 ## 1. 系统定位
 
+- 工作台开启出片前审片后，白白以 `selection.beforeRender` 触发逐帧字幕检查。临时句表在渲染调用结束后清理，浏览器的句子序号由宿主映射回字幕轨。详见[量化验收](docs/audits/2026-12-28-工作台Bot协作.md)。
+
 - 2026-12-26 多步技能从步骤页提交后，`SkillWorkflowService` 记录最初需求，`SourceDraftService` 在打开隔离副本前按需初始化项目。步骤完成登记产物，可渲染时由工作台单独提交出片。见[两步制作验收](docs/audits/2026-12-26-多步技能真实制作与渲染验收.md)。
 - 工程派遣的同键重试由 BotTurn 处理。换键重试经 BotProjectTasks.start 核对授权、版本和指纹，再按有效输入与原问题在本回合复用任务。未确认的字幕选项不会各生成一条追问。重启后只从持久记录读取历史任务，不重放委托。
 
-- 2026-12-26 工程委托沿用 BotTurn，经 BotProjectTasks → SourceEditSession → RenderCheck → ProjectSourceSnapshots 交付。小字、小帧与白白共用试渲和接收，入口与合成先由 inspect-bot-compositions.mjs 解析。任务行属于内部 bot-task 命名空间，GET /api/projects/{projectId}/bot-tasks 返回脱敏视图。接口与状态见[工程派遣契约](../frontend/docs/contracts/bots-ui.md)。
+- 2026-12-28 工程委托经 BotProjectTasks → ProjectSourceSnapshots → RenderCheck → BotPatch 交付。重新合入经 SourceEditSession，写前由 SourceWriteGuard 复核。BotRegistry 与 BotEvents 共用项目范围。LocalStateStore 的 bot_tasks、bot_definitions、project_bot_bindings 按项目清理。见[工程派遣契约](../frontend/docs/contracts/bots-ui.md)。
 - 2026-12-27 工作台改稿与只读讨论共用 `CreateRequest.engineSelection() → CreateAgentRunner → NativeHarnesses`。请求预检限定任务类型，原生适配器再按模型目录校验 `executionMode`。运行模式不修改项目路径、执行权限或全局引擎偏好。
 
-- 2026-12-26 工作台 Codex 改稿支持按需委托。调用链为 `SourceDraftService → CreateAgentRunner → NativeHarnesses → CodexTurnTools → BotTurn`。一个父作业占用一个项目制作名额。内置字幕字数核查只接收正文与字数限制，交付 JSON 报告。首阶段的任务和键在回合内有效，报告与父回合工具记录保留。见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。
+- 2026-12-28 工作台改稿调用链为 SourceDraftService 或 SourceTargetService → CreateAgentRunner → NativeHarnesses 动态工具或 BotToolAdapter → BotTurn。精确目标仅交建议。字幕字数报告仍在回合内读取，见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。
 
 - 2026-12-25 精确元素组由 `ProjectWorktreeService.State.sourceTargetBatch` 声明能力，经 `CreationJobs` 和 `ProjectCreationService` 复核后进入 `SourceTargetService`。一个作业内按原始顺序传递要求，按文件及源码顺序验证修改，整批写回。
 

@@ -263,7 +263,7 @@ test('WorkbenchTimeline：实时预览下不解码上次成片的混音波形，
   assert.match(timeline, /filmMix = true, onTrackAction,?\s*\}: WorkbenchTimelineProps\)/)
   assert.match(
     timeline,
-    /useAudioPeaks\(videoUrl, filmMix && hasAudioTrack && !disabled && limit > 0 && limit <= 600\)/,
+    /useAudioPeaks\(videoUrl, filmMix && \(hasAudioTrack \|\| !!originalReview\?\.auditAudio\) && !disabled && limit > 0 && limit <= 600\)/,
     'filmMix=false 时不去解码成片音频',
   )
   assert.doesNotMatch(timeline, /useAudioPeaks\(videoUrl, hasAudioTrack &&/, '不再无条件解码')
