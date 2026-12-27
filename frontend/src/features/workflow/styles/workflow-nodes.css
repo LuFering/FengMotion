@@ -303,7 +303,7 @@ html[data-theme='tactile'] .wfn-stage-frame {
   align-items: center;
   justify-content: space-between;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
+  font-size: var(--fm-text-mini);
   letter-spacing: 0.06em;
 }
 .wfn-stage-tally {
@@ -523,7 +523,7 @@ html[data-theme='light'] .wfe .wfn-pin:not([data-req]).in .wfn-handle { backgrou
 /* 多端口节点的贴边微标签：平时极淡隐于侧翼外侧，悬停/拖线清晰可读 */
 .wfn-pin-tag {
   position: absolute;
-  font-size: 10px;
+  font-size: var(--fm-text-mini);
   line-height: 1;
   padding: 2px 5px;
   border-radius: 4px;

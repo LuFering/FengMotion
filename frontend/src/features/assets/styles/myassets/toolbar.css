@@ -94,14 +94,6 @@
 }
 
 .mya-danger { color: var(--danger) !important; }
-.mya-danger-fill {
-  border-color: transparent !important;
-  background: var(--danger) !important;
-  color: #ffffff !important;
-  font-weight: 600;
-}
-.mya-danger-fill:hover { filter: brightness(1.08); }
-
 .mya-scroll > :is(.fm-state-error, .fm-state-empty) { min-height: max(100%, 240px); }
 .mya-scroll {
   flex: 1;

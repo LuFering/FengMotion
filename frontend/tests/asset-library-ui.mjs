@@ -156,7 +156,7 @@ try {
   await setPage(2)
   await page.locator('.mya-row input').first().check()
   const deleteTrigger = page.locator('.mya-pickbar').getByRole('button', { name: '删除', exact: true })
-  const dialog = page.locator('.mya-dock-del-pop')
+  const dialog = page.locator('.fm-delete-dialog')
   const cancel = dialog.getByRole('button', { name: '取消', exact: true })
   for (const [width, height] of [[1440,900],[568,320],[390,844],[320,568]]) {
     await page.setViewportSize({ width, height })

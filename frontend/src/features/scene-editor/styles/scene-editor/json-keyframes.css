@@ -3,8 +3,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: 4px;
-  font-size: 11px;
+  white-space: nowrap;
+  font-size: var(--fm-text-meta);
   color: var(--tx2);
   padding: 5px 8px;
   border-radius: 4px;

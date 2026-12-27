@@ -1,10 +1,10 @@
+import { DeleteDialog } from '@/shared/components/fm/DeleteDialog'
 import '@/features/assets/styles/myassets/page-chrome.css'
 import { useRef, useState } from 'react'
 import { type MyAsset } from '@/features/assets/model/myAssets'
 import { Icon } from '@/features/assets/components/AssetIcon'
 import { useAssetNavigation } from './hooks/useAssetNavigation'
 import { Button } from '@/shared/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { AssetInspector } from '@/features/assets/components/AssetInspector'
 import { AssetCanvas } from '@/features/assets/components/AssetCanvas'
 import { AssetsToolbar } from '@/features/assets/components/AssetsToolbar'
@@ -13,7 +13,7 @@ import './styles/myassets/library-polish.css'
 import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
 import type { ViewId } from '@/shared/navigation/views'
 import { type ProjectOption, type TreeEntry, nodeLabel } from '@/features/assets/model/assetTree'
-import { summarizeBatchSelection, useAssetActions } from '@/features/assets/hooks/useAssetActions'
+import { planAssetDeletion, useAssetActions } from '@/features/assets/hooks/useAssetActions'
 import { useAssetImport } from '@/features/assets/hooks/useAssetImport'
 import { useAssetMigration } from '@/features/assets/hooks/useAssetMigration'
 import { useAssetCollections } from '@/features/assets/hooks/useAssetCollections'
@@ -169,9 +169,8 @@ export function Assets({
   const allVisibleSelected =
     visible.length > 0 && visible.every((a) => selected.has(a.id))
   const selectedIds = [...selected]
-  const selectedRefAssets = assets.filter((a) => selected.has(a.id) && a.refs.length > 0)
-  /* 批量删除前先算清楚：选择集里有几项被当前文件夹 / 筛选 / 搜索藏住了（#22） */
-  const batch = summarizeBatchSelection(selected, new Set(visible.map((a) => a.id)))
+  const deleteTrigger = useRef<HTMLButtonElement>(null)
+  const batch = planAssetDeletion(selected, new Set(visible.map(a => a.id)), assets)
   const batchHidden = batch.hiddenCount > 0
 
   const closeDock = () => {
@@ -497,38 +496,39 @@ export function Assets({
                 <span>导出清单</span>
               </button>
 
-              <Dialog open={dockPop === 'delete'} onOpenChange={open => setDockPop(open ? 'delete' : null)}>
-                <DialogTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" className="mya-danger" disabled={busy || loadError}>
-                    <Icon name="trash-2" /><span>删除</span>
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="mya-dock-del-pop" showCloseButton={false}>
-                  <DialogTitle>永久删除 {batch.total} 项素材？</DialogTitle>
-                  <DialogDescription>
-                    {batchHidden && <span className="mya-dock-del-hidden">
-                      已选 {batch.total} 项（其中 {batch.hiddenCount} 项不在当前页或已被筛选隐藏）。
-                    </span>}
-                    {selectedRefAssets.length > 0 && <span>仍被引用的 {selectedRefAssets.length} 项会保留，包括「{selectedRefAssets[0].name}」。</span>}
-                    删除后无法恢复。
-                  </DialogDescription>
-                  <div className="mya-dock-del-acts">
-                    <Button type="button" variant="ghost" onClick={() => setDockPop(null)}>取消</Button>
-                    {batchHidden && batch.visibleCount > 0 && (
-                      <Button type="button" variant="outline" onClick={() => {
-                        setDockPop(null)
-                        doDelete(batch.visibleSelected, true)
-                      }}>仅删除本页的 {batch.visibleCount} 项</Button>
-                    )}
-                    <Button type="button" variant="destructive" onClick={() => {
-                      setDockPop(null)
-                      doDelete(selectedIds, true)
-                    }}>
-                      {batchHidden ? `确认删除全部 ${batch.total} 项` : '确认删除'}
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
+              <Button
+                ref={deleteTrigger}
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mya-danger"
+                disabled={busy || loadError}
+                onClick={() => setDockPop('delete')}
+              >
+                <Icon name="trash-2" /><span>删除</span>
+              </Button>
+              {dockPop === 'delete' && (
+                <DeleteDialog
+                  title={batch.all.length ? `永久删除 ${batch.all.length} 项素材？` : '没有可删除的素材'}
+                  returnFocus={deleteTrigger}
+                  onClose={() => setDockPop(null)}
+                  subset={batchHidden && batch.onPage.length > 0 && batch.onPage.length < batch.all.length ? {
+                    label: `仅删除本页的 ${batch.onPage.length} 项`,
+                    run: () => doDelete(batch.onPage),
+                  } : undefined}
+                  confirm={batch.all.length ? {
+                    label: batchHidden && batch.all.length === batch.total ? `确认删除全部 ${batch.total} 项` : `确认删除 ${batch.all.length} 项`,
+                    run: () => doDelete(batch.all),
+                  } : undefined}
+                >
+                  <p><strong>已选 {batch.total} 项{batchHidden && `（其中 ${batch.hiddenCount} 项不在当前页或已被筛选隐藏）`}。</strong></p>
+                  {batch.referenced.length > 0 && (
+                    <p>「{batch.referenced[0].name}」{batch.referenced.length > 1 && `等 ${batch.referenced.length} 项`}仍被引用，将保留在素材库中。</p>
+                  )}
+                  {batch.unknown > 0 && <p>另有 {batch.unknown} 项状态未知，本次不会删除。</p>}
+                  {batch.all.length > 0 && <p>删除后无法恢复。</p>}
+                </DeleteDialog>
+              )}
             </>
           )}
 

@@ -164,7 +164,7 @@ try {
     await focusIs('[role="menuitem"]')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
-    await focusIs('.wfh-stage-confirm button:first-child')
+    await focusIs('.fm-delete-actions button:first-child')
     await page.keyboard.press('Escape')
     await focusIs('.wfh-icon-pill')
     outage = 'package'

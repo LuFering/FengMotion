@@ -1,3 +1,4 @@
+import { DeleteDialog } from '@/shared/components/fm/DeleteDialog'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS, type StatusIconKey } from '@/shared/icons/UiIcon'
 import { type ProjectSummary } from './model/projects'
@@ -160,8 +161,7 @@ export function ProjectsHome({
   const [renameBusy, setRenameBusy] = useState(false)
   const [renameError, setRenameError] = useState('')
   const [purging, setPurging] = useState<ProjectSummary | null>(null)
-  const [purgeBusy, setPurgeBusy] = useState(false)
-  const [purgeError, setPurgeError] = useState('')
+  const purgeTrigger = useRef<HTMLButtonElement>(null)
   const [archivingId, setArchivingId] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
   const [sceneChoice, setSceneChoice] = useState(loadScene)
@@ -484,22 +484,6 @@ export function ProjectsHome({
     }
   }
 
-  const confirmPurge = async () => {
-    if (!purging || !onPurge || purgeBusy) return
-    setPurgeBusy(true)
-    setPurgeError('')
-    try {
-      const name = purging.name
-      await onPurge(purging.id)
-      toast(`已彻底删除「${name}」`)
-      setPurging(null)
-    } catch (err) {
-      setPurgeError(errorMessage(err, '删除失败，请重试'))
-    } finally {
-      setPurgeBusy(false)
-    }
-  }
-
   const renderProjectMenu = (p: ProjectSummary, className?: string) => {
     if (!hasActions) return null
     return (
@@ -512,6 +496,8 @@ export function ProjectsHome({
             className={className}
             aria-label={`更多操作：${p.name}`}
             title="项目操作"
+            onPointerDown={event => { purgeTrigger.current = event.currentTarget }}
+            onFocus={event => { purgeTrigger.current = event.currentTarget }}
             disabled={archivingId === p.id}
           >
             <UiIcon icon={SemIcons.more} size="sm" />
@@ -538,10 +524,7 @@ export function ProjectsHome({
           {onPurge && (
             <DropdownMenuItem
               variant="destructive"
-              onSelect={() => {
-                setPurging(p)
-                setPurgeError('')
-              }}
+              onSelect={() => setPurging(p)}
             >
               <UiIcon icon={SemIcons.trash} size="sm" />
               <span>彻底删除…</span>
@@ -704,6 +687,7 @@ export function ProjectsHome({
                           type="button"
                           className="pj-frame-card"
                           onClick={() => onOpen(p.id)}
+                          title={p.name}
                           aria-label={`进入作品：${p.name}`}
                         >
                           <span
@@ -758,6 +742,7 @@ export function ProjectsHome({
                       type="button"
                       className="pj-focus-main"
                       onClick={() => onOpen(focusProject.id)}
+                      title={focusProject.name}
                       aria-label={`打开项目：${focusProject.name}（进入工作台）`}
                     >
                       <span
@@ -877,6 +862,7 @@ export function ProjectsHome({
                           type="button"
                           className="pj-stream-open"
                           onClick={() => onOpen(p.id)}
+                          title={p.name}
                           aria-label={`进入工作台：${p.name}`}
                         >
                           <span className="pj-stream-badge fm-project-tone" data-tone={projectToneOf(p.id)} aria-hidden="true">
@@ -1111,6 +1097,7 @@ export function ProjectsHome({
                         variant="ghost"
                         className="pj-open"
                         onClick={() => onOpen(p.id)}
+                        title={p.name}
                         aria-label={`打开项目：${p.name}（进入工作台）`}
                       >
                         <span className="pj-thumb fm-project-tone" data-tone={coverSrc ? undefined : projectToneOf(p.id)}>
@@ -1208,34 +1195,23 @@ export function ProjectsHome({
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={Boolean(purging)}
-        onOpenChange={(open) => {
-          if (!open && !purgeBusy) setPurging(null)
-        }}
-      >
-        <DialogContent className="sm:max-w-[440px]">
-          <DialogHeader>
-            <DialogTitle>彻底删除项目？</DialogTitle>
-            <DialogDescription>
-              将永久删除「{purging?.name}」的磁盘项目目录与全部从属数据，此操作不可撤销。如果只想先移出列表，请改用「归档」。
-            </DialogDescription>
-          </DialogHeader>
-          {purgeError && (
-            <p className="text-xs text-destructive m-0" role="alert">
-              {purgeError}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" size="sm" disabled={purgeBusy} onClick={() => setPurging(null)}>
-              取消
-            </Button>
-            <Button type="button" variant="destructive" size="sm" disabled={purgeBusy} onClick={() => void confirmPurge()}>
-              {purgeBusy ? '删除中…' : '确认彻底删除'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {purging && onPurge && (
+        <DeleteDialog
+          title="彻底删除项目？"
+          returnFocus={purgeTrigger}
+          onClose={() => setPurging(null)}
+          confirm={{
+            label: '确认彻底删除',
+            run: async () => {
+              await onPurge(purging.id)
+              toast(`已彻底删除「${purging.name}」`)
+            },
+          }}
+        >
+          <p>将永久删除<strong>「{purging.name}」</strong>的项目目录和全部从属数据，操作不可撤销。</p>
+          <p>如果只想从列表移除项目，请改用「归档」保留文件。</p>
+        </DeleteDialog>
+      )}
     </section>
   )
 }

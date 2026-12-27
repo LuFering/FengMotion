@@ -134,7 +134,7 @@
   background: var(--surf);
   color: var(--ph);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini);
   line-height: 1.4;
 }
 

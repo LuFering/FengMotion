@@ -1,6 +1,7 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { Button } from '@/shared/ui/button'
+import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { SceneDocument, LayerKind, EditorLayer, ElementPatch, EditorManifest, HtmlElementInfo } from '@/features/scene-editor/model/types'
 import { SceneInspector } from '@/features/scene-editor/components/SceneInspector'
 import { exportProject, download } from '@/features/scene-editor/services/sceneEditorService'
@@ -67,17 +68,21 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                           '编辑副本 · 修改后自动保存在本机'
                         )}
                       </span>
-                      <button
-                        type="button"
-                        aria-label="立即保存场景"
-                        onClick={() => persist(current.current)}
-                        disabled={busy}
-                      >
-                        <UiIcon icon={SemIcons.save} size="sm" />
-                      </button>
+                      <HintTooltip label="立即保存场景" side="bottom">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          aria-label="立即保存场景"
+                          onClick={() => persist(current.current)}
+                          disabled={busy}
+                        >
+                          <UiIcon icon={SemIcons.save} size="sm" />
+                        </Button>
+                      </HintTooltip>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <button
+                          <Button variant="outline"
                             type="button"
                             className="se-json-toggle"
                             aria-expanded={jsonOpen}
@@ -92,7 +97,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                           >
                             <UiIcon icon={SemIcons.code} size="xs" />
                             编辑 JSON
-                          </button>
+                          </Button>
                         </TooltipTrigger>
                         <TooltipContent side="bottom">按 JSON 直接修改整个场景，解析成功后才会写回</TooltipContent>
                       </Tooltip>
@@ -142,7 +147,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <span>
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 className="se-history-btn"
                                 aria-label="撤销编辑"
@@ -151,7 +156,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                               >
                                 <UiIcon icon={SemIcons.undo} size="sm" />
                                 撤销
-                              </button>
+                              </Button>
                             </span>
                           </TooltipTrigger>
                           <TooltipContent side="bottom">{historySizes.undo ? '撤销上一步（Ctrl+Z）' : '还没有可撤销的编辑'}</TooltipContent>
@@ -159,7 +164,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <span>
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 className="se-history-btn"
                                 aria-label="重做编辑"
@@ -168,7 +173,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                               >
                                 <UiIcon icon={SemIcons.redo} size="sm" />
                                 重做
-                              </button>
+                              </Button>
                             </span>
                           </TooltipTrigger>
                           <TooltipContent side="bottom">{historySizes.redo ? '重做（Ctrl+Y 或 Ctrl+Shift+Z）' : '没有可重做的编辑'}</TooltipContent>
@@ -185,24 +190,25 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                               ['shape', '形状', SemIcons.square],
                             ] as const
                           ).map(([kind, label, icon]) => (
-                            <button type="button" key={kind} disabled={busy} onClick={() => add(kind)}>
+                            <Button variant="ghost" type="button" key={kind} disabled={busy} onClick={() => add(kind)}>
                               <UiIcon icon={icon} size="sm" />
                               {label}
-                            </button>
+                            </Button>
                           ))}
                         </div>
                       ) : (
                         <span className="se-caption">保留原始动画 · 点击画面选择真实元素</span>
                       )}
-                      <button
+                      <Button variant="ghost"
                         type="button"
+                        size="icon"
                         className="se-icon"
                         title="场景设置"
                         aria-label="场景设置"
                         onClick={() => setSelected(null)}
                       >
                         <UiIcon icon={SemIcons.settings} size="sm" />
-                      </button>
+                      </Button>
                     </div>
       <fieldset className="se-properties" disabled={busy}>
                       <SceneInspector

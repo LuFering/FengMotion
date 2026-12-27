@@ -192,7 +192,7 @@ try {
   await page.getByRole('checkbox',{name:'选择 片头镜头.mp4',exact:true}).check()
   await page.getByRole('checkbox',{name:'选择 黄昏街景.jpg',exact:true}).check()
   await page.locator('.mya-pickbar').getByRole('button',{name:'删除',exact:true}).click()
-  await page.getByRole('button',{name:'确认删除',exact:true}).click()
+  await page.getByRole('button',{name:'确认删除 1 项',exact:true}).click()
   await page.getByRole('group',{name:'黄昏街景.jpg',exact:true}).waitFor({state:'detached'})
   check('部分删除保留被引用素材与选择',assets.some(a=>a.id==='a2') && await page.getByRole('checkbox',{name:'选择 片头镜头.mp4',exact:true}).isChecked())
   await page.keyboard.press('Escape')

@@ -1,3 +1,4 @@
+import { DeleteDialog } from '@/shared/components/fm/DeleteDialog'
 import { useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import {
@@ -35,7 +36,7 @@ export interface AssetInspectorProps {
   applyPatch: (id: string, patch: Partial<MyAsset>) => void
   copyPath: (a: MyAsset) => Promise<void>
   detail: MyAsset
-  doDelete: (ids: string[], skipConfirm?: boolean) => void
+  doDelete: (ids: string[]) => Promise<void>
   doRename: (target?: MyAsset, nextName?: string) => void
   folders: FolderRow[]
   moveToFolder: (ids: string[], folderId: string | null, folderName?: string) => void
@@ -83,30 +84,31 @@ export function AssetInspector({
   toggleFav,
 }: AssetInspectorProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
-  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1200px)').matches)
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1200px)')
+    if (confirmingDelete) return
     const change = () => setNarrow(media.matches)
+    change()
     media.addEventListener('change', change)
     return () => media.removeEventListener('change', change)
-  }, [])
+  }, [confirmingDelete])
   useEffect(() => {
-    if (!narrow || !dialogRef.current) return
+    if (!dialog) return
     const previous = document.activeElement as HTMLElement | null
-    const dialog = dialogRef.current
     dialog.showModal()
     closeRef.current?.focus()
     return () => {
       dialog.close()
       if (previous?.isConnected) previous.focus()
     }
-  }, [narrow])
+  }, [dialog])
   const Panel = narrow ? 'dialog' : 'aside'
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState(detail.name)
   const [licenseNoteDraft, setLicenseNoteDraft] = useState(detail.licenseDetails ?? '')
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
@@ -153,17 +155,17 @@ export function AssetInspector({
   }
 
   return (
-    <Panel className="mya-inspector" aria-label="素材详情" ref={narrow ? dialogRef : undefined}
-      onCancel={e => { e.preventDefault(); e.stopPropagation(); setDetailId(null) }}
+    <Panel className="mya-inspector" aria-label="素材详情" ref={narrow ? setDialog : undefined}
+      onCancel={e => { e.preventDefault(); e.stopPropagation(); if (!confirmingDelete) setDetailId(null) }}
       onClick={narrow ? (e: React.MouseEvent<HTMLElement>) => {
         if (e.target !== e.currentTarget) return
         const rect = e.currentTarget.getBoundingClientRect()
         const outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom
-        if (outside) setDetailId(null)
+        if (outside && !confirmingDelete) setDetailId(null)
       } : undefined}
       onKeyDown={narrow ? (e: React.KeyboardEvent<HTMLElement>) => {
         // 原生 modal 不会把 Tab 限在框内（Chromium 会把焦点交给浏览器界面）；这里首尾循环
-        if (e.key !== 'Tab') return
+        if (confirmingDelete || e.key !== 'Tab') return
         const items = [...e.currentTarget.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, video[controls], audio[controls], [tabindex]:not([tabindex="-1"])',
         )].filter((el) => el.tagName === 'SUMMARY'
@@ -359,36 +361,17 @@ export function AssetInspector({
         )}
 
         {confirmingDelete && (
-          <div className="mya-delete-confirm" role="alert">
-            {detail.refs.length > 0 ? (
-              <>
-                <p>
-                  正被 <b>{detail.refs.map((r) => r.label).join('、')}</b> 引用，需先解除引用才能删除。
-                </p>
-                <div className="mya-delete-confirm-acts">
-                  <button type="button" onClick={() => setConfirmingDelete(false)}>
-                    知道了
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p>从素材库永久移除「{detail.name}」？此操作不可恢复。</p>
-                <div className="mya-delete-confirm-acts">
-                  <button type="button" onClick={() => setConfirmingDelete(false)}>
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className="mya-danger-fill"
-                    onClick={() => doDelete([detail.id], true)}
-                  >
-                    确认删除
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          <DeleteDialog
+            title={detail.refs.length ? '素材仍在使用中' : '永久删除素材？'}
+            container={dialog}
+            returnFocus={moreRef}
+            onClose={() => setConfirmingDelete(false)}
+            confirm={detail.refs.length ? undefined : { label: '确认删除', run: () => doDelete([detail.id]) }}
+          >
+            {detail.refs.length
+              ? <p>「{detail.name}」正被<strong>「{detail.refs.map(r => r.label).join('、')}」</strong>引用，请先解除引用。</p>
+              : <p>将从素材库永久移除<strong>「{detail.name}」</strong>，删除后无法恢复。</p>}
+          </DeleteDialog>
         )}
 
         <div className="mya-sec">信息</div>

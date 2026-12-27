@@ -28,25 +28,37 @@
   }
 }
 
-/* 编辑态左栏窄：工具按钮保持单行文字，不出现「图\n片」这种竖排。 */
-#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-tools button {
-  white-space: nowrap;
-  flex: none;
+/* 保存与历史操作保持整行。窄列里把五种图层等分一行，让图标和文字上下排列。 */
+.se-console { container: scene-console / inline-size; }
+.se-console .se-tools {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 8px 0;
 }
-#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-add-tools {
-  display: flex;
-  flex-wrap: wrap;
+.se-console .se-tools button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  gap: 3px;
+  font-size: var(--fm-text-meta);
+}
+.se-console .se-add-tools {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-column: 1 / -1;
   gap: 2px;
 }
-/* R3：左栏 428px 时「撤销 重做 | 文字 图片 视频 声音 形状 | 场景设置」原本差约 36px，齿轮单独掉到第二行。
-   收紧组间距与按钮内边距让三组同一行；更窄时仍按组整体折行。 */
-#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-tools {
-  gap: 6px 8px;
-  padding: 9px 10px;
+.se-console .se-tools > .se-icon { grid-area: 1 / 2; }
+.se-console .se-caption { grid-column: 1 / -1; }
+@container scene-console (max-width: 279px) {
+  .se-console .se-add-tools > button { flex-direction: column; height: 46px; gap: 1px; }
 }
-#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-history { gap: 2px; }
-#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-history-btn { gap: 4px; padding: 5px 6px; }
-#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-add-tools > button { gap: 4px; padding: 5px; }
+@container scene-console (min-width: 412px) {
+  .se-console .se-tools { grid-template-columns: auto 1fr auto; }
+  .se-console .se-tools > .se-icon { grid-area: 1 / 3; }
+  .se-console :is(.se-add-tools, .se-caption) { grid-column: 2; }
+}
 
 /* 轨道手柄：平时只露一条细边，指向轨道时才显形。
    手柄必须盖在轨道条上、可聚焦，键盘也能用左右方向键微调。 */

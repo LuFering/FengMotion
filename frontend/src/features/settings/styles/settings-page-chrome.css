@@ -139,7 +139,7 @@ html[data-theme='tactile'] .set-mailx .set-sidebar {
 .set-mailx .set-dlg-title {
   margin: 0;
   padding: 0 4px;
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.3;
   font-weight: 620;
   letter-spacing: -.015em;
@@ -178,7 +178,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   border: 0;
   background: transparent;
   outline: none;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--fg);
 }
 
@@ -237,7 +237,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
 .set-mailx .set-nav-label {
   margin: 4px 0 3px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   font-weight: 550;
   letter-spacing: .01em;
   color: var(--ph);
@@ -263,7 +263,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   border-radius: 8px;
   background: transparent;
   color: color-mix(in srgb, var(--fg) 84%, transparent);
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 450;
   text-align: left;
   cursor: pointer;
@@ -286,7 +286,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
 
 .set-mailx .set-nav-item .set-nav-txt b {
   display: block;
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: inherit;
   line-height: 1.3;
   overflow: hidden;
@@ -380,14 +380,14 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
 }
 
 .set-mailx .set-about-trigger-copy b {
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 560;
   line-height: 1.25;
   color: inherit;
 }
 
 .set-mailx .set-about-trigger-copy small {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   line-height: 1.2;
   color: var(--ph);
   font-variant-numeric: tabular-nums;
@@ -448,7 +448,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   border: 1px solid var(--set-divider);
   border-radius: 999px;
   background: var(--set-card);
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   font-weight: 500;
   color: var(--dim);
 }
@@ -468,7 +468,7 @@ html[data-theme='tactile'] .set-mailx .set-sec-badge {
 }
 
 .set-mailx .set-local-label {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
   margin: 0;
 }
@@ -545,14 +545,14 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   align-items: center;
   gap: 8px;
   padding: 0 4px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   line-height: 1.4;
   font-weight: 550;
   color: var(--dim);
 }
 
 .set-mailx .set-group-legend-badge {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   font-weight: 450;
   color: var(--ph);
 }
@@ -560,7 +560,7 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
 .set-mailx .set-group-desc {
   margin: -3px 0 2px;
   padding: 0 4px;
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   line-height: 1.55;
   color: var(--ph);
 }
@@ -616,7 +616,7 @@ html[data-theme='tactile'] .set-mailx .set-group {
 }
 
 .set-mailx .set-row-label em {
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   line-height: 1.5;
   overflow-wrap: anywhere;
   max-width: 380px;
@@ -630,7 +630,7 @@ html[data-theme='tactile'] .set-mailx .set-group {
   align-items: center;
   gap: 8px;
   flex: none;
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
   color: var(--dim);
 }
 
@@ -661,7 +661,7 @@ html[data-theme='tactile'] .set-mailx .set-row-control .ch-tabs {
   height: 28px;
   padding: 0 10px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   font-weight: 500;
   color: var(--dim);
 }
@@ -687,7 +687,7 @@ html[data-theme='tactile'] .set-mailx .ch-tabs [aria-checked='true'] {
   height: 30px;
   padding: 0 12px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
 }
 
 /* ── 外观：主题三卡 & 壁纸网格（在 MailX 卡片内精致呼吸）────────── */
@@ -766,7 +766,7 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-ck {
   border: 1px solid var(--set-divider);
   border-radius: 8px;
   background: var(--set-canvas);
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
   overflow-wrap: anywhere;
   outline: none;
@@ -823,7 +823,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 
 .set-mailx .set-about-hero-copy p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
   color: var(--dim);
 }
 
@@ -884,7 +884,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 }
 
 .set-mailx .set-about-link-copy small {
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   color: var(--ph);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1023,7 +1023,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   .set-mailx .set-nav-item > .ui-icon,
   .set-mailx .set-nav-item > svg { display: none; }
   .set-mailx .set-nav-item { padding-inline: 4px; }
-  .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
+  .set-mailx .set-nav-item .set-nav-txt b { font-size: var(--fm-text-sub); }
   .set-mailx .set-nav-group-items { gap: 2px; }
 }
 
@@ -1035,7 +1035,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 
 @media (max-width: 475px) {
   .set-mailx .set-nav-item { padding-inline: 5px; }
-  .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
+  .set-mailx .set-nav-item .set-nav-txt b { font-size: var(--fm-text-sub); }
   .set-mailx .set-nav-group-items { gap: 2px; }
 }
 
@@ -1045,7 +1045,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   border: 1px solid var(--set-card-ring);
   border-radius: 6px;
   background: var(--set-card);
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 550;
   cursor: pointer;
 }
@@ -1058,7 +1058,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   font-weight: 500;
   color: var(--fg);
   white-space: nowrap;
@@ -1071,7 +1071,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   border: 1px solid var(--set-divider);
   background: color-mix(in srgb, var(--fg) 4%, transparent);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1096,7 +1096,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   background: var(--set-canvas);
   color: var(--fg);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   outline: none;
 }
 
@@ -1135,13 +1135,13 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 }
 
 .set-mailx .set-cap-info b {
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
   font-weight: 500;
   color: var(--fg);
 }
 
 .set-mailx .set-cap-info small {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   line-height: 1.5;
   color: var(--dim);
 }
@@ -1151,7 +1151,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   align-items: center;
   gap: 6px;
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
   white-space: nowrap;
 }
@@ -1183,7 +1183,7 @@ html[data-motion='reduce'] .set-dlg.set-mailx.set-refined {
 }
 
 /* 桌面偏好沿用现有行和分组，路径允许断行。 */
-.set-mailx .set-paths summary { cursor: pointer; font-size: 13px; color: var(--fg); }
+.set-mailx .set-paths summary { cursor: pointer; font-size: var(--fm-text-body); color: var(--fg); }
 .set-mailx :is(.set-engine-path, .set-paths, .set-service) .set-row {
   padding: 0;
   gap: 12px;
@@ -1194,7 +1194,7 @@ html[data-motion='reduce'] .set-dlg.set-mailx.set-refined {
 .set-mailx .set-hcard > .set-engine-path { grid-column: 1 / -1; }
 .set-mailx .set-engine-path .set-row-label em { overflow-wrap: anywhere; white-space: normal; }
 .set-mailx .set-secret-editor { display: flex; gap: 8px; padding-top: 10px; }
-.set-mailx .set-secret-editor input { flex: 1 1 140px; font-size: 13px; }
+.set-mailx .set-secret-editor input { flex: 1 1 140px; font-size: var(--fm-text-body); }
 .set-mailx .set-row-control [role=checkbox] { border-color: var(--ph); }
 @media (max-width: 560px) {
   .set-mailx .set-secret-editor { flex-wrap: wrap; }

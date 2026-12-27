@@ -8,6 +8,8 @@
 
 ## 加载与交互边界
 
+- **危险操作**　`shared/components/fm/DeleteDialog.tsx` 复用 `shared/ui/dialog.tsx` 的焦点循环，统一取消、归还焦点、防重复提交与失败提示。窄窗的素材详情把确认框挂到原生对话框内。各功能保留自己的业务操作，`useAssetActions.ts` 负责素材删除范围和逐项结果，工作流仍在删除前核对默认绑定。
+
 - **发送快捷键**　`features/chat/model/imeEnter.ts` 提供发送键匹配与输入法守卫。`features/chat/hooks/composer/useSendShortcut.ts` 供首页、工作台、Bot 首轮与分配编辑器订阅设置并生成键帽提示。Bot 常规追问在 `leibox/useLeiBoxMount.ts` 内对 Shadow DOM 使用同一匹配规则。各入口自行判断当前能否发送。
 - **模态与页签**　`shared/ui/dialog.tsx` 中的 `InlineDialog` 在场景编辑和参考片播放器内保留原有布局，复用 Radix 的焦点循环、Esc 和嵌套菜单处理。`app/AppShell.tsx` 在模态任务期间拦截全局搜索和侧栏快捷键。
 - **交付读取**　`app/App.tsx` 在工作台和交付页共用项目列表的加载、失败重试与缺失提示。交付页保留导航指定的项目，项目切换时重新挂载 `features/creation/RenderDelivery.tsx`，由它独立管理版本读取和重试。

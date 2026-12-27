@@ -59,8 +59,8 @@ import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelectio
 
 type View = ViewId
 
-/** 窄于 lg（1024px）自动收起侧栏 */
-const NARROW_NAV_QUERY = '(max-width: 1023px)'
+// 最小桌面窗口也从图标栏开始。手动展开仍沿用各视图的抽屉或停靠布局。
+const NARROW_NAV_QUERY = '(max-width: 1100px)'
 const WORKBENCH_NAV_QUERY = '(max-width: 1199px)'
 
 const loadWorkbench = () => import('@/features/workbench/Workbench')

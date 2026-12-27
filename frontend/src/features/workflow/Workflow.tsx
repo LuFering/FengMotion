@@ -1,3 +1,4 @@
+import { DeleteDialog } from '@/shared/components/fm/DeleteDialog'
 import { navigateTabs } from '@/shared/lib/tabNavigation'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
@@ -265,7 +266,7 @@ function WorkflowHome(props: {
   const { list: projectList, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects()
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const cancelRef = useRef<HTMLButtonElement>(null)
+  const deleteTrigger = useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState<'all' | 'skill' | 'used'>('all')
   const [sort, setSort] = useState('updated')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -320,9 +321,6 @@ function WorkflowHome(props: {
         if (moreOpen) {
           setMoreOpen(false)
           moreRef.current?.querySelector('button')?.focus()
-        } else if (deleting) {
-          setDeleting(null)
-          requestAnimationFrame(() => moreRef.current?.querySelector('button')?.focus())
         } else if (searchOpen && query) {
           e.preventDefault()
           setQuery('')
@@ -335,11 +333,7 @@ function WorkflowHome(props: {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [awaitingInitialBackend, deleting, moreOpen, query, searchOpen])
-
-  useEffect(() => {
-    if (deleting) cancelRef.current?.focus()
-  }, [deleting])
+  }, [awaitingInitialBackend, moreOpen, query, searchOpen])
 
   /* 点击外部关闭更多操作浮层 */
   useEffect(() => {
@@ -519,30 +513,22 @@ function WorkflowHome(props: {
     }
   }
 
-  const [removing, setRemoving] = useState(false)
   const handleDeleteConfirm = async (wf: WorkflowDef) => {
-    if (removing) return
-    setRemoving(true)
-    try {
-      await flushLocalDocuments()
-      if (wf.projectId && wf.sourceSkillId) {
-        const current = await getProjectWorkflowBinding(wf.projectId)
-        if (current?.workflowId === wf.id) {
-          await workflowService.unbindProjectWorkflow(wf.projectId, wf.id)
-          if ((await getProjectWorkflowBinding(wf.projectId))?.workflowId === wf.id) throw new Error('默认技能尚未解除，请重新核对。')
-        }
+    await flushLocalDocuments()
+    if (wf.projectId && wf.sourceSkillId) {
+      const current = await getProjectWorkflowBinding(wf.projectId)
+      if (current?.workflowId === wf.id) {
+        await workflowService.unbindProjectWorkflow(wf.projectId, wf.id)
+        if ((await getProjectWorkflowBinding(wf.projectId))?.workflowId === wf.id) throw new Error('默认技能尚未解除，请重新核对。')
       }
-      workflowService.deleteWorkflow(wf.id)
-      await flushLocalDocuments()
-      props.onChanged()
-      setDeleting(null)
-      setMoreOpen(false)
-      if (selectedId === wf.id) setSelectedId(null)
-      setNotice('')
-      toast('已删除工作流')
-    } catch (e) {
-      setNotice(errorMessage(e, '删除未完成，请重新核对项目默认技能。'))
-    } finally { setRemoving(false) }
+    }
+    workflowService.deleteWorkflow(wf.id)
+    await flushLocalDocuments()
+    props.onChanged()
+    setMoreOpen(false)
+    if (selectedId === wf.id) setSelectedId(null)
+    setNotice('')
+    toast('已删除工作流')
   }
 
   const isSearchExpanded = searchOpen || Boolean(query)
@@ -711,99 +697,97 @@ function WorkflowHome(props: {
 
               </div>
 
-              {deleting === activeItem.w.id ? (
-                <div className="wfh-stage-confirm" role="alertdialog" aria-label="确认删除工作流">
+              {deleting === activeItem.w.id && (
+                <DeleteDialog
+                  title="删除工作流？"
+                  returnFocus={deleteTrigger}
+                  onClose={() => setDeleting(null)}
+                  confirm={{ label: '确认删除', run: () => handleDeleteConfirm(activeItem.w) }}
+                >
                   <p>{workflowDeleteWarning(activeItem.w, activeItem.projectLabel)}</p>
-                  <div className="wfh-stage-confirm-acts">
-                    <button type="button" className="wfh-pill" ref={cancelRef} onClick={() => {
-                      setDeleting(null)
-                      requestAnimationFrame(() => moreRef.current?.querySelector('button')?.focus())
-                    }}>取消</button>
-                    <button type="button" className="wfh-pill is-danger" disabled={removing} onClick={() => void handleDeleteConfirm(activeItem.w)}>{removing ? '删除中…' : '确认删除'}</button>
-                  </div>
-                </div>
-              ) : (
-                <div className="wfh-stage-caption">
-                  {activeItem.poster && <div className="wfh-latest">
-                    {activeItem.poster.kind === 'image'
-                      ? <img src={activeItem.poster.url} alt="最近成果" />
-                      : <video src={activeItem.poster.url} muted preload="metadata" aria-label="最近成果" />}
-                  </div>}
-                  <div className="wfh-stage-meta">
-                    <div className="wfh-stage-title-row">
-                      <h2 className="wfh-stage-title" title={activeItem.w.name}>
-                        {displayWorkflowName(activeItem.w.name)}
-                      </h2>
-                      <span className="wfh-stage-rev num">
-                        {activeItem.w.definitionKind !== 'skill-reference' && Number.isSafeInteger(activeItem.w.revision) && `v${activeItem.w.revision} · `}{activeItem.count > 0 && `${activeItem.count} ${activeItem.isSkillSteps ? '步' : '节点'} · `}{fmtTime(activeItem.stamp, activeItem.sameMinute)}
-                      </span>
-                    </div>
-                    <p className="wfh-stage-desc" data-empty={!activeItem.hasBrief || undefined} title={activeItem.briefText}>
-                      {activeItem.briefText}
-                    </p>
-                  </div>
-
-                  <div className="wfh-stage-acts" ref={moreRef}>
-                    <button
-                      type="button"
-                      className="wfh-icon-pill"
-                      aria-label="更多操作"
-                      aria-expanded={moreOpen}
-                      aria-haspopup="menu"
-                      title="更多操作"
-                      onKeyDown={event => {
-                        if (event.key === 'ArrowDown') { event.preventDefault(); setMoreOpen(true) }
-                      }}
-                      onClick={() => setMoreOpen((v) => !v)}
-                    >
-                      <UiIcon icon={SemIcons.more} size="sm" />
-                    </button>
-
-                    {moreOpen && (
-                      <div className="wfh-more-menu" role="menu" aria-label="更多操作"
-                        onBlur={(event) => {
-                          if (event.relatedTarget !== moreRef.current?.querySelector('button') && !event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false)
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-                          event.preventDefault()
-                          const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
-                          const current = options.indexOf(event.target as HTMLButtonElement)
-                          options[(current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
-                        }}>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="wfh-more-item"
-                          disabled={activeItem.w.definitionKind === 'skill-reference' && !activeItem.isSkillSteps}
-                          onClick={() => handleDuplicate(activeItem.w)}
-                        >
-                          <UiIcon icon={SemIcons.copy} size="xs" />
-                          <span>复制一条</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="wfh-more-item is-danger"
-                          onClick={() => { setMoreOpen(false); setDeleting(activeItem.w.id) }}
-                        >
-                          <UiIcon icon={SemIcons.trash} size="xs" />
-                          <span>删除工作流</span>
-                        </button>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      className="wfh-pill is-primary"
-                      onClick={() => props.onOpen(activeItem.w.id)}
-                    >
-                      <span>{activeItem.isSkillSteps ? '查看步骤' : activeItem.w.definitionKind === 'skill-reference' ? '查看技能' : '进入画布'}</span>
-                      <UiIcon icon={SemIcons.forward} size="xs" />
-                    </button>
-                  </div>
-                </div>
+                </DeleteDialog>
               )}
+              <div className="wfh-stage-caption">
+                {activeItem.poster && <div className="wfh-latest">
+                  {activeItem.poster.kind === 'image'
+                    ? <img src={activeItem.poster.url} alt="最近成果" />
+                    : <video src={activeItem.poster.url} muted preload="metadata" aria-label="最近成果" />}
+                </div>}
+                <div className="wfh-stage-meta">
+                  <div className="wfh-stage-title-row">
+                    <h2 className="wfh-stage-title" title={activeItem.w.name}>
+                      {displayWorkflowName(activeItem.w.name)}
+                    </h2>
+                    <span className="wfh-stage-rev num">
+                      {activeItem.w.definitionKind !== 'skill-reference' && Number.isSafeInteger(activeItem.w.revision) && `v${activeItem.w.revision} · `}{activeItem.count > 0 && `${activeItem.count} ${activeItem.isSkillSteps ? '步' : '节点'} · `}{fmtTime(activeItem.stamp, activeItem.sameMinute)}
+                    </span>
+                  </div>
+                  <p className="wfh-stage-desc" data-empty={!activeItem.hasBrief || undefined} title={activeItem.briefText}>
+                    {activeItem.briefText}
+                  </p>
+                </div>
+
+                <div className="wfh-stage-acts" ref={moreRef}>
+                  <button
+                    type="button"
+                    ref={deleteTrigger}
+                    className="wfh-icon-pill"
+                    aria-label="更多操作"
+                    aria-expanded={moreOpen}
+                    aria-haspopup="menu"
+                    title="更多操作"
+                    onKeyDown={event => {
+                      if (event.key === 'ArrowDown') { event.preventDefault(); setMoreOpen(true) }
+                    }}
+                    onClick={() => setMoreOpen((v) => !v)}
+                  >
+                    <UiIcon icon={SemIcons.more} size="sm" />
+                  </button>
+
+                  {moreOpen && (
+                    <div className="wfh-more-menu" role="menu" aria-label="更多操作"
+                      onBlur={(event) => {
+                        if (event.relatedTarget !== moreRef.current?.querySelector('button') && !event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+                        event.preventDefault()
+                        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+                        const current = options.indexOf(event.target as HTMLButtonElement)
+                        options[(current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
+                      }}>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="wfh-more-item"
+                        disabled={activeItem.w.definitionKind === 'skill-reference' && !activeItem.isSkillSteps}
+                        onClick={() => handleDuplicate(activeItem.w)}
+                      >
+                        <UiIcon icon={SemIcons.copy} size="xs" />
+                        <span>复制一条</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="wfh-more-item is-danger"
+                        onClick={() => { setMoreOpen(false); setDeleting(activeItem.w.id) }}
+                      >
+                        <UiIcon icon={SemIcons.trash} size="xs" />
+                        <span>删除工作流</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="wfh-pill is-primary"
+                    onClick={() => props.onOpen(activeItem.w.id)}
+                  >
+                    <span>{activeItem.isSkillSteps ? '查看步骤' : activeItem.w.definitionKind === 'skill-reference' ? '查看技能' : '进入画布'}</span>
+                    <UiIcon icon={SemIcons.forward} size="xs" />
+                  </button>
+                </div>
+              </div>
             </article>
         )}
 

@@ -9,20 +9,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 13px 16px;
+  gap: 6px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
   flex: none;
 }
 .se-save-status > span {
-  font-size: 10.5px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: var(--fm-text-meta);
   color: var(--tx3);
   display: flex;
   align-items: center;
   gap: 5px;
 }
 .se-save-status button {
-  color: var(--tx2);
+  height: 32px;
+  min-width: 32px;
+  color: var(--tx);
 }
 .se-properties {
   flex: 1;

@@ -42,14 +42,14 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-browser-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .mya-library .mya-browser-title h2 {
   margin: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: var(--tx);
+  font-size: var(--fm-text-view); font-weight: 600; letter-spacing: -.01em; color: var(--tx);
 }
-.mya-library .mya-result-count { font-size: 12px; color: var(--tx2); }
+.mya-library .mya-result-count { font-size: var(--fm-text-sub); color: var(--tx2); }
 .mya-library .mya-reset { padding: 4px 6px; border-radius: 5px; }
 .mya-library .mya-reset:hover { background: var(--hover); }
 .mya-library .mya-types { flex: 1 1 auto; gap: 2px; }
-.mya-library .mya-types button { min-height: 30px; padding: 4px 10px; font-size: 13px; }
-.mya-library .mya-types button span { font-size: 11px; color: var(--tx3); opacity: 1; }
+.mya-library .mya-types button { min-height: 30px; padding: 4px 10px; font-size: var(--fm-text-body); }
+.mya-library .mya-types button span { font-size: var(--fm-text-meta); color: var(--tx3); opacity: 1; }
 .mya-library .mya-types button[aria-pressed="true"] span { color: inherit; }
 .mya-library .mya-types-gap { flex: 1 1 auto; }
 .mya-library .mya-browser-views { display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -110,7 +110,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 /* 字体 / 音频 / 文档卡面：内容上移，给底部文字让位；卡面不再重复格式与时长 */
 .mya-library .mya-card .mya-surface { padding: 10px 12px 46px; gap: 6px; background: radial-gradient(120% 100% at 50% 15%, #1d2029 0%, #0c0d11 100%); color: #eef0f4; }
 .mya-library .mya-card .mya-surface-glyph { font-size: 34px; color: #f4f5f8; }
-.mya-library .mya-card .mya-surface-sample { font-size: 11.5px; margin-top: 2px; color: rgba(238, 240, 244, .55); }
+.mya-library .mya-card .mya-surface-sample { font-size: var(--fm-text-sub); margin-top: 2px; color: rgba(238, 240, 244, .55); }
 .mya-library .mya-card .mya-type-symbol { width: 26px; height: 26px; margin-bottom: 0; color: rgba(238, 240, 244, .5); }
 .mya-library .mya-card .mya-surface-tag,
 .mya-library .mya-card .mya-doc-badge { display: none; }
@@ -152,7 +152,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
   height: 18px; margin-bottom: 2px; padding: 0 7px;
   border-radius: 4px; background: rgb(255 255 255 / .12);
-  color: rgba(255, 255, 255, .92); font-size: 10.5px; line-height: 1;
+  color: rgba(255, 255, 255, .92); font-size: var(--fm-text-mini); line-height: 1;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   backdrop-filter: blur(6px);
 }
@@ -161,21 +161,21 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-flag[data-tone="bad"] i { background: #ff7b86; }
 .mya-library .mya-card .mya-card-name {
   align-self: stretch;
-  font-size: 13px; font-weight: 550; line-height: 1.35; letter-spacing: -.01em;
+  font-size: var(--fm-text-body); font-weight: 550; line-height: 1.35; letter-spacing: -.01em;
   color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .4);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mya-library .mya-card .mya-card-meta {
   align-self: stretch; display: flex; align-items: center; gap: 6px; min-height: 16px;
-  font-size: 11.5px; line-height: 1.35; color: rgba(255, 255, 255, .62);
+  font-size: var(--fm-text-sub); line-height: 1.35; color: rgba(255, 255, 255, .62);
 }
 .mya-library .mya-card .mya-fmt {
   flex: 0 0 auto; height: auto; padding: 0; background: none; border-radius: 0;
-  color: rgba(255, 255, 255, .78); font-size: 10.5px; font-weight: 600; letter-spacing: .06em;
+  color: rgba(255, 255, 255, .78); font-size: var(--fm-text-mini); font-weight: 600; letter-spacing: .06em;
 }
 .mya-library .mya-card-spec { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mya-library .mya-card .mya-demo { flex: 0 0 auto; font-size: 10.5px; color: rgba(255, 255, 255, .42); }
-.mya-library .mya-card .mya-refs-badge { margin-left: auto; gap: 3px; padding: 0; background: none; color: rgba(255, 255, 255, .62); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mya-library .mya-card .mya-demo { flex: 0 0 auto; font-size: var(--fm-text-mini); color: rgba(255, 255, 255, .42); }
+.mya-library .mya-card .mya-refs-badge { margin-left: auto; gap: 3px; padding: 0; background: none; color: rgba(255, 255, 255, .62); font-size: var(--fm-text-meta); font-variant-numeric: tabular-nums; }
 .mya-library .mya-card .mya-refs-badge .ui-icon { width: 11px; height: 11px; color: inherit; }
 
 /* 列表里沿用的格式铭牌与演示标记 */
@@ -183,9 +183,9 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   flex: 0 0 auto; display: inline-flex; align-items: center;
   height: 17px; padding: 0 5px; border-radius: 4px;
   background: color-mix(in srgb, var(--tx) 7%, transparent);
-  color: var(--tx2); font-size: 10.5px; font-weight: 600; letter-spacing: .03em;
+  color: var(--tx2); font-size: var(--fm-text-mini); font-weight: 600; letter-spacing: .03em;
 }
-.mya-library .mya-row .mya-demo { flex: 0 0 auto; font-size: 11px; color: var(--tx3); }
+.mya-library .mya-row .mya-demo { flex: 0 0 auto; font-size: var(--fm-text-meta); color: var(--tx3); }
 
 /* ── 列表视图 ─────────────────────────────────────────────── */
 .mya-library .mya-list { min-width: 720px; }
@@ -194,18 +194,18 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   grid-template-columns: 24px minmax(240px, 1fr) 84px 72px 60px 76px 68px 44px 64px;
   gap: 12px;
 }
-.mya-library .mya-list-head { height: 34px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--tx2); background: var(--panel); }
-.mya-library .mya-row { min-height: 56px; padding: 8px 10px; color: var(--tx2); font-size: 12px; }
+.mya-library .mya-list-head { height: 34px; padding: 0 10px; font-size: var(--fm-text-sub); font-weight: 500; color: var(--tx2); background: var(--panel); }
+.mya-library .mya-row { min-height: 56px; padding: 8px 10px; color: var(--tx2); font-size: var(--fm-text-sub); }
 .mya-library .mya-row-thumb { width: 48px; height: 32px; flex-basis: 48px; border-radius: 5px; }
 .mya-library .mya-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.mya-library .mya-row-name { font-size: 13px; font-weight: 500; color: var(--tx); }
-.mya-library .mya-row-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--tx3); }
+.mya-library .mya-row-name { font-size: var(--fm-text-body); font-weight: 500; color: var(--tx); }
+.mya-library .mya-row-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fm-text-meta); color: var(--tx3); }
 .mya-library .mya-row-note { color: var(--warn); white-space: nowrap; }
 .mya-library .mya-col-dim,
 .mya-library .mya-col-size,
-.mya-library .mya-col-refs { font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
-.mya-library .mya-col-src { font-size: 12px; }
-.mya-library .mya-cell-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx3); white-space: nowrap; }
+.mya-library .mya-col-refs { font-size: var(--fm-text-sub); font-variant-numeric: tabular-nums; text-align: right; }
+.mya-library .mya-col-src { font-size: var(--fm-text-sub); }
+.mya-library .mya-cell-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fm-text-sub); color: var(--tx3); white-space: nowrap; }
 .mya-library .mya-cell-state[data-tone] { color: var(--tx); }
 .mya-library .mya-cell-state[data-tone]::before { content: ""; width: 6px; height: 6px; border-radius: 999px; flex: 0 0 6px; }
 .mya-library .mya-cell-state[data-tone="warn"]::before { background: var(--warn); }
@@ -222,8 +222,8 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 }
 
 /* ── 详情 ────────────────────────────────────────────────── */
-.mya-library .mya-drawer-title { font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--tx); }
-.mya-library .mya-drawer-meta { display: block; margin-top: 4px; font-size: 12px; color: var(--tx2); font-variant-numeric: tabular-nums; }
+.mya-library .mya-drawer-title { font-size: var(--fm-text-view); font-weight: 600; line-height: 1.4; color: var(--tx); }
+.mya-library .mya-drawer-meta { display: block; margin-top: 4px; font-size: var(--fm-text-sub); color: var(--tx2); font-variant-numeric: tabular-nums; }
 .mya-library .mya-preview { aspect-ratio: 16 / 10; border-radius: var(--r-card); }
 
 .mya-library .mya-use-row { display: flex; align-items: stretch; gap: 8px; }
@@ -232,9 +232,9 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px;
   height: 36px; padding: 0 6px 0 12px; margin: 0;
   border: 1px solid color-mix(in srgb, var(--acc) 40%, var(--line)); border-radius: var(--r-ctl);
-  background: var(--sel); color: var(--acc-tx); font-size: 13px; font-weight: 550;
+  background: var(--sel); color: var(--acc-tx); font-size: var(--fm-text-body); font-weight: 550;
 }
-.mya-library .mya-use-status .mya-use-remove { margin-left: auto; height: 26px; padding: 0 9px; font-size: 12px; font-weight: 400; }
+.mya-library .mya-use-status .mya-use-remove { margin-left: auto; height: 26px; padding: 0 9px; font-size: var(--fm-text-sub); font-weight: 400; }
 .mya-library .mya-sqbtn {
   flex: 0 0 36px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
   border: 1px solid var(--line2); border-radius: var(--r-ctl);
@@ -256,7 +256,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-menu button {
   display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px;
   border: 0; border-radius: 6px; background: none; color: var(--tx);
-  font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--fm-text-body); text-align: left; cursor: pointer;
 }
 .mya-library .mya-menu button:hover:not(:disabled),
 .mya-library .mya-menu button:focus-visible { background: var(--hover); outline: none; }
@@ -267,23 +267,22 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-menu .mya-menu-danger,
 .mya-library .mya-menu .mya-menu-danger .ui-icon { color: var(--danger); }
 
-.mya-library .mya-use-purpose { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--tx2); }
+.mya-library .mya-use-purpose { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: var(--fm-text-sub); color: var(--tx2); }
 .mya-library .mya-use-purpose .mya-field-menu { flex: 1 1 auto; width: auto; }
 /* 用途、授权：共享字段下拉，高度与详情里其它控件一致 */
-.mya-library .mya-field-menu { height: 30px; font-size: 12px; }
-.mya-library .mya-delete-confirm { margin-top: 12px; }
+.mya-library .mya-field-menu { height: 30px; font-size: var(--fm-text-sub); }
 
-.mya-library .mya-sec { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--tx); }
+.mya-library .mya-sec { margin: 16px 0 6px; font-size: var(--fm-text-sub); font-weight: 600; color: var(--tx); }
 .mya-library .mya-kv-list { padding-top: 0; }
 .mya-library .mya-kv-row { min-height: 30px; }
-.mya-library .mya-kv-row dt { font-size: 12px; color: var(--tx2); }
-.mya-library .mya-kv-row dd { font-family: inherit; font-size: 12.5px; color: var(--tx); font-variant-numeric: tabular-nums; }
+.mya-library .mya-kv-row dt { font-size: var(--fm-text-sub); color: var(--tx2); }
+.mya-library .mya-kv-row dd { font-family: inherit; font-size: var(--fm-text-body); color: var(--tx); font-variant-numeric: tabular-nums; }
 
 /* 分类栏：当前项目的小标记 */
 .mya-library .mya-org-badge {
   flex: 0 0 auto; padding: 1px 6px; border-radius: 999px;
   background: var(--sel); color: var(--acc-tx);
-  font-style: normal; font-size: 10.5px; line-height: 1.5;
+  font-style: normal; font-size: var(--fm-text-mini); line-height: 1.5;
 }
 
 /* ── v0.2.0 资源库统一布局（shots/library.png）：顶栏页签 + 单行工具栏 + 日期分组画廊 + 音频条 ── */
@@ -307,7 +306,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   height: 28px; padding: 0 6px 0 2px;
   border: 0; border-radius: 7px;
   background: transparent; color: var(--tx);
-  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  font: inherit; font-size: var(--fm-text-body); font-weight: 600; cursor: pointer;
   transition: background-color .14s;
 }
 .mya-library.mya-v2 .mya-scope-btn:hover,
@@ -315,7 +314,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   background: var(--hover);
 }
 .mya-library.mya-v2 .mya-scope-btn em {
-  font-style: normal; font-size: 12px; font-weight: 400; color: var(--tx3);
+  font-style: normal; font-size: var(--fm-text-sub); font-weight: 400; color: var(--tx3);
 }
 .mya-library.mya-v2 .mya-scope-btn .ui-icon { width: 14px; height: 14px; color: var(--tx2); }
 
@@ -345,10 +344,10 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-types button {
   height: 26px; flex: none; white-space: nowrap; min-height: 26px; padding: 0 10px; gap: 0;
   border-radius: 6px; background: transparent; color: var(--tx2);
-  font-size: 12.5px; font-weight: 400; box-shadow: none;
+  font-size: var(--fm-text-body); font-weight: 400; box-shadow: none;
 }
 .mya-library.mya-v2 .mya-types button:hover { background: transparent; color: var(--tx); }
-.mya-library.mya-v2 .mya-types button span { margin-left: 4px; font-size: 11.5px; font-weight: 500; color: var(--tx3); }
+.mya-library.mya-v2 .mya-types button span { margin-left: 4px; font-size: var(--fm-text-sub); font-weight: 500; color: var(--tx3); }
 .mya-library.mya-v2 .mya-types button[aria-pressed="true"] {
   background: var(--raised); color: var(--tx); font-weight: 600;
   box-shadow: var(--lib-pressed);
@@ -374,7 +373,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   display: inline-flex; align-items: center; gap: 6px;
   height: 26px; padding: 0 9px; border: 0; border-radius: 7px;
   background: transparent; color: var(--tx2);
-  font-size: 12px; font-weight: 500;
+  font-size: var(--fm-text-sub); font-weight: 500;
 }
 .mya-library.mya-v2 .mya-pickbtn:hover { background: var(--hover); color: var(--tx); border-color: transparent; }
 .mya-library.mya-v2 .mya-pickbtn[data-on] { background: var(--sel); color: var(--acc-tx); }
@@ -390,13 +389,13 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 }
 .mya-library.mya-v2 .mya-day-group:first-child .mya-day-head { padding-top: 14px; }
 .mya-library.mya-v2 .mya-day-date {
-  font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--tx3);
+  font-size: var(--fm-text-sub); font-variant-numeric: tabular-nums; color: var(--tx3);
 }
 .mya-library.mya-v2 .mya-day-head h3 {
-  margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--tx);
+  margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 20px; color: var(--tx);
 }
 .mya-library.mya-v2 .mya-day-head em {
-  font: 500 11px/18px var(--font-mono); color: var(--tx2); padding: 0 6px; border-radius: 6px; background: var(--panel2);
+  font: 500 var(--fm-text-meta)/18px var(--font-mono); color: var(--tx2); padding: 0 6px; border-radius: 6px; background: var(--panel2);
 }
 
 /* 无边框圆角图 + 下方两行文字 */
@@ -434,16 +433,16 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-file-play .ui-icon { width: 13px; height: 13px; margin-left: 1px; }
 .mya-library.mya-v2 .mya-file-copy { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
 .mya-library.mya-v2 .mya-file-copy b {
-  font-size: 12.5px; font-weight: 500; line-height: 1.5; color: var(--tx);
+  font-size: var(--fm-text-body); font-weight: 500; line-height: 1.5; color: var(--tx);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mya-library.mya-v2 .mya-file-copy small {
-  font-size: 11px; line-height: 1.5; color: var(--tx3);
+  font-size: var(--fm-text-meta); line-height: 1.5; color: var(--tx3);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mya-library.mya-v2 .mya-file-row .mya-flag {
   flex: 0 0 auto; max-width: 48%; height: 19px; padding: 0 6px;
-  border: 0; border-radius: 5px; background: var(--panel2); color: var(--tx2); font-size: 11px;
+  border: 0; border-radius: 5px; background: var(--panel2); color: var(--tx2); font-size: var(--fm-text-meta);
 }
 .mya-library.mya-v2 .mya-flag i { background: var(--tx3); }
 .mya-library.mya-v2 .mya-flag[data-tone="warn"] i { background: var(--warn); }
@@ -498,7 +497,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   border: 0; border-radius: 5px;
   background: var(--raised); color: var(--tx2);
   box-shadow: 0 1px 2px rgb(0 0 0 / .12);
-  font-size: 11px; line-height: 1; white-space: nowrap;
+  font-size: var(--fm-text-meta); line-height: 1; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
 }
 .mya-library.mya-v2 .mya-card .mya-flag-onmedia i { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 999px; }
@@ -511,7 +510,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   display: inline-flex; align-items: center; height: 16px; padding: 0 4px;
   border-radius: 4px; background: var(--raised); color: var(--tx2);
   box-shadow: inset 0 0 0 1px var(--line2);
-  font-size: 10.5px; line-height: 1;
+  font-size: var(--fm-text-mini); line-height: 1;
 }
 .mya-library.mya-v2 .mya-card .mya-star {
   right: 5px; top: 5px; width: 24px; height: 24px;
@@ -531,7 +530,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   padding: 2px 6px; border-radius: 6px;
   background: var(--ov-bg); color: #fff; font-family: var(--font-mono);
   box-shadow: inset 0 0 0 1px var(--ov-line); backdrop-filter: blur(8px);
-  font-size: 10.5px; line-height: 16px; font-variant-numeric: tabular-nums;
+  font-size: var(--fm-text-mini); line-height: 16px; font-variant-numeric: tabular-nums;
 }
 .mya-library.mya-v2 .mya-card .mya-card-body {
   position: static; min-width: 0; width: 100%; padding: 8px 2px 0; gap: 2px;
@@ -542,14 +541,14 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   color: var(--tx2); backdrop-filter: none;
 }
 .mya-library.mya-v2 .mya-card .mya-card-name {
-  color: var(--tx); font-size: 13px; font-weight: 550; line-height: 1.45; text-shadow: none;
+  color: var(--tx); font-size: var(--fm-text-body); font-weight: 550; line-height: 1.45; text-shadow: none;
 }
 .mya-library.mya-v2 .mya-card .mya-card-meta {
-  gap: 8px; min-height: 0; font-size: 11px; line-height: 1.5; color: var(--tx3);
+  gap: 8px; min-height: 0; font-size: var(--fm-text-meta); line-height: 1.5; color: var(--tx3);
 }
 .mya-library.mya-v2 .mya-card .mya-card-spec { font-variant-numeric: tabular-nums; }
 .mya-library.mya-v2 .mya-card .mya-refs-badge {
-  margin-left: auto; padding: 0; gap: 0; background: none; color: var(--tx2); font-size: 11px;
+  margin-left: auto; padding: 0; gap: 0; background: none; color: var(--tx2); font-size: var(--fm-text-meta);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -593,14 +592,14 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px;
 }
 .mya-library.mya-v2 .mya-audio-name {
-  font-size: 13px; font-weight: 550; color: var(--tx);
+  font-size: var(--fm-text-body); font-weight: 550; color: var(--tx);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mya-library.mya-v2 .mya-audio-meta {
-  display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--tx3);
+  display: flex; align-items: center; gap: 7px; font-size: var(--fm-text-sub); color: var(--tx3);
 }
 .mya-library.mya-v2 .mya-audio-meta .mya-fmt {
-  padding: 0; background: none; color: var(--tx2); font-size: 10.5px; font-weight: 600;
+  padding: 0; background: none; color: var(--tx2); font-size: var(--fm-text-mini); font-weight: 600;
 }
 .mya-library.mya-v2 .mya-audio-acts { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 
@@ -623,7 +622,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-pager {
   display: flex; flex: none; min-height: 46px; align-items: center; justify-content: space-between;
   padding: 6px var(--lib-inset); gap: 10px; border-top: 1px solid var(--line);
-  color: var(--fg); font-size: 12px; font-variant-numeric: tabular-nums;
+  color: var(--fg); font-size: var(--fm-text-sub); font-variant-numeric: tabular-nums;
 }
 .mya-library .mya-page-range { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 .mya-library .mya-page-range span { color: var(--dim); }
@@ -640,7 +639,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-page-number input:hover { border-color: var(--dim); }
 .mya-library .mya-page-warning {
   display: flex; align-items: center; justify-content: center; flex: none; gap: 8px;
-  background: var(--panel); padding: 4px 10px; font-size: 12px; color: var(--fg); border-bottom: 1px solid var(--line);
+  background: var(--panel); padding: 4px 10px; font-size: var(--fm-text-sub); color: var(--fg); border-bottom: 1px solid var(--line);
 }
 .mya-library .mya-page-warning button { color: var(--acc-fg, var(--acc)); font-size: inherit; font-weight: 600; }
 .mya-library .mya-canvas:has(.mya-scroll[data-refreshing])::before {
@@ -652,7 +651,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library:has(.mya-pager) .mya-pickbar { bottom: 56px; }
 @container mya-canvas (max-width: 570px) {
   .mya-library .mya-page-range span, .mya-library .mya-page-end { display: none; }
-  .mya-library .mya-pager { padding-inline: 12px; font-size: 11px; }
+  .mya-library .mya-pager { padding-inline: 12px; font-size: var(--fm-text-meta); }
   .mya-library .mya-page-controls { gap: 0; }
 }
 @container mya-canvas (max-width: 330px) {
@@ -673,7 +672,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-file-row:focus-within .mya-file-fav { opacity: 1; }
 .mya-library.mya-v2 .mya-jrows:has(> .mya-jrow > .mya-file-row):not(:has(.mya-card)) { gap: 10px; }
 .mya-library.mya-v2 .mya-jrow .mya-file-row { gap: 8px; border-radius: 10px; min-height: 56px; padding: 8px 11px; }
-.mya-library.mya-v2 .mya-file-copy b { font-size: 13px; }
+.mya-library.mya-v2 .mya-file-copy b { font-size: var(--fm-text-body); }
 .mya-library.mya-v2 .mya-file-icon { border-radius: 8px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 @container mya-canvas (max-width: 960px) {
   .mya-library .mya-list { min-width: 0; }

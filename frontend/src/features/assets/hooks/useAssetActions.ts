@@ -32,11 +32,15 @@ export function summarizeBatchSelection(
   return { total, visibleCount: visibleSelected.length, hiddenCount: total - visibleSelected.length, visibleSelected }
 }
 
-/** 删除确认的披露文案：有被筛选藏住的选择项时，把数量写进确认里；没有就按原话问 */
-export function batchDeleteQuestion(total: number, hiddenCount: number): string {
-  return hiddenCount > 0
-    ? `已选 ${total} 项（其中 ${hiddenCount} 项因当前筛选未显示），文件会一并移除，不可恢复。仍要删除全部 ${total} 项？`
-    : `从素材库删除 ${total} 项？文件会一并移除，不可恢复。`
+/** 已选项跨页保留。只为有记录且没有引用的素材生成删除请求，未知项也保留。 */
+export function planAssetDeletion(selected: Set<string>, visibleIds: Set<string>, assets: MyAsset[]) {
+  const batch = summarizeBatchSelection(selected, visibleIds)
+  const known = assets.filter(a => selected.has(a.id))
+  const referenced = known.filter(a => a.refs.length)
+  const deletable = new Set(known.filter(a => !a.refs.length).map(a => a.id))
+  const all = [...selected].filter(id => deletable.has(id))
+  const onPage = batch.visibleSelected.filter(id => deletable.has(id))
+  return { ...batch, all, onPage, referenced, unknown: batch.total - known.length }
 }
 
 export interface UseAssetActionsArgs {
@@ -119,39 +123,21 @@ export function useAssetActions({
     setRenaming(null)
   }
 
-  const doDelete = (ids: string[], skipConfirm = false) => {
-    if (ids.length === 0) return
-    if (!skipConfirm) {
-      const refd = assets.filter((a) => ids.includes(a.id) && a.refs.length > 0)
-      /* 有选择项被当前筛选藏住时，确认文案必须披露数量（#22）：
-         调用方若没传 visibleIds 就按「全部可见」处理，但 Assets 页的批量删除总会传。 */
-      const msg = refd.length
-        ? `以下素材仍被引用：\n${refd.map((a) => `· ${a.name} ← ${a.refs.map((r) => r.label).join('、')}`).join('\n')}\n\n服务端会拒绝删除被引用的素材；仍要继续？`
-        : batchDeleteQuestion(ids.length, 0)
-      if (!window.confirm(msg)) return
+  const doDelete = async (ids: string[]) => {
+    if (!ids.length) return
+    const { failed } = await removeAssets(ids)
+    const failedIds = new Set(failed.map(f => f.id))
+    const removed = new Set(ids.filter(id => !failedIds.has(id)))
+    if (removed.size) {
+      setAssets(prev => prev.filter(a => !removed.has(a.id)))
+      setSelected(prev => new Set([...prev].filter(id => !removed.has(id))))
+      if (detailId && removed.has(detailId)) setDetailId(null)
     }
-    void removeAssets(ids)
-      .then(({ failed }) => {
-        const failedIds = new Set(failed.map((f) => f.id))
-        const removed = ids.filter((id) => !failedIds.has(id))
-        if (removed.length > 0) {
-          setAssets((prev) => prev.filter((a) => !removed.includes(a.id)))
-          setSelected((s) => {
-            const n = new Set(s)
-            removed.forEach((i) => n.delete(i))
-            return n
-          })
-          if (detailId && removed.includes(detailId)) setDetailId(null)
-        }
-        if (failed.length > 0) {
-          emitToast(`有 ${failed.length} 项未删除：${failed[0].error}`)
-        } else if (removed.length > 0) {
-          emitToast(removed.length === 1 ? '已删除素材' : `已删除 ${removed.length} 项素材`)
-        }
-      })
-      .catch((error: unknown) => {
-        emitToast(error instanceof Error ? error.message : '删除失败')
-      })
+    if (failed.length) {
+      const progress = removed.size ? `已删除 ${removed.size} 项，` : ''
+      throw new Error(`${progress}${failed.length} 项未删除：${failed[0].error}`)
+    }
+    emitToast(removed.size === 1 ? '已删除素材' : `已删除 ${removed.size} 项素材`)
   }
 
   const copyPath = async (a: MyAsset) => {

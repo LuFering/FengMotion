@@ -131,7 +131,7 @@ html[data-theme=dark] {
   --ok:     #4caf7d;
   --warn:   #f5b83d;
   --bad:    #F0708C;
-  --on-accent: #FFFFFF;
+  --on-accent: #060606;
 
   /* ── 阴影与表面层级（统一供三主题复用）─────────────────── */
   --fm-shadow-card: 0 1px 3px rgba(0, 0, 0, .28), 0 8px 24px rgba(0, 0, 0, .22);
@@ -160,7 +160,7 @@ html[data-theme=dark] body.studio-shell.studio-shell:is(.homeon, .toolson) {
   --acc:    #3B8CF8;
   --acc-d:  #5a9ef9;
   --acc-tx: #8AB4FF;
-  --on-accent: #FFFFFF;
+  --on-accent: #060606;
 
   --ht-paper:      #121214;
   --ht-paper-back: #0c0c0e;

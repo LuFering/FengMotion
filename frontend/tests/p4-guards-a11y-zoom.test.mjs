@@ -49,23 +49,25 @@ test('#22 summarizeBatchSelection：全部被藏住 → 仍然算出 total，不
   assert.equal(assetActions.summarizeBatchSelection(new Set(), new Set()).total, 0, '空选择不报错')
 })
 
-test('#22 batchDeleteQuestion：有隐藏项时必须把数量写进确认文案', () => {
-  const hidden = assetActions.batchDeleteQuestion(5, 3)
-  assert.match(hidden, /已选 5 项/)
-  assert.match(hidden, /其中 3 项因当前筛选未显示/)
-  assert.match(hidden, /全部 5 项/, '说清「全部」而不是只删可见的')
-  const plain = assetActions.batchDeleteQuestion(2, 0)
-  assert.ok(!plain.includes('未显示'), '无隐藏项时不啰嗦')
-  assert.match(plain, /删除 2 项/)
+test('#22 删除范围同时排除被引用、缺少状态的素材，独立保留当前页范围', () => {
+  const assets = ['a', 'b', 'c', 'd'].map(id => ({ id, refs: ['b', 'd'].includes(id) ? [{}] : [] }))
+  const plan = assetActions.planAssetDeletion(ids('a', 'b', 'c', 'd', 'unknown'), ids('a', 'b'), assets)
+  assert.equal(plan.hiddenCount, 3)
+  assert.deepEqual(plan.referenced.map(a => a.id), ['b', 'd'])
+  assert.equal(plan.unknown, 1)
+  assert.deepEqual(plan.all, ['a', 'c'])
+  assert.deepEqual(plan.onPage, ['a'])
+  assert.deepEqual(assetActions.planAssetDeletion(ids('b', 'd'), ids('b'), assets).all, [])
 })
 
-test('#22 Assets 批量删除弹层：披露隐藏项并提供「仅删除可见」安全出口', () => {
+test('#22 Assets 批量删除披露隐藏范围，两个按钮分别使用本页与全部可删除项', () => {
   const s = src('features/assets/Assets.tsx')
-  assert.match(s, /summarizeBatchSelection\(selected, new Set\(visible\.map/, '按当前 visible 计算隐藏数')
-  assert.match(s, /已选 \{batch\.total\} 项（其中 \{batch\.hiddenCount\} 项不在当前页或已被筛选隐藏）/)
-  assert.match(s, /仅删除本页的 \{batch\.visibleCount\} 项/)
-  assert.match(s, /doDelete\(batch\.visibleSelected, true\)/, '安全出口只删可见项')
-  assert.match(s, /确认删除全部 \$\{batch\.total\} 项/, '全删按钮写明总数')
+  assert.match(s, /planAssetDeletion\(selected, new Set\(visible\.map/)
+  assert.match(s, /其中 \$\{batch\.hiddenCount\} 项不在当前页或已被筛选隐藏/)
+  assert.match(s, /仅删除本页的 \$\{batch\.onPage\.length\} 项/)
+  assert.match(s, /doDelete\(batch\.onPage\)/)
+  assert.match(s, /doDelete\(batch\.all\)/)
+  assert.match(s, /确认删除全部 \$\{batch\.total\} 项/)
 })
 
 /* ------------------------------------------------------------------ */

@@ -28,7 +28,7 @@
   overflow: clip;
   color: var(--fg);
   background: var(--surf);
-  font: 400 13px/1.55 var(--font-sans);
+  font: 400 var(--fm-text-body)/1.55 var(--font-sans);
   font-variant-numeric: tabular-nums;
   --pj-column: 920px;
   --pj-card: color-mix(in srgb, var(--surf) 88%, var(--hole));
@@ -383,7 +383,7 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   padding: 0 6px;
   height: 24px;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--dim);
   font-weight: 450;
 }
@@ -397,17 +397,17 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   border: 1px solid var(--line2);
   border-radius: 14px;
   box-shadow: var(--fm-shadow-float);
-  font: 400 12px/1.5 var(--font-sans);
+  font: 400 var(--fm-text-sub)/1.5 var(--font-sans);
 }
-.pj-scenery-menu strong { font-size: 13px; }
+.pj-scenery-menu strong { font-size: var(--fm-text-body); }
 .pj-scenery-menu [role='group'] {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
-.pj-scenery-menu button { height: 28px; padding: 0 5px; font-size: 12px; }
+.pj-scenery-menu button { height: 28px; padding: 0 5px; font-size: var(--fm-text-sub); }
 .pj-scenery-menu button[aria-pressed='true'] { background: var(--acc); color: var(--on-accent); }
-.pj-scenery-menu p { margin: 0; color: var(--dim); font-size: 11px; }
+.pj-scenery-menu p { margin: 0; color: var(--dim); font-size: var(--fm-text-meta); }
 @container catalogue (max-width: 940px) {
   .pj-ambient[data-scene='moon'] { --pj-moon-x: calc(84% + 6% * var(--pj-direction)); --pj-moon-y: calc(86px + 9px * var(--pj-stretch)); }
   .pj-opening-date .pj-scenery-trigger span { display: none; }
@@ -490,7 +490,7 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
 }
 .pj-date-stamp {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   letter-spacing: 0.04em;
   color: var(--ph);
 }
@@ -503,7 +503,7 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   height: 30px;
   padding-inline: 10px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
   background: var(--hole);
   border: 1px solid transparent;
@@ -521,9 +521,9 @@ html[data-theme='tactile'] .pj-page .pj-dir-toggle {
 .pj-page .pj-create-btn {
   gap: 6px;
   padding-inline: 12px;
-  height: 30px;
+  height: 32px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   font-weight: 560;
   color: var(--on-accent);
   background: var(--acc);
@@ -554,7 +554,7 @@ html[data-theme='tactile'] .pj-opening-title h1 {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   color: var(--dim);
 }
 .pj-poetic-ico {
@@ -600,7 +600,7 @@ html[data-theme='tactile'] .pj-seg {
   border: 0;
   background: transparent;
   color: var(--dim);
-  font: 500 11.5px/1 var(--font-sans);
+  font: 500 var(--fm-text-sub)/1 var(--font-sans);
   padding: 6px 11px;
   border-radius: 7px;
   cursor: pointer;
@@ -651,7 +651,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   background: var(--fm-divider);
 }
 .pj-metric-label {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
 }
 .pj-metric-val {
@@ -663,7 +663,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   color: var(--fg);
 }
 .pj-metric-val small {
-  font: 400 11px/1 var(--font-sans);
+  font: 400 var(--fm-text-meta)/1 var(--font-sans);
   letter-spacing: 0;
   color: var(--ph);
 }
@@ -698,7 +698,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   font-weight: 550;
   color: var(--dim);
 }
@@ -712,7 +712,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   display: grid;
   grid-template-rows: repeat(7, 1fr);
   gap: 3.5px;
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini);
   color: var(--ph);
   align-items: center;
   text-align: right;
@@ -783,7 +783,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   justify-content: space-between;
   gap: 12px;
   padding-left: 23px;
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini);
   color: var(--ph);
 }
 .pj-months {
@@ -856,7 +856,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
 }
 .pj-dist-name {
   display: inline-flex;
@@ -884,7 +884,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   flex-wrap: wrap;
 }
 .pj-ratio-label {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
 }
 .pj-ratio-chips {
@@ -899,7 +899,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   padding: 3px 8px;
   border-radius: 7px;
   border: 1px solid var(--fm-divider);
-  font: 400 11px/1.3 var(--font-mono);
+  font: 400 var(--fm-text-meta)/1.3 var(--font-mono);
   color: var(--dim);
 }
 .pj-ratio-frame {
@@ -924,7 +924,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   font-weight: 550;
   color: var(--dim);
 }
@@ -948,7 +948,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
 .pj-clock-axis {
   display: flex;
   justify-content: space-between;
-  font: 400 10.5px/1 var(--font-mono);
+  font: 400 var(--fm-text-mini)/1 var(--font-mono);
   color: var(--ph);
 }
 .pj-persona {
@@ -957,12 +957,12 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   gap: 2px;
 }
 .pj-persona-title {
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
   font-weight: 600;
   color: var(--fg);
 }
 .pj-persona-hint {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
 }
 
@@ -983,11 +983,11 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   gap: 6px;
   align-items: center;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
 }
 .pj-foot-note {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
   white-space: nowrap;
 }
@@ -1006,7 +1006,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   min-width: 0;
   height: 34px;
   padding-inline: 10px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   gap: 8px;
   color: var(--fg);
   background: var(--surf);
@@ -1020,7 +1020,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   text-overflow: ellipsis;
   text-align: left;
 }
-.pj-pin-btn small { font-size: 11px; color: var(--dim); }
+.pj-pin-btn small { font-size: var(--fm-text-meta); color: var(--dim); }
 
 /* ── 3. 轻盈「手头这部」焦点条 ────────────────────────────────── */
 .pj-focus {
@@ -1090,7 +1090,7 @@ html[data-theme='tactile'] .pj-focus {
   flex-wrap: wrap;
 }
 .pj-focus-title {
-  font-size: 15px;
+  font-size: var(--fm-text-view);
   font-weight: 620;
   color: var(--fg);
   white-space: nowrap;
@@ -1102,7 +1102,7 @@ html[data-theme='tactile'] .pj-focus-title {
   font-weight: 700;
 }
 .pj-focus-note {
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
   white-space: nowrap;
   overflow: hidden;
@@ -1115,7 +1115,7 @@ html[data-theme='tactile'] .pj-focus-title {
   height: 30px;
   padding: 0 12px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   font-weight: 560;
   background: var(--acc);
   color: var(--on-accent);
@@ -1148,7 +1148,7 @@ html[data-theme='tactile'] .pj-focus-cta {
 }
 .pj-sec-title {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   font-weight: 600;
   color: var(--dim);
 }
@@ -1186,7 +1186,7 @@ html[data-theme='tactile'] .pj-focus-cta {
   border-radius: 8px;
 }
 .pj-frame-index, .pj-frame-aspect {
-  font: 500 11px/1.4 var(--font-mono);
+  font: 500 var(--fm-text-meta)/1.4 var(--font-mono);
   color: var(--dim);
 }
 .pj-frame-index {
@@ -1225,7 +1225,7 @@ html[data-theme='tactile'] .pj-frame-still {
 .pj-frame-name {
   min-width: 0;
   flex: 1;
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 560;
   color: var(--fg);
   white-space: nowrap;
@@ -1246,6 +1246,8 @@ html[data-theme='tactile'] .pj-frame-still {
 
 /* 极简取景框无图板 */
 .pj-vf {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   width: 82%;
   height: 74%;
@@ -1274,8 +1276,11 @@ html[data-theme='tactile'] .pj-frame-still {
   opacity: 0.45;
 }
 .pj-vf-label {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   font-weight: 600;
   line-height: 1.3;
   display: -webkit-box;
@@ -1284,7 +1289,7 @@ html[data-theme='tactile'] .pj-frame-still {
   overflow: hidden;
 }
 .pj-vf[data-compact] .pj-vf-label {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* ── 5. 近期脉络（轻盈无框时间流） ────────────────────────────── */
@@ -1313,7 +1318,7 @@ html[data-theme='tactile'] .pj-frame-still {
   border: 1px solid var(--fm-divider);
   background: transparent;
   color: var(--dim);
-  font: 500 11.5px/1 var(--font-sans);
+  font: 500 var(--fm-text-sub)/1 var(--font-sans);
   padding: 5px 10px;
   border-radius: 999px;
   cursor: pointer;
@@ -1349,7 +1354,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   border: 0;
   background: transparent;
   color: var(--ph);
-  font: 400 11.5px/1 var(--font-sans);
+  font: 400 var(--fm-text-sub)/1 var(--font-sans);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1363,7 +1368,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
 }
 .pj-kbd-trigger kbd,
 .pj-search kbd {
-  font: 500 10.5px/1 var(--font-mono);
+  font: 500 var(--fm-text-mini)/1 var(--font-mono);
   padding: 2px 5px;
   border-radius: 5px;
   border: 1px solid var(--line);
@@ -1415,7 +1420,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   border-radius: 6px;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   font-weight: 620;
 }
 .pj-stream-main {
@@ -1428,13 +1433,13 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 560;
   color: var(--fg);
   white-space: nowrap;
 }
 .pj-stream-note {
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--ph);
   white-space: nowrap;
   overflow: hidden;
@@ -1473,7 +1478,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   border: 0;
   background: transparent;
   color: var(--dim);
-  font: 500 12px/1.4 var(--font-sans);
+  font: 500 var(--fm-text-sub)/1.4 var(--font-sans);
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -1486,14 +1491,14 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
 
 /* ── 共用元信息、时长微标与状态 ──────────────────────────────── */
 .pj-mono-meta {
-  font: 400 11px/1.3 var(--font-mono);
+  font: 400 var(--fm-text-meta)/1.3 var(--font-mono);
   color: var(--ph);
 }
 .pj-status {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
 }
 .pj-status[data-tone='running'] { color: var(--pj-accent); }
@@ -1506,7 +1511,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   bottom: 6px;
   padding: 1px 5px;
   border-radius: 4px;
-  font: 500 10.5px/1.35 var(--font-mono);
+  font: 500 var(--fm-text-mini)/1.35 var(--font-mono);
   color: var(--fm-caption-ink);
   background: var(--fm-caption-shade);
 }
@@ -1560,7 +1565,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   padding-inline: 8px;
   border-radius: 8px;
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
 }
 .pj-location .pj-filter {
   gap: 5px;
@@ -1568,7 +1573,7 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   border-radius: 9px;
   padding: 0 8px 0 10px;
   background: var(--hole);
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
 }
 .pj-location .pj-filter:is(:hover, [data-state='open']) { background: var(--hm-hover); }
 .pj-location .pj-filter[data-on] { background: var(--soft); border-color: transparent; }
@@ -1593,11 +1598,11 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   box-shadow: none !important;
   height: 100%;
   padding: 0;
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
   color: var(--fg);
 }
 .pj-matches {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
   white-space: nowrap;
 }
@@ -1681,14 +1686,14 @@ html[data-theme='tactile'] .pj-thumb {
   gap: 3px;
 }
 .pj-copy strong {
-  font: 600 14px/1.4 var(--font-sans);
+  font: 600 0.875rem/1.4 var(--font-sans);
   color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .pj-summary {
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--ph);
   white-space: nowrap;
   overflow: hidden;
@@ -1697,7 +1702,7 @@ html[data-theme='tactile'] .pj-thumb {
 .pj-summary[data-failed] { color: var(--bad); }
 .pj-meta {
   gap: 10px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--ph);
   min-width: 0;
 }
@@ -1710,7 +1715,7 @@ html[data-theme='tactile'] .pj-thumb {
   top: calc(56.25cqw + 8px);
   color: var(--ph);
 }
-.pj-rows[data-view='list'] .pj-thumb:has(.pj-duration) .pj-vf-label { margin: 0 auto auto 6px; font-size: 11px; }
+.pj-rows[data-view='list'] .pj-thumb:has(.pj-duration) .pj-vf-label { margin: 0 auto auto 6px; font-size: var(--fm-text-meta); }
 .pj-rows[data-view='list'] .pj-more-btn {
   top: 50%;
   transform: translateY(-50%);

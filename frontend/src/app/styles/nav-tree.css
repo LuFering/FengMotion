@@ -126,7 +126,7 @@ body.studio-shell .hm-sidebar-brand {
   border-radius: 8px;
   background: transparent;
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 620;
   letter-spacing: -.015em;
   line-height: 1.2;
@@ -205,7 +205,7 @@ body.studio-shell .hm-rail-compose {
   border-radius: 8px;
   background: transparent;
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 520;
   line-height: 1.3;
   text-align: left;
@@ -273,7 +273,7 @@ body.studio-shell .hm-nav .nav-leaf {
   border-radius: 8px;
   background: transparent;
   color: color-mix(in srgb, var(--fg) 86%, transparent) !important;
-  font-size: 13px !important;
+  font-size: var(--fm-text-body) !important;
   font-weight: 450;
   line-height: 1.3;
   white-space: nowrap;
@@ -307,7 +307,7 @@ body.studio-shell .hm-nav .nav-leaf .hm-nav-text {
   min-width: 0;
   max-width: none;
   opacity: 1;
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -316,7 +316,7 @@ body.studio-shell .hm-nav .nav-leaf .hm-nav-text {
 /* MailX SidebarMenuBadge：纯右对齐 tabular-nums 数字，无灰底胶囊噪音 */
 body.studio-shell .hm-nav .hm-nav-badge {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   font-weight: 500;
   line-height: 1;
   color: var(--dim);
@@ -327,7 +327,7 @@ body.studio-shell .hm-nav .hm-nav-badge {
 
 body.studio-shell .hm-nav .nav-library-cur {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   opacity: .75;
 }
 
@@ -336,11 +336,11 @@ body.studio-shell .hm-nav .nav-leaf.nav-placeholder {
   height: 30px;
   min-height: 30px;
   color: var(--ph) !important;
-  font-size: 12.5px !important;
+  font-size: var(--fm-text-body) !important;
 }
 
 body.studio-shell .hm-nav .nav-leaf.nav-placeholder .hm-nav-text {
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
 }
 
 body.studio-shell .hm-nav .nav-leaf.nav-placeholder :is(.ico, .ui-icon) {
@@ -352,7 +352,7 @@ body.studio-shell .hm-nav .nav-leaf.nav-placeholder :is(.ico, .ui-icon) {
 }
 
 body.studio-shell .hm-nav .nav-leaf.nav-placeholder .nav-soon-tag {
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini);
   color: var(--ph);
   opacity: 0;
   transition: opacity .14s ease;
@@ -420,7 +420,7 @@ body.studio-shell .hm-sidebar .nav-leaf.nav-library[aria-expanded="true"]:not([a
   padding: 12px 0 2px;
   border-top: 1px solid var(--fm-island-ring);
   color: var(--dim);
-  font-size: 11.5px;
+  font-size: var(--fm-text-sub);
   font-weight: 500;
   letter-spacing: .01em;
   line-height: 1.2;
@@ -435,7 +435,7 @@ body.studio-shell .hm-sidebar .nav-leaf.nav-library[aria-expanded="true"]:not([a
 
 .hm-rail-recent-count {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   font-weight: 500;
   color: var(--ph);
   opacity: .8;
@@ -487,13 +487,13 @@ body.studio-shell .hm-rail-recent-all:hover {
   gap: 4px;
   margin: 0 6px 0 9px;
   min-height: 28px;
-  font-size: 12px;
+  font-size: var(--fm-text-sub);
   color: var(--dim);
 }
 
 .hm-rail-recent-empty button {
   color: var(--fg);
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   border-radius: 6px;
   background: var(--hm-well);
 }
@@ -559,7 +559,7 @@ body.studio-shell .hm-rail-recent-all:hover {
 }
 
 .hm-thumb-mono {
-  font: 600 11px/1 var(--font-sans);
+  font: 600 var(--fm-text-meta)/1 var(--font-sans);
   letter-spacing: -.01em;
   user-select: none;
 }
@@ -596,7 +596,7 @@ body.studio-shell .hm-rail-recent-all:hover {
 .hm-rail-recent-item strong {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--fm-text-body);
   font-weight: 480;
   line-height: 1.3;
   overflow: hidden;
@@ -607,7 +607,7 @@ body.studio-shell .hm-rail-recent-all:hover {
 .hm-rail-recent-item small {
   flex: none;
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   line-height: 1.3;
   color: var(--ph);
   white-space: nowrap;
@@ -619,7 +619,7 @@ body.studio-shell .hm-rail-recent-all:hover {
   align-items: center;
   gap: 5px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   line-height: 1.25;
   color: var(--ph);
   overflow: hidden;
@@ -732,7 +732,7 @@ body.studio-shell .hm-rail-footer-btn {
   border-radius: 8px;
   background: transparent;
   color: color-mix(in srgb, var(--fg) 84%, transparent);
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 450;
   text-align: left;
   white-space: nowrap;
@@ -778,7 +778,7 @@ body.studio-shell .hm-sidebar-bottom .hm-pending {
   padding: 0 9px;
   border-radius: 8px;
   color: color-mix(in srgb, var(--fg) 84%, transparent);
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 450;
 }
 
@@ -810,7 +810,7 @@ body.studio-shell .hm-sidebar-bottom .hm-pending .hm-nav-text {
   flex: 1;
   min-width: 0;
   max-width: none;
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 450;
   line-height: 1.3;
 }
@@ -821,7 +821,7 @@ body.studio-shell .hm-sidebar-bottom .hm-pending .hm-pending-badge {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   font-weight: 550;
   background: transparent;
   color: var(--dim);
@@ -1070,7 +1070,7 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
   background: transparent;
   outline: none;
   color: var(--fg);
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 26px;
 }
 
@@ -1093,7 +1093,7 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
   background: var(--hm-well); box-shadow: inset 0 1px 2px var(--line);
 }
 .hm-kcmd-scope button {
-  height: 25px; padding: 0 13px; font-size: 12px; border-radius: 7px;
+  height: 25px; padding: 0 13px; font-size: var(--fm-text-sub); border-radius: 7px;
   color: var(--dim); transition: color var(--fm-dur-micro) var(--fm-ease);
 }
 .hm-kcmd-scope button:hover { color: var(--fg); background: transparent; }
@@ -1107,7 +1107,7 @@ html[data-theme="tactile"] .hm-kcmd-scope button[data-state="on"] { box-shadow: 
 }
 .hm-kcmd-notice {
   display: flex; align-items: center; gap: 7px; color: var(--dim); background: var(--hm-well);
-  font-size: 12px; line-height: 1.5; padding: 8px 12px; border-radius: 9px; margin-bottom: 6px;
+  font-size: var(--fm-text-sub); line-height: 1.5; padding: 8px 12px; border-radius: 9px; margin-bottom: 6px;
 }
 .hm-kcmd-notice button { margin-left: auto; color: var(--fg); }
 .hm-kcmd-options .hm-kcmd-more { margin-left: auto; height: 26px; border-radius: 7px; color: var(--dim); }
@@ -1116,7 +1116,7 @@ html[data-theme="tactile"] .hm-kcmd-scope button[data-state="on"] { box-shadow: 
 .hm-kcmd-position {
   flex: none;
   color: var(--dim);
-  font: 500 11px/1.5 var(--font-mono, monospace);
+  font: 500 var(--fm-text-meta)/1.5 var(--font-mono, monospace);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1150,11 +1150,11 @@ html[data-theme="tactile"] .hm-kcmd-scope button[data-state="on"] { box-shadow: 
   display: flex; align-items: baseline; gap: 7px; padding: 5px 12px;
   font-weight: 600;
   background: var(--fm-island, var(--surf));
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--dim);
 }
 
-.hm-kcmd-label small { font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.hm-kcmd-label small { font-size: var(--fm-text-meta); font-weight: 400; font-variant-numeric: tabular-nums; }
 .hm-kcmd-group + .hm-kcmd-group { border-top: 1px solid var(--line); padding-top: 4px; }
 .hm-kcmd-row {
   display: flex;
@@ -1220,7 +1220,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
 }
 
 .hm-kcmd-row strong {
-  font-size: 13px;
+  font-size: var(--fm-text-body);
   font-weight: 550;
   line-height: 1.35;
   white-space: nowrap;
@@ -1233,7 +1233,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
 }
 
 .hm-kcmd-row small {
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   line-height: 1.3;
   color: var(--dim);
   white-space: nowrap;
@@ -1246,7 +1246,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
   padding: 1px 6px;
   border: 1px solid var(--line2, var(--line));
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini);
   font-style: normal;
   line-height: 1.4;
   color: var(--fg);
@@ -1255,7 +1255,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
 .hm-kcmd-time {
   flex: none;
   min-width: 52px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   text-align: right;
   color: var(--dim);
   white-space: nowrap;
@@ -1263,8 +1263,8 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
 }
 
 .hm-kcmd-empty .fm-state { min-height: 0; padding-block: 28px; }
-.hm-kcmd-empty .fm-state-title { margin-top: 12px; font-size: 14px; }
-.hm-kcmd-empty .fm-state-body { font-size: 12px; text-wrap: balance; }
+.hm-kcmd-empty .fm-state-title { margin-top: 12px; font-size: 0.875rem; }
+.hm-kcmd-empty .fm-state-body { font-size: var(--fm-text-sub); text-wrap: balance; }
 
 .hm-kcmd-foot {
   display: flex;
@@ -1273,7 +1273,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
   padding: 10px 18px;
   background: color-mix(in srgb, var(--fg) 3%, transparent);
   border-top: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--fm-text-meta);
   color: var(--dim);
   flex: none;
 }
@@ -1291,7 +1291,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
   box-shadow: 0 1px 1px var(--line);
   border: 1px solid var(--line2, var(--line));
   border-radius: 4px;
-  font: 500 10.5px/1.3 var(--font-sans);
+  font: 500 var(--fm-text-mini)/1.3 var(--font-sans);
 }
 
 @media (max-width: 480px) {
@@ -1303,7 +1303,7 @@ html[data-theme="tactile"] .hm-kcmd-row[data-active] {
   .hm-kcmd-options { padding-inline: 14px; }
   .hm-kcmd-scope button { padding-inline: 10px; }
   .hm-kcmd-more + .hm-kcmd-position { display: none; }
-  .hm-kcmd-options .hm-kcmd-more { padding-inline: 3px; font-size: 11px; }
+  .hm-kcmd-options .hm-kcmd-more { padding-inline: 3px; font-size: var(--fm-text-meta); }
   .hm-kcmd-options { flex-wrap: wrap; }
 }
 @media (max-width: 360px) {
@@ -1477,7 +1477,7 @@ body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .h
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini);
   border-radius: 999px;
   background: var(--fm-nav-active-bg);
   color: var(--fm-nav-active-fg);
