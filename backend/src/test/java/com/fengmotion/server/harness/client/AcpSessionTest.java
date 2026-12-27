@@ -470,6 +470,68 @@ class AcpSessionTest {
         }
     }
 
+    private ObjectNode permission(int id, String kind, String path) {
+        var request = json.createObjectNode().put("jsonrpc", "2.0").put("id", id).put("method", "session/request_permission");
+        var params = request.putObject("params").put("sessionId", "sess-1");
+        var input = params.putObject("toolCall").put("kind", kind).put("toolCallId", "t" + id).putObject("rawInput");
+        if ("execute".equals(kind)) input.put("command", path);
+        else input.put("filePath", path);
+        var options = params.putArray("options");
+        options.addObject().put("optionId", "always").put("kind", "allow_always");
+        options.addObject().put("optionId", "once").put("kind", "allow_once");
+        options.addObject().put("optionId", "deny").put("kind", "reject_once");
+        return request;
+    }
+
+    @Test void onlyConfinedUnambiguousFileOperationsAndTrustedChecksAreAllowedOnce() throws Exception {
+        java.nio.file.Files.createSymbolicLink(dir.resolve("escape"), dir.getParent());
+        var mixed = permission(15, "edit", "src/safe.ts");
+        mixed.withObject("/params/toolCall").putArray("locations").addObject().put("path", "../other");
+        var other = permission(16, "read", "src/a.ts");
+        other.withObject("/params").put("sessionId", "other");
+        String stills = "\"$FENGMOTION_NODE\" \"$FENGMOTION_REMOTION_DIR/render-project.mjs\" --project . --stills 0,75,149 --out-dir qa/passes/01";
+        var cases = List.of(permission(10, "read", dir.resolve("src/a.ts").toString()), permission(11, "edit", "src/x.ts"),
+                permission(12, "edit", "../file"), permission(13, "read", "escape/private"), permission(14, "delete", "src/x.ts"),
+                mixed, other, permission(17, "execute", "npm install"), permission(18, "execute", "pwd"),
+                permission(19, "execute", "pwd && curl https://example.invalid"), permission(20, "edit", ".fengmotion/source-snapshots/f"),
+                permission(21, "edit", "./src/Main.tsx"), permission(22, "execute", stills), permission(23, "execute", stills + " && rm ../outside"),
+                permission(24, "execute", "cat \"$FENGMOTION_REMOTION_DIR/kit/v2/index.ts\""), permission(25, "edit", "escape/../other"),
+                permission(26, "execute", "mkdir -p qa && ffprobe public/movie.mp4"),
+                permission(27, "execute", "python3 .fengmotion/skills/music/scripts/contact_sheet.py --out qa/grid.jpg"),
+                permission(28, "execute", "rm -f qa/preview.png"), permission(29, "delete", "qa/temp.png"));
+        FakeProcess fake = new FakeProcess(json, (proc, frame) -> {
+            switch (frame.path("method").asText()) {
+                case "initialize" -> proc.send(response(frame, initializeResult(1, false, "/test", false, false, false)));
+                case "session/new" -> proc.send(response(frame, newSessionResult("sess-1", json.createArrayNode())));
+                case "session/prompt" -> {
+                    for (var item : cases) {
+                        proc.send(item);
+                        proc.readFrame();
+                    }
+                    proc.send(updateFrame("sess-1", textUpdate("agent_message_chunk", "ok")));
+                    proc.send(response(frame, promptResult("end_turn")));
+                }
+            }
+        });
+        var channel = new DshProcess(fake, false);
+        var listener = new RecordingListener();
+        try {
+            new AcpSession(channel, json).run(new NativeHarnesses.Selection("opencode", null, null), dir, "run",
+                    null, List.of(), listener, Duration.ofSeconds(5), null);
+            for (var request : cases) {
+                int id = request.get("id").intValue();
+                var result = findByRawId(fake.frames(), id).at("/result/outcome");
+                if (id == 16) assertEquals("cancelled", result.path("outcome").asText());
+                else assertEquals(java.util.Set.of(10, 11, 18, 21, 22, 24, 26, 27, 28, 29).contains(id) ? "once" : "deny",
+                        result.path("optionId").asText(), request.toString());
+            }
+            assertTrue(listener.diagnostics.stream().anyMatch(d -> d.startsWith("permission:已拒绝权限请求")));
+        } finally {
+            channel.close();
+            fake.assertNoFailure();
+        }
+    }
+
     @Test
     void rejectsPermissionWithoutRejectOptionAndAllowsOwnerCancellationFlow() throws Exception {
         FakeProcess fake = new FakeProcess(json, (proc, frame) -> {
@@ -526,6 +588,8 @@ class AcpSessionTest {
                 proc.send(updateFrame("sess-1", textUpdate("agent_message_chunk", "partial")));
                 JsonNode cancel = proc.readFrame();
                 assertTrue(cancel != null && "session/cancel".equals(cancel.path("method").asText()));
+                proc.send(permission(91, "edit", "src/ok.ts"));
+                assertEquals("cancelled", proc.readFrame().at("/result/outcome/outcome").asText());
                 proc.send(response(frame, promptResult("cancelled")));
             }
         });

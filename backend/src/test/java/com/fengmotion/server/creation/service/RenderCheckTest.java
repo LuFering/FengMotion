@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpStatus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.creation.domain.CreationSessionAccess;
@@ -37,7 +38,7 @@ class RenderCheckTest {
 
     @TempDir Path root;
     private final CreateAgentRunner agent = mock(CreateAgentRunner.class);
-    private final SourceDraftService drafts = new SourceDraftService(new ProjectSourceSnapshots());
+    private final SourceDraftService drafts = new SourceDraftService(new ProjectSourceSnapshots(), new DraftBuildCheck());
     private final List<String> instructions = new ArrayList<>();
     private CreateRequest request;
 

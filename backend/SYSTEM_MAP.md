@@ -4,6 +4,12 @@
 
 [运行说明](README.md) · [目录架构](ARCHITECTURE.md) · [开发指南](DEVELOPMENT.md) · [本轮核对记录](docs/audits/2026-11-20-system-baseline.md) · [项目进度](../PROGRESS.md)
 
+### 创作执行边界（2026-12-27）
+
+用户原话、显式权限和技能上下文经 `ProjectCreationService` 进入只读、普通工作稿或目标改稿路径。工作稿调用引擎期间，截帧工具从 `POST /api/internal/stills-budget/consume` 扣次。交稿按实际源码变化选择静态检查或正式渲染链。快照保存与恢复核验强制重算指纹。见[专项记录](docs/audits/2026-12-27-创作执行边界.md)。
+
+Claude 和 ACP 上报的权限请求经 `WorkspacePermissions` 核对，命令交给 `WorkspaceCommand` 检查。Codex 创作沿用工作区与默认临时目录。受控截帧优先使用宿主打包缓存，存储不可用时回退到工作区。工作稿检查器的环境错误和超时只写警告，明确工程错误仍返回 `draft_build_failed`。
+
 ### 桌面能力补充（2026-12-27）
 
 桌面单实例启动前复制校验素材库，成功后才指定 `fengmotion.asset.library-root`。随包后端通过桌面控制令牌接受模型管理。音视频入库经 AssetImportService → 提交后事件 → ImportSpeechQueue → SpeechTranscriber，串行写入逐字缓存。重启丢弃待处理队列，保留文件缓存。创作引用通过 ResourceContextBuilder 取摘录。配置和验证边界见[专项核验](docs/audits/2026-12-27-设置与本机能力.md)。

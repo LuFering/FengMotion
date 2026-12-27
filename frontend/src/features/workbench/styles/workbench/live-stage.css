@@ -74,6 +74,18 @@
 /* 实时预览出错：画面下方一行，不遮画面；完整报错在 title 里 */
 .fw-mon-visual > .fm-notice { margin: 6px 10px 10px; padding: 8px 10px; }
 .fw-live-issue-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/16px var(--font-mono); }
+.fw-live-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  padding: 5px 10px;
+  color: var(--tx2);
+  font-size: var(--fm-text-meta, 11px);
+  line-height: var(--fm-leading-meta, 16px);
+}
+.fw-live-pending .ico { flex: none; color: var(--warn); }
 
 /* 回看成片时保留恢复操作，画面与选区始终使用同一块可见区域。 */
 .fw-live-fallback {

@@ -55,7 +55,7 @@ for line in sys.stdin:
             List.of(new DshSdkSession.InlineImage("abcd", "image/png")), new Listener(progress), Duration.ofSeconds(5), process -> {});
         assertEquals("ok", reply); assertEquals("ok", progress.toString());
     }
-    @Test void creationUsesFullAccessSandboxNegotiatesExperimentalApiHandlesImageViewAndApprovals() throws Exception {
+    @Test void creationConfinesWritesAndDeclinesEscalationWhileKeepingImageView() throws Exception {
         var harness = adapter("codex", """
 import sys,json,os
 for line in sys.stdin:
@@ -65,18 +65,19 @@ for line in sys.stdin:
   print(json.dumps({'id':f['id'],'result':{}}),flush=True)
  if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'high'}]}],'nextCursor':None}}),flush=True)
  if m=='thread/start':
-  assert p['sandbox']=='danger-full-access' and p['approvalPolicy']=='never'
+  assert p['sandbox']=='workspace-write' and p['approvalPolicy']=='never'
   print(json.dumps({'id':f['id'],'result':{'thread':{'id':'creation'}}}),flush=True)
  if m=='turn/start':
   assert p['model']=='a' and p['effort']=='high' and p['summary']=='auto'
   policy=p['sandboxPolicy']
-  assert policy['type']=='dangerFullAccess'
+  assert policy['type']=='workspaceWrite' and policy['writableRoots']==[os.getcwd()]
+  assert not policy.get('excludeSlashTmp') and not policy.get('excludeTmpdirEnvVar')
   print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-1'}}}),flush=True)
   print(json.dumps({'method':'item/started','params':{'item':{'type':'imageView','id':'img1','path':'styles/diorama.png'}}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'imageView','id':'img1','path':'styles/diorama.png','status':'completed'}}}),flush=True)
   print(json.dumps({'id':77,'method':'item/commandExecution/requestApproval','params':{'command':'node render.mjs'}}),flush=True)
   resp=json.loads(sys.stdin.readline())
-  assert resp['id']==77 and resp['result']['decision']=='acceptForSession'
+  assert resp['id']==77 and resp['result']['decision']=='decline'
   print(json.dumps({'method':'item/agentMessage/delta','params':{'delta':'正在处理画面。'}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'progress','phase':'commentary','text':'正在处理画面。'}}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'render ready'}}}),flush=True)
@@ -195,7 +196,7 @@ for line in sys.stdin:
   print(json.dumps({'method':'item/reasoning/summaryTextDelta','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','delta':'subagent-thinking'}}),flush=True)
   print(json.dumps({'id':88,'method':'item/commandExecution/requestApproval','params':{'threadId':'thr-sub-1','command':'ls'}}),flush=True)
   resp=json.loads(sys.stdin.readline())
-  assert resp['id']==88 and resp['result']['decision']=='acceptForSession'
+  assert resp['id']==88 and resp['result']['decision']=='decline'
   print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','delta':'已将这个结果告知父代理'}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','item':{'type':'agentMessage','id':'sub-msg','phase':'final_answer','text':'已将这个结果告知父代理'}}}),flush=True)
   print(json.dumps({'method':'turn/completed','params':{'threadId':'thr-sub-1','turn':{'id':'turn-sub-1','status':'completed'}}}),flush=True)
@@ -384,7 +385,7 @@ for line in sys.stdin:
         }
     }
 
-    @Test void claudeCreationUsesBypassPermissionsAllowsToolsReusesWarmProcessAndInterrupts() throws Exception {
+    @Test void claudeScopesEditsReusesWarmProcessAndInterrupts() throws Exception {
         var claude = adapter("claude", """
 import sys,json,time
 assert '--permission-mode' in sys.argv
@@ -399,17 +400,23 @@ for line in sys.stdin:
   elif sub=='interrupt':
    print(json.dumps({'type':'result','session_id':'cl-warm-1','is_error':True,'result':'interrupted'}),flush=True)
  if f.get('type')=='user':
-  assert mode=='bypassPermissions', f'unexpected creation mode: {mode}'
+  assert mode=='manual' and '--restricted' in sys.argv, f'unexpected creation mode: {mode}'
   turn+=1
   txt=f['message']['content'][0]['text']
   if txt=='round1':
    # 发起工具权限请求，验证创作模式回复 allow 且附带 updatedInput
-   print(json.dumps({'type':'control_request','request_id':'perm-1','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':'echo hi'}}}),flush=True)
+   print(json.dumps({'type':'control_request','request_id':'perm-1','request':{'subtype':'can_use_tool','tool_name':'Write','input':{'file_path':'src/index.tsx','content':'work'}}}),flush=True)
    resp=json.loads(sys.stdin.readline())
    assert resp['type']=='control_response'
    body=resp['response']['response']
    assert body['behavior']=='allow'
-   assert body['updatedInput']['command']=='echo hi'
+   assert body['updatedInput']['file_path']=='src/index.tsx'
+   for command in ['mkdir -p qa/stills && ls qa', 'node .fengmotion/skills/mv/scripts/render_frames.mjs --out qa/stills']:
+    print(json.dumps({'type':'control_request','request_id':'local','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':command}}}),flush=True)
+    assert json.loads(sys.stdin.readline())['response']['response']['behavior']=='allow'
+   for tool,args in [('Write',{'file_path':'../outside'}),('Bash',{'command':'mkdir ../outside'}),('Read',{'file_path':'/etc/passwd'})]:
+    print(json.dumps({'type':'control_request','request_id':'perm-2','request':{'subtype':'can_use_tool','tool_name':tool,'input':args}}),flush=True)
+    assert json.loads(sys.stdin.readline())['response']['response']['behavior']=='deny'
    print(json.dumps({'type':'assistant','session_id':'cl-warm-1','message':{'content':[{'type':'text','text':'ok:'+str(turn)}]}}),flush=True)
    print(json.dumps({'type':'result','session_id':'cl-warm-1','is_error':False,'result':'ok:'+str(turn)}),flush=True)
   elif txt=='round2':
@@ -789,7 +796,9 @@ for line in sys.stdin:
  f=json.loads(line);m=f.get('method');p=f.get('params',{})
  if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
  if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
- if m=='thread/resume': print(json.dumps({'id':f['id'],'result':{'thread':{'id':p['threadId']}}}),flush=True)
+ if m=='thread/resume':
+  assert p['sandbox']=='read-only'
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':p['threadId']}}}),flush=True)
  if m=='thread/compact/start':
   print(json.dumps({'id':f['id'],'result':{}}),flush=True)
   print(json.dumps({'method':'turn/started','params':{'threadId':p['threadId'],'turn':{'id':'cmp-1'}}}),flush=True)

@@ -1,6 +1,8 @@
 package com.fengmotion.server.harness.client;
 
 import java.util.Map;
+import java.nio.file.Path;
+import org.springframework.beans.factory.annotation.Value;
 
 import org.springframework.boot.web.context.WebServerInitializedEvent;
 import org.springframework.context.ApplicationListener;
@@ -20,6 +22,16 @@ public class LocalApiUrl implements ApplicationListener<WebServerInitializedEven
     public static final String ENV = "FENGMOTION_API_URL";
 
     private volatile String url;
+    @Value("${fengmotion.remotion.project-dir:}") private String remotion = "";
+    @Value("${fengmotion.remotion.node-modules:}") private String modules = "";
+    @Value("${fengmotion.remotion.node:node}") private String node = "node";
+    @Value("${fengmotion.remotion.browser:}") private String browser = "";
+    @Value("${fengmotion.workflow.dir:}") private String workflow = "";
+
+    private static void location(Map<String, String> env, String name, String value) {
+        if (value.isBlank()) env.remove(name);
+        else env.put(name, Path.of(value).toAbsolutePath().normalize().toString());
+    }
     private com.fengmotion.server.common.SkillRuntimeEnvironment runtime;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     public void setRuntime(com.fengmotion.server.common.SkillRuntimeEnvironment runtime){this.runtime=runtime;}
@@ -41,6 +53,11 @@ public class LocalApiUrl implements ApplicationListener<WebServerInitializedEven
      */
     public void applyTo(Map<String, String> environment) {
         if(runtime!=null)runtime.applyTo(environment);
+        location(environment, "FENGMOTION_REMOTION_DIR", remotion);
+        location(environment, "FENGMOTION_NODE_MODULES", modules);
+        location(environment, "FENGMOTION_WORKFLOW_DIR", workflow);
+        location(environment, "FENGMOTION_CHROME", browser);
+        environment.put("FENGMOTION_NODE", node);
         String value = url;
         if (value == null) environment.remove(ENV);
         else environment.put(ENV, value);

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.creation.domain.CreationScope;
@@ -32,6 +33,7 @@ public class SourceTargetService {
     private final ProjectWorktreeService worktrees;
     private final SourceTargetInspector inspector;
     private final ProjectSourceSnapshots snapshots;
+    private final DraftBuildCheck draftBuild;
 
     public Resolved resolve(String projectId, Selection selection) {
         if (selection == null || selection.src() == null || selection.fileHash() == null) throw invalid();
@@ -69,22 +71,27 @@ public class SourceTargetService {
             /* 上传附件先放进副本；越界检查改以「放好附件后」的指纹为基线，附件本身不算越界改动。 */
             resources = UploadReferences.prepare(workspace.path(), resources);
             String preparedHash = ProjectWorktreeService.fingerprint(workspace.path());
-            /* 精确目标修改按修改类额度限制截帧次数（文件在 .fengmotion 下，不影响越界检查的指纹）。 */
-            StillsBudget.write(workspace.path(), StillsBudget.limit(true));
             String task = batch ? batchTask(instruction, request.sourceTargets()) : instruction + "\n\n精确修改目标：" + request.target().file() + ":" + request.target().line()
                     + ":" + request.target().column() + "\n只允许重写下面这一段 JSX，其他源码、导入、全局样式与素材保持原样。"
                     + "可自由调整此 JSX 的内部结构、表达式和属性；如果需要扩大范围请说明原因而不要修改其他位置。"
                     + "目标改稿只改指定片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动；不要顺手做多轨重构，"
                     + "旧工程多轨化仅在用户明确要求时进行并保持原画面内容与帧时序不变。\n"
                     + "<selected-jsx>\n" + request.target().code() + "\n</selected-jsx>";
-            var outcome = agent.run(workspace.path(), task, resources, request.previewImage(), projectId,
-                    request.sessionId(), request.requestId(), request.engineSelection());
+            CreateAgentRunner.AgentOutcome outcome;
+            int stillsUsed;
+            try (var budget = StillsBudget.open(workspace.path(), true)) {
+                outcome = agent.run(workspace.path(), task, resources, request.previewImage(), projectId,
+                        request.sessionId(), request.requestId(), request.engineSelection());
+                stillsUsed = budget.used();
+            }
             CreationCancellation.requireRunning();
             var editedFiles = checkedEdits(workspace.path(), targets, batch, preparedHash);
             boolean changed = !editedFiles.isEmpty();
             if (changed) {
                 for (var entry : editedFiles.entrySet()) Files.writeString(entry.getKey(), entry.getValue());
                 String updatedHash = ProjectWorktreeService.fingerprint(workspace.path());
+                draftBuild.verify(workspace.path());
+                CreationCancellation.requireRunning();
                 String updated = snapshots.capture(root, workspace.path());
                 try (var guard = SourceWriteGuard.acquire(root)) {
                     CreationCancellation.requireRunning();
@@ -100,7 +107,7 @@ public class SourceTargetService {
             }
             ProjectNotes.writeBack(workspace.path(),root,notes);
             return new CreateAgentRunner.AgentOutcome(outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(),
-                    outcome.hasConfig(), changed, expected, ProjectWorktreeService.fingerprint(root));
+                    outcome.hasConfig(), changed, expected, ProjectWorktreeService.fingerprint(root), null, stillsUsed);
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_write_failed", "目标修改未能保存，工作稿请重新核对");
         } finally { snapshots.discard(root, baseline); }

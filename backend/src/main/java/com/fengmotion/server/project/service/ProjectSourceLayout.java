@@ -15,6 +15,12 @@ public final class ProjectSourceLayout {
     private static final List<String> STATE = List.of("project.json", "creation-state.json", "recovery.json", "package-lock.json");
     private ProjectSourceLayout() { }
 
+    static final class InvalidEntry extends IOException {
+        InvalidEntry(String reason, Path relative) {
+            super(reason + "：" + relative.toString().replace('\\', '/').replaceAll("[\\p{Cntrl}]", "?"));
+        }
+    }
+
     public static List<Path> files(Path root) throws IOException {
         List<Path> files = new ArrayList<>();
         for (String name : entries(root)) {
@@ -22,9 +28,9 @@ public final class ProjectSourceLayout {
             if (!Files.exists(entry, LinkOption.NOFOLLOW_LINKS)) continue;
             try (var paths = Files.walk(entry)) {
                 for (Path file : paths.toList()) {
-                    if (Files.isSymbolicLink(file)) throw new IOException("源码不能包含符号链接");
+                    if (Files.isSymbolicLink(file)) throw new InvalidEntry("源码不能包含符号链接", root.relativize(file));
                     if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) files.add(file);
-                    else if (!Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("源码包含特殊文件");
+                    else if (!Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) throw new InvalidEntry("源码包含特殊文件", root.relativize(file));
                 }
             }
         }

@@ -42,6 +42,18 @@ test('bundle cache falls back to the writable render work directory when the glo
     assert.equal(second.serveUrl, first.serveUrl)
     assert.equal(builds, 1, 'the local fallback cache must not invalidate its own source fingerprint')
 
+    const fallback = path.join(root, 'original', '.fengmotion', 'remotion-bundle')
+    const copies = [workDir, path.join(root, 'fresh-copy')]
+    await mkdir(path.join(copies[1], 'src'), {recursive: true})
+    await writeFile(path.join(copies[1], 'src/index.tsx'), 'export default 1')
+    await mkdir(path.join(copies[1], 'qa', 'passes', 'draft A'), {recursive: true})
+    for (const [index, copy] of copies.entries()) {
+      const served = await cachedBundle({...options, workDir: copy, entryPoint: path.join(copy, 'src/index.tsx'), workspaceCache: fallback})
+      assert.ok(served.serveUrl.startsWith(fallback + path.sep))
+      assert.equal(served.source, index === 0 ? 'workdir-built' : 'workdir-cache')
+    }
+    assert.equal(builds, 2, 'managed stills share a cache even when the sandbox cannot write to the global cache')
+
     const writableGlobal = path.join(root, 'writable-global')
     process.env.FENGMOTION_BUNDLE_CACHE = writableGlobal
     const compilationError = new Error('fixture compilation error: unresolved source import')

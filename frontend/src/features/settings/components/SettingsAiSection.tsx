@@ -1,4 +1,4 @@
-import { AgentTimeout, CreationPace, EnginePath } from './DesktopSettings'
+import { AgentTimeout, EnginePath } from './DesktopSettings'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -450,7 +450,6 @@ export function SettingsAiSection({
       )}
 
       <SettingsGroup title="Agent 协作">
-        <CreationPace />
         <AgentTimeout />
         <Row label="默认展开思考过程" hint="展示对话中的思考和工具步骤，单条回复可手动收起">
           <Checkbox

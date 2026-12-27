@@ -17,7 +17,7 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import path from 'node:path'
 import { shotAssembly, shotTracks } from './shot-assembly.mjs'
 import { KIT_IMPORT, kitProvenance, projectKitVersion } from './kit/resolve.mjs'
@@ -39,8 +39,31 @@ import {
 
 routeLogsToStderr()
 
+function checkInside(project, target) {
+  const relative = path.relative(project, target)
+  if (!relative || relative.split(path.sep)[0] === '..' || path.isAbsolute(relative)) {
+    throw new Error('自检读写路径必须在当前工作区内')
+  }
+  let current = project
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part)
+    const info = lstatSync(current, { throwIfNoEntry: false })
+    if (info?.isSymbolicLink() || (info?.isFile() && info.nlink > 1)) throw new Error('自检路径不能包含符号链接或硬链接')
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
+  const managed = Boolean(process.env.FENGMOTION_API_URL)
+  if (managed) {
+    const allowed = ['project', 'entry', 'composition', 'stills', 'out-dir', 'stills-format', 'quality', 'props']
+    if (!args.stills || !args.project || path.resolve(args.project) !== process.cwd()
+        || Object.keys(args).some(key => !allowed.includes(key))) {
+      throw new Error('创作自检只允许在当前工作区使用 --stills')
+    }
+    checkInside(process.cwd(), path.resolve('film.config.json'))
+    if (args.props) checkInside(process.cwd(), path.resolve(args.props))
+  }
 
   const timelineOnly = args['timeline-only'] === 'true'
   /* 只读合成元数据（需求核对用）：不出帧、不出视频。 */
@@ -78,6 +101,7 @@ async function main() {
   /* 入口必须在项目目录内：否则一份被篡改的配置可以让渲染去读任意位置的文件。
      这是执行边界的一部分，不是保险丝。 */
   const entryAbs = path.resolve(projectDir, args.entry)
+  if (managed) checkInside(projectDir, entryAbs)
   if (!entryAbs.startsWith(projectDir + path.sep)) {
     emitResult({ ok: false, error: `入口越界：${args.entry} 不在项目目录内` })
     process.exit(2)
@@ -92,7 +116,15 @@ async function main() {
   const stillsOutDir = stillFrames ? path.resolve(args['out-dir']) : undefined
   if (stillsOutDir) {
     const relative = path.relative(projectDir, stillsOutDir)
-    const first = relative.split(path.sep)[0]
+    if (managed) {
+      checkInside(projectDir, stillsOutDir)
+      if (relative.split(path.sep).some(part => ['.git', '.fengmotion', '.claude', '.codex', '.agents', '.opencode', 'node_modules'].includes(part.toLowerCase()))) {
+        throw new Error('工作区自检输出不能放在工具或控制目录里')
+      }
+      const ext = resolveStillsFormat(args['stills-format']) === 'png' ? 'png' : 'jpg'
+      for (const frame of stillFrames) checkInside(projectDir, path.join(stillsOutDir, 'frame-' + String(frame).padStart(5, '0') + '.' + ext))
+    }
+    const first = relative.split(path.sep)[0].toLowerCase()
     if (!relative.startsWith('..') && !path.isAbsolute(relative)
         && ['', 'src', 'public', 'components', 'scenes', 'styles', 'assets', 'renders'].includes(first)) {
       emitResult({ ok: false, error: `--out-dir 不能放在源码或产物目录里（收到 ${args['out-dir']}），请用 qa/passes/NN 之类的目录` })
@@ -112,6 +144,9 @@ async function main() {
     }
   }
 
+  // 优先复用宿主缓存。沙箱不能写全局缓存时，工作区内的回退缓存仍能跨临时副本复用。
+  const workspaceCache = managed ? path.join(projectDir, '.fengmotion', 'remotion-bundle') : undefined
+  if (workspaceCache) checkInside(projectDir, workspaceCache)
   const nodeModules = resolveNodeModules(import.meta.dirname)
   /* 动效组件包版本由项目的 film.config.json 锁定（未写为 v1）；写进出处，旧版本重渲染可追溯。 */
   const kitVersion = projectKitVersion(projectDir)
@@ -122,7 +157,13 @@ async function main() {
      · AppImage 下项目可能在只读位置
      · Remotion 会往工程里写 .cache / .remotion
      入口路径要跟着换到副本里。 */
-  const workDir = await stageWritableCopy(projectDir)
+  // 截帧目录可以和样帧入口共存。只排除自检生成的帧，仍复制脚本、素材和其他输入。
+  const skipStill = managed ? file => {
+    const dir = path.dirname(file)
+    return (dir === stillsOutDir || ['qa', 'sketches'].includes(path.relative(projectDir, file).split(path.sep)[0]))
+      && /^frame-\d{5,}\.(?:jpg|png)$/.test(path.basename(file))
+  } : undefined
+  const workDir = await stageWritableCopy(projectDir, skipStill)
   const entryInWorkDir = path.join(workDir, path.relative(projectDir, entryAbs))
 
   try {
@@ -131,12 +172,13 @@ async function main() {
   const result = await renderProject({
       nodeModules,
       workDir,
+      workspaceCache,
       entryPoint: entryInWorkDir,
       kitVersion,
       compositionId: args.composition,
       props,
       out: args.out ? path.resolve(args.out) : null,
-      browser: args.browser,
+      browser: args.browser || process.env.FENGMOTION_CHROME,
       quality: args.quality,
       timelineOnly,
       metaOnly,

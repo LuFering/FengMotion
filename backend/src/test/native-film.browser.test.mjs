@@ -97,7 +97,7 @@ registerRoot(()=><><Composition id="AudioScope" component={AudioScope} width={64
     assert.equal(result.code, expected, `${name}: ${result.stderr.toString().slice(-3000)} ${result.stdout}`)
     return JSON.parse(result.stdout.toString().trim())
   }
-  const stills = await render('fixture-stills', ['--composition', 'Fixture', '--stills', '0,12,23', '--out-dir', path.join(evidence, 'fixture-stills')])
+  const stills = await render('fixture-stills', ['--composition', 'Fixture', '--stills', '0,12,23', '--stills-format', 'png', '--out-dir', path.join(evidence, 'fixture-stills')])
   assert.equal(stills.ok, true)
   for (const [frame, color] of [[0, [255, 0, 0]], [12, [0, 255, 0]], [23, [0, 0, 255]]]) {
     const image = path.join(evidence, 'fixture-stills', `frame-${String(frame).padStart(5, '0')}.png`)

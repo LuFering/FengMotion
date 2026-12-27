@@ -380,7 +380,7 @@ public class NativeHarnesses {
         validate(s);
         if (HarnessEngine.selected(s.harness()).acp()) {
             return acp.run(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered,
-                    resumeSessionId, cancelKey, readOnlyPlan);
+                    resumeSessionId, cancelKey, creationNetwork, readOnlyPlan);
         }
         boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
         long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
@@ -438,9 +438,7 @@ public class NativeHarnesses {
                     resumed = true;
                 } else {
                     activeChannel.codexInit(initUntil);
-                    // 对标 T3 Code：创作执行态使用 danger-full-access 以允许无头 Chromium / Puppeteer / ffmpeg 正常启动，
-                    // 只提问（Plan）严格使用 read-only，普通对话沿用 workspace-write。
-                    String codexSandbox = readOnlyPlan ? "read-only" : (creationNetwork ? "danger-full-access" : "workspace-write");
+                    String codexSandbox = readOnlyPlan ? "read-only" : "workspace-write";
                     if (resumeSessionId != null && !resumeSessionId.isBlank()) {
                         ObjectNode resumeParams = json.createObjectNode()
                                 .put("threadId", resumeSessionId)
@@ -502,7 +500,10 @@ public class NativeHarnesses {
                 if (readOnlyPlan) {
                     turn.putObject("sandboxPolicy").put("type", "readOnly");
                 } else if (creationNetwork) {
-                    turn.putObject("sandboxPolicy").put("type", "dangerFullAccess");
+                    // 本机接口需要回环连接。保留沙箱默认临时目录给 Chromium、Remotion 和技能脚本。
+                    turn.putObject("sandboxPolicy").put("type", "workspaceWrite")
+                            .put("networkAccess", true)
+                            .putArray("writableRoots").add(cwd.toAbsolutePath().normalize().toString());
                 }
                 // 对齐 T3 Code buildCodexTurnStartParams：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
                 // collaborationMode.settings.model 为必填，未选模型时不下发，沿用线程默认。
@@ -572,12 +573,8 @@ public class NativeHarnesses {
                         } else if (isCodexApprovalMethod(method)) {
                             ObjectNode resp = json.createObjectNode();
                             resp.set("id", frame.get("id"));
-                            String decision = readOnlyPlan
-                                    ? "decline"
-                                    : (creationNetwork
-                                        ? (method.startsWith("item/") ? "acceptForSession" : "accept")
-                                        : "decline");
-                            resp.putObject("result").put("decision", decision);
+                            // 工作区内操作已在沙箱授权，额外提升权限（包括子线程）一律拒绝。
+                            resp.putObject("result").put("decision", method.startsWith("item/") ? "decline" : "denied");
                             activeChannel.send(resp);
                         } else {
                             activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持该交互请求：" + method)));
@@ -790,8 +787,9 @@ public class NativeHarnesses {
                                             .put("request_id", frame.path("request_id").asText())
                                             .set("response", json.createObjectNode().put("behavior", "deny")
                                                     .put("message", "当前为只提问（Plan）只读模式，仅允许调查与回答，禁止修改文件或执行写操作。"))));
-                        } else if (creationNetwork) {
-                            // 创作执行态对齐 T3 Code Full Access：放行脚本/工具调用，不再一刀切 deny 捆住 Claude Code
+                        } else if (creationNetwork && !cancelledByRegistry.get()
+                                && "can_use_tool".equals(req.path("subtype").asText())
+                                && WorkspacePermissions.claude(cwd, toolName, req.path("input"))) {
                             ObjectNode allow = json.createObjectNode().put("behavior", "allow");
                             if (!req.path("input").isMissingNode() && !req.path("input").isNull()) {
                                 allow.set("updatedInput", req.path("input"));
@@ -801,7 +799,7 @@ public class NativeHarnesses {
                                             .put("request_id", frame.path("request_id").asText())
                                             .set("response", allow)));
                         } else {
-                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "需要用户在本机引擎配置中批准此操作"))));
+                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "操作未授权，请检查项目路径或使用指引中的平台命令"))));
                         }
                     }
                     if (type.equals("system") && frame.path("subtype").asText().equals("api_retry")) {
@@ -923,10 +921,16 @@ public class NativeHarnesses {
     private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null, false, false); }
     private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork, boolean readOnlyPlan) throws IOException {
         List<String> command = new ArrayList<>(command(id));
-        String claudePermissionMode = readOnlyPlan ? "plan" : (creationNetwork ? "bypassPermissions" : "acceptEdits");
+        String claudePermissionMode = readOnlyPlan ? "plan" : (creationNetwork ? "manual" : "acceptEdits");
         if (id.equals("codex")) command.addAll(CODEX_APP_SERVER_ARGS);
         else Collections.addAll(command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", claudePermissionMode);
         if (id.equals("claude")) {
+            ObjectNode settings = json.createObjectNode();
+            if (creationNetwork || readOnlyPlan) {
+                Collections.addAll(command, "--restricted", "--strict-mcp-config", "--permission-prompt-tool", "stdio",
+                        "--tools", readOnlyPlan ? "Read,Glob,Grep,AskUserQuestion" : "Read,Glob,Grep,Write,Edit,Bash,AskUserQuestion");
+                settings.putObject("permissions").putArray("ask").add("Bash").add("Write").add("Edit");
+            }
             if (resumeSessionId != null && !resumeSessionId.isBlank()) {
                 Collections.addAll(command, "--resume", resumeSessionId);
             }
@@ -934,11 +938,12 @@ public class NativeHarnesses {
                 if (selection.model() != null) Collections.addAll(command, "--model", selection.model());
                 String mode = selection.executionMode();
                 if (mode != null) {
-                    Collections.addAll(command, "--settings", json.createObjectNode().put("fastMode", "fast".equals(mode)).toString());
+                    settings.put("fastMode", "fast".equals(mode));
                 }
                 String effort = "ultracode".equals(mode) ? "ultracode" : selection.reasoningEffort();
                 if (effort != null) Collections.addAll(command, "--effort", effort);
             }
+            if (!settings.isEmpty()) Collections.addAll(command, "--settings", settings.toString());
         }
         ProcessBuilder builder = processBuilder(command, cwd);
         String codexHome = properties.getCodexHome();
@@ -1209,7 +1214,7 @@ public class NativeHarnesses {
                             .put("threadId", nativeSessionId)
                             .put("cwd", cwd.toString())
                             .put("approvalPolicy", "never")
-                            .put("sandbox", "danger-full-access")
+                            .put("sandbox", "read-only")
                             .put("excludeTurns", true);
                     if (s.model() != null) resumeParams.put("model", s.model());
                     String resumedId = resumeCodexThread(ch, nativeSessionId, resumeParams, initUntil, new NoopListener());

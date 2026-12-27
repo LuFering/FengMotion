@@ -9,6 +9,7 @@ import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
 import com.fengmotion.server.project.service.ProjectWorktreeService;
@@ -23,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SourceDraftService {
     private final ProjectSourceSnapshots snapshots;
+    private final DraftBuildCheck draftBuild;
     @Autowired private BotProjectTasks botTasks;
     private com.fengmotion.server.creation.domain.CreationSessionAccess sessionAccess;
 
@@ -109,12 +111,6 @@ public class SourceDraftService {
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
             Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe) {
-        return run(root, request, instruction, resources, agent, projectId, shotTimeline, metaReader, renderProbe, false);
-    }
-
-    CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
-            ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
-            Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe, boolean directionOnly) {
         if (request != null && request.askOnly()) {
             return runAskOnly(root, request, instruction, resources, agent, projectId);
         }
@@ -145,10 +141,6 @@ public class SourceDraftService {
                 ? SourceEditSession.openDirect(snapshots, root, request.sourceHash())
                 : SourceEditSession.open(snapshots, root, request.sourceHash())) {
             boolean direct = workspace.isDirect();
-            /* 截帧自检防死循环上限：直接持久会话放宽为 24 次以支撑 1–4 分钟长片分幕自检；隔离副本沿用默认配置（12/6）。 */
-            boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
-            StillsBudget.write(workspace.path(), direct ? 24 : StillsBudget.limit(edit));
-
             /* 项目笔记与外部技能工作目录：直接工作模式下原地读写零搬运，仅隔离副本模式才需要拷进拷出。 */
             var notes = direct ? null : ProjectNotes.copyIn(root, workspace.path());
             var plannedSkill = SkillBrief.plan(request.skill(), root, skills);
@@ -223,7 +215,7 @@ public class SourceDraftService {
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。");
-            if (!directionOnly && !request.draftOnly() && !request.askOnly() && !nativePage && step.isEmpty()) {
+            if (!request.draftOnly() && !nativePage && step.isEmpty()) {
                 workspaceNote += "\n本轮为平台出片模式：完成源码与 `--stills` 截帧自检后直接回复交稿即可，平台会在你结束后自动执行完整 MP4 渲染与版本登记；不要自己运行不带 `--stills` 的 `render-project.mjs` 渲染整片 MP4。";
             }
             String effectiveInstruction = adaptExternalSkillDraftInstruction(instruction, externalSkill, step.isPresent(), request.draftOnly(), nativePage, integration);
@@ -265,13 +257,18 @@ public class SourceDraftService {
             java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> ask(agent, shotTimeline,
                     workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
             CreateAgentRunner.AgentOutcome outcome;
-            if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
-                try (var bots = new BotTurn(root, projectId, request, botTasks, startHash, effectiveResources)) {
-                    outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
+            int stillsUsed;
+            boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
+            try (var budget = StillsBudget.open(workspace.path(), edit)) {
+                if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
+                    try (var bots = new BotTurn(root, projectId, request, botTasks, startHash, effectiveResources)) {
+                        outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
+                    }
+                } else {
+                    outcome = usePersistentSession
+                            ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
                 }
-            } else {
-                outcome = usePersistentSession
-                        ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
+                stillsUsed = budget.used();
             }
             requireRunning();
             if(stepBaseline!=null)StepWriteGuard.verify(workspace.path(),stepBaseline,allowedWrites);
@@ -317,14 +314,13 @@ public class SourceDraftService {
             /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
             if (checks != null && requirements.items().stream()
                     .anyMatch(i -> RequirementChecks.CAPTIONS.equals(i.kind()) && "on".equals(i.value()))
-                    && StillsBudget.used(workspace.path()) == 0) {
+                    && stillsUsed == 0) {
                 checks = RequirementChecks.append(checks, new RequirementChecks.Check(RequirementChecks.FRAMES, "字幕截帧确认",
                         RequirementChecks.MISSING, "这一轮没有截过一帧成片看字幕，字幕是否看得见、是否对得上没有确认"));
             }
             /* 核对结果在出片前检查之后才写进 qa/：打包缓存键含工作副本全部内容（qa/ 也在内），
                先写会让检查用不上刚才读合成规格时的打包，实测多花约 40 秒重新打包。 */
             if (checks != null) RequirementChecks.writeResult(workspace.path(), checks);
-            int stillsUsed = StillsBudget.used(workspace.path());
             /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
                所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
             var sketches = step.isPresent() ? java.util.List.<SketchCollector.Sketch>of()
@@ -334,6 +330,11 @@ public class SourceDraftService {
             step.ifPresent(context -> requireStepReport(workspace.path(), context));
             awaitingSkillDecision=skillProgress!=null&&!"ready".equals(skillProgress.path("state").asText());
 
+            if (request.draftOnly() && !nativePage && !shotTimeline
+                    && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
+                draftBuild.verify(workspace.path());
+                requireRunning();
+            }
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
             if (changed && direct) {
@@ -531,7 +532,7 @@ public class SourceDraftService {
         if(description==null)return "";
         if (!strictStepRun) {
             return "\n\n## 技能接入说明\n"
-                    + "按原始 SKILL.md 的步骤顺序和用户自然对话意图推进（已完成步骤直接复用项目目录已有产物，不要从头重跑；只在确实缺少必要信息时提问）。\n"
+                    + "按原始 SKILL.md 的步骤顺序和用户自然对话意图推进（已完成步骤直接复用项目目录已有产物，不要从头重跑，尊重用户要求和技能确认点）。\n"
                     + "- 阶段进度同步：每完成一个阶段，更新 `.fengmotion/skill-progress.json`（{\"integrationRevision\":"
                     + description.revision()
                     + ",\"stepId\":\"<步骤ID>\",\"state\":\"working\"|\"awaiting_user\"|\"ready\",\"artifacts\":[\"项目相对路径\"]}）。\n"
@@ -576,7 +577,7 @@ public class SourceDraftService {
             String marker = "## 本轮修改范围（结构化参数，后端已校验）";
             int idx = fullInstruction.indexOf(marker);
             if (idx >= 0) {
-                int end = fullInstruction.indexOf("\n\n本轮仅修改工作稿", idx);
+                int end = fullInstruction.indexOf(ProjectCreationService.DRAFT_WORKFLOW_NOTE, idx);
                 String scopeSection = (end > idx ? fullInstruction.substring(idx, end) : fullInstruction.substring(idx)).strip();
                 out.append("\n\n").append(scopeSection);
             }
@@ -584,7 +585,7 @@ public class SourceDraftService {
         if (request != null && request.askOnly()) {
             out.append(ASK_INSTRUCTION);
         } else if (request != null && request.draftOnly() && !externalSkill) {
-            out.append("\n\n（注：本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本；截关键帧自检照常做。）");
+            out.append("\n\n（注：如需改稿，本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本。）");
         }
         if (request != null && !request.askOnly() && !externalSkill && request.scope() == null) {
             out.append(MULTITRACK_DRAFT_RULES);

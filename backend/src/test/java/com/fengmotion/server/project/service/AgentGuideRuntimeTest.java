@@ -34,22 +34,27 @@ class AgentGuideRuntimeTest {
 
     private void configureRuntime() {
         ReflectionTestUtils.setField(service, "remotionDir", "/opt/fm app/remotion");
-        ReflectionTestUtils.setField(service, "nodeModules", "/opt/fm app/remotion/node_modules");
-        ReflectionTestUtils.setField(service, "nodeBinary", "/opt/fm app/node/bin/node");
     }
 
     @Test
-    @DisplayName("给出可直接执行的起步与静图命令（真实路径、带引号）")
+    @DisplayName("两种指引都标出项目边界，不公开安装位置")
     void commandsUseConfiguredRuntime() throws Exception {
         configureRuntime();
+        Path root = tempDir.resolve("p-runtime");
         String guide = guide("p-runtime");
-
-        assertTrue(guide.contains("'/opt/fm app/node/bin/node' '/opt/fm app/remotion/project-starter.mjs' --project ."),
-                "起步命令要用真实路径：" + guide);
-        assertTrue(guide.contains("FENGMOTION_NODE_MODULES='/opt/fm app/remotion/node_modules' '/opt/fm app/node/bin/node' "
-                + "'/opt/fm app/remotion/render-project.mjs' --project . --stills "), "静图命令要带依赖目录");
+        assertTrue(guide.contains("project-starter.mjs"));
+        assertTrue(guide.contains("render-project.mjs"));
         assertTrue(guide.contains("--out-dir qa/passes/01"));
-        assertTrue(guide.contains("fengmotion:starter-placeholder"), "要告诉 Agent 删掉占位标记才会出片");
+        assertTrue(guide.contains("最小可编译"));
+        assertTrue(guide.contains("fengmotion:starter-placeholder"));
+        service.upgradeAgentGuide(root, "p-runtime", true);
+        for (String text : java.util.List.of(guide, Files.readString(root.resolve("AGENTS.md")))) {
+            assertFalse(text.contains("/opt/fm app"));
+            assertTrue(text.contains("严禁访问项目目录外"));
+            assertTrue(text.contains("符号链接"));
+            assertTrue(text.contains("重型离线"));
+            assertTrue(text.contains("外部大资源"));
+        }
     }
 
     @Test
@@ -94,12 +99,6 @@ class AgentGuideRuntimeTest {
         configureRuntime();
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v7"),
                 "运行时路径变了（如安装位置变化），指引里的命令要跟着更新");
-    }
-
-    @Test
-    @DisplayName("路径里的单引号被正确转义")
-    void shellQuoteEscapesQuotes() {
-        assertEquals("'/a/it'\"'\"'s/node'", ProjectDirectoryService.shellQuote("/a/it's/node"));
     }
 
     @Test
@@ -149,10 +148,12 @@ class AgentGuideRuntimeTest {
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v34 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v35 -->", ProjectDirectoryService.GENERATED_MARKER);
         assertTrue(guide.contains("`three` / `simplex-noise` / `roughjs`"));
         assertTrue(guide.contains("preserveDrawingBuffer: true"));
         assertTrue(guide.contains("英雄帧（Lookdev"));
+        assertTrue(guide.contains("仅在用户或所选技能要求确认时停下等反馈"));
+        assertFalse(guide.contains("等用户看图满意后再"));
         assertTrue(guide.contains("lemo:*"));
         assertTrue(guide.contains("FilmPostCanvas"));
         assertTrue(guide.contains("CEL80.md"));
@@ -168,8 +169,8 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("NativeFilm"));
         assertTrue(guide.contains("allow-scripts"));
         assertTrue(guide.contains("<Audio"));
-        assertTrue(guide.contains("/opt/fm app/remotion/kit/v2"));
-        assertTrue(guide.contains("'/opt/fm app/node/bin/node' '/opt/fm app/remotion/kit/v2/native-adapter.mjs' --project . --source"));
+        assertTrue(guide.contains("kit/v2"));
+        assertTrue(guide.contains("kit/v2/native-adapter.mjs\" --project . --source"));
     }
 
     @Test

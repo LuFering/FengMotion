@@ -46,7 +46,6 @@ export type DesktopSnapshot = {
   dshHome?: string
   pendingLibrary?: string
   encoding?: 'auto' | 'software'
-  pace?: 'sketch' | 'direct'
   proxyMode?: 'system' | 'direct' | 'custom'
   proxy?: string
   transcribeImports?: boolean

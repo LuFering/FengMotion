@@ -717,7 +717,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           setPlaying(false)
           /* 原址刷新重连后旧页面不会再发 commit-result：收口挂起的写入锁，避免后续编辑/撤销永久卡死 */
           if (commitInFlight.current) settleCommit()
-          setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null)
+          setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null); setBuildError(null)
           /* 刷新后预览窗口会自己选回原元素；选不回来（元素不在这一帧了）就收起工具条 */
           if (staleTimer !== null) window.clearTimeout(staleTimer)
           staleTimer = window.setTimeout(() => { staleTimer = null; setSelection((prev) => (prev?.stale ? null : prev)) }, 1500)

@@ -71,27 +71,18 @@ export function UpdatePreference() {
   return ctx?.prefs.packaged ? <Switch name="updates" label="自动检查更新" hint="下次启动时检查，下载前征求确认" /> : null
 }
 
-export function CreationPace() {
-  const ctx = useContext(Context)
-  if (!ctx?.prefs.managed || !ctx.prefs.pace) return null
-  return <Row label="默认创作节奏" hint="重启后用于新项目首轮，工作稿仍需手动出片">
-    <Seg ariaLabel="默认创作节奏" value={ctx.prefs.pace} options={[
-      { value: 'sketch', label: '先确认方向样帧' }, { value: 'direct', label: '直接出首版' },
-    ]} onChange={v => void ctx.run('set', 'pace', v)} />
-  </Row>
-}
-
 export function AgentTimeout() {
   const ctx = useContext(Context)
   if (!ctx?.prefs.managed) return null
-  if (![0, 600, 1800].includes(ctx.prefs.timeout)) {
+  if (![0, 600, 900, 1200, 1800].includes(ctx.prefs.timeout)) {
     return <Row label="单轮超时保护" hint="由环境变量 FENGMOTION_AGENT_TIMEOUT 指定">
       <span className="num">{ctx.prefs.timeout} 秒</span>
     </Row>
   }
-  return <Row label="单轮超时保护" hint="限制 Agent 改稿时间，重启后生效">
+  return <Row label="单轮超时保护" hint="默认每轮最多 30 分钟，重启后生效">
     <Seg ariaLabel="单轮超时保护" value={String(ctx.prefs.timeout)} options={[
-      { value: '0', label: '不设上限' }, { value: '600', label: '10 分钟' }, { value: '1800', label: '30 分钟' },
+      { value: '0', label: '不限时' }, { value: '600', label: '10 分钟' }, { value: '900', label: '15 分钟' },
+      { value: '1200', label: '20 分钟' }, { value: '1800', label: '30 分钟' },
     ]} onChange={v => void ctx.run('set', 'timeout', Number(v))} />
   </Row>
 }

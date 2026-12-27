@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { MonitorMediaPreview } from '@/features/workbench/components/MonitorZones'
 import { StageFrame } from '@/features/workbench/components/StageFrame'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -14,6 +15,22 @@ import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
 import { statusOf } from '@/shared/lib/status'
 import type { LivePreviewFailureNotice, PendingQuestionInfo, StageAvailabilityIssue } from '@/features/workbench/model/stageRecovery'
+
+/** 短暂的保存中间态不打扰制作。恢复或结束时卸载，下一次错误重新计时。 */
+function PendingLiveIssue({ issue }: { issue: NonNullable<ReturnType<typeof liveIssue>> }) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 2500)
+    return () => window.clearTimeout(timer)
+  }, [])
+  if (!visible) return null
+  return (
+    <div className="fw-live-pending" role="status" title={issue.detail.slice(0, 500)}>
+      <UiIcon icon={SemIcons.warning} size="xs" />
+      <span>实时预览{issue.kind === '编译失败' ? '编译失败' : '运行出错'}，修复后将自动载入画面和多轨。</span>
+    </div>
+  )
+}
 
 export interface MonitorVisualProps {
   availability?: StageAvailabilityIssue | null
@@ -192,8 +209,8 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
           )}
         </div>
       )}
-      {/* 实时预览出错：仅在非制作中展示，避免 AI 改稿中途瞬态编译错闪红条；结束后仍损坏再提示修复 */}
-      {issue && !realRunning && (viewedPreview || liveStage === 'live') && (
+      {issue && realRunning && <PendingLiveIssue key={live?.url} issue={issue} />}
+      {issue && !realRunning && (
         <NoticeBanner className="fw-live-issue" tone="error" title={issue.kind} meta={issue.note} tooltip={issue.detail}
           body={<div className="fw-live-issue-detail">{issue.detail}</div>}
           action={{ label: '交给 AI 修复', disabled: workbenchBusy,

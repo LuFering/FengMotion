@@ -18,6 +18,7 @@ test('starter writes config, entry and placeholder scene with requested spec', a
     assert.match(await readFile(path.join(root, 'src/index.tsx'), 'utf8'), /id="Title"/)
     const scene = await readFile(path.join(root, 'src/Scene.tsx'), 'utf8')
     assert.ok(scene.includes(PLACEHOLDER))
+    assert.match(scene, /<Sequence name="开场" from=\{0\} durationInFrames=\{FILM.durationInFrames\}>/)
     assert.match(scene, /from '@fengmotion\/kit'/, '起步画面演示从动效组件包导入')
     assert.equal(config.kit, LATEST_KIT_VERSION, '新项目锁定当前 kit 版本')
     assert.match(await readFile(path.join(root, 'src/film.ts'), 'utf8'), /durationInFrames: 150/)

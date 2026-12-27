@@ -11,32 +11,11 @@ import org.springframework.stereotype.Service;
 @Service 
 public class ProjectDirectoryService {
 
-    /**
-     * workflow-v0.1.1 目录的真实绝对路径。
-     *
-     * <p>指引里原先只写了「工具在 {@code workflow-v0.1.1/} 下」，而 agent 的工作目录是
-     * 项目目录 —— 相对路径它根本找不到，于是那些校验工具从来没被调用过。
-     * 这里注入安装/开发时的真实路径，写进指引让 agent 能直接执行。</p>
-     */
+    // 指引只需要知道哪些工具可用。实际路径只在启动子进程时注入。
     @Value("${fengmotion.workflow.dir:}")
     private String workflowDir = "";
-
-    /**
-     * 渲染运行时目录（含 render-project.mjs、project-starter.mjs）。
-     *
-     * <p>写进指引，让 Agent 能直接执行起步骨架与静图自检命令；
-     * 没有这条路径时，实测 Agent 会自己用 esbuild/webpack/Playwright 搭截帧工具，反复失败。</p>
-     */
     @Value("${fengmotion.remotion.project-dir:}")
     private String remotionDir = "";
-
-    /** 共享渲染依赖目录；静图命令通过 FENGMOTION_NODE_MODULES 传给脚本。 */
-    @Value("${fengmotion.remotion.node-modules:}")
-    private String nodeModules = "";
-
-    /** node 可执行文件。 */
-    @Value("${fengmotion.remotion.node:node}")
-    private String nodeBinary = "node";
 
     /**
      * 项目目录里的身份标记文件。
@@ -175,7 +154,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v34 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v35 -->";
 
     /**
      * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
@@ -199,54 +178,31 @@ public class ProjectDirectoryService {
         writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), runtime(), false));
     }
 
-    /**
-     * 指引里展示的 workflow-v0.1.1 路径。
-     *
-     * <p>没配置时给一句人话，别写一个空路径让 agent 去猜。</p>
-     *
-     * @return 绝对路径或提示语
-     */
-    private static String effectiveWorkflowDir(String workflowDir) {
-        return (workflowDir == null || workflowDir.isBlank())
-                ? "（未配置 workflow-v0.1.1 目录，校验工具本轮不可用）"
-                : workflowDir;
-    }
-
-    /**
-     * 指引里要填入的运行时路径。
-     *
-     * <p>Agent 的工作目录是项目（工作稿）目录，相对路径找不到后端的脚本；
-     * 这里把安装/开发态的真实路径写进指引，命令就能直接复制执行。</p>
-     */
-    record GuideRuntime(String workflowDir, String remotionDir, String nodeModules, String nodeBinary) { }
+    private record GuideRuntime(boolean workflow, boolean remotion) {}
 
     private GuideRuntime runtime() {
-        return new GuideRuntime(workflowDir, remotionDir, nodeModules, nodeBinary);
+        return new GuideRuntime(!workflowDir.isBlank(), !remotionDir.isBlank());
     }
 
-    /** 单引号转义，路径里有空格、中文或引号时命令照样可执行。 */
-    static String shellQuote(String value) {
-        return "'" + value.replace("'", "'\"'\"'") + "'";
+    private static String script(String name) {
+        return "\"$FENGMOTION_NODE\" \"$FENGMOTION_REMOTION_DIR/" + name + "\"";
     }
 
-    private static boolean blank(String value) {
-        return value == null || value.isBlank();
-    }
+    private static final String BOUNDARIES = """
+            ## 工作范围
 
-    private static String node(GuideRuntime runtime) {
-        return blank(runtime.nodeBinary()) ? "node" : shellQuote(runtime.nodeBinary());
-    }
+            - 仅在当前项目内读写。除指引列出的平台命令和只读查阅 kit/v2 API 外，严禁访问项目目录外的宿主路径，包括搜索或列出应用源码、安装目录、其他项目和用户配置。不要读取凭据或改动平台控制文件。
+            - 源码和 `public/` 禁止符号链接，所需素材用普通文件。仅纳入快照的源码、配置和素材可回退。调试中间稿放 `qa/`，不要把大型临时文件写进 `public/`。
+            - 未经用户要求或技能明确指示，不要下载外部大资源或编写重型离线渲染、音频合成脚本。遵守本轮权限和用户指定的停点。
 
-    private static String script(GuideRuntime runtime, String name) {
-        return shellQuote(Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve(name).toString());
-    }
+            """;
 
     /** 起步骨架命令；运行时没配置时给一句人话，而不是一条跑不通的命令。 */
     static String starterCommand(GuideRuntime runtime) {
-        if (blank(runtime.remotionDir())) {
+        if (!runtime.remotion()) {
             return "（未配置渲染运行时目录，起步脚本本轮不可用：按下面的约定手写这几个文件即可）";
         }
-        return node(runtime) + " " + script(runtime, "project-starter.mjs")
+        return script("project-starter.mjs")
                 + " --project . --width 1920 --height 1080 --fps 30 --seconds 5";
     }
 
@@ -255,42 +211,36 @@ public class ProjectDirectoryService {
      * 版本目录与起步骨架写入的 kit 版本一致（remotion/kit/resolve.mjs 的 LATEST_KIT_VERSION）。
      */
     static String kitSourceDir(GuideRuntime runtime) {
-        if (blank(runtime.remotionDir())) {
+        if (!runtime.remotion()) {
             return "（未配置渲染运行时目录，组件源码路径本轮不可用：按上表示例使用）";
         }
-        return Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve("kit").resolve("v2").toString();
+        return "cat \"$FENGMOTION_REMOTION_DIR/kit/v2/index.ts\"";
     }
 
     /** 原生页面接入工具，只复制本轮原生源码并生成 NativeFilm 包装组件。 */
     static String nativeAdapterCommand(GuideRuntime runtime) {
-        if (blank(runtime.remotionDir())) {
+        if (!runtime.remotion()) {
             return "（未配置渲染运行时目录，原生接入工具本轮不可用：先核对运行时，不要伪造成片）";
         }
-        String modules = blank(runtime.nodeModules()) ? ""
-                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
-        return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
+        return script("kit/v2/native-adapter.mjs")
                 + " --project . --source <原生页面目录> --name <主题> --html index.html --profile <music-mv|wallstreet-seek|guizang> --audio uploads/master.wav";
     }
 
     /** 原生技能项目用的接入命令：优先用技能接入说明给出的驱动文件，而不是按仓库名选 profile。 */
     static String nativeDriverAdapterCommand(GuideRuntime runtime) {
-        if (blank(runtime.remotionDir())) {
+        if (!runtime.remotion()) {
             return "（未配置渲染运行时目录，原生接入工具本轮不可用：先核对运行时，不要伪造成片）";
         }
-        String modules = blank(runtime.nodeModules()) ? ""
-                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
-        return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
+        return script("kit/v2/native-adapter.mjs")
                 + " --project . --source <原生页面目录> --name <主题> --html index.html --driver-file .fengmotion/integrations/<技能>.driver.json --audio uploads/<音频>";
     }
 
     /** 渲染几帧静图自检的命令。 */
     static String stillsCommand(GuideRuntime runtime) {
-        if (blank(runtime.remotionDir())) {
+        if (!runtime.remotion()) {
             return "（未配置渲染运行时，本轮无法自检静图：如实说明，不要自己搭打包或截图工具）";
         }
-        String modules = blank(runtime.nodeModules()) ? ""
-                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
-        return modules + node(runtime) + " " + script(runtime, "render-project.mjs")
+        return script("render-project.mjs")
                 + " --project . --stills 0,75,149 --out-dir qa/passes/01";
     }
 
@@ -299,12 +249,10 @@ public class ProjectDirectoryService {
      * 输出也落在 sketches/01。sketches/ 不在源码条目里，不进指纹、不写回、不登记版本。
      */
     static String sketchesCommand(GuideRuntime runtime) {
-        if (blank(runtime.remotionDir())) {
+        if (!runtime.remotion()) {
             return "（未配置渲染运行时，本轮做不了样张：只发提问表单）";
         }
-        String modules = blank(runtime.nodeModules()) ? ""
-                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
-        return modules + node(runtime) + " " + script(runtime, "render-project.mjs")
+        return script("render-project.mjs")
                 + " --project . --entry sketches/01/index.tsx --composition Sketches --stills 0,1,2 --out-dir sketches/01";
     }
 
@@ -342,14 +290,14 @@ public class ProjectDirectoryService {
 
                 这是一个用原生网页技能（HTML / Canvas / WebGL / GSAP）制作的 FengMotion 项目。**制作方法、画风、范例与自检以所选技能为准**，本文件只交代平台事实。
 
-                ## 创作依据
+                %s## 创作依据
 
                 - `prompt.original.md`：用户原始需求（逐字保存，不要改写）。
                 - `corrections.md`：后续纠正（较新的优先）；`decisions.md`：关键决定；`resources-in-use.md`：本轮指定资源的路径、用途与音频节拍/字幕信息（**不要自行更改用途**）。
 
                 ## 技能优先
 
-                - 完整读取 `.fengmotion/skills/<目录>/SKILL.md`，再按它的指引读同目录的范例、参考与脚本；按技能原文的步骤顺序与用户自然对话推进；只在确实缺少必要信息或需要用户选方向时提问，不要为走流程而停下等确认。
+                - 完整读取 `.fengmotion/skills/<目录>/SKILL.md`，再按它的指引读同目录的范例、参考与脚本；按技能原文的步骤顺序与用户自然对话推进；尊重用户要求和技能确认点，缺少必要信息时提问。
                 - 技能写的「工具目录」是它自己的目录，「输出目录 / 工作区」是本项目根目录；笔记与产物直接落在项目根目录，下一轮还能读到。
 
                 ## 提问方式
@@ -384,7 +332,7 @@ public class ProjectDirectoryService {
 
                 - 不要自己调用平台渲染接口或登记版本；技能自身的出图、试片、渲染成片与自检脚本照常按 `SKILL.md` 执行。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
-                """.formatted(QUESTION_FORM_EXAMPLE, com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                """.formatted(BOUNDARIES, QUESTION_FORM_EXAMPLE, com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 nativeDriverAdapterCommand(runtime));
     }
 
@@ -394,23 +342,23 @@ public class ProjectDirectoryService {
 
                 你在一个 FengMotion 项目目录里工作。采用 Prompt-first 路径：**先想清画面，再写代码，渲染验证后修改**。不要把整部片退化成纯文字「场景 JSON」或字幕卡。
 
-                ## 创作依据
+                %s## 创作依据
 
                 - `prompt.original.md`：用户原始需求（逐字保存，不要改写）。
                 - `corrections.md`：后续纠正（较新的优先）；`decisions.md`：关键决定；`resources-in-use.md`：本轮指定资源的路径、用途与音频节拍/字幕信息（**不要自行更改用途**）。
 
                 ## 对齐方向与提问
 
-                - 需求明确或用户说「直接做 / 你看着办」时直接制作；当画幅、时长、画风等关键决定缺失且会显著改变成片方向时，先简短沟通再动手。
+                - 遵循用户本轮指定的范围、顺序和确认点。只要方案或样帧时就交付到这里，授权连续制作时按约定推进。缺少会改变成片方向的关键信息时再问。
                 - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
 
                 %s
                 - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
-                - 长片或高视觉要求的叙事片，方向确认后可先精做 1–2 张代表整片水准的英雄帧（Lookdev，写进 `sketches/01/` 并用 `view_image` 反复打磨光影、质感与画风），等用户看图满意后再沿同一视觉底座铺开全片，避免单轮一口气盲铺整片。
+                - 长片或高视觉要求的叙事片，可先精做 1–2 张代表整片水准的英雄帧（Lookdev，写进 `sketches/01/` 并用 `view_image` 打磨光影、质感与画风）。仅在用户或所选技能要求确认时停下等反馈。已授权连续制作时，用这些帧自检并保持全片风格一致。
 
                 ## 技能与原生页面优先原则
 
-                - 指令里有可用技能时，完整读取 `.fengmotion/skills/<目录>/SKILL.md` 及同目录 `references/`、`scripts/`、`templates/`，**按技能原文自身的步骤顺序与用户自然对话推进**（只在确实缺少必要信息或需要用户选方向时提问，不要为走流程而停下等确认）。
+                - 指令里有可用技能时，完整读取 `.fengmotion/skills/<目录>/SKILL.md` 及同目录 `references/`、`scripts/`、`templates/`，**按技能原文自身的步骤顺序与用户自然对话推进**（尊重用户要求和技能确认点，缺少必要信息时提问）。
                 - **原生 HTML / Canvas / WebGL / GSAP 技能**：保留原生页面、镜头与自带脚本（如 `render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`），不要强制改写为 Remotion。最终接入平台预览与出片时使用：
 
                 ```bash
@@ -430,7 +378,7 @@ public class ProjectDirectoryService {
                 %s
                 ```
 
-                  写完真实画面后删掉 `src/Scene.tsx` 首行的 `fengmotion:starter-placeholder`，确保 `film.config.json` 与 `src/index.tsx` 注册的 `compositionId` 和尺寸/帧率一致。
+                  先落最小可编译骨架（`src/index.tsx`、`src/Scene.tsx`、`film.config.json`），先做一个可预览的真实镜头，分模块增量完善，每步保持可编译。写完真实画面后删掉 `src/Scene.tsx` 首行的 `fengmotion:starter-placeholder`，确保 `film.config.json` 与 `src/index.tsx` 注册的 `compositionId` 和尺寸/帧率一致。
 
                 ## 真实多轨与改稿
 
@@ -441,7 +389,7 @@ public class ProjectDirectoryService {
 
                 ## 截帧自检与质量底线
 
-                - 交付前至少截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切；叙事与角色镜头还应抽查核心动作段的短间隔连续帧（如 0.2s–0.4s 动作条），确认角色动作、视差位移与镜头衔接真实在演而非静态幻灯片：
+                - 制作或改稿后统一用平台 `--stills` 截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切；叙事与角色镜头还应抽查核心动作段的短间隔连续帧（如 0.2s–0.4s 动作条），确认角色动作、视差位移与镜头衔接真实在演而非静态幻灯片：
 
                 ```bash
                 %s
@@ -461,11 +409,11 @@ public class ProjectDirectoryService {
 
                 ## 出片与回复
 
-                - 真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检（默认输出轻量 JPEG、长边不超过 960px，避免多图导致上下文 413；仅确需无损对比时加 `--stills-format png`）后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
+                - 交付工程时，在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检（默认输出轻量 JPEG、长边不超过 960px，避免多图导致上下文 413；仅确需无损对比时加 `--stills-format png`）后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
-                """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                """.formatted(BOUNDARIES, QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 kitSourceDir(runtime), starterCommand(runtime), stillsCommand(runtime),
-                effectiveWorkflowDir(runtime.workflowDir()), projectId);
+                runtime.workflow() ? "$FENGMOTION_WORKFLOW_DIR/prompt-first/tools" : "未配置工作流工具", projectId);
     }
 
     /**
@@ -506,7 +454,7 @@ public class ProjectDirectoryService {
      */
     public void rewriteAgentGuide(Path projectDir, String projectId) {
         Path guide = projectDir.resolve("AGENTS.md");
-        if (!Files.isRegularFile(guide)) {
+        if (!Files.isRegularFile(guide, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
         try {
@@ -544,6 +492,7 @@ public class ProjectDirectoryService {
      */
     public GuideUpgrade upgradeAgentGuide(Path projectDir, String projectId, boolean nativeSkill) {
         Path guide = projectDir.resolve("AGENTS.md");
+        if (Files.isSymbolicLink(guide)) return GuideUpgrade.UNREADABLE;
         if (!Files.isRegularFile(guide)) {
             // 没有指引：补一份。旧项目也该拿到正确的创作依据。
             writeAgentGuide(projectDir, projectId, nativeSkill || isNativeSkillProject(projectDir));

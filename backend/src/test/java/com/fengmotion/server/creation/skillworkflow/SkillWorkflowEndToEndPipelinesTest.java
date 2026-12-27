@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.creation.service.CreateAgentRunner;
@@ -174,7 +175,7 @@ class SkillWorkflowEndToEndPipelinesTest {
         var swService = mock(SkillWorkflowService.class);
         when(swService.stepContext()).thenReturn(java.util.Optional.of(context));
 
-        var service = new SourceDraftService(new ProjectSourceSnapshots());
+        var service = new SourceDraftService(new ProjectSourceSnapshots(), new DraftBuildCheck());
         service.setIntegrations(integrationService);
         service.setSkillCatalog(catalog);
         var provider = mock(org.springframework.beans.factory.ObjectProvider.class);

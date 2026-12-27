@@ -140,7 +140,7 @@ export async function startBundleServer(bundleDir) {
   }
 }
 
-export async function cpDir(from, to) {
+export async function cpDir(from, to, skipFile) {
   await mkdir(to, { recursive: true })
   for (const entry of await readdir(from, { withFileTypes: true })) {
     const src = path.join(from, entry.name)
@@ -154,8 +154,8 @@ export async function cpDir(from, to) {
       /* 这些目录不必复制：node_modules 可能是巨大或无效的依赖副本，
          .cache/.remotion 是上一轮渲染留下的缓存，renders 是产物。 */
       if (SKIP_DIRS.has(entry.name)) continue
-      await cpDir(src, dest)
-    } else if (entry.isFile()) {
+      await cpDir(src, dest, skipFile)
+    } else if (entry.isFile() && !skipFile?.(src)) {
       await copyFile(src, dest)
     }
   }
@@ -274,10 +274,10 @@ export function parseStills(value) {
  * @param sourceDir 源工程目录（含 entryPoint 的相对根）
  * @returns 临时工作目录
  */
-export async function stageWritableCopy(sourceDir) {
+export async function stageWritableCopy(sourceDir, skipFile) {
   const workDir = path.join(os.tmpdir(), `fengmotion-render-${process.pid}-${Date.now()}`)
   await mkdir(workDir, { recursive: true })
-  await cpDir(sourceDir, workDir)
+  await cpDir(sourceDir, workDir, skipFile)
   return workDir
 }
 
@@ -566,7 +566,7 @@ async function hashTree(root, hash, rel = '') {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue
-      hash.update(`dir ${childRel}\n`)
+      // 文件键已包含完整相对路径。空的截帧目录不影响打包结果。
       await hashTree(root, hash, childRel)
     } else if (entry.isFile()) {
       const file = path.join(root, childRel)
@@ -693,13 +693,13 @@ async function buildCachedBundleAt({ cacheDir, key, build }) {
  *
  * <p>未命中时打包到暂存目录，写完成标记后整体改名，并发出片不会读到写了一半的结果；
  * 别的进程先放好同一份时直接用它。先实测全局缓存可写，目录或暂存文件写入失败时
- * 仅对缓存存储错误回退一次到 workDir/.cache/fengmotion-render；局部缓存也不可用才不缓存。
+ * 仅对缓存存储错误回退到指定工作区缓存或 workDir/.cache/fengmotion-render；局部缓存也不可用才不缓存。
  * 打包本身报错（工程编译失败）照常抛出，不重复打包。</p>
  *
  * @param build (outDir) => Promise，执行一次实际打包
  * @returns {{serveUrl: string, source: 'cache'|'built'|'uncached'|'disabled'|'workdir-cache'|'workdir-built'|'workdir-uncached'}}
  */
-export async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, build }) {
+export async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, workspaceCache, build }) {
   const inWorkDir = path.join(workDir, '.fengmotion-bundle')
   if (process.env.FENGMOTION_BUNDLE_CACHE_DISABLE === '1') return { serveUrl: await build(inWorkDir), source: 'disabled' }
   let key
@@ -718,7 +718,7 @@ export async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersio
     process.stderr.write(`bundle cache unavailable; trying work directory cache: ${error.message}\n`)
   }
 
-  const localCacheDir = path.join(workDir, '.cache', 'fengmotion-render')
+  const localCacheDir = workspaceCache || path.join(workDir, '.cache', 'fengmotion-render')
   try {
     const result = await buildCachedBundleAt({ cacheDir: localCacheDir, key, build })
     return { ...result, source: `workdir-${result.source}` }
@@ -760,6 +760,7 @@ export async function renderProject(options) {
   const kitEntryFile = kitEntry(kitVersion)
   const bundled = await cachedBundle({
     workDir: options.workDir,
+    workspaceCache: options.workspaceCache,
     entryPoint: options.entryPoint,
     nodeModules: options.nodeModules,
     kitVersion,

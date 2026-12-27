@@ -140,7 +140,7 @@ registerRoot(()=><><Composition id="Nebula" component={NativeScene} width={320} 
   }
   for (const [composition, expected] of [['Nebula', [[255,0,0],[0,0,255]]], ['Milliseconds', [[0,255,0],[255,255,0]]]]) {
     const stillDirectory = path.join(evidence, `${composition}-stills`)
-    assert.equal((await render(`${composition}-stills`, composition, ['--stills', '0,3', '--out-dir', stillDirectory])).ok, true)
+    assert.equal((await render(`${composition}-stills`, composition, ['--stills', '0,3', '--stills-format', 'png', '--out-dir', stillDirectory])).ok, true)
     for (const [index, frame] of [0,3].entries()) {
       const decoded = await command('ffmpeg', ['-v','error','-i',path.join(stillDirectory, `frame-${String(frame).padStart(5,'0')}.png`),'-f','rawvideo','-pix_fmt','rgb24','-'])
       assert.equal(decoded.code, 0)

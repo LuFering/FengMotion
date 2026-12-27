@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 
 export const executables = ['chrome', 'ffmpeg', 'dsh', 'codex', 'claude', 'opencode'] as const
+export const agentTimeouts = [0, 600, 900, 1200, 1800]
 export type Executable = typeof executables[number]
 export type Credential = 'dashscope' | 'github'
 export type DesktopPreferences = {
@@ -14,7 +15,6 @@ export type DesktopPreferences = {
   autoAsr: boolean
   transcribeImports: boolean
   encoding: 'auto' | 'software'
-  pace: 'sketch' | 'direct'
   proxyMode: 'system' | 'direct' | 'custom'
   proxy: string
   library: string
@@ -33,8 +33,9 @@ const directory = (v: unknown) => typeof v === 'string' && path.isAbsolute(v) &&
 const choice = (v: unknown, options: number[], fallback: number) => typeof v === 'number' && options.includes(v) ? v : fallback
 
 export function normalizePreferences(raw: Partial<DesktopPreferences>, env = process.env): DesktopPreferences {
-  const seconds = Number(env.FENGMOTION_AGENT_TIMEOUT)
-  const timeout = Number.isInteger(seconds) && seconds > 0 && seconds <= 2147483647 ? seconds : 0
+  const rawSeconds = env.FENGMOTION_AGENT_TIMEOUT?.trim() ?? ''
+  const seconds = Number(rawSeconds)
+  const timeout = /^\d+$/.test(rawSeconds) && seconds <= 2147483647 ? seconds : 1800
   const binaries: DesktopPreferences['binaries'] = {}
   for (const key of executables) {
     const file = directory(raw.binaries?.[key])
@@ -48,14 +49,13 @@ export function normalizePreferences(raw: Partial<DesktopPreferences>, env = pro
   return {
     library: directory(raw.library), pendingLibrary: directory(raw.pendingLibrary), dshHome: directory(raw.dshHome),
     transcribeImports: raw.transcribeImports === true,
-    pace: raw.pace === 'sketch' ? 'sketch' : 'direct',
     encoding: raw.encoding === 'software' ? 'software' : 'auto',
     proxyMode: raw.proxyMode === 'direct' || raw.proxyMode === 'custom' ? raw.proxyMode : 'system',
     proxy: typeof raw.proxy === 'string' && !raw.proxy.includes('@') ? raw.proxy : '',
     tray: raw.tray === true, reveal: raw.reveal === true, updates: raw.updates !== false,
     autoAsr: typeof raw.autoAsr === 'boolean' ? raw.autoAsr : !/^(false|off|no|0)$/i.test(env.FENGMOTION_ASR_AUTO_DOWNLOAD ?? ''),
     concurrency: choice(raw.concurrency, [1, 2, 3, 4], choice(Number(env.FENGMOTION_RENDER_CONCURRENCY), [1, 2, 3, 4], 1)),
-    timeout: choice(raw.timeout, [0, 600, 1800], timeout),
+    timeout: choice(raw.timeout, agentTimeouts, timeout),
     workspace: directory(raw.workspace) || directory(env.FENGMOTION_WORKSPACE_ROOT) || directory(env.FENGMOTION_WORKSPACEROOT) || path.join(os.homedir(), 'FengMotion', 'projects'),
     codexHome: directory(raw.codexHome), exports: directory(raw.exports), binaries, encrypted,
   }
@@ -81,7 +81,7 @@ export function persistPreferences(file: string, value: DesktopPreferences) {
 
 export function backendSettings(prefs: DesktopPreferences) {
   const args = [`--fengmotion.workspace-root=${prefs.workspace}`]
-  args.push(`--fengmotion.asr.transcribe-imports=${prefs.transcribeImports}`, `--fengmotion.creation.pace=${prefs.pace}`)
+  args.push(`--fengmotion.asr.transcribe-imports=${prefs.transcribeImports}`)
   if (prefs.library) args.push(`--fengmotion.asset.library-root=${prefs.library}`)
   if (prefs.dshHome) {
     const patch = path.join(prefs.dshHome, 'profiles', 'desktop', 'cordis.patch.yml')

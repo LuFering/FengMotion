@@ -6,9 +6,12 @@
 
 ## 桌面能力（2026-12-27）
 
-`asset/api/AsrModelController` 受桌面启动令牌保护。模型互斥和缓存归 `asset/service/SpeechTranscriber`，入库事务提交后由 `ImportSpeechQueue` 预热。创作模块只读取可用摘录。首轮策略归 `ProjectCreationService`，编码策略归 `remotion/render-shared.mjs`。
+`asset/api/AsrModelController` 受桌面启动令牌保护。模型互斥和缓存归 `asset/service/SpeechTranscriber`，入库事务提交后由 `ImportSpeechQueue` 预热。创作模块只读取可用摘录。编码策略归 `remotion/render-shared.mjs`。
 
 ## 运行边界
+
+- 创作权限由 `harness/client/NativeHarnesses` 与 `AcpSession` 接入。`WorkspacePermissions` 核对结构化操作和工作区路径，`WorkspaceCommand` 逐条解析命令、参数与重定向。项目指引与进程的工具环境分别由 `ProjectDirectoryService` 和 `LocalApiUrl` 提供。
+- `creation/service/StillsBudget` 在 Agent 调用期间保存每轮计数。`creation/api/StillsBudgetController` 只接受当前工作区的扣次请求。`SourceDraftService`、`SourceTargetService` 共用 `render/service/DraftBuildCheck` 与 `remotion/check-draft.mjs`，静态解析复用 `inspect-bot-compositions.mjs`。
 
 - 工作台的工程委托在 `BotTurn` 回合锁内校验工具键。`BotProjectTasks` 在核对用户意图、工作稿及续答来源后，只在本回合已创建的工程任务中查重。不同键可以指向同一任务，停止、取回和采用沿用同一任务编号。
 - 原生引擎的模型目录和速度选项由 `NativeHarnesses` 探测，经 `HarnessService.ModelEntry` 原样传给控制器。工作台创作请求把运行模式与模型一起传递，`CreationJobs` 保留请求选择用于重试。Codex 按轮指定服务等级，Claude 按运行模式隔离热进程。

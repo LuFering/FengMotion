@@ -200,7 +200,7 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   assert.doesNotMatch(launch.args.join(' '), /test-input/)
 })
 
-test('随包后端启动参数接通协作节奏、硬件编码、素材库、转写与 DSH 配置', t => {
+test('随包后端启动参数接通硬件编码、素材库、转写与 DSH 配置', t => {
   const root = temp(t)
   const patch = path.join(root, 'profiles', 'desktop', 'cordis.patch.yml')
   put(patch, '')
@@ -208,7 +208,7 @@ test('随包后端启动参数接通协作节奏、硬件编码、素材库、�
     library: root, transcribeImports: true, proxyMode: 'custom', proxy: 'http://name:pass@localhost' }, {})
   assert.equal(value.proxy, '')
   const { args, env } = prefs.backendSettings(value)
-  assert.ok(args.includes('--fengmotion.creation.pace=sketch'))
+  assert.ok(!args.some(arg => arg.startsWith('--fengmotion.creation.pace=')))
   assert.ok(args.includes('--fengmotion.asset.library-root=' + root))
   assert.ok(args.includes('--fengmotion.harness.patch=' + patch))
   assert.ok(args.includes('--fengmotion.asr.transcribe-imports=true'))
@@ -252,4 +252,21 @@ test('自动更新在首次检查前为独立分区应用代理', async () => {
   initUpdater(() => {}, async session => { await Promise.resolve(); calls.push(session) })
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(calls, [netSession, 'check'])
+})
+
+test('新旧偏好都不向后端指定制作节奏，独立保留超时约束', () => {
+  assert.equal(prefs.normalizePreferences({}, {}).timeout, 1800)
+  for (const pace of [undefined, 'auto', 'direct', 'sketch']) {
+    for (const timeout of [0, 600, 900, 1200, 1800]) {
+      const configured = prefs.normalizePreferences({ pace, timeout }, {})
+      assert.ok(!Object.hasOwn(configured, 'pace'))
+      const launch = prefs.backendSettings(configured)
+      assert.ok(!launch.args.some(arg => arg.startsWith('--fengmotion.creation.pace=')))
+      assert.equal(launch.env.FENGMOTION_AGENT_TIMEOUT, String(timeout))
+    }
+  }
+  assert.equal(prefs.normalizePreferences({}, { FENGMOTION_AGENT_TIMEOUT: '0' }).timeout, 0)
+  for (const value of ['', '  ', '-1', 'invalid']) {
+    assert.equal(prefs.normalizePreferences({}, { FENGMOTION_AGENT_TIMEOUT: value }).timeout, 1800)
+  }
 })

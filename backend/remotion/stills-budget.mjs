@@ -1,22 +1,10 @@
-/**
- * 截帧自检的硬上限。
- *
- * <p>指引里写「通常 2–3 轮」只是建议，实测 Agent 会一路截到第 16 轮。这里把它变成硬约束：
- * 同一工作副本里每调用一次 {@code render-project.mjs --stills} 记一次，用完就不再出帧。</p>
- *
- * <p><strong>计数放在 {@code .fengmotion/stills-budget.json}</strong>：源码指纹与写回清单只看
- * src/、public/、film.config.json 等源码条目，复制渲染副本时也跳过 .fengmotion，所以计数不会让
- * 工程看起来「改过了」，也不会被写回项目。后端在 Agent 开工前写入上限（新建 6 次、修改 3 次）。</p>
- *
- * <p>文件缺失时：项目有 prompt.original.md（创作工程）就按默认上限重建，已用次数取 qa/passes 下
- * 已有的轮次目录数，删掉计数文件换不回额度；没有原文的独立工程（如组件包演示）不限次数。</p>
- */
-
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+/** 创作态由后端按轮次计数。独立 CLI 与正式出片前检查继续使用本地预算。 */
+import { lstat, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 export const BUDGET_FILE = path.join('.fengmotion', 'stills-budget.json')
+const TURN_FILE = path.join('.fengmotion', 'stills-turn')
 export const DEFAULT_STILLS_LIMIT = 12
 export const BUDGET_EXHAUSTED = 'stills_budget_exhausted'
 export const BUDGET_EXIT_CODE = 3
@@ -56,6 +44,30 @@ async function writeBudget(file, budget) {
   await rename(temp, file)
 }
 
+async function consumeTurn(project, api) {
+  try {
+    if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api$/.test(api)) throw new Error()
+    if (!(await lstat(path.join(project, '.fengmotion'))).isDirectory()) throw new Error()
+    const file = path.join(project, TURN_FILE)
+    const stat = await lstat(file)
+    if (!stat.isFile() || stat.size !== 36) throw new Error()
+    const permit = await readFile(file, 'utf8')
+    if (!/^[a-f0-9-]{36}$/.test(permit)) throw new Error()
+    const response = await fetch(api + '/internal/stills-budget/consume', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project, permit }),
+    })
+    if (!response.ok) throw new Error()
+    const { ok, used, limit } = await response.json()
+    if (typeof ok !== 'boolean' || !Number.isInteger(used) || !Number.isInteger(limit)
+        || used < 0 || used > limit || limit > 100 || (ok && !used)) throw new Error()
+    return ok ? { ok, enforced: true, used, limit, remaining: limit - used }
+      : { ok, used, limit, message: exhaustedMessage(used, limit) }
+  } catch {
+    throw new Error('stills_budget_inactive: 无法确认当前工作区的截帧预算，请检查本轮是否仍在运行。')
+  }
+}
+
 /**
  * 记一次截帧。
  *
@@ -64,6 +76,9 @@ async function writeBudget(file, budget) {
  * @returns 允许时 {ok:true, enforced, used, limit, remaining}；用完时 {ok:false, used, limit, message}
  */
 export async function consumeStillsBudget(projectDir, env = process.env) {
+  if (env.FENGMOTION_API_URL || existsSync(path.join(projectDir, TURN_FILE))) {
+    return consumeTurn(path.resolve(projectDir), env.FENGMOTION_API_URL)
+  }
   const file = path.join(projectDir, BUDGET_FILE)
   const fallback = normalizeLimit(env.FENGMOTION_STILLS_LIMIT, DEFAULT_STILLS_LIMIT)
   let budget = await readBudget(file)

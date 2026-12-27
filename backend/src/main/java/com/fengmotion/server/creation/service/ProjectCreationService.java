@@ -1,5 +1,6 @@
 package com.fengmotion.server.creation.service;
 
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.creation.store.CreationTaskStore;
 import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
@@ -36,16 +37,6 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class ProjectCreationService {
-
-    @org.springframework.beans.factory.annotation.Value("${fengmotion.creation.pace:}")
-    private String creationPace;
-
-    static String firstTurnNote(String pace, boolean first, boolean scoped) {
-        if (!first || scoped) return "";
-        if ("sketch".equals(pace)) return "\n\n本轮先提供方向样帧：按项目约定将候选图和清单写入 sketches/NN/，请用户选择方向后再制作首版。不要生成整片或调用渲染接口。";
-        if ("direct".equals(pace)) return "\n\n默认直接完成可预览的首版，不额外要求确认风格方向。尊重用户明确要求、技能停点和本轮出片权限。";
-        return "";
-    }
 
     private final ProjectRepository projects;
     private final ProjectSceneRepository scenes;
@@ -206,7 +197,7 @@ public class ProjectCreationService {
             CreationSessionAccess sessionAccess, ProjectOperationLock operations, ProjectFilmRenderService filmRenders,
             WorkflowProjectService workflowProject, SourceTargetService sourceTargets) {
         this(projects, scenes, agent, resourceContexts, creationStates, creationTasks, sessionAccess, operations,
-                filmRenders, workflowProject, sourceTargets, new SourceDraftService(new ProjectSourceSnapshots()));
+                filmRenders, workflowProject, sourceTargets, new SourceDraftService(new ProjectSourceSnapshots(), new DraftBuildCheck()));
     }
 
     public ProjectCreationService(ProjectRepository projects, ProjectSceneRepository scenes, CreateAgentRunner agent,
@@ -620,8 +611,8 @@ public class ProjectCreationService {
 
     static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
     /* 只禁出片与登记版本；截几张关键帧亲眼看画面是自检，不算出片（实测一律禁渲染时模型全程盲画，断颈、穿模都没发现）。 */
-    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿。不要出片、不要登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。"
-            + "截关键帧自检不算出片：照常用 AGENTS.md 给的截帧命令截几张关键帧，亲眼看过画面、修掉穿帮再交付。";
+    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮交付内容以用户当前要求为准。如需改动，仅修改工作稿。不要出片、不要登记版本。"
+            + "修改画面后，截关键帧自检不算出片。用 AGENTS.md 给的截帧命令截几张关键帧，亲眼看过画面、修掉穿帮再交付。";
 
     private record SavedReply(boolean saved, String messageId) { }
 
@@ -822,12 +813,6 @@ public class ProjectCreationService {
                 ? "\n\n本轮只交付这一步的成果：可以用技能原工具生成样帧、短试片、音频/混音、自检截图，并把它们作为本步成果登记；"
                     + "但不要通过平台接口提交 FengMotion 正式成片版本或替用户出片，也不要推进后续步骤。"
                 : DRAFT_WORKFLOW_NOTE);
-        String paceNote = firstTurnNote(creationPace, previous == null && creationPace != null
-                        && !creationPace.isBlank() && currentVersion(projectId) == 0,
-                askOnly || (draftOnly && (draftRequest.skillStepRun() || draftRequest.target() != null
-                        || draftRequest.scope() != null || draftRequest.sourceTargets() != null)));
-        boolean waitForDirection = !paceNote.isEmpty() && "sketch".equals(creationPace);
-        if (!paceNote.isEmpty()) instruction = (instruction == null ? "" : instruction) + paceNote;
         creationStates.write(root, creationStates.state("running", intent, null, effectiveRefs, null, null, null, requestId, "analyzing"));
         if (requestId != null && !requestId.isBlank()) {
             creationTasks.updatePhase(requestId, "analyzing");
@@ -841,9 +826,7 @@ public class ProjectCreationService {
                     .withSkill(nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
                     /* 步骤元数据全程保留在请求上（草稿作业按它校验「只做这一步」）。 */
                     .withSkillStep(draftOnly ? draftRequest.skillStep() : null);
-            var agentResult = waitForDirection
-                    ? sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline, null, null, true)
-                    : draftOnly && (draftRequest.target() != null || draftRequest.sourceTargets() != null)
+            var agentResult = draftOnly && (draftRequest.target() != null || draftRequest.sourceTargets() != null)
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
                             nonRenderMode ? null : filmRenders::readMeta, nonRenderMode ? null : filmRenders::probeRenderable);
@@ -865,7 +848,7 @@ public class ProjectCreationService {
             // 则不进自动渲染，但按 EDITED 结案，避免前端误报「本轮没有改动工程」。
             boolean editedAwaitingDecision = agentResult.awaitingSkillDecision()
                     && agentResult.changed() && agentResult.hasEntry();
-            if (waitForDirection || (endsAsAskRound(agentResult, draftOnly) && !editedAwaitingDecision)) {
+            if (endsAsAskRound(agentResult, draftOnly) && !editedAwaitingDecision) {
                 /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
                 JsonNode asked = withSkill(sketchConclusion(agentResult.sketches(), requestId), agentResult.skill());
                 var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply, asked);

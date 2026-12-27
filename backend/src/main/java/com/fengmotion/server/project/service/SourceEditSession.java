@@ -49,7 +49,7 @@ public final class SourceEditSession implements AutoCloseable {
 
     private static SourceEditSession openInternal(ProjectSourceSnapshots snapshots, Path root, String expected, boolean stable) {
         SourceWriteGuard.requireRecovered(root);
-        String hash = expected == null ? ProjectWorktreeService.fingerprint(root) : expected;
+        String hash = expected == null ? ProjectWorktreeService.fingerprintFresh(root) : expected;
         String baseline = snapshots.captureVerified(root, hash);
         ProjectSourceSnapshots.Workspace workspace = null;
         try {
@@ -106,7 +106,7 @@ public final class SourceEditSession implements AutoCloseable {
     /** 将直接工作模式下的源码回滚到开工前基线快照（用于只读提问违约保护或失败/取消回滚）。 */
     public void rollbackToBaseline() {
         if (!direct || applied) return;
-        String current = ProjectWorktreeService.fingerprint(root);
+        String current = ProjectWorktreeService.fingerprintFresh(root);
         if (expected.equals(current)) return;
         try (var guard = SourceWriteGuard.acquire(root);
              var recovery = snapshots.restore(root, baseline, expected)) {
@@ -120,7 +120,7 @@ public final class SourceEditSession implements AutoCloseable {
     public String apply(BooleanSupplier cancelled) {
         if (applied) throw new IllegalStateException("候选已应用");
         requireRunning(cancelled);
-        String hash = ProjectWorktreeService.fingerprint(path());
+        String hash = ProjectWorktreeService.fingerprintFresh(path());
         if (direct) {
             if (hash.equals(expected) || hash.equals(prepared)) {
                 applied = true;
@@ -130,7 +130,7 @@ public final class SourceEditSession implements AutoCloseable {
             return hash;
         }
         if (hash.equals(expected) || hash.equals(prepared)) {
-            if (!expected.equals(ProjectWorktreeService.fingerprint(root))) throw new ApiException(HttpStatus.CONFLICT,
+            if (!expected.equals(ProjectWorktreeService.fingerprintFresh(root))) throw new ApiException(HttpStatus.CONFLICT,
                     "source_changed", "执行期间工作稿已变化，未将旧候选当作当前结果");
             applied = true;
             return expected;
@@ -138,12 +138,12 @@ public final class SourceEditSession implements AutoCloseable {
         String candidate = snapshots.capture(root, path());
         try (var guard = SourceWriteGuard.acquire(root)) {
             requireRunning(cancelled);
-            if (!expected.equals(ProjectWorktreeService.fingerprint(root))) {
+            if (!expected.equals(ProjectWorktreeService.fingerprintFresh(root))) {
                 throw new ApiException(HttpStatus.CONFLICT, "source_changed", "执行期间工作稿已变化，候选未应用，请重新核对");
             }
             try (var recovery = snapshots.restore(root, candidate, hash)) {
                 requireRunning(cancelled);
-                if (!hash.equals(ProjectWorktreeService.fingerprint(root))) throw new ApiException(HttpStatus.CONFLICT, "source_changed", "候选应用期间源码变化，已尝试恢复原稿");
+                if (!hash.equals(ProjectWorktreeService.fingerprintFresh(root))) throw new ApiException(HttpStatus.CONFLICT, "source_changed", "候选应用期间源码变化，已尝试恢复原稿");
                 recovery.commitAndDiscardBackup();
                 applied = true;
                 return hash;

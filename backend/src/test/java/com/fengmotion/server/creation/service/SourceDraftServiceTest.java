@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.project.service.ProjectSourceFingerprint;
@@ -23,7 +24,7 @@ class SourceDraftServiceTest {
     @TempDir Path root;
     private final CreateAgentRunner agent = mock(CreateAgentRunner.class);
     private final ProjectSourceSnapshots snapshots = spy(new ProjectSourceSnapshots());
-    private final SourceDraftService service = new SourceDraftService(snapshots);
+    private final SourceDraftService service = new SourceDraftService(snapshots, new DraftBuildCheck());
     private CreateRequest request;
 
     @BeforeEach void setup() throws Exception {
@@ -43,6 +44,58 @@ class SourceDraftServiceTest {
 
     private CreateAgentRunner.AgentOutcome run() {
         return service.run(root, request, "仅修改工作稿", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
+    }
+
+    private static final String CONFIG = "{\"entry\":\"src/index.tsx\",\"compositionId\":\"Main\"}";
+
+    private void editEntry(String source) {
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            Path candidate = invocation.getArgument(0);
+            Files.writeString(candidate.resolve("film.config.json"), CONFIG);
+            Files.writeString(candidate.resolve("src/index.tsx"), source);
+            return outcome();
+        });
+    }
+
+    @Test void missingCheckerDoesNotDiscardAnOtherwiseValidIsolatedDraft() throws Exception {
+        var check = new DraftBuildCheck(new com.fengmotion.server.project.service.ProjectFilmConfig(
+                new com.fasterxml.jackson.databind.ObjectMapper()), root.resolve("offline").toString(), "", "node");
+        var drafts = new SourceDraftService(snapshots, check);
+        String entry = "import {registerRoot, Composition} from 'remotion'; registerRoot(() => <Composition id=\"Main\" />)";
+        editEntry(entry);
+        assertTrue(drafts.run(root, request, "调整标题", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project").changed());
+        assertEquals(entry, Files.readString(root.resolve("src/index.tsx")));
+    }
+
+    @Test void changedBrokenDraftFailsBeforeIsolatedWriteBackWithRelativeDiagnostic() throws Exception {
+        editEntry("export const Broken = <;");
+        ApiException failure = assertThrows(ApiException.class, this::run);
+        assertEquals("draft_build_failed", failure.getCode());
+        assertTrue(failure.getMessage().contains("src/index.tsx:1"));
+        assertFalse(failure.getMessage().contains(root.toString()));
+        assertEquals(request.sourceHash(), ProjectSourceFingerprint.compute(root));
+    }
+
+    @Test void placeholderAndUnchangedBrokenDraftDoNotForceAProductionStep() throws Exception {
+        editEntry("// fengmotion:starter-placeholder\nexport const Unfinished = <;");
+        assertTrue(run().changed());
+        Files.writeString(root.resolve("src/index.tsx"), "export const Unfinished = <;");
+        request = new CreateRequest("先讨论一下", null, null, 1L, null, "draft", null, null,
+                null, null, null, null, null, "draft", ProjectSourceFingerprint.compute(root), null);
+        doReturn(outcome()).when(agent).run(any(), any(), any(), any(), any(), any(), any(), any());
+        assertFalse(run().changed());
+    }
+
+    @Test void directBrokenDraftKeepsRepairableFilesAndCheckpointButFailsTurn() throws Exception {
+        request = new CreateRequest("修改工程", null, null, 1L, null, "req-invalid", "sess-invalid", "msg-invalid",
+                null, null, null, null, null, "draft", ProjectSourceFingerprint.compute(root), null);
+        when(agent.withPersistentSession(any(), any(), any(), any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(3)).get());
+        editEntry("import {registerRoot, Composition} from 'remotion'; registerRoot(() => <Composition id=\"Wrong\" />)");
+        ApiException failure = assertThrows(ApiException.class, this::run);
+        assertEquals("draft_build_failed", failure.getCode());
+        assertTrue(failure.getMessage().contains("Main"));
+        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("Wrong"));
+        assertTrue(Files.isRegularFile(root.resolve(".fengmotion/source-snapshots/checkpoints.json")));
     }
 
     @Test void retrievalToolLivesInCandidateAndReadUseRecordsSurviveWriteBack() throws Exception {
@@ -228,9 +281,42 @@ class SourceDraftServiceTest {
         assertTrue(Files.readString(manifest).contains("[已停止]"));
     }
 
+    @Test void directEditingUsesConfiguredServerBudgetEvenAfterLocalCounterIsReset() throws Exception {
+        request = new CreateRequest("改色", null, null, 1L, null, "req-stills", "sess-stills", "msg-stills",
+                null, null, null, null, null, "draft", ProjectSourceFingerprint.compute(root), null);
+        var permit = new AtomicReference<String>();
+        when(agent.withPersistentSession(any(), any(), any(), any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(3)).get());
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            permit.set(Files.readString(root.resolve(StillsBudget.PERMIT)).trim());
+            assertThrows(ApiException.class, () -> StillsBudget.consume(permit.get(), root.resolveSibling("other").toString()));
+            var first = StillsBudget.consume(permit.get(), root.toString());
+            assertEquals(2, first.limit());
+            assertEquals(1, first.used());
+            Files.writeString(root.resolve(StillsBudget.FILE), "{\"limit\":100,\"used\":0}");
+            long allowed = java.util.stream.IntStream.range(0, 20).parallel()
+                    .filter(i -> StillsBudget.consume(permit.get(), root.toString()).ok()).count();
+            assertEquals(1, allowed);
+            Files.delete(root.resolve(StillsBudget.FILE));
+            assertFalse(StillsBudget.consume(permit.get(), root.toString()).ok());
+            return outcome();
+        });
+        String property = "fengmotion.stills.edit-limit";
+        String previous = System.setProperty(property, "2");
+        try {
+            assertEquals(2, run().stillsUsed());
+            assertFalse(Files.exists(root.resolve(StillsBudget.PERMIT)));
+            assertThrows(ApiException.class, () -> StillsBudget.consume(permit.get(), root.toString()));
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+    }
+
     @Test void genericDraftNoteForbidsFilmButKeepsStillSelfCheck() {
         String note = ProjectCreationService.DRAFT_WORKFLOW_NOTE;
-        assertTrue(note.startsWith("\n\n本轮仅修改工作稿"), "userWords / 续轮范围截断依赖这个前缀");
+        String words = "先讨论。\n\n本轮仅修改工作稿是权限，暂时不要动手。";
+        assertEquals(words, CreateAgentRunner.userWords(words + note));
+        assertTrue(note.contains("如需改动"));
         assertTrue(note.contains("不要出片、不要登记版本"));
         assertTrue(note.contains("截关键帧自检不算出片"));
         assertFalse(note.contains("不要执行渲染"), "一律禁渲染会让模型连截帧看画面都不做");
@@ -327,11 +413,15 @@ class SourceDraftServiceTest {
         assertTrue(seen.get().contains("原始技能文件已变化"), "核对结果应作为一行提示交给模型");
     }
 
-    @org.junit.jupiter.api.Test
-    void firstTurnPaceExcludesEditsAndWorkflowSteps() {
-        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("sketch", true, false).contains("方向样帧"));
-        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("direct", true, false).contains("首版"));
-        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("sketch", false, false));
-        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, true));
+    @Test void userControlsScopeWithoutAnInjectedPace() {
+        for (String prompt : java.util.List.of("先制订准确方案，缺素材找我要", "只给方向样帧", "不需要方案，直接制作")) {
+            String full = CreateAgentRunner.buildInstruction(prompt + ProjectCreationService.DRAFT_WORKFLOW_NOTE,
+                    ResourceContextBuilder.ResourceContext.EMPTY, "", false, true);
+            assertTrue(full.contains(prompt));
+            assertTrue(full.contains("仅在本轮需要制作或改稿时"));
+            assertFalse(full.contains("默认直接完成"));
+            assertFalse(full.contains("本轮先提供方向样帧"));
+            assertTrue(full.contains("不要出片、不要登记版本"));
+        }
     }
 }

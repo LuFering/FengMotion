@@ -87,7 +87,7 @@ public final class DirectionContext {
         }
         String now = intent == null || intent.isBlank() ? "按已有要求继续" : intent;
         out.append("## 用户本轮的回答\n\n").append(now).append("\n\n");
-        out.append("把本轮回答和此前沟通合起来理解：信息已足够就直接推进制作；")
+        out.append("结合此前沟通，以用户本轮要求为准。")
                 .append("若仍缺少关键信息或方向有分歧，简短问清即可，不要重复问已经答过的问题。\n");
         return out.toString();
     }
@@ -108,15 +108,6 @@ public final class DirectionContext {
                     + " 个），已放进工程，见 resources-in-use.md，照常使用；用作画面 / 音频的必须真的用进成片。";
         }
         return "附件：本轮带了 " + uploads + " 个上传文件，见 resources-in-use.md；用作画面 / 音频的必须真的用进成片。";
-    }
-
-    /** 用户本轮是不是已经给了方向：表单答案、样张选择或「直接做」。 */
-    static boolean answered(String text) {
-        if (text == null) return false;
-        String t = text.strip();
-        String lower = t.toLowerCase(java.util.Locale.ROOT);
-        return lower.startsWith("[form answers") || lower.startsWith("[sketch")
-                || t.startsWith("直接做") || t.contains("按推荐") || t.contains("直接开始");
     }
 
     private static String clip(String text, int max, String empty) {

@@ -23,7 +23,7 @@ import { copyLibrary, libraryDestination } from './library'
 import { configureNetwork, proxyAddress } from './network'
 import { accessSync, constants, existsSync, closeSync, openSync, statSync, unlinkSync } from 'node:fs'
 import { HARNESS_CLIS, planHarnessLaunch } from './harness-cli'
-import { backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
+import { agentTimeouts, backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
   type Credential, type DesktopPreferences, type Executable } from './preferences'
 import { pathToFileURL } from 'node:url'
 import { startBackend, type BackendHandle } from './backend'
@@ -338,13 +338,12 @@ async function configureDesktop() {
         if (value === 'system' || value === 'direct') save({ proxyMode: value })
         else save({ proxyMode: 'custom', proxy: proxyAddress(value) })
       } else if (key === 'encoding' && (value === 'auto' || value === 'software')) save({ encoding: value })
-      else if (key === 'pace' && (value === 'sketch' || value === 'direct')) save({ pace: value })
       else if ((key === 'transcribeImports' || key === 'tray' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
         if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
         save({ [key]: value })
         if (key === 'tray' && !value) { tray?.destroy(); tray = null }
       } else if (typeof value === 'number' && (key === 'concurrency' && [1, 2, 3, 4].includes(value)
-        || key === 'timeout' && [0, 600, 1800].includes(value))) save({ [key]: value })
+        || key === 'timeout' && agentTimeouts.includes(value))) save({ [key]: value })
       else throw new Error('无效设置')
     } else if (managed && (key === 'github' || key === 'dashscope') && (action === 'secret' || action === 'test')) {
       const provider = providers[key]
@@ -376,7 +375,7 @@ async function configureDesktop() {
       managed, packaged: app.isPackaged, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
       exports: preferences.exports, autoAsr: preferences.autoAsr, timeout: preferences.timeout, concurrency: preferences.concurrency,
       workspace: preferences.workspace, activeWorkspace: roots.workspace, library: roots.library, binaries: preferences.binaries,
-      proxyMode: preferences.proxyMode, proxy: preferences.proxy, encoding: preferences.encoding, pace: preferences.pace,
+      proxyMode: preferences.proxyMode, proxy: preferences.proxy, encoding: preferences.encoding,
       transcribeImports: preferences.transcribeImports, pendingLibrary: preferences.pendingLibrary, dshHome: preferences.dshHome,
       detected, codexHome: preferences.codexHome, defaultWorkspace: normalizePreferences({}).workspace,
       ready: managed && await modelReady(roots.asr).catch(() => null),

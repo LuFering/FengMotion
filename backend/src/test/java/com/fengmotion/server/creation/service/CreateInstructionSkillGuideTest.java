@@ -13,6 +13,19 @@ class CreateInstructionSkillGuideTest {
 
     private static final ResourceContextBuilder.ResourceContext NONE = new ResourceContextBuilder.ResourceContext(false, "", List.of());
 
+    @Test void aTurnHasNoPlatformSelectedPaceOrKeywordOverride() {
+        for (String words : List.of("先出方案，先别改文件", "画面节奏你决定，只给两张样帧",
+                "别直接做，先确认素材", "按推荐的配色，等我确认再做", "按意见直接开始制作", "先给方案再直接做，不等确认")) {
+            String prompt = CreateAgentRunner.buildInstruction(words, NONE, "", false, true, false);
+            assertTrue(prompt.contains(words));
+            assertTrue(prompt.contains("按用户本轮指定的交付范围和顺序执行"));
+            assertTrue(prompt.contains("以下工程交付要求仅在本轮需要制作或改稿时适用"));
+            assertFalse(prompt.contains("默认直接完成可预览的首版"));
+            assertFalse(prompt.contains("本轮先提供方向样帧"));
+            assertFalse(prompt.contains("这是新项目的第一轮"));
+        }
+    }
+
     @Test
     void shotDeliveryReplacesTheLegacyEntryInstruction() {
         String instruction = CreateAgentRunner.buildInstruction("图表科普", NONE, "", false, true, true);
@@ -73,7 +86,7 @@ class CreateInstructionSkillGuideTest {
         String built = CreateAgentRunner.buildInstruction(skillIntent, NONE, "", false, true, false);
         assertTrue(CreateAgentRunner.isExternalSkillFlow(skillIntent));
         assertFalse(CreateAgentRunner.isExternalSkillFlow("做一个 10 秒产品介绍视频"));
-        assertTrue(built.contains("只有确实缺少必要素材或信息、或需要用户在几个方向中选一个时才停下提问"));
+        assertFalse(built.contains("才停下提问"));
         assertFalse(built.contains("不要越过停点"), "不再要求模型在技能停点停下等确认");
         assertTrue(built.contains("保持同等的代码工艺与画面层次"));
         assertTrue(built.split("SKILL.md", -1).length - 1 <= 1, "首轮指令里不再反复重述「按 SKILL.md」（技能表与 AGENTS.md 已说明）");

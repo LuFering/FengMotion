@@ -227,3 +227,15 @@ test('只读模式拒绝带源码修改目标的快捷提交', async () => {
   assert.equal(ok, false)
   assert.match(error, /只讨论/)
 })
+
+test('首版还没有成片且舞台没切到实时画面时，制作结束仍能修复编译或运行错误', () => {
+  for (const field of ['buildError', 'runtimeError']) {
+    const live = { [field]: 'src/Scene.tsx:19', meta: null }
+    const html = renderToStaticMarkup(visualTree({ live, viewedPreview: null, liveStage: 'film' }))
+    assert.match(html, /交给 AI 修复/)
+    assert.match(html, /src\/Scene.tsx:19/)
+    const running = renderToStaticMarkup(visualTree({ live, creationRunning: true }))
+    assert.doesNotMatch(running, /交给 AI 修复|fw-live-issue-detail/)
+    assert.doesNotMatch(renderToStaticMarkup(visualTree({ live: { ...live, [field]: null } })), /交给 AI 修复/)
+  }
+})

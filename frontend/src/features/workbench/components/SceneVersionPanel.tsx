@@ -378,6 +378,7 @@ export function SceneVersionPanel({
                     <UiIcon icon={SemIcons.warning} size="xs" />
                     <span>确认恢复到 v{item.version}？</span>
                   </div>
+                  <p>仅恢复快照内的源码、配置和素材（含 public/），保留临时目录。</p>
                   <p className="text-[11px] text-[var(--tx2)] leading-relaxed">
                     {dirtyDraft === null
                       ? `工作稿状态未知，恢复可能覆盖尚未出片的修改。已有成片仍保留在记录里。`

@@ -29,6 +29,7 @@ export function StepBackDialog({ pending, restoring, failure, dirtyDraft = false
               <DialogDescription className="wb-stepback-desc">
                 将以 v{pending.target} 的工程内容新建一版继续编辑
                 {pending.current > 0 ? `，v${pending.current} 仍保留在版本记录里。` : '。'}
+                仅恢复纳入快照的源码、配置和素材（含 public/），不会改动 qa/、design/ 等临时目录。
               </DialogDescription>
             </DialogHeader>
             {dirtyDraft !== false && (

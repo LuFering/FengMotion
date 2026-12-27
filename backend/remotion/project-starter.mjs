@@ -92,7 +92,7 @@ registerRoot(Root)
 `,
     'src/Scene.tsx': `// ${PLACEHOLDER} —— 起步骨架的占位画面。写入真实画面后删掉这一行，后端才会出片。
 import React from 'react'
-import {AbsoluteFill} from 'remotion'
+import {AbsoluteFill, Sequence} from 'remotion'
 /* 动效组件包：数字滚动、柱状/折线图、逐字入场、卡片依次入场、Logo、转场、安全区都在这里，
    优先用它们，不够再自己写。可用组件：CountUp BarChart LineChart TextReveal StaggerIn
    FeatureCard LogoReveal SceneSequence SafeArea CenterGrid layoutGuide */
@@ -102,10 +102,11 @@ import {FILM} from './film'
 export const Scene: React.FC = () => {
   return (
     <AbsoluteFill style={{backgroundColor: FILM.background}}>
-      {/* SafeArea 让主体居中占满安全区，避免内容挤在角落 */}
-      <SafeArea>
-        <TextReveal text="把这里换成真实画面" fontSize={96} color="#ffffff" />
-      </SafeArea>
+      <Sequence name="开场" from={0} durationInFrames={FILM.durationInFrames}>
+        <SafeArea>
+          <TextReveal text="把这里换成真实画面" fontSize={96} color="#ffffff" />
+        </SafeArea>
+      </Sequence>
     </AbsoluteFill>
   )
 }

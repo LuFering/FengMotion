@@ -164,6 +164,7 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReve
                   )}
                 </div>
 
+                {confirming && <div className="ckp-dim">仅回退快照内的源码、配置和素材（含 public/），保留 qa/、design/ 等临时目录。</div>}
                 {active && (
                   <div className="ckp-diff">
                     {diffError ? (

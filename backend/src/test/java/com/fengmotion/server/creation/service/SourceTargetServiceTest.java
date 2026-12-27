@@ -12,6 +12,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.project.domain.Project;
@@ -22,7 +23,8 @@ import com.fengmotion.server.render.service.SourceTargetInspector;
 
 class SourceTargetServiceTest {
     @TempDir Path root;
-    private final String original = "export const Title = () => <h1 style={{fontSize: 60}}>Coffee</h1>;\nexport const End = () => <div>Keep outro</div>;\n";
+    private final String original = "export const Title = () => <h1 style={{fontSize: 60}}>Coffee</h1>;\nexport const End = () => <div>Keep outro</div>;\n"
+            + "import {Composition,registerRoot} from 'remotion';registerRoot(() => <Composition id=\"Main\" component={Title} />);\n";
     private final CreateAgentRunner agent = mock(CreateAgentRunner.class);
     private SourceTargetService targets;
     private SourceTargetService.Resolved selected;
@@ -39,7 +41,8 @@ class SourceTargetServiceTest {
         when(projects.findById("project")).thenReturn(Optional.of(new Project("project", "Coffee", null, null, root.toString(), Instant.now())));
         worktrees = new ProjectWorktreeService(projects, mock(ProjectSceneRepository.class), new ProjectOperationLock());
         targets = new SourceTargetService(projects, worktrees, new SourceTargetInspector(new ObjectMapper(),
-                Path.of("remotion").toAbsolutePath().toString(), modules.toString(), "node"), new ProjectSourceSnapshots());
+                Path.of("remotion").toAbsolutePath().toString(), modules.toString(), "node"), new ProjectSourceSnapshots(),
+                new DraftBuildCheck());
         selected = targets.resolve("project", new SourceTargetService.Selection("src/index.tsx:1:" + (original.indexOf("<h1") + 1), hash(original)));
     }
 
@@ -340,7 +343,8 @@ class SourceTargetServiceTest {
     }
 
     @Test void batchReLocatesLaterSegmentsByUtf16OffsetWhenEarlierSegmentsGrowOnTheSameLine() throws Exception {
-        String source = "export const Row = () => <p>😀</p>; export const End = () => <div>Keep outro</div>;\n";
+        String source = "export const Row = () => <p>😀</p>; export const End = () => <div>Keep outro</div>;\n"
+                + "import {Composition,registerRoot} from 'remotion';registerRoot(() => <Composition id=\"Main\" component={Row} />);\n";
         Files.writeString(root.resolve("src/index.tsx"), source);
         var notes = java.util.List.of(new CreateRequest.SourceNote("加表情", target("src/index.tsx", source, "<p>😀</p>")),
                 new CreateRequest.SourceNote("改片尾", target("src/index.tsx", source, "<div>Keep outro</div>")));

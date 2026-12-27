@@ -5,26 +5,89 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import com.fengmotion.server.common.ApiException;
 
-/**
- * 截帧自检的硬上限（与 {@code remotion/stills-budget.mjs} 配套）。
- *
- * <p>Agent 开工前往工作副本写 {@code .fengmotion/stills-budget.json}；截帧脚本每调用一次记一次，
- * 用完即拒绝出帧并返回中文提示。文件在 .fengmotion 下：不进源码指纹、不随写回进入项目。</p>
- *
- * <p>上限：新建或整片推进默认 6 次，修改类（只改工作稿、带范围、精确目标）默认 3 次；
- * 可用系统属性 / 环境变量 {@code fengmotion.stills.limit}（FENGMOTION_STILLS_LIMIT）与
- * {@code fengmotion.stills.edit-limit}（FENGMOTION_STILLS_EDIT_LIMIT）调整。</p>
- */
+/** 每个创作轮次在后端计数。工程只持有临时编号，旧 JSON 只供独立工具与正式出片检查使用。 */
 @Slf4j
 public final class StillsBudget {
     public static final Path FILE = Path.of(".fengmotion", "stills-budget.json");
     public static final int DEFAULT_LIMIT = 12;
     public static final int DEFAULT_EDIT_LIMIT = 6;
 
+    static final Path PERMIT = Path.of(".fengmotion", "stills-turn");
+    private static final ConcurrentHashMap<String, Turn> ACTIVE = new ConcurrentHashMap<>();
+
     private StillsBudget() { }
+
+    public record Usage(boolean ok, int used, int limit) { }
+
+    static Turn open(Path workspace, boolean edit) {
+        Turn turn = new Turn(workspace.toAbsolutePath().normalize(), limit(edit));
+        Path control = turn.root.resolve(".fengmotion");
+        Path temp = null;
+        try {
+            if (Files.isSymbolicLink(control)) throw new IOException("预算目录不可用");
+            Files.createDirectories(control);
+            temp = Files.createTempFile(control, "stills-turn-", ".tmp");
+            Files.writeString(temp, turn.permit);
+            Files.move(temp, turn.root.resolve(PERMIT), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            ACTIVE.put(turn.permit, turn);
+        } catch (IOException failure) {
+            // 对话与非截帧操作仍可进行，缺少有效编号时受控截帧命令会拒绝执行。
+            log.warn("未能启用本轮截帧自检：{}", failure.getMessage());
+        } finally {
+            if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignored) { }
+        }
+        return turn;
+    }
+
+    public static Usage consume(String permit, String project) {
+        Turn turn = permit == null ? null : ACTIVE.get(permit);
+        if (turn == null || project == null || !turn.root.toString().equals(project)) throw invalid();
+        return turn.take();
+    }
+
+    private static ApiException invalid() {
+        return new ApiException(HttpStatus.FORBIDDEN, "stills_budget_inactive", "当前工作区没有有效的截帧轮次");
+    }
+
+    static final class Turn implements AutoCloseable {
+        private final String permit = UUID.randomUUID().toString();
+        private final Path root;
+        private final int limit;
+        private int used;
+
+        private Turn(Path root, int limit) {
+            this.root = root;
+            this.limit = limit;
+        }
+
+        private synchronized Usage take() {
+            if (ACTIVE.get(permit) != this) throw invalid();
+            if (used >= limit) return new Usage(false, used, limit);
+            return new Usage(true, ++used, limit);
+        }
+
+        synchronized int used() { return used; }
+
+        @Override public synchronized void close() {
+            if (!ACTIVE.remove(permit, this)) return;
+            Path file = root.resolve(PERMIT);
+            try {
+                if (!Files.isSymbolicLink(file.getParent()) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                        && Files.size(file) == permit.length() && permit.equals(Files.readString(file))) {
+                    Files.deleteIfExists(file);
+                }
+            } catch (IOException failure) {
+                log.warn("清理已失效的截帧编号失败：{}", failure.getMessage());
+            }
+        }
+    }
 
     /** 当前生效的上限。 */
     public static int limit(boolean edit) {

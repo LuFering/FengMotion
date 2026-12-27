@@ -3,7 +3,7 @@ package com.fengmotion.server.creation.service;
 import com.fengmotion.server.creation.store.CreationProgressStore;
 import com.fengmotion.server.harness.client.CodexTurnTools;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
-import com.fengmotion.server.project.service.ProjectSourceFingerprint;
+import com.fengmotion.server.project.service.ProjectWorktreeService;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -137,17 +137,12 @@ public class CreateAgentRunner {
      * 而不是「读取失败」—— 否则 agent 从零建出整个工程也会被判成「没有改动」。</p>
      */
 
-    /**
-     * agent 单次创作总时长上限（秒）。
-     *
-     * <p>0 或负数表示不设总时长硬上限（复杂外部技能与多轮自检不再被 20 分钟硬切，
-     * 仍随时响应用户手动停止）；需要硬上限时可通过 {@code FENGMOTION_AGENT_TIMEOUT} 配置正整数秒数。</p>
-     */
-    @Value("${fengmotion.workflow.agent-timeout-seconds:0}")
-    private long timeoutSeconds;
+    /** 单轮创作默认 30 分钟，显式设为 0 不限时。 */
+    @Value("${fengmotion.workflow.agent-timeout-seconds:1800}")
+    private long timeoutSeconds = 1800;
 
     private Duration agentTimeout() {
-        return timeoutSeconds > 0 ? Duration.ofSeconds(timeoutSeconds) : null;
+        return timeoutSeconds == 0 ? null : Duration.ofSeconds(timeoutSeconds > 0 ? timeoutSeconds : 1800);
     }
 
     /**
@@ -252,10 +247,7 @@ public class CreateAgentRunner {
         if (!readOnly) writeResourceBrief(projectRoot, resources);
 
         /* 动手之前先留一份源码指纹，用来判断这一轮到底有没有改到画面。 */
-        String beforeHash = ProjectSourceFingerprint.compute(projectRoot);
-        if (beforeHash.startsWith("error:")) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable", "无法读取当前工程，创作尚未开始");
-        }
+        String beforeHash = ProjectWorktreeService.fingerprint(projectRoot);
 
         // 懒加载首轮/回退完整指令：命中原生持久会话续接（DSH / Codex / Claude resume）时跳过昂贵的外部向量检索，
         // 仅在首轮或旧会话失效降级新会话时才调用 references.resolveCandidates 并组装首轮指令。
@@ -280,16 +272,7 @@ public class CreateAgentRunner {
                     } else {
                         candidates = references.resolveCandidates(projectRoot, intent, Boolean.TRUE.equals(skillsOffTurn.get()));
                     }
-                    String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
-                    // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
-                    if (!shotTimeline && !hasSkillGuide && !externalSkillFlow && firstRound(projectRoot, intent)) {
-                        built = """
-                                这是新项目的第一轮：如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
-                                如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
-
-                                """ + built;
-                    }
-                    cachedFull[0] = built;
+                    cachedFull[0] = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
                 }
             }
             return cachedFull[0];
@@ -308,10 +291,7 @@ public class CreateAgentRunner {
            于是旧工程被重渲一遍，用户却以为改好了。所以比内容指纹。 */
         boolean hasEntry = new ProjectFilmConfig(json).tryRead(projectRoot).isPresent();
         boolean hasConfig = Files.isRegularFile(projectRoot.resolve(ProjectFilmConfig.FILE_NAME));
-        String afterHash = ProjectSourceFingerprint.compute(projectRoot);
-        if (afterHash.startsWith("error:")) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable", "无法读取 agent 修改后的工程，未渲染，请检查项目文件");
-        }
+        String afterHash = ProjectWorktreeService.fingerprint(projectRoot);
         boolean changed = didChange(beforeHash, afterHash);
 
         log.info("创作 agent 完成：project={} 耗时={}ms entry={} config={} changed={}",
@@ -339,23 +319,12 @@ public class CreateAgentRunner {
         return !before.equals(after);
     }
 
-    /**
-     * 这部片的第一轮：还没有源码，也还没有和用户沟通过方向。
-     *
-     * <p>只有这一轮需要先判断「需求够不够具体」（见 AGENTS.md「先对齐方向」）。已有工程的修改、
-     * 或者指令里已经带着此前的方向沟通（用户答过了），都不再提醒 —— 避免一轮轮反复盘问。</p>
-     */
-    static boolean firstRound(Path projectRoot, String intent) {
-        if (Files.isDirectory(projectRoot.resolve("src"))) return false;
-        return intent == null || !intent.contains(DirectionContext.HEADING);
-    }
-
     /** 指令里属于用户原话的部分：切掉系统拼接的技能清单、需求清单与工作稿说明。 */
     static String userWords(String instruction) {
         if (instruction == null) return "";
         int cut = instruction.length();
         for (String marker : List.of("\n\n## 可用技能", "\n\n必须满足的具体项", "\n本轮在独立工作稿副本中执行",
-                "\n\n本轮仅修改工作稿")) {
+                ProjectCreationService.DRAFT_WORKFLOW_NOTE)) {
             int at = instruction.indexOf(marker);
             if (at >= 0 && at < cut) cut = at;
         }
@@ -431,7 +400,7 @@ public class CreateAgentRunner {
                    如有可用旁白，将它独立放在 public/voiceover.wav（也支持 mp3、m4a），让画面节奏对齐旁白；无旁白需求时省略 voiceover。不要伪造配音，如缺少必要素材则先问。
                    不要写 entry、compositionId 或自建总装入口。
                 """ : externalSkillFlow ? """
-                2. 按所选技能的流程完成真实产出；只有确实缺少必要素材或信息、或需要用户在几个方向中选一个时才停下提问。
+                2. 遵守所选技能的步骤和确认点，缺少必要素材或信息时向用户核实。
                    技能自带画风范例源码（如 `examples/<风格>/scene.html`）时，动手画这种画风前完整读完对应范例，保持同等的代码工艺与画面层次。
                    技能自己的出图、试片、成片与自检脚本照常使用；技能渲染并配好音的成片就是交付物，用户可在工作台直接登记为版本。
                 """ : """
@@ -459,7 +428,8 @@ public class CreateAgentRunner {
 
                 %s
 
-                请在这个项目目录里工作：
+                按用户本轮指定的交付范围和顺序执行。明确要求等待确认时，停在约定的位置。
+                以下工程交付要求仅在本轮需要制作或改稿时适用。
                 %s
                 %s%s%s
 

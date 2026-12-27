@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.project.service.ProjectSourceFingerprint;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
@@ -29,7 +30,7 @@ class SourceDraftUploadTest {
     @TempDir Path temp;
     private Path root;
     private final CreateAgentRunner agent = mock(CreateAgentRunner.class);
-    private final SourceDraftService service = new SourceDraftService(new ProjectSourceSnapshots());
+    private final SourceDraftService service = new SourceDraftService(new ProjectSourceSnapshots(), new DraftBuildCheck());
     private CreateRequest request;
     private ResourceContextBuilder.ResourceContext resources;
 

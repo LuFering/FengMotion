@@ -98,8 +98,8 @@ class AgentGuideTest {
     }
 
     @Test
-    @DisplayName("指引给出 workflow-v0.1.1 工具的真实绝对路径，而不是找不到的相对路径")
-    void guideGivesAbsoluteToolchainPath() throws Exception {
+    @DisplayName("工作流工具通过环境变量定位，安装路径不写入项目")
+    void guideKeepsWorkflowLocationPrivate() throws Exception {
         /* 原先只写「工具在 workflow-v0.1.1/ 下」，而 agent 的工作目录是项目目录，
            相对路径它根本找不到 —— 那些校验工具从未被调用过。 */
         org.springframework.test.util.ReflectionTestUtils.setField(
@@ -109,8 +109,8 @@ class AgentGuideTest {
         service.create(dir);
         String guide = Files.readString(dir.resolve("AGENTS.md"));
 
-        assertTrue(guide.contains("/opt/fm/resources/workflow-v0.1.1"),
-                "要给出绝对路径，agent 才执行得到");
+        assertFalse(guide.contains("/opt/fm/resources/workflow-v0.1.1"));
+        assertTrue(guide.contains("FENGMOTION_WORKFLOW_DIR"));
         assertTrue(guide.contains("validate-shot-plan.mjs"), "要点出主要校验工具");
     }
 
