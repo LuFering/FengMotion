@@ -37,11 +37,11 @@ class ChatSourceIsolationTest {
         when(messages.append(any())).thenAnswer(call->call.getArgument(0));
         var engine=mock(NativeHarnesses.class);
         var workspace=new AtomicReference<Path>();
-        when(engine.run(any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
+        when(engine.runCreationSessionLazy(any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),anyBoolean())).thenAnswer(call->{
             Path directory=call.getArgument(1);workspace.set(directory);
-            assertNotEquals(root,directory);
+            assertEquals(root.toAbsolutePath().normalize(), directory);
             Files.writeString(directory.resolve("src/index.tsx"),"partial candidate");
-            ((DshSdkSession.Listener)call.getArgument(4)).onTextDelta("已开始修改");
+            ((DshSdkSession.Listener)call.getArgument(5)).onTextDelta("已开始修改");
             throw new java.io.IOException("model disconnected");
         });
         var transaction=new TransactionTemplate() {
@@ -51,7 +51,7 @@ class ChatSourceIsolationTest {
         var output=new StringWriter();
         service.stream("session",new PrintWriter(output),"edit",null,"codex",null,null,null);
         assertEquals("original",Files.readString(root.resolve("src/index.tsx")));
-        assertFalse(Files.exists(workspace.get()));
+        assertTrue(Files.exists(workspace.get()));
         assertTrue(output.toString().contains("model disconnected"));
         assertTrue(output.toString().contains("event: error"));
         verify(messages).append(argThat(message->message.text().contains("这一轮没有完成")));

@@ -1,6 +1,6 @@
 /* Bencho Eye tracker — MIT licence: https://bencho.dev/licence */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import "@/features/workbench/styles/eye-tracker.css";
 
 /* ══ Eye tracker ═══════════════════════════════════════════
@@ -51,11 +51,19 @@ import "@/features/workbench/styles/eye-tracker.css";
    requestAnimationFrame already on this bench and there is no
    case for five more. */
 
-/* Read once, the way the wheel and the pill nav do. A
-   preference, not a live input. */
-const stillness = () =>
-  typeof window !== "undefined" &&
-  !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// 系统和应用内任一选项均可关闭装饰动效，切换后立即生效。
+const motionQuery = "(prefers-reduced-motion: reduce)";
+const stillness = () => document.documentElement.dataset.motion === "reduce" || window.matchMedia(motionQuery).matches;
+function watchMotion(notify: () => void) {
+  const media = window.matchMedia(motionQuery);
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributeFilter: ["data-motion"] });
+  media.addEventListener("change", notify);
+  return () => {
+    observer.disconnect();
+    media.removeEventListener("change", notify);
+  };
+}
 
 const R = 50; /* the ball's radius, in the 100-unit viewBox */
 
@@ -201,6 +209,10 @@ export function EyeTracker({
   within,
   /* Include the navigation and header above the chosen panel. */
   extendToViewportOrigin = false,
+  /* Disable click-to-talk bubble when hosted inside a clickable shell like Dynamic Island. */
+  interactive = true,
+  smile = false,
+  className,
 }: {
   follow?: number;
   bounce?: number;
@@ -214,8 +226,11 @@ export function EyeTracker({
   idle?: boolean;
   within?: string;
   extendToViewportOrigin?: boolean;
+  interactive?: boolean;
+  smile?: boolean;
+  className?: string;
 } = {}) {
-  const still = stillness();
+  const still = useSyncExternalStore(watchMotion, stillness, () => true);
   const box = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState("");
   const [talking, setTalking] = useState(false);
@@ -224,7 +239,7 @@ export function EyeTracker({
   const lastLine = useRef(-1);
   useEffect(() => () => { turn.current++; }, []);
   const poke = async () => {
-    if (idle) return;
+    if (idle || !interactive) return;
     const mine = ++turn.current;
     const pool = LINES.map((_, i) => i).filter((i) => i !== lastLine.current);
     const i = pool[Math.floor(Math.random() * pool.length)];
@@ -232,9 +247,9 @@ export function EyeTracker({
     const line = LINES[i];
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     setTint(TINTS[Math.floor(Math.random() * TINTS.length)]);
-    setTyped("");
+    setTyped(still ? line : "");
     setTalking(true);
-    for (let k = 1; k <= line.length; k++) {
+    for (let k = 1; !still && k <= line.length; k++) {
       await wait(KEY_MS + Math.random() * 30);
       if (mine !== turn.current) return;
       setTyped(line.slice(0, k));
@@ -245,7 +260,7 @@ export function EyeTracker({
   };
   const eyes = useRef<(SVGGElement | null)[]>([]);
   const knobs = useRef({ follow, bounce, eyeScale });
-  knobs.current = { follow, bounce, eyeScale };
+  useLayoutEffect(() => { knobs.current = { follow, bounce, eyeScale }; }, [follow, bounce, eyeScale]);
   const base = STYLES[look] ?? STYLES.Slant;
   const eye = {
     w: base.w * eyeScale * eyeWidth,
@@ -253,7 +268,7 @@ export function EyeTracker({
     r: base.r * eyeScale * eyeWidth * eyeRound,
   };
   const eyeNow = useRef(eye);
-  eyeNow.current = eye;
+  useLayoutEffect(() => { eyeNow.current = eye; });
 
   useEffect(() => {
     const el = box.current;
@@ -275,7 +290,7 @@ export function EyeTracker({
         nextBlink = now + (idle ? 2000 : 2600 + Math.random() * 3200);
       }
       const since = now - blink;
-      if (since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
+      if (blink && since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
 
       /* the turn that brings the front of the ball to the face's
          spot: yaw about the vertical, pitch about the horizontal */
@@ -334,7 +349,13 @@ export function EyeTracker({
     /* ── it only runs while it can be seen ───────────────────
        Off screen or in a background tab the loop stops; it starts
        again the moment the ball comes back into view */
+    if (still) {
+      // 静态头像只画一次，不启动眨眼、指针监听或逐帧循环。
+      draw(performance.now());
+      return;
+    }
     let seen = true;
+    let wakeTimer = 0;
     const tick = (now: number) => {
       if (!seen || document.hidden) { raf = 0; prev = 0; return; }
       const dt = prev ? Math.min(2.5, (now - prev) / 16.67) : 1;
@@ -352,14 +373,22 @@ export function EyeTracker({
         t.y += t.vy * dt;
       }
       draw(now);
-      raf = requestAnimationFrame(tick);
+      // 顶栏常驻头像静止时不用每帧改写 SVG。指针移动或眨眼前再唤醒。
+      if (!interactive && !idle && now - blink >= 160 && Math.abs(t.tx - t.x) + Math.abs(t.ty - t.y) + Math.abs(t.vx) + Math.abs(t.vy) < 0.001) {
+        raf = 0;
+        prev = 0;
+        wakeTimer = window.setTimeout(resume, Math.max(0, nextBlink - now));
+      } else raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const resume = () => { if (!raf && seen && !document.hidden) raf = requestAnimationFrame(tick); };
+    const resume = () => {
+      window.clearTimeout(wakeTimer);
+      if (!raf && seen && !document.hidden) raf = requestAnimationFrame(tick);
+    };
     const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; resume(); });
     io.observe(el);
     document.addEventListener("visibilitychange", resume);
-    const unwatch = () => { io.disconnect(); document.removeEventListener("visibilitychange", resume); };
+    const unwatch = () => { window.clearTimeout(wakeTimer); io.disconnect(); document.removeEventListener("visibilitychange", resume); };
 
     /* ── the face goes where you are ──────────────────────────
        A spot out along the pointer's direction, further the
@@ -375,6 +404,7 @@ export function EyeTracker({
        as you arrive at its edge. */
     const frame = el.closest<HTMLElement>(within ?? ".bench-card, .dtl-block, .board, .sf-thumb") ?? el;
     const aim = (e: PointerEvent) => {
+      resume();
       const f = frame.getBoundingClientRect();
       /* The workbench also watches its navigation and header, but
          stops at the conversation edge and above the composer. */
@@ -394,7 +424,7 @@ export function EyeTracker({
       t.tx = (dx / d) * far;
       t.ty = (dy / d) * far;
     };
-    const rest = () => { t.tx = 0; t.ty = 0; };
+    const rest = () => { t.tx = 0; t.ty = 0; resume(); };
 
     /* ── idle: straight ahead, and now and then a glance ──────
        Every 5 seconds it looks off in a random direction,
@@ -427,10 +457,10 @@ export function EyeTracker({
       window.removeEventListener("pointermove", aim);
       document.documentElement.removeEventListener("pointerleave", rest);
     };
-  }, [still, idle, within, extendToViewportOrigin]);
+  }, [still, idle, within, extendToViewportOrigin, interactive]);
 
   const s = clamp(size, 16, 180);
-  const body = SHAPES[shape] ?? SHAPES.Ball;
+  const [initialBody] = useState(() => SHAPES[shape] ?? SHAPES.Ball);
   const clip = `eyt-clip-${useId().replace(/:/g, "")}`;
 
   /* ── a change of shape is a morph, not a swap ─────────────
@@ -443,7 +473,7 @@ export function EyeTracker({
   const shown = useRef<number[] | null>(null);
   const from = useRef(shape);
   useLayoutEffect(() => {
-    if (from.current === shape) return;
+    if (from.current === shape && !still) return;
     const start = shown.current ?? measure(from.current);
     const end = measure(shape);
     from.current = shape;
@@ -474,7 +504,7 @@ export function EyeTracker({
   }, [shape, still]);
   return (
     <div
-      className="eyt"
+      className={className ? `eyt ${className}` : "eyt"}
       ref={box}
       style={{ "--eyt-size": `${s}px` } as React.CSSProperties}
       role="img"
@@ -483,15 +513,15 @@ export function EyeTracker({
       <svg
         className="eyt-ball"
         viewBox="0 0 100 100"
-        data-poke={idle ? undefined : true}
-        onClick={poke}
+        data-poke={idle || !interactive ? undefined : true}
+        onClick={interactive ? poke : undefined}
       >
         <defs>
           <clipPath id={clip}>
-            <path ref={clipEl} d={shown.current ? outline(shown.current) : body} />
+            <path ref={clipEl} d={initialBody} />
           </clipPath>
         </defs>
-        <path ref={bodyEl} className="eyt-body" d={shown.current ? outline(shown.current) : body} />
+        <path ref={bodyEl} className="eyt-body" d={initialBody} />
         <g clipPath={`url(#${clip})`}>
         {[0, 1].map((i) => (
           <g key={i} ref={(n) => { eyes.current[i] = n; }}>
@@ -503,11 +533,12 @@ export function EyeTracker({
               height={eye.h}
               rx={eye.r}
             />
+            {smile && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
           </g>
         ))}
         </g>
       </svg>
-      {idle ? null : (
+      {idle || !interactive ? null : (
         <span
           className="eyt-say"
           data-on={talking || undefined}

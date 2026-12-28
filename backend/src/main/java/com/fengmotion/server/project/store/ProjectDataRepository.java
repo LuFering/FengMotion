@@ -24,7 +24,18 @@ public interface ProjectDataRepository {
     enum Sort { UPDATED_DESC, UPDATED_ASC, NAME_ASC }
 
     record ProjectData(String id, String name, String tagline, String stage, String genomeId,
-                       Long targetDurationMs, String rootPath, String createdAt, String updatedAt, String etag) {}
+                       Long targetDurationMs, String rootPath, String createdAt, String updatedAt, String etag,
+                       Integer width, Integer height, Double fps) {
+        public ProjectData(String id, String name, String tagline, String stage, String genomeId,
+                           Long targetDurationMs, String rootPath, String createdAt, String updatedAt, String etag) {
+            this(id, name, tagline, stage, genomeId, targetDurationMs, rootPath, createdAt, updatedAt, etag, null, null, null);
+        }
+    }
 
-    record ProjectChanges(String name, String tagline, String stage, String genomeId, Long targetDurationMs) {}
+    record ProjectChanges(String name, String tagline, String stage, String genomeId, Long targetDurationMs,
+                          Integer width, Integer height, Double fps) {
+        public ProjectChanges(String name, String tagline, String stage, String genomeId, Long targetDurationMs) {
+            this(name, tagline, stage, genomeId, targetDurationMs, null, null, null);
+        }
+    }
 }

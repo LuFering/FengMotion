@@ -23,6 +23,13 @@ git switch -c fix/your-topic
 常用检查：
 
 ```bash
+# 仓库级：AI 入口、链接与文档同步检查
+node scripts/verify-docs-sync.mjs --working-tree
+node --test scripts/verify-docs-sync.test.mjs
+
+# 可选：为本机一键启用 Git pre-commit 与 Claude Code Stop 文档门禁
+bash scripts/install-agent-hooks.sh
+
 # 桌面端
 cd frontend
 npm install
@@ -45,4 +52,4 @@ mvn test
 - 保持真实能力与演示状态的区别；不要把引用送达、构建通过或计划中的能力当作完整验收。
 - 请勿提交 API 密钥、个人模型配置、用户项目、未经授权的素材或生成缓存。
 
-提交可使用简明的 Conventional Commits，例如 `fix(workbench): 修复预览状态`。更详细的桌面端设计约定和协作说明见[桌面端贡献指南](frontend/CONTRIBUTING.md)与[设计原则](frontend/docs/design/前端设计原则与已确认界面.md)。
+提交可使用简明的 Conventional Commits，例如 `fix(workbench): 修复预览状态`。更详细的桌面端协作说明见[桌面端贡献指南](frontend/CONTRIBUTING.md)。

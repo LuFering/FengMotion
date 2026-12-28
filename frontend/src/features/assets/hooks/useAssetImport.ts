@@ -13,7 +13,13 @@ interface Args {
   /** 导入时所在的项目分类；素材归属到这个项目 */
   projectId: string | null
 }
-interface ImportState { index: number; total: number; done: number; name: string; failed: ImportFailure[] }
+/** 一批导入的进度与结果。folderId / projectId 是开始导入时的快照：结果条据此写明「导入到哪里」，
+ *  中途切换分类也不会改口。succeeded 逐项记成功的文件名，和 failed 一起列出明细。 */
+export interface ImportState {
+  index: number; total: number; done: number; name: string
+  succeeded: string[]; failed: ImportFailure[]
+  folderId: string | null; projectId: string | null
+}
 
 export function useAssetImport({ dragDepth, ownDrag, setAssets, folderId, projectId }: Args) {
   const [importing, setImporting] = useState(false)
@@ -29,13 +35,14 @@ export function useAssetImport({ dragDepth, ownDrag, setAssets, folderId, projec
     targetFolder.current = destination
     targetProject.current = project
     setImporting(true)
-    setImportState({ index: 1, total: files.length, done: 0, name: files[0].name, failed: [] })
+    setImportState({ index: 1, total: files.length, done: 0, name: files[0].name, succeeded: [], failed: [], folderId: destination, projectId: project })
     const failures: File[] = []
     try {
       const result = await importFiles(files, event => {
         if (event.phase === 'error') failures.push(files[event.index])
         setImportState(previous => previous && ({ ...previous, index: event.index + 1, name: event.name,
           done: previous.done + (event.phase === 'done' ? 1 : 0),
+          succeeded: event.phase === 'done' ? [...previous.succeeded, event.name] : previous.succeeded,
           failed: event.phase === 'error' ? [...previous.failed, { name: event.name, error: event.error || '导入失败' }] : previous.failed,
         }))
       }, { folderId: destination, projectId: project })

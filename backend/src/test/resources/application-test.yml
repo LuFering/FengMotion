@@ -30,3 +30,11 @@ fengmotion:
   # skill 包同理：导入测试会真解压文件，不能落到真实数据目录。
   skill-packages:
     root: ./target/fengmotion-test-skill-packages
+
+  # 对话附件同理：上传接口测试会真落盘，默认的 ${fengmotion.data-dir}/uploads 是用户真实数据目录。
+  upload-root: ./target/fengmotion-test-uploads
+
+  # 转写：测试不联网下载模型，也不指向真实数据目录里的模型
+  asr:
+    auto-download: false
+    models-dir: ./target/fengmotion-test-asr-models

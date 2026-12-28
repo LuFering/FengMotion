@@ -1,0 +1,50 @@
+/* 只占用胶囊主行，切换引导和投递目标时保持相同的命中区。 */
+.fm-island-core:has(.fm-drop-outline, .fm-drop-hint, .fm-drop-tray)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--quiet);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.fm-drop-outline { display: none; }
+.fm-drop-hint, .fm-drop-tray {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  height: 30px;
+  gap: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fm-text-sub);
+  color: var(--island-ink);
+}
+.fm-drop-hint { justify-content: center; gap: 6px; }
+.fm-drop-tray { container: drop-line / inline-size; }
+.fm-drop-tray button[data-drop-slot] {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  overflow: hidden;
+  color: var(--island-ink);
+  background-color: var(--wash);
+}
+.fm-drop-tray button[data-drop-slot] > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fm-drop-tray button[data-drop-slot="project"] { flex-grow: 1.32; }
+.fm-drop-tray[data-dragging="true"] button[data-active="false"]:hover { background-color: var(--wash); }
+.fm-drop-tray button[data-active="true"]:enabled,
+.fm-drop-tray[data-dragging="false"] button[data-drop-slot]:is(:hover, :focus-visible):enabled {
+  box-shadow: inset 0 0 0 1px var(--island-ink);
+  background-color: var(--over);
+}
+.fm-drop-tray .fm-drop-cancel { width: 24px; }
+@container drop-line (max-width: 294px) {
+  .fm-drop-tray button[data-drop-slot] > :first-child { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fm-island[data-reduced="false"] .fm-island-core:has(.fm-drop-outline, .fm-drop-hint)::after {
+    animation: fm-drop-breathe .9s ease-in-out infinite alternate;
+  }
+}
+@keyframes fm-drop-breathe { from { opacity: .55; } to { opacity: 1; } }

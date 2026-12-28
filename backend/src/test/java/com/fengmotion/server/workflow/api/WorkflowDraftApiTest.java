@@ -77,17 +77,36 @@ class WorkflowDraftApiTest {
     }
 
     @Test
-    @DisplayName("列表给出两份工作稿，刚初始化时都是模板原样")
+    @DisplayName("列表按固定顺序给出工作稿，刚初始化时都是模板原样")
     void listsBothDraftsAsTemplates() throws Exception {
         String id = newProject(true);
         mvc.perform(get("/api/projects/{id}/workflow/drafts", id))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].name").value("lookdev-brief"))
                 .andExpect(jsonPath("$[0].exists").value(true))
                 .andExpect(jsonPath("$[0].template").value(true))
                 .andExpect(jsonPath("$[0].content").doesNotExist())
-                .andExpect(jsonPath("$[1].name").value("film-plan"));
+                .andExpect(jsonPath("$[1].name").value("film-plan"))
+                .andExpect(jsonPath("$[2].name").value("decisions"));
+    }
+
+    @Test
+    @DisplayName("decisions 可按 sha256 追加写入，旧 sha 被拒绝")
+    void appendsDecisionsWithSha() throws Exception {
+        String id = newProject(true);
+        String base = sha(id, "decisions");
+        Path file = root(id).resolve("decisions.md");
+        String next = Files.readString(file) + "\n## 脚本编导 · 分镜脚本\n\n镜头一：近景注水。\n";
+        mvc.perform(put("/api/projects/{id}/workflow/drafts/decisions", id)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(next, base)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("decisions"));
+        assertEquals(next, Files.readString(file));
+        mvc.perform(put("/api/projects/{id}/workflow/drafts/decisions", id)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(next + "再改", base)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("draft_conflict"));
     }
 
     @Test
@@ -162,12 +181,12 @@ class WorkflowDraftApiTest {
     }
 
     @Test
-    @DisplayName("只开放两份工作稿：其他名称 404，不能借此读写任意文件")
+    @DisplayName("只开放白名单工作稿：用户原文与纠正等只由后端写的文件 404，不能借此读写任意文件")
     void rejectsUnknownDraft() throws Exception {
         String id = newProject(true);
         mvc.perform(get("/api/projects/{id}/workflow/drafts/prompt.original", id))
                 .andExpect(status().isNotFound());
-        mvc.perform(put("/api/projects/{id}/workflow/drafts/decisions", id)
+        mvc.perform(put("/api/projects/{id}/workflow/drafts/corrections", id)
                         .contentType(MediaType.APPLICATION_JSON).content(body("x", null)))
                 .andExpect(status().isNotFound());
     }

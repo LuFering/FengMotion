@@ -9,10 +9,70 @@
  * 读不到（非桌面环境、preload 没注入）就返回 null，由调用方按原逻辑走默认配置。
  */
 
+export type WindowPlatform = 'macos' | 'windows' | 'linux'
+export type WindowButton = 'minimize' | 'maximize' | 'close'
+export type WindowAction =
+  | 'minimize'
+  | 'toggleMaximize'
+  | 'toggleFullscreen'
+  | 'close'
+  | 'titleBarDoubleClick'
+  | 'zoom'
+
+export interface WindowState {
+  maximized: boolean
+  fullscreen: boolean
+  focused: boolean
+}
+
+export interface WindowChrome {
+  platform: WindowPlatform
+  leading: WindowButton[]
+  trailing: WindowButton[]
+  state: WindowState
+}
+
+export type ServiceKey = 'github' | 'dashscope'
+export type DesktopSnapshot = {
+  managed: boolean
+  packaged: boolean
+  tray: boolean
+  reveal: boolean
+  updates: boolean
+  exports: string
+  workspace: string
+  defaultWorkspace: string
+  codexHome: string
+  dshHome?: string
+  pendingLibrary?: string
+  encoding?: 'auto' | 'software'
+  pace?: 'sketch' | 'direct'
+  proxyMode?: 'system' | 'direct' | 'custom'
+  proxy?: string
+  transcribeImports?: boolean
+  activeWorkspace: string
+  library: string
+  autoAsr: boolean
+  ready: boolean | null
+  timeout: number
+  concurrency: number
+  secure: boolean
+  binaries: Record<string, string | undefined>
+  detected: Record<string, string | undefined>
+} & Record<ServiceKey, 'empty' | 'configured' | 'env' | 'locked'>
+export type AsrModelStatus = { ready: boolean; downloading: boolean; failed: boolean; canDownload: boolean }
+export type DiskUsage = { projects: number; models: number; cache: number; removed: number }
+export type DesktopAction = 'read' | 'pick' | 'reset' | 'set' | 'open' | 'secret' | 'test'
+
 /** 壳注入到 window 上的对象（由 electron/preload.ts 的 contextBridge 暴露）。 */
 export interface DesktopBridge {
   runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string }>
   pickDirectory(): Promise<string | null>
+  desktopSettings?(action: DesktopAction, key?: string, value?: string | number | boolean): Promise<DesktopSnapshot>
+  asrModels?(action: 'status' | 'download' | 'delete'): Promise<AsrModelStatus>
+  diskUsage?(clear?: boolean): Promise<DiskUsage>
+  diagnosticPaths?(): Promise<{ data: string; log: string } | null>
+  openDiagnostic?(key: 'data' | 'log'): Promise<string>
   isDesktop: boolean
   /**
    * 订阅更新状态。可缺省：老版本壳没有这个通道，调用方必须容错。
@@ -23,11 +83,35 @@ export interface DesktopBridge {
   onUpdateStatus?(handler: (message: string) => void): () => void
   /** 用户确认后开始下载更新。 */
   downloadUpdate?(): Promise<void>
+  /** 无边框顶栏：读取平台、按钮布局与初始窗口状态。 */
+  windowChrome?(): Promise<WindowChrome | null>
+  /** 无边框顶栏：执行窗口控制动作。 */
+  windowControl?(action: WindowAction): Promise<void> | void
+  /** 无边框顶栏：订阅窗口聚焦 / 最大化 / 全屏状态变化。 */
+  onWindowState?(handler: (state: WindowState) => void): () => void
 }
 
 declare global {
   interface Window {
     fengmotion?: DesktopBridge
+  }
+}
+
+/** 当前是否运行在 Electron 桌面壳中。 */
+export function isDesktopShell(): boolean {
+  return typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
+}
+
+/** 读取桌面壳提供的窗口装饰信息；不在桌面环境或老版本壳中返回 null。 */
+export async function readDesktopWindowChrome(): Promise<WindowChrome | null> {
+  const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
+  if (!bridge?.windowChrome) return null
+  try {
+    const chrome = await bridge.windowChrome()
+    if (!chrome || typeof chrome !== 'object') return null
+    return chrome
+  } catch {
+    return null
   }
 }
 

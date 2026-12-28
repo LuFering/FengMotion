@@ -11,6 +11,24 @@ permissions:
   contents: read
 
 jobs:
+  docs-contracts:
+    name: AI 入口与文档同步校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 校验 AI 入口、链接、预算与决策契约
+        run: node scripts/verify-docs-sync.mjs
+      - name: 运行文档门禁单元测试
+        run: node --test scripts/verify-docs-sync.test.mjs
+      - name: 校验 PR 源码改动与规划文档同步
+        if: github.event_name == 'pull_request'
+        run: node scripts/verify-docs-sync.mjs --base "origin/${{ github.base_ref }}"
+
   frontend:
     name: 前端构建与测试
     runs-on: ubuntu-latest

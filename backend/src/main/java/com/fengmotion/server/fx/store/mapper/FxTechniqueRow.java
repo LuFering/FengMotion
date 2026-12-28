@@ -56,4 +56,6 @@ public class FxTechniqueRow {
     private String attribution;
     private String sourcePath;
     private String importedAt;
+    private String kind;
+    private String subcategoryLabel;
 }

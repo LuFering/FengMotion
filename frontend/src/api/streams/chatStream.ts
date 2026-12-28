@@ -1,3 +1,4 @@
+import type { ChatMessageDiagnostic } from '../types/chat'
 import type { ChatMessage, ChatStreamContext, ChatStreamDeliverables, ChatStreamJob, ChatStreamMessage, ChatStreamStatus, ChatStreamRender, ChatStreamTitle, ChatStreamUsage, ContextBreakdown, StreamError } from '../contracts'
 import type { ChatStreamState } from '../types'
 import { ApiError, apiErrorFromDetail, toApiError } from '../errors'
@@ -7,6 +8,9 @@ import { isRecord, delay } from './streamUtils'
 
 /* ============================ 对话回复流 ============================ */
 
+/** render 帧：契约类型之外再认 `edited`（实时预览开着时后端只改工作稿）。 */
+export type ChatStreamRenderFrame = Omit<ChatStreamRender, 'state'> & { state: ChatStreamRender['state'] | 'edited' }
+
 export interface ChatStreamHandlers {
   onDelta?: (messageId: string, delta: string, replaceFrom?: number) => void
   /**
@@ -15,8 +19,8 @@ export interface ChatStreamHandlers {
    */
   onReasoning?: (messageId: string, delta: string, position?: { textOffset: number; order: number }) => void
   onCompleted?: (message: ChatMessage) => void
-  /** 这一轮改动了工程，后端自动渲染的进度；源码没变时不会调用。 */
-  onRender?: (render: ChatStreamRender) => void
+  /** 这一轮改动了工程，后端自动渲染的进度；源码没变时不会调用。`edited` = 只改了工作稿、没出片。 */
+  onRender?: (render: ChatStreamRenderFrame) => void
   /**
    * 用户主动停止了一轮。
    *
@@ -74,9 +78,11 @@ export interface ChatStreamHandlers {
    * 可选：旧后端不产这帧时不会调用。
    */
   onDiagnostic?: (
-    kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted',
+    kind: ChatMessageDiagnostic['kind'],
     detail?: string,
   ) => void
+  /** 仅通知即将发生的传输重连。模型诊断与传输状态分别处理。 */
+  onReconnect?: (attempt: number, limit: number, httpStatus?: number) => void
   onState?: (state: ChatStreamState) => void
   onError?: (error: ApiError) => void
 }
@@ -111,6 +117,9 @@ export interface ChatStreamHandle {
  * 所以契约规定以 `completed` 的完整消息为准（agent.md §流式），
  * 调用方**不能**把拼接中的文本当作最终回答 —— 这里只负责忠实转发与终态判定。
  */
+/** 重连无意义的错误码：收到就作为终态上报，不再重试 */
+const TERMINAL_STREAM_CODES = new Set(['session_busy', 'turn_not_running', 'turn_replay_expired'])
+
 export function openChatSessionStream(
   http: HttpClient,
   sessionId: string,
@@ -123,9 +132,10 @@ export function openChatSessionStream(
   // 稳定阈值同样走配置；理由见 types.ts 的 streamStableMs（只看「收到过帧」会被抖动故障骗过）
   const stableMs = http.config.streamStableMs
 
+  const onExternalAbort = () => controller.abort()
   if (options.signal) {
     if (options.signal.aborted) controller.abort()
-    else options.signal.addEventListener('abort', () => controller.abort(), { once: true })
+    else options.signal.addEventListener('abort', onExternalAbort, { once: true })
   }
   const signal = controller.signal
 
@@ -170,7 +180,8 @@ export function openChatSessionStream(
       }
       case 'render': {
         const r = payload as { state?: unknown; version?: unknown; artifactPath?: unknown; message?: unknown }
-        if (r.state === 'rendering' || r.state === 'rendered' || r.state === 'failed' || r.state === 'skipped') {
+        /* edited：实时预览开着时后端只改工作稿、不出片 —— 也要转发，否则界面以为这一轮什么都没发生 */
+        if (r.state === 'rendering' || r.state === 'rendered' || r.state === 'failed' || r.state === 'skipped' || r.state === 'edited') {
           handlers.onRender?.({
             type: 'render',
             state: r.state,
@@ -185,7 +196,7 @@ export function openChatSessionStream(
         const d = payload as { kind?: unknown; detail?: unknown }
         if (typeof d.kind === 'string') {
           handlers.onDiagnostic?.(
-            d.kind as 'compaction' | 'max-tokens' | 'retry' | 'interrupted',
+            d.kind as ChatMessageDiagnostic['kind'],
             typeof d.detail === 'string' ? d.detail : undefined,
           )
         }
@@ -277,6 +288,7 @@ export function openChatSessionStream(
         const bd = c.breakdown
         const bdNum = (v: unknown) =>
           typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined
+        const promptTokens = bdNum(c.promptTokens)
         let breakdown: ContextBreakdown | undefined
         if (bd && typeof bd === 'object') {
           const b = bd as Record<string, unknown>
@@ -296,9 +308,10 @@ export function openChatSessionStream(
             }
           }
         }
-        if (w !== undefined || t !== undefined || breakdown !== undefined) {
+        if (w !== undefined || t !== undefined || promptTokens !== undefined || breakdown !== undefined) {
           handlers.onContext?.({
             type: 'context',
+            ...(promptTokens !== undefined ? { promptTokens } : {}),
             ...(w !== undefined ? { contextWindow: w } : {}),
             ...(t !== undefined ? { toolsTokens: t } : {}),
             ...(breakdown !== undefined ? { breakdown } : {}),
@@ -383,6 +396,8 @@ export function openChatSessionStream(
   const run = async (): Promise<void> => {
     emitState('connecting')
     let attempt = 0
+    /* 最近一次可重试的传输错误：重连期间不上报，次数用完才作为终态报出去 */
+    let lastTransientError: ApiError | null = null
 
     for (;;) {
       /** 与任务流同理：连上、甚至收到一帧都不等于恢复，还要看这轮连接稳不稳定。 */
@@ -400,6 +415,7 @@ export function openChatSessionStream(
           lastEventId: lastEventId ?? undefined,
           signal,
         })
+        lastTransientError = null
         emitState('streaming')
 
         for await (const message of readSseMessages(response, { signal, idleTimeoutMs })) {
@@ -439,14 +455,19 @@ export function openChatSessionStream(
           emitState('aborted')
           return
         }
-        handlers.onError?.(apiError)
-        // session_busy：上一轮还在跑，重连只会一次次被拒，提示一次就停
-        // turn_not_running：这一轮已经不在了（后端重启过），重连只会一次次被拒
-        if (apiError.isNotFound || apiError.isCapabilityGap || apiError.details?.rawCode === 'session_busy'
-          || apiError.details?.rawCode === 'turn_not_running') {
+        /* 终态错误：重连只会一次次被拒，报一次就停。
+           session_busy：上一轮还在跑；turn_not_running：这一轮已经不在了（后端重启过）；
+           turn_replay_expired：实时缓冲已过期，结果要从已保存的消息记录读。 */
+        const rawCode = apiError.details?.rawCode
+        const code = typeof rawCode === 'string' ? rawCode : ''
+        if (apiError.isNotFound || apiError.isCapabilityGap || TERMINAL_STREAM_CODES.has(code)) {
+          handlers.onError?.(apiError)
           emitState('failed')
           return
         }
+        /* 其余按传输抖动处理：先不报错，静默重连。以前这里每次都先 onError，
+           界面一收到就把正在输出的回复删掉，重连成功后的文字也没有地方显示。 */
+        lastTransientError = apiError
       }
 
       if (progressed && Date.now() - cycleStartedAt >= stableMs) attempt = 0
@@ -458,16 +479,19 @@ export function openChatSessionStream(
           return
         }
         handlers.onError?.(
-          ApiError.transport('network_error', `回复流重连 ${reconnectLimit} 次仍未恢复，已停止等待。`),
+          ApiError.transport('network_error', `回复流重连 ${reconnectLimit} 次仍未恢复，已停止等待。${lastTransientError?.message ? `（${lastTransientError.message.slice(0, 60)}）` : ''}`),
         )
         emitState('failed')
         return
       }
+      if (!signal.aborted) handlers.onReconnect?.(attempt, reconnectLimit, lastTransientError?.httpStatus ?? undefined)
       await delay(Math.min(1000 * attempt, 5000), signal)
     }
   }
 
-  const finished = run()
+  const finished = run().finally(() => {
+    options.signal?.removeEventListener('abort', onExternalAbort)
+  })
 
   return {
     sessionId,

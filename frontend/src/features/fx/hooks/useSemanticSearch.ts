@@ -33,6 +33,6 @@ export function useSemanticSearch({ query, setSemanticNote, setSemanticOrder }: 
       alive = false
       window.clearTimeout(timer)
     }
-  }, [query])
+  }, [query, setSemanticOrder, setSemanticNote])
   return {  }
 }

@@ -30,13 +30,29 @@ public class HarnessProperties {
 
     /** Optional absolute executable paths; empty means auto-discovery. */
     private String codexBin;
+    private String codexHome;
     private String claudeBin;
+    private String opencodeBin;
+
+    /** 显式覆盖留空时，启动进程和用量回查都沿用父进程的目录。 */
+    public String getCodexHome() {
+        return codexHome == null || codexHome.isBlank() ? System.getenv("CODEX_HOME") : codexHome;
+    }
 
     /** 使用的 dsh profile。 */
     private String profile = "sdk";
 
+    /** DSH 本机配置目录。 */
+    private String dshHome;
+
     /** 可选的 patch 文件路径；用于让 SDK 子进程带上第三方提供商的 provider 配置。 */
     private String patch;
+
+    /** 在注入各调用方之前统一确定目录与执行配置，运行期间不改变会话路由。 */
+    @jakarta.annotation.PostConstruct
+    void configureDsh() {
+        if (enabled) DshProfileDefaults.configure(this);
+    }
 
     /**
      * 流式桥接插件目录。
@@ -140,16 +156,31 @@ public class HarnessProperties {
     private String workingDirectory;
 
     /** 模型路由名，例如 {@code agent2api-ecs}。 */
-    private String provider = "agent2api-ecs";
+    private String provider;
 
     /** 模型 ID，例如 {@code deepseek-v4.1-flash}。 */
-    private String model = "deepseek-v4.1-flash";
+    private String model;
 
     /** 探测超时（毫秒）；探测结果会缓存，避免每次请求都 spawn 进程。 */
     private long probeTimeoutMs = 5_000;
 
-    /** 探测结果缓存时长（毫秒）。 */
-    private long probeCacheMs = 60_000;
+    /** DSH 目录需要启动 SDK 及加载模型插件。未单独配置时沿用探测超时。 */
+    private Long dshCatalogTimeoutMs;
+
+    /** OpenCode 版本与目录两次命令共享的总时限，未配置时使用通用探测时限。 */
+    private Long opencodeCatalogTimeoutMs;
+
+    public long opencodeProbeBudgetMs() {
+        return opencodeCatalogTimeoutMs == null ? probeTimeoutMs : Math.clamp(opencodeCatalogTimeoutMs, 500, 600_000);
+    }
+
+    /** 参数查询需单独冷启动 ACP 会话，保留原有十秒下限和显式提高的通用探测时限。 */
+    public long opencodeOptionsBudgetMs() {
+        return Math.max(10_000, Math.max(probeTimeoutMs, opencodeProbeBudgetMs()));
+    }
+
+    /** 探测结果缓存时长（毫秒）；默认 10 分钟，显式点击刷新可立即清空重探。 */
+    private long probeCacheMs = 600_000;
 
     /**
      * 前台等待上限（毫秒）。

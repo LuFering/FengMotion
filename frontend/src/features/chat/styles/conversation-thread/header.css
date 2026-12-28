@@ -21,7 +21,8 @@
   flex: none;
   align-items: center;
   height: 52px;
-  padding: 0 22px 0 12px;
+  /* 侧栏收起时左上角有「显示导航栏」把手，切换按钮让开它（壳层变量，侧栏可见时为 0） */
+  padding: 0 22px 0 max(12px, var(--hm-edge-inset, 0px));
   box-sizing: border-box;
 }
 
@@ -75,6 +76,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 项目名在前、会话名在后：一眼看清「哪个项目 / 哪条会话」。
+   项目名退一档灰阶、限宽先截断，会话名保留更多空间 */
+.cv3-crumb-project {
+  /* 按钮宽度由内容决定，百分比上限会循环压缩；改为比会话名更早收缩（shrink 2:1） */
+  flex: 0 2 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx2);
+  font-weight: 500;
+}
+.cv3-crumb-sep { flex: none; color: var(--tx3); font-weight: 400; }
+/* 两段都在时，会话名是「我在哪一条」的答案：不参与收缩（上限 260px），挤压全部由项目名承担 */
+.cv3-crumb-project ~ .cv3-crumb-text { flex: 0 0 auto; max-width: 260px; }
 
 .cv3-title-row > .view-switch {
   margin-left: auto;

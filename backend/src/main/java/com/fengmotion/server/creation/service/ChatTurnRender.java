@@ -51,7 +51,7 @@ public class ChatTurnRender {
     /**
      * 一次自动渲染的结果。
      *
-     * @param state        {@code rendered} 已出片 / {@code failed} 渲染失败 / {@code skipped} 改了源码但没法渲染
+     * @param state        {@code rendered} 已出片 / {@code edited} 只改了工作稿（实时预览中）/ {@code failed} 渲染失败 / {@code skipped} 改了源码但没法渲染
      * @param version      出片后的版本号；没出片时为 null
      * @param artifactPath 产物相对路径；没出片时为 null
      * @param message      给用户看的一句话
@@ -60,6 +60,7 @@ public class ChatTurnRender {
         public static final String RENDERED = "rendered";
         public static final String FAILED = "failed";
         public static final String SKIPPED = "skipped";
+        public static final String EDITED = "edited";
     }
 
     /**
@@ -87,7 +88,7 @@ public class ChatTurnRender {
         if (after.startsWith("error:") || after.equals(before)) return Optional.empty();
 
         if (previews != null && previews.isActive(projectId)) {
-            return Optional.of(new Result("edited", null, null, "工作稿已修改，实时预览会更新；确认满意后再出片。"));
+            return Optional.of(new Result(Result.EDITED, null, null, "工作稿已修改，实时预览会更新；确认满意后再出片。"));
         }
 
         if (configs.tryRead(projectRoot).isEmpty()) {

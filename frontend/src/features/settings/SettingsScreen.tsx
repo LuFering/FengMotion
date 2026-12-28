@@ -1,230 +1,125 @@
-import '@/features/settings/styles/settings-page-chrome.css'
+import { DesktopSettings, ServicesSection, UpdatePreference } from './components/DesktopSettings'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import { useIsMobile } from '@/shared/hooks/use-mobile'
+import { isDesktopShell } from '@/shared/lib/desktopBridge'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { CpuChip01, Database01, Film01, HelpCircle, Palette, PuzzlePiece01, Sliders01, Star01 } from '@untitledui/icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
-import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
-import { assetStats } from '@/features/assets/services/assetApiService'
+import '@/features/settings/styles/settings-page-chrome.css'
+import { isSameHarnessId, mergeHarnessesForDisplay, normalizeHarnessId } from '@/features/harness/model/harnesses'
 import { resetLibrary } from '@/features/assets/services/assetService'
-import { type Settings, type ThemeId, type WallpaperId, FEEDBACK, applyBackup, readBackup } from '@/features/settings/model/settings-model'
+import { type Settings, type ThemeId, FEEDBACK } from '@/features/settings/model/settings-model'
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
-import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
 import pkg from '../../../package.json'
-import { Row, Seg } from '@/features/settings/components/SettingsParts'
-import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
-import { SettingsAiSection } from '@/features/settings/components/SettingsAiSection'
+import { Row, SettingsGroup } from '@/features/settings/components/SettingsParts'
+import { SettingsGeneralSection } from '@/features/settings/components/SettingsGeneralSection'
 import { SettingsAppearanceSection } from '@/features/settings/components/SettingsAppearanceSection'
+import { SettingsDiagnostics } from './components/SettingsDiagnostics'
+import { SettingsAiSection } from '@/features/settings/components/SettingsAiSection'
+import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
 
 const APP_VERSION = pkg.version
 
-/**
- * 设置 —— 大窗弹窗（shadcn Dialog / Radix：Esc、遮罩点击、右上 X 都能关）。
- *
- * 信息架构按《FengMotion设置功能规划》§1 的八分类重排：
- *   通用 / 外观 / AI 与模型 / 创作与预览 / 插件 / 实验室 / 数据与存储 / 关于与反馈。
- *
- * 铁律（规划 §11）：**没有消费方的不放控件**。
- * 判断标准只有一条 —— 改完之后应用是否真的发生用户能理解的变化。
- *   · 通用       启动视图（App 启动读取）+ 快捷键表（照真实键位写）
- *   · 外观       三主题即时切换、壁纸（含自定义图与遮罩）、显示范围、减弱动效
- *   · AI 与模型   默认引擎 / 模型 / 端点 / 思考强度 / 上下文上限
- *   · 创作与预览  显示尚未接入的状态，并保留既有偏好数据
- *   · 插件       目前没有插件机制 —— 如实说明，不放空列表和假开关
- *   · 实验室     分析开关未被消费，暂不提供无效操作
- *   · 数据与存储  真实素材统计、设置备份、清除偏好、清空本地素材（写明影响）
- *   · 关于与反馈  版本、数据存放、写邮件 / 复制邮箱 / GitHub Issues
- */
-
 export type { Settings, ThemeId } from '@/features/settings/model/settings-model'
 
-type SectionId =
-  | 'general' | 'appearance' | 'ai' | 'creation'
-  | 'plugins' | 'lab' | 'data' | 'about'
+type SectionId = 'general' | 'appearance' | 'ai' | 'services' | 'data' | 'about'
 
-/* pending：功能尚未接入，导航里归到「尚未接入」小标签下弱化显示（settings-ui 契约 §2） */
-const SECTIONS: Array<{ id: SectionId; label: string; icon: string; pending?: true }> = [
-  { id: 'general', label: '通用', icon: 'compass' },
-  { id: 'appearance', label: '外观', icon: 'sun' },
-  { id: 'ai', label: 'AI 与模型', icon: 'boxes' },
-  { id: 'creation', label: '创作与预览', icon: 'clapperboard', pending: true },
-  { id: 'plugins', label: '插件', icon: 'ungroup', pending: true },
-  { id: 'lab', label: '实验室', icon: 'sparkles', pending: true },
-  { id: 'data', label: '数据与存储', icon: 'cylinder' },
-  { id: 'about', label: '关于与反馈', icon: 'circle-help' },
-]
-
-/**
- * 快捷键表 —— 必须与真实操作一致（规划 §3），不是一张说明表。
- * 每一条都能在对应界面里按键复现：
- *   · 参考片库：空格播放/暂停、←/→ 切片段（RefLibrary 的 keydown）
- *   · 我的素材：←/→/↑/↓ 在卡片间移动焦点（Assets 的 keydown）
- *   · 预览/详情：Esc 关闭覆层（各视图统一）
- * 自定义快捷键尚未实现，这里如实标注「暂不可改」。
- */
-const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
-  { area: '参考片库', name: '播放 / 暂停当前片段', keys: ['Space'] },
-  { area: '参考片库', name: '上一个 / 下一个片段', keys: ['←', '→'] },
-  { area: '我的素材', name: '在卡片间移动焦点', keys: ['←', '↑', '→', '↓'] },
-  { area: '我的素材', name: '打开当前卡片的详情', keys: ['Enter'] },
-  { area: '全局', name: '关闭覆层 / 弹窗 / 选择模式', keys: ['Esc'] },
+const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
+  { id: 'general', label: '通用', keywords: '关闭 窗口 托盘 启动 首页 我的创作 上次项目 发送 回车 enter ctrl 插话 排队 队列 通知 提醒 提示音 审片' },
+  { id: 'appearance', label: '外观', keywords: '主题 深色 浅色 纸感 跟随系统 字号 字体 大小 紧凑 舒适 动效 动画' },
+  { id: 'ai', label: 'AI 引擎', keywords: '节奏 首版 方向 样帧 dsh_home codex_home 超时 CLI 路径 模型 deepseek dsh claude codex opencode acp 默认引擎 思考强度 推理 思考过程 工具 重新检测' },
+  { id: 'services', label: '能力服务与渲染', keywords: '网络 代理 直连 http socks5 硬件 加速 编码 软件 导出 目录 文件 并发 chrome ffmpeg asr 转写 语音 离线 模型 下载 外部 密钥 github dashscope 语义检索' },
+  { id: 'data', label: '存储与数据', keywords: '迁移 目录 路径 工程 缓存 清理 磁盘 占用 素材 偏好 导出 导入 恢复默认 重置' },
+  { id: 'about', label: '关于与诊断', keywords: '版本 更新 下载 反馈 github issue 仓库 后端 服务 地址 超时 连接 能力 体检 状态 日志 目录 草稿 清理 索引' },
 ]
 
 export function SettingsScreen({
-  open, onClose, settings, onChange, onThemeChange,
+  open,
+  onClose,
+  playback,
+  settings,
+  onChange,
+  onThemeChange,
+  persistenceError = false,
+  onRetrySave,
+  updateStatus = null,
 }: {
   open: boolean
   onClose: () => void
+  playback?: ReactNode
   settings: Settings
   onChange: (next: Settings) => void
   /** 主题走 App 的 changeTheme：带全局过渡类，避免切换闪屏 */
   onThemeChange: (theme: ThemeId) => void
+  persistenceError?: boolean
+  onRetrySave?: () => void
+  /** 桌面壳主进程推送的更新状态文案 */
+  updateStatus?: string | null
 }) {
+  const compact = useIsMobile()
+  const desktop = isDesktopShell()
   const [section, setSection] = useState<SectionId>('general')
   const [query, setQuery] = useState('')
-  /** 对话默认偏好：与对话选择器同一份 localStorage 数据，打开弹窗时刷新 */
-  const [prefs, setPrefs] = useState<Record<string, ModelPrefs>>(() => loadPrefs())
-  /** 本地素材索引统计：打开弹窗时真实读取一次 */
-  const [stats, setStats] = useState<{ count: number; bytes: number } | null>(null)
-  /** 数据分区的操作回执（导入成功/失败、清理结果），只活在本弹窗内 */
   const [notice, setNotice] = useState('')
-  /** 清空素材的二次确认：影响说明展开后才允许执行 */
   const [confirmWipe, setConfirmWipe] = useState(false)
-  /** 「待接入的引擎」展开态：默认收起，点开才显示未接入引擎的说明 */
   const [showInstall, setShowInstall] = useState(false)
-  /** 哪个引擎的模型下拉开着（同一时间只开一个，magpie 的 picker 也是独占的） */
   const [pickOpen, setPickOpen] = useState<string | null>(null)
-  const backupInputRef = useRef<HTMLInputElement>(null)
-  const wallInputRef = useRef<HTMLInputElement>(null)
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false)
 
-  /** 读一次索引统计（清库/导入后也要重新读） */
-  /* 统计读服务端素材库：素材页已经迁到服务端，这里若还读 IndexedDB，
-     用户在设置里看到的条数会和素材页对不上。 */
-  const refreshStats = () => {
-    void assetStats()
-      .then((s) => setStats(s))
-      .catch(() => setStats(null))
-  }
-
-  /* 弹窗打开时重置本地状态。setState 放进微任务：
-     直接在 effect 里同步 setState 会触发级联渲染（react 规则 set-state-in-effect）。 */
   useEffect(() => {
     if (!open) return
     let cancelled = false
     void Promise.resolve().then(() => {
       if (cancelled) return
-      setPrefs(loadPrefs())
+      setQuery('')
       setNotice('')
       setConfirmWipe(false)
-      refreshStats()
     })
     return () => {
       cancelled = true
     }
   }, [open])
 
-  /** 导入备份：读文件 → 校验 → 应用 → 回执 */
-  const onPickBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const text = await file.text()
-      const backup = readBackup(text)
-      applyBackup(backup)
-      onChange(backup.settings)
-      onThemeChange(backup.settings.theme)
-      setPrefs(loadPrefs())
-      setNotice(`已导入 ${file.name}`)
-    } catch (err) {
-      setNotice(`导入失败：${err instanceof Error ? err.message : '文件读不出来'}`)
-    }
-  }
-
-  /**
-   * 自定义壁纸：读成 data URL 存进设置。
-   * 为什么存 data URL 而不是文件名：设置要能在刷新/重启后恢复，
-   * 而浏览器不给页面留文件句柄；图片本身也不大（先压到 1920 以内）。
-   */
-  const onPickWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!file.type.startsWith('image/')) { setNotice('请选择图片文件'); return }
-    try {
-      const dataUrl = await downscaleImage(file, 1920)
-      onChange({ ...settings, wallpaper: 'custom', wallpaperCustom: dataUrl })
-      setNotice('自定义壁纸已应用，并会随设置一起保存')
-    } catch (err) {
-      setNotice(`读图失败：${err instanceof Error ? err.message : '未知错误'}`)
-    }
-  }
-
-  /**
-   * 清空**浏览器里的旧素材索引**（IndexedDB）。
-   *
-   * 注意范围：素材库已迁到服务端，这个操作**不会删除服务端素材**。
-   * 界面上必须把这件事说清楚 —— 否则用户点完看到「已清空」，
-   * 回到素材页发现文件都还在，会以为清空失效或者删错了地方。
-   */
   const onWipeLibrary = async () => {
-    setNotice('正在清空浏览器中的旧素材索引…')
+    setNotice('正在清理旧版浏览器素材索引…')
     try {
       await resetLibrary()
-      refreshStats()
       setConfirmWipe(false)
-      setNotice('已清空浏览器中的旧素材索引；素材库里的文件不受影响')
+      setNotice('已清理旧版浏览器素材索引；当前素材库文件不受影响')
     } catch (err) {
-      setNotice(`清空失败：${err instanceof Error ? err.message : '未知错误'}`)
+      setNotice(`清理失败：${errorMessage(err, '未知错误')}`)
     }
   }
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     onChange({ ...settings, [key]: value })
 
-  const harness = HARNESSES.find((h) => h.id === settings.harness) ?? HARNESSES[0]
-  /**
-   * 引擎可用性按**真实探测**判定（`/api/capabilities` 的 agent 项 + `/api/harnesses`），
-   * 不用本地 `h.ready`（那是演示数据，会把「未接入」说成「已接入」）。
-   */
   const probe = useHarnesses()
   const stateOf = (id: string) => availabilityOf(probe, id)
-  const connectedHarnesses = HARNESSES.filter((h) => stateOf(h.id).state === 'available')
-  const pendingHarnesses = HARNESSES.filter((h) => stateOf(h.id).state !== 'available')
-  /**
-   * 模型列表以**后端目录**为准（`/api/harnesses/{id}/models`）。
-   *
-   * 不用本地 `h.models`：本地那份是产品侧写的模型名（deepseek-chat 等），
-   * 而 DSH 路由里实际只有 deepseek-v4.1-flash（后端实测）。选一个不存在的模型必然失败。
-   */
+  const displayHarnesses = mergeHarnessesForDisplay(probe.harnesses).filter(h => normalizeHarnessId(h.id) !== 'agy')
+  const connectedHarnesses = displayHarnesses.filter((h) => stateOf(h.id).state === 'available')
+  const pendingHarnesses = displayHarnesses.filter((h) => stateOf(h.id).state !== 'available')
   const modelsFor = (harnessId: string) => modelsOf(probe, harnessId)
 
   const pickHarness = (id: string) => {
-    const h = HARNESSES.find((x) => x.id === id)
-    if (!h) return
-    const models = modelsFor(id).models
-    const chosen = models.find((m) => m.id === settings.model) ?? models.find((m) => m.default) ?? models[0]
-    if (!chosen) return
-    setHarnessSelection({ harness: id, model: chosen.id, reasoningEffort: undefined })
-    onChange({ ...settings, harness: id, model: chosen.id })
+    const normalizedId = normalizeHarnessId(id) || id
+    const models = modelsFor(normalizedId).models
+    const sameEngine = isSameHarnessId(settings.harness, normalizedId)
+    const chosen = (sameEngine && settings.model ? models.find((m) => m.id === settings.model) : undefined)
+      ?? models.find((m) => m.default)
+      ?? models[0]
+    const nextModel = chosen?.id ?? ''
+    const nextEffort = chosen?.reasoningEfforts?.includes(settings.reasoningEffort) ? settings.reasoningEffort : ''
+    setHarnessSelection({ harness: normalizedId, model: nextModel || undefined, reasoningEffort: nextEffort || undefined })
+    onChange({ ...settings, harness: normalizedId, model: nextModel, reasoningEffort: nextEffort })
+    if (nextModel) void probe.ensureModelOptions(normalizedId, nextModel)
   }
 
-  const prefKey = prefsKey(harness.id, settings.model)
-  const curPrefs = prefs[prefKey] ?? DEFAULT_PREFS
-  const setPref = (patch: Partial<ModelPrefs>) => {
-    const all = { ...prefs, [prefKey]: { ...(prefs[prefKey] ?? DEFAULT_PREFS), ...patch } }
-    setPrefs(all)
-    savePrefs(all)
-  }
-
-  /** 壁纸预览：内置的走 data-wall 配方，自定义的给 inline 图 */
-  const wallPreview = (id: WallpaperId) =>
-    id === 'custom' && settings.wallpaperCustom
-      ? { dataWall: 'custom' as const, style: { backgroundImage: `url(${settings.wallpaperCustom})` } }
-      : { dataWall: id, style: undefined }
-
-  /** 写邮件：mailto 预填收件人/主题/版本号；不附带任何对话或密钥（规划 §10） */
   const mailto = () => {
     const subject = encodeURIComponent(`FengMotion Desktop 反馈 · v${APP_VERSION}`)
     const body = encodeURIComponent(`\n\n——\n版本：v${APP_VERSION}\n（未附带任何对话、项目或密钥信息）`)
@@ -240,214 +135,436 @@ export function SettingsScreen({
     }
   }
 
-  const activeSection = SECTIONS.find((s) => s.id === section)!
-  const filteredSections = SECTIONS.filter((s) => s.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-  const navIcons = { general: Sliders01, appearance: Palette, ai: CpuChip01, creation: Film01, plugins: PuzzlePiece01, lab: Star01, data: Database01, about: HelpCircle }
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="set-dlg set-refined" showCloseButton aria-describedby={undefined}
-                     onOpenAutoFocus={(e) => {
-                       /* 不让焦点抢到「查找设置分类」：落在当前分区的导航项上 */
-                       e.preventDefault()
-                       document.querySelector<HTMLElement>('.set-refined .set-nav-item[data-on]')?.focus()
-                     }}>
-        <div className="set-dlg-head">
-          <UiIcon icon={SemIcons.settings} size="md" /><DialogTitle className="set-dlg-title">设置</DialogTitle>
-        </div>
-
-        <div className="set-dlg-body">
-          <nav className="set-nav" aria-label="设置分区">
-            <div className="set-nav-search"><UiIcon icon={SemIcons.search} size="sm" /><input aria-label="查找设置分类" placeholder="查找设置分类" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') } }}/></div>
-            {(() => {
-              const item = (s: (typeof SECTIONS)[number]) => {
-                const NavIcon = navIcons[s.id]
-                return <button key={s.id} type="button" className="set-nav-item"
-                        data-on={section === s.id || undefined}
-                        data-pending={s.pending || undefined}
-                        aria-current={section === s.id ? 'true' : undefined}
-                        onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}>
-                  <NavIcon size={16} />
-                  <span className="set-nav-txt">
-                    <b>{s.label}</b>
-                  </span>
-                </button>
-              }
-              const ready = filteredSections.filter((s) => !s.pending)
-              const later = filteredSections.filter((s) => s.pending)
-              return <>
-                {ready.map(item)}
-                {later.length > 0 && <p className="set-nav-label">尚未接入</p>}
-                {later.map(item)}
-              </>
-            })()}
-            {filteredSections.length === 0 && <p className="set-search-empty">没有匹配的分类</p>}
-          </nav>
-
-          {/* 分区标题已移除：用 aria-label 保留给读屏软件的分区名 */}
-          <div className="set-panel" key={section} role="region" aria-label={activeSection.label}>
-            {/* ── 通用 ─────────────────────────────────────── */}
-            {section === 'general' && (
-              <section className="set-sec">
-                <div className="set-group">
-                <h4 className="set-subhead">启动</h4>
-                <Row label="启动时打开">
-                  <Seg ariaLabel="启动时打开" value={settings.startView}
-                       options={[{ value: 'home', label: '首页' }, { value: 'conversation', label: '我的创作' }]}
-                       onChange={(v) => set('startView', v as Settings['startView'])} />
-                </Row>
-                </div>
-
-                <div className="set-group">
-                  <h4 className="set-subhead">快捷键<small>暂不可自定义</small></h4>
-                  <div className="set-keys">
-                    {SHORTCUTS.map((k) => (
-                      <div className="set-key" key={`${k.area}-${k.name}`}>
-                        {/* 左：名称 + 作用范围两行；右：按键。范围原先夹在名称和按键之间，像一段无关灰字 */}
-                        <span className="set-key-name">{k.name}<em>{k.area}</em></span>
-                        <span className="set-key-keys">{k.keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* ── 外观 ─────────────────────────────────────── */}
-            {section === 'appearance' && (
-              <SettingsAppearanceSection
-                onChange={onChange}
-                onPickWallpaper={onPickWallpaper}
-                onThemeChange={onThemeChange}
-                set={set}
-                settings={settings}
-                wallInputRef={wallInputRef}
-                wallPreview={wallPreview}
-              />
-            )}
-
-            {/* ── AI 与模型 ─────────────────────────────────── */}
-            {section === 'ai' && (
-              <SettingsAiSection
-                connectedHarnesses={connectedHarnesses}
-                curPrefs={curPrefs}
-                modelsFor={modelsFor}
-                onChange={onChange}
-                pendingHarnesses={pendingHarnesses}
-                pickHarness={pickHarness}
-                pickOpen={pickOpen}
-                probe={probe}
-                set={set}
-                setPickOpen={setPickOpen}
-                setPref={setPref}
-                setShowInstall={setShowInstall}
-                settings={settings}
-                showInstall={showInstall}
-                stateOf={stateOf}
-              />
-            )}
-
-            {/* 默认值还没有消费方，保留已有数据，界面不把它当作已生效能力。 */}
-            {section === 'creation' && (
-              <section className="set-sec">
-                <div className="set-unavailable"><UiIcon icon={SemIcons.film} size="xl" /><h3>创作默认值尚未生效</h3><p>视频规格仍在场景编辑器中设置。</p></div>
-                <div className="set-group"><h4 className="set-subhead">已保留的偏好</h4><Row label="画幅 / 帧率 / 分辨率"><span className="num">{settings.aspectRatio} · {settings.fps} fps · {settings.resolution}</span></Row><Row label="循环播放"><span>{settings.previewLoop ? '开启' : '关闭'}</span></Row><Row label="时间显示"><span>{{timecode: '时间码', seconds: '秒数', frames: '帧数'}[settings.timeDisplay]}</span></Row><Row label="渲染完成提醒"><span>{settings.notifyOnRender ? '开启' : '关闭'}</span></Row></div>
-              </section>
-            )}
-
-            {section === 'plugins' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={PuzzlePiece01} size="xl" /><h3>插件服务尚未接入</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
-            )}
-
-            {section === 'lab' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={Star01} size="xl" /><h3>暂没有可启用的实验功能</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
-            )}
-
-            {/* ── 数据与存储 ────────────────────────────────── */}
-            {section === 'data' && (
-              <SettingsDataSection
-                backupInputRef={backupInputRef}
-                confirmWipe={confirmWipe}
-                notice={notice}
-                onChange={onChange}
-                onPickBackup={onPickBackup}
-                onThemeChange={onThemeChange}
-                onWipeLibrary={onWipeLibrary}
-                setConfirmWipe={setConfirmWipe}
-                setNotice={setNotice}
-                setPrefs={setPrefs}
-                settings={settings}
-                stats={stats}
-              />
-            )}
-
-            {/* ── 关于与反馈 ────────────────────────────────── */}
-            {section === 'about' && (
-              <section className="set-sec">
-                <div className="set-group">
-                <h4 className="set-subhead">应用</h4>
-                <Row label="产品"><span>FengMotion Desktop</span></Row>
-                <Row label="版本"><span className="num">v{APP_VERSION}</span></Row>
-                <Row label="数据存放">
-                  <span>本机，不上传</span>
-                </Row>
-                </div>
-
-                <div className="set-group">
-                <h4 className="set-subhead">反馈</h4>
-                <div className="set-links">
-                  <Button variant="outline" size="sm" onClick={mailto}>
-                    写邮件…
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => void copyEmail()}>
-                    复制邮箱
-                  </Button>
-                  <Button variant="outline" size="sm" asChild><a href={FEEDBACK.issuesUrl} target="_blank" rel="noreferrer">在 GitHub 提 Issue…</a></Button>
-                </div>
-                <Row label="邮箱"><span className="num">{FEEDBACK.email}</span></Row>
-                <Row label="仓库">
-                  <a href={FEEDBACK.repoUrl} target="_blank" rel="noreferrer" className="set-link">
-                    {FEEDBACK.repoUrl.replace('https://', '')}
-                  </a>
-                </Row>
-                <Row label="已有问题">
-                  <a href={FEEDBACK.issuesListUrl} target="_blank" rel="noreferrer" className="set-link">
-                    查看 Issues
-                  </a>
-                </Row>
-                </div>
-                {notice && <p className="set-notice">{notice}</p>}
-              </section>
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** 把图片压到长边 ≤ max：自定义壁纸要塞进 localStorage，原图动辄几 MB */
-function downscaleImage(file: File, max: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('文件读不出来'))
-    reader.onload = () => {
-      const img = new Image()
-      img.onerror = () => reject(new Error('不是可识别的图片'))
-      img.onload = () => {
-        const scale = Math.min(1, max / Math.max(img.width, img.height))
-        const w = Math.max(1, Math.round(img.width * scale))
-        const h = Math.max(1, Math.round(img.height * scale))
-        const canvas = document.createElement('canvas')
-        canvas.width = w
-        canvas.height = h
-        const ctx = canvas.getContext('2d')
-        if (!ctx) { reject(new Error('画布不可用')); return }
-        ctx.drawImage(img, 0, 0, w, h)
-        resolve(canvas.toDataURL('image/jpeg', 0.86))
-      }
-      img.src = String(reader.result)
+  const triggerDownloadUpdate = async () => {
+    const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
+    if (!bridge?.downloadUpdate || downloadingUpdate) return
+    setDownloadingUpdate(true)
+    setNotice('已开始下载更新…')
+    try {
+      await bridge.downloadUpdate()
+    } catch (cause) {
+      setNotice(`下载更新失败：${errorMessage(cause, '请稍后重试')}`)
+    } finally {
+      setDownloadingUpdate(false)
     }
-    reader.readAsDataURL(file)
-  })
+  }
+
+  /* 全屏弹窗的焦点管理：inert + aria-hidden + Tab 陷阱 + Esc 保护 + 归还焦点 */
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const root = document.getElementById('root')
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (root) {
+      root.inert = true
+      root.setAttribute('aria-hidden', 'true')
+    }
+    const raf = window.requestAnimationFrame(() => {
+      dialogRef.current?.querySelector<HTMLElement>('.set-nav-item[data-on]')?.focus()
+    })
+    const focusableIn = (el: HTMLElement) =>
+      Array.from(
+        el.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((item) => item.offsetParent !== null || item === document.activeElement)
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        if (document.querySelector('[data-radix-popper-content-wrapper] .set-pick')) return
+        const container = dialogRef.current
+        if (!container) return
+        const items = focusableIn(container)
+        if (items.length === 0) { e.preventDefault(); return }
+        const first = items[0], last = items[items.length - 1]
+        const active = document.activeElement as HTMLElement | null
+        if (!active || !container.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
+        if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+        else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+        return
+      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.isComposing || e.keyCode === 229) return
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return
+      onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      window.removeEventListener('keydown', onKeyDown)
+      if (root) {
+        root.inert = false
+        root.removeAttribute('aria-hidden')
+      }
+      if (origin?.isConnected) origin.focus()
+    }
+  }, [open, onClose])
+
+  const [fade, setFade] = useState({ top: false, bottom: false })
+  const navScrollRef = useRef<HTMLElement>(null)
+
+  const updateNavFade = () => {
+    const el = navScrollRef.current
+    if (!el) return
+    const horizontal = el.scrollWidth > el.clientWidth + 1
+    const top = horizontal ? el.scrollLeft > 1 : el.scrollTop > 1
+    const bottom = horizontal ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+      : el.scrollTop + el.clientHeight < el.scrollHeight - 1
+    setFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }))
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const el = navScrollRef.current
+    if (!el) return
+    const revealCurrent = () => {
+      el.querySelector<HTMLElement>('.set-nav-item[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      updateNavFade()
+    }
+    revealCurrent()
+    const observer = new ResizeObserver(revealCurrent)
+    observer.observe(el)
+    for (const child of el.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [open, query, section, compact])
+
+  if (!open) return null
+
+  const q = query.trim().toLocaleLowerCase()
+  const filteredSections = SECTIONS.filter(s => s.id !== 'services' || window.fengmotion?.desktopSettings).filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
+  const showBrand = !compact && !q
+  const navSections = filteredSections.filter((s) => !showBrand || s.id !== 'about')
+  const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
+  const activeSection = SECTIONS.find((s) => s.id === visibleSection)
+  const selectSection = (id: SectionId) => {
+    setSection(id)
+    setNotice('')
+    setConfirmWipe(false)
+    setPickOpen(null)
+  }
+  const navIcons = {
+    general: SemIcons.sliders,
+    appearance: SemIcons.palette,
+    ai: SemIcons.cpu,
+    services: SemIcons.film,
+    data: SemIcons.database,
+    about: SemIcons.help,
+  }
+  const navFadeStyle: CSSProperties | undefined = (!fade.top && !fade.bottom)
+    ? undefined
+    : (() => {
+      const stops = `${fade.top ? 'transparent, black 18px' : 'black, black'}, ${fade.bottom ? 'black calc(100% - 18px), transparent' : 'black, black'}`
+      const mask = `linear-gradient(to ${compact ? 'right' : 'bottom'}, ${stops})`
+      return { maskImage: mask, WebkitMaskImage: mask }
+    })()
+
+  const canDownloadUpdate = Boolean(updateStatus && /发现新版本/.test(updateStatus) && typeof window !== 'undefined' && window.fengmotion?.downloadUpdate)
+
+  return createPortal(
+    <div
+      className="set-backdrop"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (pickOpen) return
+        if (!event.ctrlKey && !event.metaKey) return
+        const key = event.key.toLowerCase()
+        if (!['k', 'b', 'f'].includes(key)) return
+        event.stopPropagation()
+        event.preventDefault()
+        if (key !== 'b') dialogRef.current?.querySelector<HTMLInputElement>('.set-nav-search input')?.select()
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div ref={dialogRef} className="set-dlg set-mailx set-refined" role="dialog" aria-modal="true" aria-label="设置">
+        <div className="set-mailx-grid">
+          <aside className="set-sidebar" onKeyDown={(event) => {
+            if (!(event.target instanceof Element) || !event.target.closest('.set-nav-item')) return
+            const keys = compact ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+            if (![...keys, 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.set-nav-item'))
+            const index = items.findIndex((item) => item.contains(event.target as Node))
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+              : (index + (event.key === keys[1] ? 1 : -1) + items.length) % items.length
+            items[next]?.focus()
+            items[next]?.click()
+          }}>
+            <div className="set-sidebar-head">
+              <h1 className="set-dlg-title">设置</h1>
+              <div className="set-nav-search">
+                <UiIcon icon={SemIcons.search} size="xs" strokeWidth={1.6} />
+                <input
+                  aria-label="查找设置分类"
+                  placeholder="查找设置…"
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      const matches = navScrollRef.current?.querySelectorAll<HTMLButtonElement>('.set-nav-item')
+                      matches?.[e.key === 'ArrowDown' ? 0 : matches.length - 1]?.focus()
+                    }
+                    if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') }
+                    if (e.key === 'Enter' && visibleSection) { selectSection(visibleSection); setQuery('') }
+                  }}
+                />
+                {query && (
+                  <button type="button" className="set-nav-search-clear" aria-label="清除搜索" onClick={() => setQuery('')}>
+                    <UiIcon icon={SemIcons.close} size="xs" strokeWidth={1.6} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <nav
+              ref={navScrollRef}
+              className="set-nav"
+              aria-label="设置分区"
+              onScroll={updateNavFade}
+              style={navFadeStyle}
+            >
+              <div className="set-nav-inner">
+                <div className="set-nav-group-items">
+                  {navSections.map((s) => {
+                    const NavIcon = navIcons[s.id]
+                    const active = visibleSection === s.id
+                    return (
+                      <Button
+                        variant="ghost"
+                        key={s.id}
+                        type="button"
+                        className="set-nav-item"
+                        data-on={active || undefined}
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => selectSection(s.id)}
+                      >
+                        <UiIcon icon={NavIcon} size="md" strokeWidth={active ? 1.7 : 1.5} active={active} />
+                        <span className="set-nav-txt">
+                          <b>{s.label}</b>
+                        </span>
+                      </Button>
+                    )
+                  })}
+                </div>
+              </div>
+            </nav>
+
+            {showBrand && (
+              <footer className="set-sidebar-foot">
+                <button
+                  type="button"
+                  className="set-about-trigger set-nav-item"
+                  data-on={visibleSection === 'about' || undefined}
+                  aria-current={visibleSection === 'about' ? 'true' : undefined}
+                  aria-label="关于与诊断"
+                  onClick={() => selectSection('about')}
+                >
+                  <span className="set-about-trigger-copy">
+                    <b>关于与诊断</b>
+                    <small className="num">
+                      FengMotion v{APP_VERSION}
+                      {updateStatus ? ' · 有更新动态' : ''}
+                    </small>
+                  </span>
+                  <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.6} className="set-about-trigger-arrow" />
+                </button>
+              </footer>
+            )}
+          </aside>
+
+          <DesktopSettings>
+          <main className="set-main">
+            <header className="set-main-head">
+              <div className="set-main-head-copy">
+                <h2 className="set-main-title">{activeSection?.label ?? '搜索结果'}</h2>
+              </div>
+              {playback}
+              <div className="set-main-head-tools">
+                <button type="button" className="set-close-btn" aria-label="关闭设置" onClick={onClose}>
+                  <UiIcon icon={SemIcons.close} size="sm" strokeWidth={1.6} />
+                </button>
+              </div>
+            </header>
+
+            {persistenceError && (
+              <div className="set-save-error-wrap">
+                <NoticeBanner
+                  className="set-save-error"
+                  tone="error"
+                  title="设置尚未保存到本机"
+                  body="更改仅在本次使用中生效。"
+                  action={onRetrySave && { label: '重试保存', onClick: onRetrySave }}
+                />
+              </div>
+            )}
+
+            <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
+              <div className="set-panel-inner">
+                {notice && visibleSection !== 'data' && visibleSection !== 'about' && (
+                  <NoticeBanner className="set-notice" tone={/失败/.test(notice) ? 'error' : 'info'} title={notice} />
+                )}
+                {!visibleSection && (
+                  <EmptyState
+                    icon="search"
+                    title="没有匹配的设置"
+                    body="试试「主题」「字号」「模型」或「服务」。"
+                    action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }}
+                  />
+                )}
+
+                {visibleSection === 'general' && (
+                  <SettingsGeneralSection
+                    settings={settings}
+                    set={set}
+                  />
+                )}
+
+                {visibleSection === 'appearance' && (
+                  <SettingsAppearanceSection
+                    onThemeChange={onThemeChange}
+                    onChange={onChange}
+                    set={set}
+                    settings={settings}
+                  />
+                )}
+
+                {visibleSection === 'ai' && (
+                  <SettingsAiSection
+                    connectedHarnesses={connectedHarnesses}
+                    modelsFor={modelsFor}
+                    onChange={onChange}
+                    pendingHarnesses={pendingHarnesses}
+                    pickHarness={pickHarness}
+                    pickOpen={pickOpen}
+                    probe={probe}
+                    setPickOpen={setPickOpen}
+                    setShowInstall={setShowInstall}
+                    settings={settings}
+                    showInstall={showInstall}
+                    stateOf={stateOf}
+                  />
+                )}
+
+                {visibleSection === 'services' && <ServicesSection />}
+
+                {visibleSection === 'data' && (
+                  <SettingsDataSection
+                    notice={notice}
+                    onChange={onChange}
+                    setNotice={setNotice}
+                    settings={settings}
+                  />
+                )}
+
+                {visibleSection === 'about' && (
+                  <section className="set-sec">
+                    <div className="set-about-hero">
+                      <img src="/assets/brand/fengmotion-mark.png" alt="FengMotion" className="set-about-logo" />
+                      <div className="set-about-hero-copy">
+                        <h3>FengMotion Desktop</h3>
+                        <p>版本 <span className="num">v{APP_VERSION}</span> · 本地运行的 AI 视频创作工作台</p>
+                      </div>
+                    </div>
+
+                    {(desktop || updateStatus) && (
+                      <SettingsGroup title="软件更新">
+                        <UpdatePreference />
+                        <Row
+                          label="版本状态"
+                          hint={updateStatus || `当前运行桌面版 v${APP_VERSION}`}
+                        >
+                          {canDownloadUpdate ? (
+                            <Button
+                              size="sm"
+                              disabled={downloadingUpdate}
+                              onClick={() => void triggerDownloadUpdate()}
+                            >
+                              {downloadingUpdate ? '下载中…' : '下载更新'}
+                            </Button>
+                          ) : (
+                            <span className="num">v{APP_VERSION}</span>
+                          )}
+                        </Row>
+                      </SettingsGroup>
+                    )}
+
+                    <details className="set-diagnostics">
+                      <summary>本机诊断</summary>
+                      <SettingsDiagnostics
+                        onServiceEndpointChanged={() => { void probe.refresh(true).catch(() => {}) }}
+                        {...{ confirmWipe, setConfirmWipe, onWipeLibrary, setNotice, notice }}
+                      />
+                    </details>
+                    <SettingsGroup title="项目与反馈" className="set-about-links-group">
+                      <ul className="set-about-links">
+                        <li>
+                          <a href={FEEDBACK.repoUrl} target="_blank" rel="noreferrer" className="set-about-link-row">
+                            <UiIcon icon={SemIcons.link} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                            <span className="set-about-link-copy">
+                              <b>GitHub 仓库</b>
+                              <small>{FEEDBACK.repoUrl.replace('https://', '')}</small>
+                            </span>
+                            <UiIcon icon={SemIcons.external} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                          </a>
+                        </li>
+                        <li>
+                          <a href={FEEDBACK.issuesUrl} target="_blank" rel="noreferrer" className="set-about-link-row">
+                            <UiIcon icon={SemIcons.help} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                            <span className="set-about-link-copy">
+                              <b>在 GitHub 提 Issue…</b>
+                              <small>反馈问题或提出新功能建议</small>
+                            </span>
+                            <UiIcon icon={SemIcons.external} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                          </a>
+                        </li>
+                        <li>
+                          <a href={FEEDBACK.issuesListUrl} target="_blank" rel="noreferrer" className="set-about-link-row">
+                            <UiIcon icon={SemIcons.search} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                            <span className="set-about-link-copy">
+                              <b>查看已有 Issues</b>
+                              <small>浏览已知问题与讨论进展</small>
+                            </span>
+                            <UiIcon icon={SemIcons.external} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                          </a>
+                        </li>
+                        {FEEDBACK.email && (
+                          <>
+                            <li>
+                              <button type="button" className="set-about-link-row" onClick={mailto}>
+                                <UiIcon icon={SemIcons.send} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                                <span className="set-about-link-copy">
+                                  <b>写邮件反馈…</b>
+                                  <small className="num">{FEEDBACK.email}</small>
+                                </span>
+                                <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                              </button>
+                            </li>
+                            <li>
+                              <button type="button" className="set-about-link-row" onClick={() => void copyEmail()}>
+                                <UiIcon icon={SemIcons.copy} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                                <span className="set-about-link-copy">
+                                  <b>复制反馈邮箱</b>
+                                  <small className="num">{FEEDBACK.email}</small>
+                                </span>
+                                <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                              </button>
+                            </li>
+                          </>
+                        )}
+                      </ul>
+                    </SettingsGroup>
+                    {notice && <NoticeBanner className="set-notice" tone={/失败/.test(notice) ? 'error' : 'info'} title={notice} />}
+                  </section>
+                )}
+              </div>
+            </div>
+          </main>
+          </DesktopSettings>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
 }

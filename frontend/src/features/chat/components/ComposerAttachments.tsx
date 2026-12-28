@@ -20,14 +20,17 @@
 
 import { SpringDisclosure } from './SpringDisclosure'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01 } from '@untitledui/icons'
+import { FileKindIcon } from './FileKindIcon'
 import '@/features/chat/styles/components/composer-attachments.css'
+import { useState } from 'react'
+import { UploadPurposeSelect } from './UploadPurposeSelect'
+import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
 /** 附件分类，对应两种视觉形态。 */
 export type ComposerAttachmentKind = 'image' | 'file'
 
-/** 一张待发送附件。 */
-export interface ComposerAttachment {
+/** 一张待发送附件的显示形态（与草稿模型 model/composerAttachment 的 ComposerAttachment 区分）。 */
+export interface ComposerAttachmentView {
   name: string
   kind: ComposerAttachmentKind
   /** 图片的本地预览地址（object URL）；有则铺满方图 */
@@ -40,10 +43,12 @@ export interface ComposerAttachment {
   note?: string
   /** 文件项副标题：类型说明或错误。缺省按「文件」显示 */
   caption?: string
+  /** 上传文件的用途切换（缺省 ⇄ 仅参考）；只对能进成片的上传文件给出 */
+  purpose?: { mimeType?: string; value?: string; onChange: (purpose: UploadPurpose) => void }
 }
 
 export interface ComposerAttachmentsProps {
-  items: ComposerAttachment[]
+  items: ComposerAttachmentView[]
   onRemove: (index: number) => void
 }
 
@@ -86,6 +91,8 @@ function stem(name: string): string {
 }
 
 export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProps) {
+  /* 本组件内记下读不出来的预览地址：只影响展示，不改附件数据 */
+  const [brokenSrc, setBrokenSrc] = useState<Set<string>>(() => new Set())
   if (items.length === 0) {
     return null
   }
@@ -110,14 +117,25 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
           >
             {isImage ? (
               <>
-                {item.src ? (
-                  <img className="cat-thumb" src={item.src} alt="" />
+                {item.src && !brokenSrc.has(item.src) ? (
+                  <img className="cat-thumb" src={item.src} alt=""
+                       onError={() => { const src = item.src; if (src) setBrokenSrc((prev) => new Set(prev).add(src)) }} />
                 ) : (
+                  /* 没有预览或预览读不出来（刷新后 blob 失效、文件损坏）：图标 + 文件名，
+                     不留一个看不出是什么的裂图框 */
                   <span className="cat-thumb-empty" aria-hidden>
                     <UiIcon icon={SemIcons.image} size="lg" />
+                    {!item.error && <span className="cat-thumb-name">{stem(item.name)}</span>}
                   </span>
                 )}
 
+                {/* 图片的用途切换压在底部（与失败提示同一位置，二者互斥） */}
+                {item.purpose && !item.error && !uploading ? (
+                  <span className="cat-purpose">
+                    <UploadPurposeSelect name={item.name} mimeType={item.purpose.mimeType}
+                                         purpose={item.purpose.value} onChange={item.purpose.onChange} />
+                  </span>
+                ) : null}
                 {/* 失败的图片：底部压一条错误提示（原版的 status 条位置） */}
                 {item.error ? (
                   <span className="cat-badge" role="alert">
@@ -132,10 +150,15 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
                   <FileIcon name={item.name} />
                 </span>
                 <span className="cat-file-text">
-                  <span className="cat-file-name">{stem(item.name)}</span>
-                  <span className="cat-file-meta" data-error={item.error ? '' : undefined}>
-                    {item.error ? item.error : item.caption ?? '文件'}
-                  </span>
+                  <span className="cat-file-name">{item.name}</span>
+                  {item.purpose && !item.error && !uploading ? (
+                    <UploadPurposeSelect name={item.name} mimeType={item.purpose.mimeType}
+                                         purpose={item.purpose.value} onChange={item.purpose.onChange} />
+                  ) : (
+                    <span className="cat-file-meta" data-error={item.error ? '' : undefined}>
+                      {item.error ? item.error : item.caption ?? '文件'}
+                    </span>
+                  )}
                 </span>
               </>
             )}
@@ -182,11 +205,8 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
   )
 }
 
-/** 文件类型图标：文本类与普通文件区分（对齐原版 file-lines / file）。 */
 function FileIcon({ name }: { name: string }) {
-  return /\.(txt|md|markdown|csv|json|ya?ml|log)$/i.test(name)
-    ? <UiIcon icon={File01} size="md" />
-    : <UiIcon icon={File01} size="md" />
+  return <FileKindIcon name={name} size="md" />
 }
 
 export default ComposerAttachments

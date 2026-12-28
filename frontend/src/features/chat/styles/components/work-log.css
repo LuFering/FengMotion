@@ -1,0 +1,265 @@
+/* ═══════════════════════════════════════════════════════════════
+   工作过程块（WorkLog）：与 StreamingReasoningBlock「思考过程」完全对齐
+   统一头部图标 / 标题栏 / 折叠箭头 / 1.5px 左侧引导线 / 12.5px 限高滚动视口
+   ═══════════════════════════════════════════════════════════════ */
+
+.wl-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 2px 0 8px;
+}
+
+.wl-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+  outline: none;
+  transition: color var(--fm-dur-micro) var(--fm-ease);
+}
+
+.wl-root[data-compact] .wl-head {
+  min-height: 24px;
+  font-size: 12px;
+  line-height: 18px;
+  gap: 6px;
+}
+
+.wl-head:hover {
+  color: var(--fg);
+}
+
+.wl-head:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px;
+}
+
+.wl-head-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--dim);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wl-title-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.wl-title {
+  font-weight: 500;
+  color: var(--dim);
+}
+
+/* 与 .rb-title--live 完全一致的聚光扫光 */
+.wl-title--live {
+  background: linear-gradient(
+    90deg,
+    var(--dim) 0%,
+    var(--dim) 34%,
+    var(--fg) 50%,
+    var(--dim) 66%,
+    var(--dim) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: wl-title-shine 1.9s linear infinite;
+}
+
+@keyframes wl-title-shine {
+  from { background-position: 110% 0; }
+  to { background-position: -110% 0; }
+}
+
+.wl-preview {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ph);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.wl-head-err {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--bad);
+}
+
+.wl-caret {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ph);
+  transition: transform var(--fm-dur-panel) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
+}
+
+.wl-head:hover .wl-caret {
+  color: var(--dim);
+}
+
+.wl-caret.is-open {
+  transform: rotate(180deg);
+}
+
+/* 与 .rb-body-wrap 完全一致的左侧细引导线与缩进 */
+.wl-body-wrap {
+  margin: 2px 0 2px 7px;
+  padding-inline-start: 14px;
+  border-inline-start: 1.5px solid color-mix(in srgb, var(--line) 85%, transparent);
+}
+
+.wl-viewport {
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 2px 4px 2px 0;
+  scrollbar-width: thin;
+}
+
+.wl-root:not([data-streaming]) .wl-viewport {
+  max-height: 360px;
+}
+
+.wl {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.wl-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--dim);
+}
+
+.wl[data-compact] .wl-row {
+  min-height: 20px;
+  font-size: 12px;
+  line-height: 1.55;
+  gap: 6px;
+}
+
+.wl-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--dim);
+}
+
+.wl-icon .tl-task-svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wl-row[data-state="done"] .wl-icon {
+  color: color-mix(in srgb, var(--dim) 72%, transparent);
+}
+
+.wl-row[data-state="failed"] .wl-icon {
+  color: var(--bad);
+}
+
+.wl-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.wl-verb {
+  flex: none;
+  color: color-mix(in srgb, var(--fg) 78%, var(--dim));
+  font-weight: 500;
+}
+
+.wl-object {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 11.5px;
+}
+
+.wl[data-compact] .wl-object {
+  font-size: 11px;
+}
+
+.wl-flag {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.wl-flag[data-tone="error"] {
+  color: var(--bad);
+}
+
+.wl-text--live .wl-verb,
+.wl-text--live .wl-object {
+  background: linear-gradient(90deg, var(--dim) 0%, var(--dim) 38%, var(--fg) 50%, var(--dim) 62%, var(--dim) 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: wl-shine 2.2s steps(30) infinite;
+}
+
+@keyframes wl-shine {
+  from { background-position: 100% 0; }
+  to { background-position: -60% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-title--live,
+  .wl-text--live .wl-verb,
+  .wl-text--live .wl-object {
+    animation: none;
+    color: var(--fg);
+    background: none;
+  }
+}

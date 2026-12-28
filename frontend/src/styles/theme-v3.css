@@ -17,16 +17,18 @@
 .fxlib,
 .fx-modal,
 .fx-wf,
+.fx-cmp,
 .rfc,
+.rf-page,
 #pane-flow {
-  --panel: #16171d;
-  --panel2: #101116;
-  --raised: #23242d;
-  --line: rgba(255, 255, 255, .06);
-  --line2: #34353f;
-  --tx: #edeef3;
-  --tx2: #a4a7b1;
-  --tx3: #62646e;
+  --panel: #121214;
+  --panel2: #0c0c0e;
+  --raised: #1c1c20;
+  --line: rgba(255, 255, 255, .08);
+  --line2: #2e2e34;
+  --tx: #f4f4f6;
+  --tx2: #a1a1aa;
+  --tx3: #7c7c86;
   --acc: #3B8CF8;
   --acc-ink: #ffffff;
   --acc-tx: #8AB4FF;
@@ -47,22 +49,26 @@ html[data-theme='light'] .wfl,
 html[data-theme='light'] .fxlib,
 html[data-theme='light'] .fx-modal,
 html[data-theme='light'] .fx-wf,
+html[data-theme='light'] .fx-cmp,
 html[data-theme='light'] .rfc,
+html[data-theme='light'] .rf-page,
 html[data-theme='light'] #pane-flow {
-  --panel: #fcfcfd;
-  --panel2: #eef0f4;
-  --raised: #ffffff;
-  --line: rgba(25, 25, 50, .06);
-  --line2: #cdcdd6;
-  --tx: #191a20;
-  --tx2: #5b5e66;
-  --tx3: #7a7d86;
-  --acc: #2F6FE4;
-  --acc-ink: #ffffff;
-  --acc-tx: #1E5BBF;
-  --sel: rgba(47, 111, 228, .10);
-  --hover: rgba(25, 25, 50, .035);
-  --shadow-mid: 0 12px 30px rgba(30, 30, 60, .12);
+  --panel: #FFFFFF;
+  --panel2: #F4F4F5;
+  --raised: #FFFFFF;
+  --line: rgba(0, 0, 0, .08);
+  --line2: rgba(0, 0, 0, .15);
+  --tx: #141416;
+  --tx2: #52525B;
+  --tx3: #71717A;
+  --acc: #18181B;
+  --acc-ink: #FAFAFA;
+  --acc-tx: #18181B;
+  --sel: rgba(24, 24, 27, .07);
+  --hover: rgba(0, 0, 0, .045);
+  --ok: #1F8A4C;
+  --warn: #B26B00;
+  --shadow-mid: 0 12px 30px rgba(0, 0, 0, .10);
 }
 
 html[data-theme='tactile'] .mya,
@@ -70,16 +76,18 @@ html[data-theme='tactile'] .wfl,
 html[data-theme='tactile'] .fxlib,
 html[data-theme='tactile'] .fx-modal,
 html[data-theme='tactile'] .fx-wf,
+html[data-theme='tactile'] .fx-cmp,
 html[data-theme='tactile'] .rfc,
+html[data-theme='tactile'] .rf-page,
 html[data-theme='tactile'] #pane-flow {
-  --panel: #eae6da;
-  --panel2: #ddd8c9;
-  --raised: #f4f1e8;
+  --panel: #f3efe4;
+  --panel2: #e7e1d2;
+  --raised: #faf8f1;
   --line: rgba(34, 35, 31, .16);
   --line2: #22231f;
   --tx: #22231f;
   --tx2: #55534a;
-  --tx3: #7a7666;
+  --tx3: #605c50;
   --acc: #f7c948;
   --acc-ink: #22231f;
   --acc-tx: #7a5b00;

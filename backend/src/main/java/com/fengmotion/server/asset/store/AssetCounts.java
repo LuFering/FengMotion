@@ -8,7 +8,9 @@ import java.util.Map;
  * <p>口径：这些计数**不受当前筛选影响**，是「库里一共有哪些取值、各多少条」。
  * 若跟着筛选变化，用户就永远看不到其他分类还有多少东西，也就没机会切过去。</p>
  *
- * @param total        总数
+ * @param total        素材记录数
+ * @param originalFiles 不重复的原文件路径数
+ * @param originalBytes 原文件登记字节数，按路径去重，不含缩略图与缓存
  * @param mediaTypes   mediaType → 条数
  * @param sourceTypes  sourceType → 条数
  * @param reviewStatus reviewStatus → 条数
@@ -19,6 +21,8 @@ import java.util.Map;
  */
 public record AssetCounts(
         int total,
+        int originalFiles,
+        long originalBytes,
         Map<String, Integer> mediaTypes,
         Map<String, Integer> sourceTypes,
         Map<String, Integer> reviewStatus,

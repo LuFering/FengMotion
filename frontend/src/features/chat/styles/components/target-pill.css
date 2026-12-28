@@ -52,17 +52,44 @@
   cursor: pointer;
 }
 .tp-target-main:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.tp-frame-preview { flex: none; width: 30px; height: 18px; border-radius: 3px; object-fit: cover; }
 .tp-target-icon { flex: none; color: var(--ok); }
 .tp-target[data-historical] .tp-target-icon { color: var(--warn); }
 .tp-target-text {
+  display: inline-flex;
+  min-width: 0;
   max-width: 260px;
-  overflow: hidden;
+  align-items: baseline;
   color: var(--fg);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tp-target-lead {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.tp-target-range {
+  flex: none;
+  color: var(--acc-tx, var(--acc));
+  font-weight: 600;
+}
+.tp-target[data-signal='range'] {
+  border-color: color-mix(in srgb, var(--acc) 40%, var(--line));
+}
+.tp-target[data-signal='range']::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 14px;
+  margin-inline-start: 10px;
+  border-radius: 2px;
+  background: var(--acc);
+}
+.tp-target[data-signal='range'] .tp-target-main { padding-inline-start: 7px; }
+.tp-target[data-signal='range'] .tp-target-icon { color: var(--acc-tx, var(--acc)); }
 .tp-caret { flex: none; color: var(--ph); transition: transform 150ms cubic-bezier(.4, 0, .2, 1); }
 .tp-caret.is-open { transform: rotate(180deg); }
 
@@ -81,6 +108,7 @@
   cursor: pointer;
 }
 .tp-remove:hover { background: color-mix(in srgb, var(--bad) 10%, transparent); color: var(--bad); }
+.tp-target[data-signal='range'] .tp-remove { background: color-mix(in srgb, var(--fg) 6%, transparent); }
 .tp-remove:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
 .tp-confirm {
@@ -126,9 +154,29 @@
   box-shadow: 0 0 0 0.5px var(--line), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 .tp-seg-item[data-intent="modify"][aria-checked="true"] { color: color-mix(in srgb, var(--warn) 80%, var(--fg)); }
-.tp-seg-item[data-intent="query"][aria-checked="true"] { color: var(--acc); }
+.tp-seg-item[data-intent="query"][aria-checked="true"] { color: var(--acc-fg, var(--acc)); }
 
 .tp-hint { color: var(--ph); font-size: 11px; white-space: nowrap; }
+
+/* ── 对话页：去向胶囊与意图切换拼成一组 ──
+   原先「普通对话▾」与「修改工程 / 只提问」并排各自成块，看不出是同一件事的两半。
+   这里共用一圈描边、中间一道细分隔，像一个分段控件：左边说去向、右边选意图。
+   只作用于 normal 布局（对话页）；工作台窄栏（compact）外观不变。 */
+.tp--normal .tp-bar { gap: 0; }
+.tp--normal .tp-target {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  border-inline-end-width: 0;
+}
+.tp--normal .tp-seg {
+  border: 0.5px solid var(--line);
+  border-inline-start-color: color-mix(in srgb, var(--line) 60%, transparent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  background: var(--surf);
+}
+.tp--normal .tp-target:hover + .tp-seg { border-color: color-mix(in srgb, var(--line) 50%, var(--fg) 22%); }
+.tp--normal .tp-hint { margin-inline-start: 8px; }
 
 /* ── 详情浮层：在目标条上方弹出 ── */
 .tp-pop {
@@ -159,7 +207,7 @@
 .tp-pop-plan span { color: var(--dim); }
 .tp-pop-plan[data-tone="modify"] b { color: color-mix(in srgb, var(--warn) 80%, var(--fg)); }
 .tp-pop-plan[data-tone="blocked"] b { color: var(--bad); }
-.tp-pop-plan[data-tone="neutral"] b { color: var(--acc); }
+.tp-pop-plan[data-tone="ask"] b { color: var(--acc-fg, var(--acc)); }
 
 .tp-rows { display: grid; gap: 6px; margin: 0; }
 .tp-row { display: flex; justify-content: space-between; gap: 16px; }

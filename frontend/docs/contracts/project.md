@@ -1,6 +1,12 @@
 # 契约 · 项目与内容（Project / Timeline / Scene / Artifact）
 
+## 制作后的阶段（2026-12-28）
+
+已实现。工作稿有变更并写回时，仅将 idea 推进到 draft。正式 MP4 版本提交时推进到 done。后续修改不降低阶段，更新 updatedAt 和 etag。已归档项目不变。侧栏与项目列表共用构思、草稿、制作中、渲染中、已完成五种标签，实时活动可暂时覆盖标签。
+
 状态：**待评审冻结**。类型：`ProjectSummary`、`ProjectDetail`、`ProjectSettings`、`Timeline`、`Scene`、`StoryboardEntry`、`ShotOverride`、`WorkbenchArtifact`、`ProjectVersion`。
+
+> **已移除（2026-12-24）**：§4.3 场景列表、§4.4 场景详情、§5 分镜、§6 镜头参数、§7 的产物写入端点、§8 项目版本与恢复，对应后端接口与前端客户端方法已删除，仅作历史记录。版本列表、详情与恢复改走 `/projects/{projectId}/scene/versions`（见 [backend-source-tools.md](backend-source-tools.md)、[workbench-source.md](workbench-source.md)）；封面 `/projects/{projectId}/poster` 仍有效。
 
 ## 1. 边界
 
@@ -19,6 +25,8 @@
 | `genomeId` | string \| null | 是 | 片型画像 ID，未定为 null |
 | `durationMs` | number | 是 | 当前成片时长；未排完为 0 |
 | `targetDurationMs` | number | 否 | 目标时长；未定不出现 |
+| `settings` | ProjectSettings | 否 | 当前服务的列表会携带画面规格，旧版未返回时工作台标注默认预览 |
+| `workState` | ProjectWorkState | 否 | 由数据库最新作业、当前成片版本与工作稿入口文件实时派生，不覆写人工 `stage`；旧版可能缺省 |
 | `counts` | ProjectCounts | 是 | `scenes`/`doneScenes`/`storyboardSegments`/`compositions`/`timelineClips` |
 | `coverUrl` | string \| null | 是 | 封面；无封面为 null |
 | `rootPath` | string | 是 | 项目根目录绝对路径 |
@@ -35,6 +43,16 @@
 | `fps` | number | 帧率（30） |
 | `targetDurationMs` | number | 目标时长 |
 | `genomeId` | string \| null | 片型 |
+
+| `workState` 字段 | 类型 | 说明 |
+|---|---|---|
+| `state` | `creating`/`rendering`/`awaiting_info`/`failed`/`draft_dirty`/`rendered`/`preview_ready`/`idle` | 派生运行/作品状态（优先反映活跃出片/创作作业，其次待确认/失败/待重出/已出片/可预览/未开始） |
+| `hasWorktree` | boolean | 项目目录是否存在 `film.config.json`（单文件检查，不递归哈希源码） |
+| `latestRenderVersion` | number | 当前成片版本号，未出片为 0 |
+| `activeJobKind` | `creation`/`render` \| null | 当前活跃作业类型 |
+| `activeJobPhase` | string \| null | 当前活跃作业阶段 |
+| `lastTurnState` | string \| null | 最近一次创作/出片记录状态 |
+| `lastActivityAt` | ISO 8601 | 取项目、创作记录、出片记录与当前版本更新时间中的最新值 |
 
 ### 当前后端摘要来源（2026-11-23）
 
@@ -53,17 +71,21 @@
 - `q` 只匹配项目名与 tagline，不搜内容。
 - `sort`：`updated_desc`（默认）/`updated_asc`/`name_asc`。
 - 返回 `Page<ProjectSummary>`。
+- 所有分页读取成功且项目总数为零时，「我的创作」显示零数据汇总。首次读取失败保留重试入口，刷新失败保留已有列表。
 
 ### 3.2 新建
 
 `POST /projects` + `Idempotency-Key`：
 
 ```json
-{ "name": "新片", "genomeId": "g-oral", "targetDurationMs": 180000, "rootPath": "/Users/me/video-cut/xin-pian" }
+{ "name": "新片", "genomeId": "g-oral", "targetDurationMs": 180000, "width": 1080, "height": 1920, "fps": 30 }
 ```
 
+- `width` / `height`（16–7680）与 `fps`（1–240）均为可选；省略时由工程实际规格或默认 1920×1080@30 回退。
+
 - 成功 `201` + `ProjectDetail`。
-- `rootPath` 缺省时用 `workspaceRoot/slug(name)`；同名目录已存在返回 `409 conflict`。
+- `name` 必填，最长 200 个 UTF-16 码元。侧栏和项目页新建时只提交去除首尾空白的名称。同一弹窗内以相同名称重试复用 `Idempotency-Key`，更名后提交使用新键。服务端在 24 小时内对同键同请求返回已有项目。
+- `rootPath` 缺省时用 `workspaceRoot/slug(name)`，名称须至少含一个字母、数字或下划线（包括中文等 Unicode 文字）。目录重名时依次尝试 `-2` 到 `-1000`。显式指定的绝对路径已被占用，或自动避让次数耗尽时，返回 `409 conflict`。
 - 落盘失败（权限/磁盘）返回 `500 internal_error`，**不得**返回 `planned: true` 冒充成功。
 - 仅当后端明确处于「会话内草稿」模式时，才返回 `planned: true` 并在 UI 标注「仅本次会话有效」。
 
@@ -75,7 +97,7 @@
 
 `PATCH /projects/{projectId}`，必须带 `If-Match: <etag>`；返回更新后的 `ProjectDetail`。
 
-- 允许改：`name`、`tagline`、`stage`、`genomeId`、`targetDurationMs`。
+- 允许改：`name`、`tagline`、`stage`、`genomeId`、`targetDurationMs`（允许 `null` 清除）、`width`（16–7680 或 `null`）、`height`（16–7680 或 `null`）、`fps`（1–240 或 `null`）。未出现在请求体中的字段保持原值（不会把未设置的 `null` 覆盖为默认值）。
 - 不允许改：`id`、`counts`、`durationMs`（由时间轴派生）、`rootPath`（改路径 = 新项目）。
 - 重名不禁止（不同目录可同名），但同目录同名返回 `409`。
 - 成功返回新 `etag`；`If-Match` 缺失返回 `412`（不是 428，保持错误码表最小）。
@@ -98,8 +120,11 @@
 
 ### 4.1 时间线
 
-`GET /projects/{projectId}/timeline` → `Timeline`
+2026-12-25 嵌套序列补充。新采集的 Remotion 清单按每层的实际可见区间截取片段。`trimBefore` 调整子内容的局部时钟，父序列仍从 `from` 开始显示。子片段时长以声明时长与祖先剩余可见时间中较短者为准，未设时长时沿用祖先窗口。同层重叠且同名的场景片段从直接父级向上补到能区分的层级，如「左区 · 卡片 · 标签」。超过 80 个 UTF-16 码元时优先保留有区别的祖先及片段名称。引用时原样传递清单中的名称、ID 和范围。已保存的旧清单不自动重写。
 
+音频清单按渲染时实际登记的音源和活跃帧合并。不同目录里的同名素材可拥有相同的显示名，引用时必须按片段 ID 区分。用于区分音源的内部标识不对外返回。
+
+`GET /projects/{projectId}/timeline` → `Timeline`
 - `durationMs` 是成片总时长，必须等于 `max(startMs + durationMs)`，不允许另算一套。
 - `source`：`assembly` = 真实组装；`demo` = 演示数据。演示时间轴不得驱动渲染。
 - 片段按 `startMs` 升序返回，同起点按 `track` 升序。
@@ -108,7 +133,24 @@
 
 轨道片段 ID 由轨道 ID 与片段 ID 组合生成，避免不同轨道同名冲突。视频/图形/图片可关联实际场景条目；音频或未建立场景关系的片段 `sceneId:null`（客户端类型接入时须允许null），不能伪造场景。`durationMs` 保留权威成片总时长，最后没有可采集对象时可能大于片段末尾；不要为凑满时长编造空白片段。
 
-### 4.2 场景列表
+### 4.2 项目当前轨道
+
+`GET /projects/{projectId}/tracks` → `{ projectId, tracks[] }`（2026-11-28 起 `已实现`，只读）
+
+```json
+{ "projectId": "…", "tracks": [
+  { "id": "picture", "name": "画面", "kind": "shape", "ordinal": 0, "origin": "project",
+    "clips": [ { "id": "c1", "name": "开场", "kind": "shape", "startMs": 0, "durationMs": 4000 } ] }
+] }
+```
+
+- **与 4.1 的区别**：这里返回的是**项目当前状态**，随编辑变化；4.1 返回的是某一版成片的结构。两者不互相替代，也不应互相推断。
+- `kind` 取值与渲染采集同源：`shape`、`text`、`audio`、`video`、`image`。
+- `origin`：`project` 表示由项目自身建立；`backfill` 表示由历史成片回填，仅作历史参考，不代表当前编辑状态。
+- 项目创建时只建立一条基础画面轨（`id: "picture"`），**不预设轨道数量**；字幕、音乐等轨道随实际内容出现。用这个接口判断「有没有轨」时，一条基础轨就表示"项目已具备时间线"，而不是"这支片只有一条轨"。
+- 尚未建立轨道的旧项目返回空数组，客户端应据此区分「旧数据未回填」与「项目确实无轨」。
+
+### 4.3 场景列表（已移除，2026-12-24）
 
 `GET /projects/{projectId}/scenes` → `Scene[]`（场景数量有限，不分页；超过 500 才改分页）
 
@@ -127,11 +169,13 @@
 
 封面 `/projects/{id}/poster?version=N` 按该版视频SHA-256缓存，原视频替换后不能沿用旧封面；输出 `ETag` 与 `Cache-Control:no-cache`。抽帧采用临时文件，路径/缓存链接拒绝，失败不发布半图，抽帧期间项目不允许物理删除。
 
-### 4.3 场景详情
+工作台「版本」列表沿用该 GET 接口。列表项有 `artifactPath` 且第一次进入可见区时才按项目 ID 和版本号取图。同一屏的多个版本独立降级，缺图仅显示影片图标，不借用其他版本封面。是否能回看、对比或恢复仍分别由成片路径和源码快照决定。未新增字段或端点。
+
+### 4.4 场景详情（已移除，2026-12-24）
 
 `GET /projects/{projectId}/scenes/{sceneId}` → `Scene` + 可选 `storyboard`（分镜段对象）。
 
-## 5. 分镜
+## 5. 分镜（已移除，2026-12-24）
 
 `GET /projects/{projectId}/storyboard` → `StoryboardEntry[]`
 
@@ -143,7 +187,7 @@
 
 没有storyboard.json时，可读取现有workflow-v0.1.1的 `shot-plan` 1.0：按镜头captionIds提取字幕文本、eventIds提取画面事件说明；无原始时间码文本时明确展示 `起帧–止帧 frames @ fps`，不伪称来自手写时间码。只作读取结构/引用校验，不等于连续性或视觉审片通过。没有两种文件返回空数组；文件损坏/链接/重复ID/无效引用返回422 `storyboard_invalid`，不降级到模板或成片。文件上限1MiB、条目上限500；响应 `no-store`、ETag文件哈希、X-Storyboard-Source标明来源。当前不自动解析自由格式film-plan.md。
 
-## 6. 镜头参数（ShotOverride）
+## 6. 镜头参数（ShotOverride）（已移除，2026-12-24）
 
 `GET /projects/{projectId}/scenes/{sceneId}/override` → `ShotOverride`；未保存过返回 404（不是空对象）。
 
@@ -172,15 +216,16 @@
 | 端点 | 说明 |
 |---|---|
 | `GET /projects/{projectId}/artifacts?type=` | 列表，按 `updatedAt` 倒序 |
-| `POST /projects/{projectId}/artifacts` | 新建（`type`/`title`/`summary`/`body`/`relatedSceneIds`） |
-| `GET /projects/{projectId}/artifacts/{artifactId}` | 详情 |
-| `PATCH /projects/{projectId}/artifacts/{artifactId}` | 更新（带 `If-Match`） |
+
+已移除（2026-12-24）：`POST /projects/{projectId}/artifacts`、`GET /projects/{projectId}/artifacts/{artifactId}`、`PATCH /projects/{projectId}/artifacts/{artifactId}`，前端不再新建或更新产物。下方 `status` / `version` / `body` 规则仅适用于读取。
 
 - `status`：`draft` → `needs-review` → `confirmed`；`confirmed` 后内容变更必须回 `needs-review`，不得原地改内容还保持已确认。
 - `version` 是展示版本号，内容每次提交递增；不提供删除端点（产物只归档）。
 - `body` 是 Markdown 文本，不是 HTML；前端渲染时必须防 XSS。
 
-## 8. 项目版本与恢复
+## 8. 项目版本与恢复（已移除，2026-12-24）
+
+替代：`GET /projects/{projectId}/scene/versions` 列表、`GET …/scene/versions/{version}` 详情、`POST …/scene/versions/{version}/restore` 恢复，见 [backend-source-tools.md](backend-source-tools.md)。
 
 `GET /projects/{projectId}/versions` → `ProjectVersion[]`
 

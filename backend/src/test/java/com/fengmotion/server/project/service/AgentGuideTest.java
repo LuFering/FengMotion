@@ -51,9 +51,8 @@ class AgentGuideTest {
         service.create(dir);
         String guide = Files.readString(dir.resolve("AGENTS.md"));
 
-        /* 现有 /renders 只吃 scenes props，表达不了运镜、光、材质。
-           指引若不写清，agent 会把它当成通用出片能力，
-           然后交出一堆「会动的字幕卡」还说是完成品。 */
+        /* 旧的同步 /renders 只吃 scenes props，已随死接口清理移除；
+           指引仍要提醒不要把整部片退化成「字幕卡」，并写明工程由后端渲染。 */
         assertTrue(guide.contains("字幕卡"), "要点明这条路径会得到什么");
         /* 项目级 Remotion 工程的渲染后来开放了（后端按 film.config.json 渲染 agent 写的源码），
            所以指引不再说「还在做」，而是告诉 agent 写完源码由后端渲染。
@@ -237,9 +236,23 @@ class AgentGuideTest {
         /* 桌面端每次启动换端口；写死的 8080 上可能是别的进程（实测是一个卡住的旧开发后端）。 */
         assertFalse(guide.contains("127.0.0.1:8080"), "指引里不能再出现写死的端口");
         assertTrue(guide.contains("\"$FENGMOTION_API_URL/retrieval/search"), "检索示例要用环境变量拼地址");
-        assertTrue(guide.contains("\"$FENGMOTION_API_URL/projects/__PROJECT_ID__/renders\""), "渲染接口同样用环境变量");
+        assertFalse(guide.contains("\"$FENGMOTION_API_URL/projects/__PROJECT_ID__/renders\""),
+                "已移除的同步渲染旧接口不应再出现在指引");
         assertTrue(guide.contains("不要自己猜端口"));
         /* 中文直接拼进网址会被后端拒绝（实测 Invalid character found in the request target） */
         assertTrue(guide.contains("--data-urlencode \"q="), "中文查询要由 curl 编码");
+    }
+
+    @Test
+    @DisplayName("新建指引包含真实多轨与目标改稿保留范围规则")
+    void newGuideCarriesRealMultiTrackAndScopedEditRules() throws Exception {
+        Path dir = tempDir.resolve("p-tracks");
+        service.create(dir);
+        String guide = Files.readString(dir.resolve("AGENTS.md"));
+        assertTrue(guide.contains("## 真实多轨与改稿"));
+        assertTrue(guide.contains("新制作默认把可独立控制的叠层"));
+        assertTrue(guide.contains("不要求也不生成空轨、空 Sequence 或假轨"));
+        assertTrue(guide.contains("旧工程默认不改轨道结构"));
+        assertTrue(guide.contains("目标改稿只改指定时间段/区域/JSX 片段"));
     }
 }

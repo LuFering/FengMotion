@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -5,6 +6,11 @@ import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import '@/features/fx/styles/fx-import.css'
 import { studioHttpApi } from '@/api'
 import { listTechniques } from '@/features/fx/services/fxApiService'
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import { toast as emitToast } from '@/shared/lib/toast'
+
+/** 单次最多导入条数（与后端校验一致） */
+const MAX_IMPORT = 60
 
 /**
  * 从 GitHub 导入画面源码。
@@ -50,6 +56,11 @@ function parseRepoUrl(raw: string): RepoRef | null {
   return { owner, repo }
 }
 
+type FileType = 'tsx' | 'skill' | 'style'
+type ImportKind = 'component' | 'shot' | 'style'
+/** 后端识别的角色：演示页与注册合成的入口导进特效库对 Agent 没用，默认不勾选 */
+type FileRole = 'component' | 'demo' | 'entry'
+
 type SkillItem = {
   id: string
   name: string
@@ -57,63 +68,88 @@ type SkillItem = {
   path: string
   category: string
   action: 'add' | 'update' | 'possible_duplicate'
+  fileType: FileType
+  kind: ImportKind
+  role: FileRole
+  roleNote: string
+  tooLarge: boolean
+}
+
+const ROLE_LABEL: Record<FileRole, string> = { component: '', demo: '演示', entry: '入口' }
+
+const KIND_OPTIONS = [
+  { value: 'component', label: '组件特效' },
+  { value: 'shot', label: '镜头' },
+  { value: 'style', label: '创作风格' },
+]
+
+const FILE_TYPE_LABEL: Record<FileType, string> = { tsx: 'TSX', skill: 'SKILL.md', style: 'style.json' }
+
+/** 默认类型与后端 kindOf 一致：TSX → 组件特效，其余 → 创作风格 */
+function defaultKind(type: FileType): ImportKind {
+  return type === 'tsx' ? 'component' : 'style'
 }
 
 type Phase = 'idle' | 'scanning' | 'done'
 
-async function listRepoFiles(ref: RepoRef): Promise<{ branch: string; paths: string[] }> {
-  const base = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`
-  const metaResponse = await fetch(base, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!metaResponse.ok) throw new Error(`无法读取公开仓库（HTTP ${metaResponse.status}）`)
-  const metadata = await metaResponse.json() as { default_branch?: string }
-  const branch = ref.branch || metadata.default_branch
-  if (!branch) throw new Error('无法确定仓库默认分支')
-  const revisionResponse = await fetch(`${base}/commits/${encodeURIComponent(branch)}`, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!revisionResponse.ok) throw new Error(`无法读取分支版本（HTTP ${revisionResponse.status}）`)
-  const revision = await revisionResponse.json() as { sha?: string }
-  if (!revision.sha || !/^[0-9a-f]{40}$/.test(revision.sha)) throw new Error('仓库版本无效')
-  const treeResponse = await fetch(`${base}/git/trees/${revision.sha}?recursive=1`, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!treeResponse.ok) throw new Error(`无法读取文件列表（HTTP ${treeResponse.status}）`)
-  const tree = await treeResponse.json() as { tree?: Array<{path: string; type: string}>; truncated?: boolean }
-  if (tree.truncated) throw new Error('仓库文件列表过大，GitHub 返回不完整，暂不能安全识别')
-  return { branch: revision.sha, paths: (tree.tree ?? []).filter((item) => item.type === 'blob').map((item) => item.path) }
+/** 后端 /scan 返回的一条文件（第九轮 N-FE-C：GitHub 由后端下载一次仓库 zip，浏览器不再直连） */
+type ScanFile = {
+  id: string
+  path: string
+  fileType: FileType
+  role: FileRole
+  roleNote: string | null
+  name: string
+  description: string
+  category: string
+  tooLarge: boolean
+}
+type ScanResponse = { owner: string; repo: string; commit: string; ref: string | null; files: ScanFile[] }
+
+/** 识别与导入都要下载 / 打包，比普通请求慢；给足时间，超时再如实报 */
+const SCAN_TIMEOUT_MS = 120_000
+const IMPORT_TIMEOUT_MS = 150_000
+
+/** 后端错误已是中文白话；这里只补网络不通时的说法，不露出内部变量名 */
+function importError(e: unknown, fallback: string): string {
+  const message = e instanceof Error ? e.message : ''
+  const code = (e as { code?: string } | null)?.code
+  if (code === 'network_error' || /Failed to fetch|NetworkError/i.test(message)) return '连不上本机服务，请确认 FengMotion 正在运行后重试。'
+  if (code === 'timeout') return 'GitHub 下载太慢，已超时。可以稍后重试，或粘贴子目录链接缩小范围。'
+  /* 私有仓库 / 限流提示里的环境变量名对用户没有意义，换成能照着做的话 */
+  return (message || fallback).replace(/（?[^（）]*FENGMOTION_GITHUB_TOKEN[^（）]*）?/g, '').replace(/[，,]\s*$/, '') || fallback
 }
 
-async function entryId(repo: string, path: string): Promise<string> {
-  const data = new TextEncoder().encode(`${repo.toLowerCase()}\n${path}`)
-  const hash = await crypto.subtle.digest('SHA-256', data)
-  return `github:${Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('')}`
-}
 
-export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
+interface ImportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onImported: () => void
-}) {
+}
+
+export function CapabilityImportDialog(props: ImportDialogProps) {
+  return props.open ? <ImportSession {...props} /> : null
+}
+
+function ImportSession({ open, onOpenChange, onImported }: ImportDialogProps) {
   const [url, setUrl] = useState('')
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')
   const [skills, setSkills] = useState<SkillItem[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [repoName, setRepoName] = useState('')
+  /* commit 用于取文件与提交；branchName 只用于显示（40 位 commit 对人没有意义） */
   const [branch, setBranch] = useState('')
+  const [branchName, setBranchName] = useState('')
+  /* 识别时的仓库：导入时用它，不再重新解析输入框——识别后改了地址也不会拿新仓库配旧 commit */
+  const [scannedRef, setScannedRef] = useState<RepoRef | null>(null)
   const [busy, setBusy] = useState(false)
+  /* 导入时逐个读取源码的进度；提交到后端那一段为 null */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  /* 每次打开都回到干净状态：上一轮的地址和勾选不该出现在下一次 */
-  useEffect(() => {
-    if (!open) return
-    setUrl('')
-    setPhase('idle')
-    setError('')
-    setSkills([])
-    setSelected([])
-    setRepoName('')
-    setBranch('')
-    setBusy(false)
-    const t = window.setTimeout(() => inputRef.current?.focus(), 60)
-    return () => window.clearTimeout(t)
-  }, [open])
+  const scanRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => scanRequest.current?.abort(), [])
 
   async function scan() {
     const ref = parseRepoUrl(url)
@@ -122,35 +158,47 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
       setPhase('idle')
       return
     }
+    const request = new AbortController()
+    scanRequest.current?.abort()
+    scanRequest.current = request
     setPhase('scanning')
     setError('')
     setSkills([])
     setSelected([])
     try {
-      const { branch: defBranch, paths } = await listRepoFiles(ref)
-
-      let candidates = paths.filter((path) => /\.tsx$/i.test(path) && !/(^|\/)(node_modules|__tests__|test|tests|dist|build)\//i.test(path) && !/(^|\/)index\.tsx$/i.test(path) && !/\.(test|spec|stories)\.tsx$/i.test(path))
-      if (ref.subPath) candidates = candidates.filter((path) => path.startsWith(`${ref.subPath}/`))
-      if (candidates.length === 0) throw new Error('没有找到可识别的 TSX 画面源码。当前仅支持 TSX 文件。')
-      if (candidates.length > 2000) throw new Error('源码文件超过 2000 个，请使用仓库子目录链接缩小范围。')
-      const repo = `${ref.owner}/${ref.repo}`
-      const existing = await listTechniques()
+      /* 后端下载一次仓库 zip 并识别；浏览器不直连 GitHub（第九轮 N-FE-C） */
+      const [scanned, existing] = await Promise.all([
+        studioHttpApi().http.post<ScanResponse>('/fx-techniques/github/scan',
+          { owner: ref.owner, repo: ref.repo, ref: ref.branch ?? null, subPath: ref.subPath ?? null },
+          { timeoutMs: SCAN_TIMEOUT_MS, signal: request.signal }),
+        listTechniques(),
+      ])
+      if (request.signal.aborted) return
       const known = new Set(existing.map((item) => item.id))
-      const withAction = await Promise.all(candidates.map(async (path): Promise<SkillItem> => {
-        const id = await entryId(repo, path)
-        const name = path.split('/').pop()?.replace(/\.tsx$/i, '') || path
-        const possibleDuplicate = existing.some((item) => item.sourceProject?.toLowerCase() === ref.repo.toLowerCase() && item.sourcePath === path && !item.sourceUrl)
-        return { id, name, description: '', path, category: path.split('/').slice(-2, -1)[0] || '', action: known.has(id) ? 'update' : possibleDuplicate ? 'possible_duplicate' : 'add' }
-      }))
+      const withAction = scanned.files.map((file): SkillItem => {
+        const possibleDuplicate = existing.some((item) => item.sourceProject?.toLowerCase() === ref.repo.toLowerCase() && item.sourcePath === file.path && !item.sourceUrl)
+        return {
+          id: file.id, name: file.name || file.path.split('/').pop() || file.path, description: file.description ?? '', category: file.category ?? '',
+          path: file.path, fileType: file.fileType, kind: defaultKind(file.fileType), role: file.role, roleNote: file.roleNote ?? '', tooLarge: file.tooLarge,
+          action: known.has(file.id) ? 'update' : possibleDuplicate ? 'possible_duplicate' : 'add',
+        }
+      })
 
-      setRepoName(`${ref.owner}/${ref.repo}`)
-      setBranch(defBranch)
+      /* 列表顺序：组件在前、演示 / 入口其后；组内新增在前、更新其次、可能重复最后，同组按路径 */
+      const rank = { add: 0, update: 1, possible_duplicate: 2 } as const
+      const roleRank = { component: 0, demo: 1, entry: 2 } as const
+      withAction.sort((a, b) => roleRank[a.role] - roleRank[b.role] || rank[a.action] - rank[b.action] || a.path.localeCompare(b.path))
+      setRepoName(`${scanned.owner}/${scanned.repo}`)
+      setBranch(scanned.commit)
+      setBranchName(scanned.ref ?? '默认分支')
+      setScannedRef(ref)
       setSkills(withAction)
-      /* 新增的默认全选；更新的不默认勾选，避免误覆盖已有条目 */
-      setSelected([])
+      /* 默认只选新增的组件（最多 MAX_IMPORT 条）；演示 / 入口、更新、超大的都不默认勾选 */
+      setSelected(withAction.filter((s) => s.action === 'add' && s.role === 'component' && !s.tooLarge).slice(0, MAX_IMPORT).map((s) => s.id))
       setPhase('done')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '识别失败')
+      if (request.signal.aborted) return
+      setError(importError(e, '识别失败，请重试。'))
       setPhase('idle')
     }
   }
@@ -159,38 +207,57 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
     if (selected.length === 0) return
     setBusy(true)
     const picked = skills.filter((s) => selected.includes(s.id))
+    setError('')
+    setProgress({ done: 0, total: picked.length })
     try {
-      if (picked.length > 60) throw new Error('每次最多导入 60 个文件，请减少选择后分批导入。')
-      const ref = parseRepoUrl(url)
+      if (picked.length > MAX_IMPORT) throw new Error(`每次最多导入 ${MAX_IMPORT} 个文件，请减少选择后分批导入。`)
+      const ref = scannedRef
       if (!ref || !/^[0-9a-f]{40}$/.test(branch)) throw new Error('仓库信息已失效，请重新识别')
-      const files = await Promise.all(picked.map(async (item) => {
-        const encodedPath = item.path.split('/').map(encodeURIComponent).join('/')
-        const response = await fetch(`https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${branch}/${encodedPath}`)
-        if (!response.ok) throw new Error(`读取 ${item.path} 失败（HTTP ${response.status}）`)
-        const code = await response.text()
-        if (new TextEncoder().encode(code).length > 300_000) throw new Error(`${item.path} 超过 300 KB`)
-        return { path: item.path, code }
-      }))
-      const result = await studioHttpApi().http.post<{ imported: number }>('/fx-techniques/github/import', { owner: ref.owner, repo: ref.repo, commit: branch, files })
+      if (picked.some((item) => item.tooLarge)) throw new Error('有文件超过 300 KB，不能导入，请取消勾选。')
+      /* 源码由后端从识别时的缓存读：浏览器只发路径；TSX 会连同引用的同仓库文件合成单文件 */
+      const files = picked.map((item) => ({ path: item.path, kind: item.kind }))
+      setProgress(null)
+      const result = await studioHttpApi().http.post<{ imported: number; bundled?: number }>('/fx-techniques/github/import',
+        { owner: ref.owner, repo: ref.repo, commit: branch, files }, { timeoutMs: IMPORT_TIMEOUT_MS })
       onOpenChange(false)
       onImported()
-      window.dispatchEvent(new CustomEvent('fm-toast', { detail: `已导入 ${result.imported} 条源码（${repoName}）` }))
+      const tsx = picked.filter((item) => item.fileType === 'tsx').length
+      /* 走全局轻提示总线；原先直接派发字符串，接收方要的是 { id, text }，提示框是空的 */
+      emitToast(`已从 ${repoName} 导入 ${result.imported} 条${tsx ? '，预览静帧在后台生成' : ''}`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '导入失败，请重试')
-    } finally { setBusy(false) }
+      setError(importError(e, '导入失败，请重试。'))
+    } finally { setBusy(false); setProgress(null) }
   }
 
-  const adds = skills.filter((s) => s.action === 'add').length
+  /* 新增只数组件；演示 / 入口单列，说明它们默认不选（第九轮 N-FE-C） */
+  const adds = skills.filter((s) => s.action === 'add' && s.role === 'component').length
+  const extras = skills.filter((s) => s.role !== 'component').length
   const updates = skills.filter((s) => s.action === 'update').length
-  const selectable = skills.filter((s) => s.action !== 'possible_duplicate')
-  const allChecked = selected.length > 0
+  const dups = skills.filter((s) => s.action === 'possible_duplicate').length
+  const selectable = skills.filter((s) => s.action !== 'possible_duplicate' && !s.tooLarge)
+  const target = selectable.slice(0, MAX_IMPORT)
+  const allChecked = target.length > 0 && target.every((s) => selected.includes(s.id))
+  /* 识别后又改了地址：结果属于旧仓库，导入前必须重新识别 */
+  const now = parseRepoUrl(url)
+  const stale = phase === 'done' && !!scannedRef && (!now || now.owner !== scannedRef.owner || now.repo !== scannedRef.repo || now.branch !== scannedRef.branch || now.subPath !== scannedRef.subPath)
+  const overLimit = selected.length > MAX_IMPORT
+  const toggle = (s: SkillItem) => {
+    if (s.action === 'possible_duplicate' || s.tooLarge || busy) return
+    setSelected((prev) => (prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
+  }
+  const footNote = busy
+    ? (progress ? `正在读取源码 ${progress.done} / ${progress.total}…` : '正在保存到特效库…')
+    : stale ? '地址已修改，请重新识别'
+    : overLimit ? `每次最多导入 ${MAX_IMPORT} 个，请减少选择`
+    : phase === 'done' ? `已选 ${selected.length} / ${selectable.length}`
+    : phase === 'scanning' ? '正在识别…' : '粘贴地址后识别，再选择要导入的文件'
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (phase !== 'scanning' && !busy) onOpenChange(next) }}>
-      <DialogContent className="fxi-dlg" showCloseButton aria-describedby={undefined}>
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next) }}>
+      <DialogContent className="fxi-dlg" onOpenAutoFocus={e => { e.preventDefault(); inputRef.current?.focus() }} showCloseButton aria-describedby={undefined} data-phase={phase}>
         <div className="fxi-head">
-          <DialogTitle className="fxi-title">从 GitHub 导入画面源码</DialogTitle>
-          <p className="fxi-sub">粘贴公开仓库地址，识别 TSX 源码候选，选择后保存到特效库。</p>
+          <DialogTitle className="fxi-title">从 GitHub 导入</DialogTitle>
+          <p className="fxi-sub">粘贴公开仓库地址，识别其中的特效源码与技能说明，勾选后保存到特效库。</p>
         </div>
 
         <div className="fxi-body">
@@ -204,61 +271,96 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
                 value={url}
                 spellCheck={false}
                 autoComplete="off"
-                placeholder="https://github.com/owner/repo"
+                placeholder="https://github.com/owner/repo 或 owner/repo"
+                aria-invalid={error && phase === 'idle' ? true : undefined}
+                disabled={busy}
                 onChange={(e) => { setUrl(e.target.value); if (error) setError('') }}
-                onKeyDown={(e) => { if (e.key === 'Enter' && phase !== 'scanning') void scan() }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && phase !== 'scanning' && !busy && url.trim()) void scan() }}
               />
-              <button type="button" className="fxi-go" disabled={phase === 'scanning' || !url.trim()} onClick={() => void scan()}>
-                {phase === 'scanning' ? '识别中…' : '识别源码'}
+              <button type="button" className="fxi-go" data-secondary={(phase === 'done' && !stale) || undefined}
+                      disabled={phase === 'scanning' || busy || !url.trim()} onClick={() => void scan()}>
+                {phase === 'scanning' ? <><span className="fxi-spin" aria-hidden="true" />识别中</> : phase === 'done' ? '重新识别' : '识别文件'}
               </button>
             </div>
-            <p className="fxi-hint">支持完整仓库地址、owner/repo，以及带分支或子目录的 /tree/ 链接。</p>
+            {phase === 'idle' && <p className="fxi-hint">也可以粘贴带分支或子目录的 /tree/ 链接，只识别该目录。</p>}
           </div>
 
-          {error && <div className="fxi-error" role="alert">{error}</div>}
+          {error && <NoticeBanner className="fxi-error" tone="error" title={error} />}
 
           {phase === 'scanning' && (
-            <div className="fxi-loading" role="status"><span className="fxi-spin" />正在读取仓库文件列表…</div>
+            /* 骨架沿用结果行的版式，识别完不跳 */
+            <div className="fxi-result" role="status" aria-label="正在读取仓库文件列表">
+              <div className="fxi-summary"><span className="fm-skeleton-line" style={{ width: 180, height: 10 }} /></div>
+              <ul className="fxi-list" aria-hidden="true">
+                {[62, 48, 70].map((w) => (
+                  <li key={w} className="fxi-item fxi-skel">
+                    <span className="fxi-skel-box" />
+                    <div className="fxi-item-main">
+                      <span className="fm-skeleton-line" style={{ width: `${w * 0.5}%`, height: 10 }} />
+                      <span className="fm-skeleton-line" style={{ width: `${w}%`, height: 8 }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {phase === 'idle' && !error && (
-            /* 原先是居中虚线大框，看起来像空状态占位；改成输入框下方的两条要点 */
-            <ul className="fxi-rules" aria-label="识别规则">
-              <li>只识别 TSX 文件，候选不保证都能独立渲染；每次最多导入 60 个。</li>
-              <li>只保存所选源码，不会执行；依赖、许可证与预览暂不自动导入。</li>
-            </ul>
+            <dl className="fxi-types" aria-label="可识别的文件">
+              <div><dt>.tsx</dt><dd>Remotion 组件源码，默认导入为组件特效，后台生成预览静帧</dd></div>
+              <div><dt>SKILL.md</dt><dd>技能说明，读取开头的 name / description，默认导入为创作风格</dd></div>
+              <div><dt>style.json</dt><dd>风格配置，默认导入为创作风格</dd></div>
+              <p className="fxi-types-note">只保存所选文件，不执行仓库代码；每条可改「导入为」，每次最多 {MAX_IMPORT} 个。</p>
+            </dl>
           )}
 
           {phase === 'done' && (
-            <div className="fxi-result">
+            <div className="fxi-result" data-stale={stale || undefined}>
               <div className="fxi-summary">
-                <span><b>{repoName}</b> · {branch}</span>
-                <div className="fxi-chips">
-                  <span className="fxi-chip">新增 <b>{adds}</b></span>
-                  <span className="fxi-chip">更新 <b>{updates}</b></span>
-                  <button type="button" className="fxi-selectall" onClick={() => setSelected(allChecked ? [] : selectable.slice(0, 60).map((s) => s.id))}>
-                    {allChecked ? '取消选择' : selectable.length > 60 ? '选择前 60 项' : '全选'}
-                  </button>
-                </div>
+                <span className="fxi-repo"><b>{repoName}</b>{branchName && <span className="fxi-branch">{branchName}</span>}</span>
+                <span className="fxi-counts">
+                  {skills.length} 个文件 · 新增 <b>{adds}</b>{updates > 0 && <> · 更新 <b>{updates}</b></>}{dups > 0 && <> · 需核对 <b>{dups}</b></>}{extras > 0 && <> · 演示 / 入口 <b>{extras}</b>（默认不选）</>}
+                </span>
+                <button type="button" className="fxi-selectall" disabled={busy || selectable.length === 0}
+                        onClick={() => setSelected(allChecked ? [] : target.map((s) => s.id))}>
+                  {allChecked ? '取消全选' : selectable.length > MAX_IMPORT ? `选择前 ${MAX_IMPORT} 个` : '全选'}
+                </button>
               </div>
               <ul className="fxi-list">
                 {skills.map((s) => {
                   const on = selected.includes(s.id)
+                  const dup = s.action === 'possible_duplicate' || s.tooLarge
                   return (
-                    <li key={s.id} className="fxi-item" data-skip={!on || undefined}>
-                      <Checkbox checked={on} disabled={s.action === 'possible_duplicate'} aria-label={`选择 ${s.name}`} onCheckedChange={(v) => {
-                        setSelected((prev) => (v === true ? [...prev, s.id] : prev.filter((x) => x !== s.id)))
-                      }} />
+                    <li key={s.id} className="fxi-item" data-on={on || undefined} data-dup={dup || undefined} onClick={() => toggle(s)}>
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <Checkbox checked={on} disabled={dup || busy} aria-label={`选择 ${s.name}`} onCheckedChange={() => toggle(s)} />
+                      </span>
                       <div className="fxi-item-main">
                         <div className="fxi-item-top">
-                          <span className="fxi-item-name">{s.name}</span>
-                          <span className="fxi-tag" data-kind={s.action}>{s.action === 'add' ? '新增' : s.action === 'update' ? '更新' : '可能已存在，需核对来源'}</span>
-                          {/* 分类与名字相同时不重复显示：技能库常见「目录名 = 技能名」 */}
-                          {s.category && s.category !== s.name && <span className="fxi-tag">{s.category}</span>}
+                          <span className="fxi-item-name" title={s.name}>{s.name}</span>
+                          {/* 新增是常态不标；只标需要注意的：更新会覆盖已有条目、可能重复不可选 */}
+                          {s.action === 'update' && <span className="fxi-tag" data-kind="update" title="已导入过，导入会覆盖原条目">更新</span>}
+                          {dup && <span className="fxi-tag" data-kind="dup" title="库里已有同项目同路径的本地条目">可能重复</span>}
+                          {s.role !== 'component' && <span className="fxi-tag" data-kind="role" title={s.roleNote || undefined}>{ROLE_LABEL[s.role]}</span>}
+                          {s.tooLarge && <span className="fxi-tag" data-kind="dup" title="单个文件上限 300 KB">超过 300 KB</span>}
+                          {s.category && s.category !== s.name && <span className="fxi-cat">{s.category}</span>}
                         </div>
-                        {s.description && <span className="fxi-item-desc">{s.description}</span>}
-                        <span className="fxi-item-src">{s.path}</span>
+                        {s.description && <span className="fxi-item-desc" title={s.description}>{s.description}</span>}
+                        {s.role !== 'component' && s.roleNote && <span className="fxi-item-note">{s.roleNote}</span>}
+                        <span className="fxi-item-src"><em>{FILE_TYPE_LABEL[s.fileType]}</em>{s.path}</span>
                       </div>
+                      <span className="fxi-kind" onClick={(e) => e.stopPropagation()}>
+                        <MenuSelect
+                          label="导入为"
+                          value={s.kind}
+                          options={KIND_OPTIONS}
+                          ariaLabel={`${s.name} 导入为`}
+                          align="end"
+                          quiet
+                          disabled={dup || busy}
+                          onChange={(v) => setSkills((prev) => prev.map((x) => (x.id === s.id ? { ...x, kind: v as ImportKind } : x)))}
+                        />
+                      </span>
                     </li>
                   )
                 })}
@@ -268,12 +370,16 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
         </div>
 
         <div className="fxi-foot">
-          <span className="fxi-foot-n">{phase === 'done' ? `已选 ${selected.length} / ${skills.length}` : ''}</span>
+          <span className="fxi-foot-n" data-warn={(stale || overLimit) || undefined} aria-live="polite">
+            {busy && <span className="fxi-spin" aria-hidden="true" />}{footNote}
+          </span>
           <span className="fxi-spacer" />
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button size="sm" disabled={busy || phase !== 'done' || selected.length === 0} onClick={() => void confirm()}>
-            导入 {selected.length > 0 ? `${selected.length} 条` : ''}
-          </Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>取消</Button>
+          {phase === 'done' && (
+            <Button size="sm" disabled={busy || stale || overLimit || selected.length === 0} onClick={() => void confirm()}>
+              {busy ? '导入中…' : `导入 ${selected.length} 个`}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

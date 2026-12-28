@@ -1,6 +1,7 @@
 import type { DraftAttachment, SessionDraft, TargetSnapshot } from './draftTypes'
 import { isEquivalentAttachments, isEquivalentSnapshot } from './draftEquivalence'
 import { STORAGE_PREFIX, loadPersistedDraft, persistDraft } from './draftPersistence'
+import { forgetCachedDraftImages, forgetDraftImages } from './draftImages'
 import { bumpFields, versionsOf, type EditableField, type FieldVersions } from './draftVersions'
 
 export function draftKey(projectId?: string | null, sessionId?: string | null): string {
@@ -12,6 +13,35 @@ export function draftKey(projectId?: string | null, sessionId?: string | null): 
 // 单例内存 Store：保证在页面切换、组件挂载/卸载时，包含 rawFile 的完整对象完全无损驻留
 const memoryDrafts = new Map<string, SessionDraft>()
 export const listeners = new Map<string, Set<() => void>>()
+
+/**
+ * 回收这次写入丢掉的本地预览（`blob:` object URL）。
+ *
+ * <p>附件的所有写入（发送后清理、移除、素材投递、上传回写）最终都经过本库，
+ * 所以在这里统一回收，不靠每个调用点各自记得 revoke。只回收**已没有任何一份
+ * 内存草稿再引用**的 URL：项目刚解析出来时同一会话会换键，新旧两份草稿可能暂时
+ * 共用同一张预览，不能因为旧键被清就把新键还在显示的图回收掉。</p>
+ *
+ * <p>组件卸载不回收：草稿库是单例，切回来时还要显示同一张预览。</p>
+ */
+function releaseDroppedPreviews(prev: DraftAttachment[], next: DraftAttachment[]): void {
+  const kept = new Set(next.map((a) => a.previewUrl).filter(Boolean))
+  const dropped = prev
+    .map((a) => a.previewUrl)
+    .filter((url): url is string => Boolean(url && url.startsWith('blob:') && !kept.has(url)))
+  if (dropped.length === 0) return
+  const inUse = new Set<string>()
+  memoryDrafts.forEach((d) => d.attachments.forEach((a) => { if (a.previewUrl) inUse.add(a.previewUrl) }))
+  for (const url of dropped) {
+    if (inUse.has(url)) continue
+    try { URL.revokeObjectURL(url) } catch { /* 已回收或环境不支持：忽略 */ }
+  }
+}
+
+/** 仅供回归测试：回收规则（新草稿不再引用、且没有其他草稿引用时才回收）。 */
+export function releaseDroppedPreviewsForTest(prev: DraftAttachment[], next: DraftAttachment[]): void {
+  releaseDroppedPreviews(prev, next)
+}
 
 function emit(key: string) {
   const set = listeners.get(key)
@@ -32,7 +62,16 @@ export function getSessionDraft(projectId?: string | null, sessionId?: string | 
   const existing = memoryDrafts.get(key)
   if (existing) return existing
 
-  const persisted = loadPersistedDraft(key)
+  const persisted = loadPersistedDraft(key, images => {
+    // 读图期间用户可能已输入新文字或上传了附件。仅合并图片，不当作一次用户编辑。
+    const current = memoryDrafts.get(key)
+    const target = current?.targetSnapshot
+    if (!current || !target?.timelineNotes || target.noteImages) return
+    const primary = target.timelineNotes.entries.at(-1)
+    const previewImage = primary?.capture ? images[primary.id] : target.previewImage
+    memoryDrafts.set(key, { ...current, targetSnapshot: { ...target, noteImages: images, previewImage } })
+    emit(key)
+  })
   const initial: SessionDraft = persisted ?? {
     text: '',
     attachments: [],
@@ -88,6 +127,7 @@ export function setSessionDraft(
   bumpFields(key, changed)
 
   memoryDrafts.set(key, next)
+  if (!attachmentsUnchanged) releaseDroppedPreviews(current.attachments, next.attachments)
   persistDraft(key, next)
   emit(key)
   return next
@@ -193,6 +233,71 @@ export function markDraftSent(projectId?: string | null, sessionId?: string | nu
   justSent.set(k, { text: normalizeForCompare(text), round: versionsOf(k).text })
 }
 
+/** 从历史消息重试。只取走失败时回填的同一段原话，保留其他草稿、附件及目标。 */
+export function takeRetryDraftText(projectId: string, sessionId: string, prompt: string): (() => void) | null {
+  const { text } = getSessionDraft(projectId, sessionId)
+  if (!text.trim() || normalizeForCompare(text) !== normalizeForCompare(prompt)) return null
+  setSessionDraft(projectId, sessionId, { text: '' })
+  markDraftSent(projectId, sessionId, text)
+  const version = currentFieldVersions(projectId, sessionId).text
+  return () => { restoreDraftTextIfUnedited(projectId, sessionId, text, version) }
+}
+
+/**
+ * 判断草稿文本自给定基线（写入时刻的文本与版本号）之后是否已被用户编辑。
+ * 用于首页慢上传自动发送防覆盖（#09）：用户一旦改过输入，自动发送必须让位。
+ */
+export function hasDraftTextChangedSince(
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+  baseline: { text: string; textVersion: number },
+): boolean {
+  const key = draftKey(projectId, sessionId)
+  const current = getSessionDraft(projectId, sessionId)
+  const currentVersion = versionsOf(key).text
+  return currentVersion !== baseline.textVersion || current.text !== baseline.text
+}
+
+/**
+ * 首页交接自动发送前的受保护清草稿：仅当文本自交接基线以来未被用户改写时才清稿，
+ * 返回 true 表示允许继续发送；返回 false 表示用户已写入新内容，草稿原样保留且取消自动发送。
+ */
+export function clearDraftForAutoSendIfUnedited(
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+  baseline: { text: string; textVersion: number },
+  options: { keepTargetSnapshot?: boolean } = {},
+): boolean {
+  if (hasDraftTextChangedSince(projectId, sessionId, baseline)) return false
+  const current = getSessionDraft(projectId, sessionId)
+  const keptTarget = options.keepTargetSnapshot ? current.targetSnapshot : null
+  if (keptTarget) {
+    setSessionDraft(projectId, sessionId, {
+      text: '', attachments: [], continuationScopeMode: null, pendingSubmission: null,
+    })
+  } else clearSessionDraft(projectId, sessionId)
+  markDraftSent(projectId, sessionId, baseline.text)
+  return true
+}
+
+/**
+ * 发送失败时受保护回填原文：仅当清空后用户尚未输入新内容（文本版本未推进且当前仍为空）才回填，
+ * 避免失败的提示 A 覆盖用户新输入的文本 B。
+ */
+export function restoreDraftTextIfUnedited(
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+  text: string,
+  expectedTextVersion: number,
+): boolean {
+  const key = draftKey(projectId, sessionId)
+  const current = getSessionDraft(projectId, sessionId)
+  if (versionsOf(key).text !== expectedTextVersion) return false
+  if (current.text.length > 0) return false
+  setSessionDraft(projectId, sessionId, { text })
+  return true
+}
+
 /** 立即强刷文字内容（切页、切会话、发送前的即时同步，不依赖防抖） */
 export function flushSessionDraftText(
   projectId: string | null | undefined,
@@ -215,6 +320,7 @@ export function flushSessionDraftText(
   }
   if (current.text === text) return
 
+  bumpFields(key, ['text'])
   const next: SessionDraft = {
     ...current,
     text,
@@ -227,7 +333,10 @@ export function flushSessionDraftText(
 
 /** 发送成功后安全清除草稿（清理文本、附件、目标快照与临时状态） */
 export function clearSessionDraft(projectId?: string | null, sessionId?: string | null): void {
-  const key = draftKey(projectId, sessionId)
+  clearDraftKey(draftKey(projectId, sessionId))
+}
+
+function clearDraftKey(key: string, batch = false) {
   const empty: SessionDraft = {
     text: '',
     attachments: [],
@@ -237,22 +346,43 @@ export function clearSessionDraft(projectId?: string | null, sessionId?: string 
     updatedAt: Date.now(),
   }
 
-  // 释放可能残留的预览 object URL
+  // 释放可能残留的预览 object URL（与 setSessionDraft 同一规则：其他草稿仍引用的不回收）
   const prev = memoryDrafts.get(key)
   if (prev) {
-    prev.attachments.forEach((a) => {
-      if (a.previewUrl && a.previewUrl.startsWith('blob:')) {
-        try {
-          URL.revokeObjectURL(a.previewUrl)
-        } catch {}
-      }
-    })
+    memoryDrafts.set(key, empty)
+    releaseDroppedPreviews(prev.attachments, [])
   }
-
-  memoryDrafts.set(key, empty)
+  if (!batch) forgetDraftImages(key)
   try {
     localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
-  } catch {}
-  emit(key)
+    return true
+  } catch {
+    return false
+  } finally {
+    emit(key)
+  }
 }
 
+/** 设置清理全部草稿；项目永久删除只清该项目，归档不调用。 */
+export async function clearCachedDrafts(projectId?: string): Promise<number> {
+  const matches = (key: string) => projectId === undefined || key.slice(0, key.lastIndexOf(':')) === projectId
+  let failed = false
+  let persisted: string[] = []
+  try {
+    persisted = Object.keys(localStorage)
+      .filter(key => key.startsWith(STORAGE_PREFIX))
+      .map(key => key.slice(STORAGE_PREFIX.length)).filter(matches)
+  } catch {
+    failed = true
+  }
+  const keys = new Set([...persisted, ...Array.from(memoryDrafts.keys()).filter(matches)])
+  // 先作废在途读取并排入清理事务，后续监听器创建的新草稿不受影响。
+  const cleanup = forgetCachedDraftImages(projectId === undefined ? undefined : matches)
+  for (const key of keys) {
+    if (memoryDrafts.has(key)) bumpFields(key, ['text', 'attachments', 'targetSnapshot', 'intentAction', 'continuationScopeMode'])
+    if (!clearDraftKey(key, true)) failed = true
+  }
+  await cleanup
+  if (failed) throw new Error('部分本机草稿无法清理')
+  return persisted.length
+}

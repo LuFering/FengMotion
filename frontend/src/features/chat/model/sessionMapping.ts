@@ -78,6 +78,7 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     id: m.id,
     role: m.role === 'user' ? 'user' : 'ai',
     text: m.text,
+    ...(m.mode === 'ask' ? { mode: m.mode } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(m.attachments?.length ? { attachments: m.attachments } : {}),
     ...(m.references?.length ? { references: m.references } : {}),
@@ -98,13 +99,41 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     ...(m.usage ? { usage: m.usage } : {}),
     // 产物同样随消息读回：不读回来，completed 之后重读历史会把卡片冲掉。
     ...(m.deliverables && m.deliverables.length > 0 ? { deliverables: m.deliverables } : {}),
+    // 停止的回复读回来仍标「已停止」，不当成正常完成（兼容流式 stopped 与创作取消 cancelled）
+    ...(m.status === 'stopped' || m.render?.state === 'cancelled' ? { stopped: true } : {}),
+    // 诊断同样随消息读回：不读回来，重开会话后每条回复下面的压缩、截断、重试提示就没了。
+    // 只认已知的几种，后端以后加了新种类也不会画出没有文案的空行。
+    ...diagnosticsOf(m),
+    // 出片结论随消息读回（与 SSE render 帧同形）：历史里的回合也能挂成片卡。skipped / 缺失时不带。
+    ...(m.render && m.render.state !== 'skipped' ? { render: m.render } : {}),
   }
+}
+
+const DIAGNOSTIC_KINDS = new Set(['compaction', 'max-tokens', 'retry', 'interrupted', 'selection', 'permission', 'session_reset'])
+
+function diagnosticsOf(m: ContractMessage): Pick<ChatMessage, 'diagnostics'> {
+  const list = (m.diagnostics ?? []).filter((d) => d && DIAGNOSTIC_KINDS.has(d.kind))
+  return list.length > 0
+    ? { diagnostics: list.map((d) => (d.detail ? { kind: d.kind, detail: d.detail } : { kind: d.kind })) }
+    : {}
+}
+
+/** 后端拼在 prompt 前的历史包装语开头；引擎据此命名出的标题一律不采用（库里可能有旧数据）。 */
+const WRAPPED_PROMPT_PREFIX = '以下是此会话历史'
+export function isWrappedPromptTitle(title: string): boolean {
+  return title.trim().startsWith(WRAPPED_PROMPT_PREFIX)
+}
+
+/** 服务端标题 → 可用标题：空的或是历史包装语时返回 ''，由调用方按无标题处理。 */
+export function usableServerTitle(title: string | null | undefined): string {
+  const t = (title ?? '').trim()
+  return t && !isWrappedPromptTitle(t) ? t : ''
 }
 
 export function toSession(s: ChatSession): Session {
   return {
     id: s.id,
-    title: s.title || '未命名对话',
+    title: usableServerTitle(s.title) || '未命名对话',
     projectId: s.projectId,
     workdir: null,
     messages: [],

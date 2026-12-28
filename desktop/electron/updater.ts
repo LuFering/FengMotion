@@ -15,13 +15,16 @@ import { app } from 'electron'
 type Updater = typeof import('electron-updater').autoUpdater
 
 let updater: Updater | null = null
+let statusCallback: ((message: string) => void) | null = null
 
 /**
  * 初始化自动更新。
  *
  * @param onStatus 状态回调，用于把进度显示到界面
  */
-export function initUpdater(onStatus: (message: string) => void): void {
+export function initUpdater(onStatus: (message: string) => void,
+                            configureSession: (session: Electron.Session) => Promise<unknown>): void {
+  statusCallback = onStatus
   if (!app.isPackaged) {
     console.log('[update] 开发态不检查更新')
     return
@@ -32,6 +35,8 @@ export function initUpdater(onStatus: (message: string) => void): void {
       // 动态导入：开发态没装 electron-updater 时也不会因为静态 import 直接崩
       const mod = await import('electron-updater')
       const autoUpdater = mod.autoUpdater
+      // electron-updater 使用独立分区，默认窗口的代理不会传到这个会话。
+      await configureSession(autoUpdater.netSession)
       updater = autoUpdater
 
       // 不自动下载：先让用户知道有新版本，避免在创作中途突然占带宽
@@ -44,6 +49,14 @@ export function initUpdater(onStatus: (message: string) => void): void {
          之前这里直接调 downloadUpdate()，与上面的注释自相矛盾。 */
       autoUpdater.on('update-available', (info) => {
         onStatus(`发现新版本 ${info.version}，可在设置里选择更新`)
+      })
+      let lastPercent = -1
+      autoUpdater.on('download-progress', ({ percent }) => {
+        if (!Number.isFinite(percent)) return
+        const progress = Math.max(0, Math.min(100, Math.floor(percent)))
+        if (progress === lastPercent) return
+        lastPercent = progress
+        onStatus(`正在下载更新 ${progress}%`)
       })
       autoUpdater.on('update-downloaded', (info) => {
         onStatus(`新版本 ${info.version} 已就绪，重启后生效`)
@@ -61,10 +74,12 @@ export function initUpdater(onStatus: (message: string) => void): void {
 }
 
 /** 用户确认后开始下载（由设置页调用，不再自动触发）。 */
-export function downloadUpdate(): void {
-  if (!updater) return
-  updater.downloadUpdate().catch((error: unknown) => {
-    console.warn('[update] 下载失败：', error instanceof Error ? error.message : error)
+export function downloadUpdate(): Promise<void> {
+  if (!updater) return Promise.resolve()
+  return updater.downloadUpdate().then(() => undefined).catch((error: unknown) => {
+    const msg = error instanceof Error ? error.message : String(error)
+    console.warn('[update] 下载失败：', msg)
+    statusCallback?.(`更新下载失败：${msg}`)
   })
 }
 

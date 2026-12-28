@@ -57,6 +57,10 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
         row.setUsageJson(toJson(message.usage()));
         row.setDeliverablesJson(toJson(message.deliverables()));
         row.setReasoningSegmentsJson(toJson(message.reasoningSegments()));
+        row.setStatus(message.status());
+        row.setDiagnosticsJson(toJson(message.diagnostics()));
+        row.setRenderJson(toJson(message.render()));
+        row.setMode(message.mode());
         row.setCreatedAt(message.createdAt().toString());
         mapper.insert(row);
 
@@ -64,7 +68,7 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
         return new ChatMessage(message.id(), message.sessionId(), seq, message.role(), message.text(),
                 message.taskId(), message.references(), message.attachments(), message.toolCalls(),
                 message.reasoning(), message.todos(), message.usage(), message.deliverables(),
-                message.reasoningSegments(), message.createdAt());
+                message.reasoningSegments(), message.status(), message.diagnostics(), message.render(), message.mode(), message.createdAt());
     }
 
     @Override
@@ -80,6 +84,26 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
     @Override
     public List<ChatMessage> findAfterSeq(String sessionId, long afterSeq, int limit) {
         return mapper.findAfterSeq(sessionId, afterSeq, limit).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public boolean updateRender(String id, JsonNode render) {
+        return mapper.updateRender(id, toJson(render)) > 0;
+    }
+
+    @Override
+    public boolean updateDiagnostics(String id, JsonNode diagnostics) {
+        return mapper.updateDiagnostics(id, toJson(diagnostics)) > 0;
+    }
+
+    @Override
+    public boolean updateUsage(String id, JsonNode usage) {
+        return mapper.updateUsage(id, toJson(usage)) > 0;
+    }
+
+    @Override
+    public boolean updateProcess(String id, JsonNode toolCalls, String reasoning, JsonNode reasoningSegments) {
+        return mapper.updateProcess(id, toJson(toolCalls), blankToNull(reasoning), toJson(reasoningSegments)) > 0;
     }
 
     /** JSON 树序列化为文本；空树视同没有内容，存 NULL 而不是 "null"。 */
@@ -134,6 +158,10 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
                 fromJson(row.getUsageJson()),
                 fromJson(row.getDeliverablesJson()),
                 fromJson(row.getReasoningSegmentsJson()),
+                row.getStatus(),
+                fromJson(row.getDiagnosticsJson()),
+                fromJson(row.getRenderJson()),
+                row.getMode(),
                 Instant.parse(row.getCreatedAt()));
     }
 }

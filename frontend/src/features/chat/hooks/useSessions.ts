@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatMessage as ContractMessage } from '@/api/contracts'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
-import { readLastActiveId, writeLastActiveId, saveSessionExtra } from '@/features/chat/model/sessionStorage'
+import { readLastActiveId, writeLastActiveId } from '@/features/chat/model/sessionStorage'
 import { type Session } from '@/features/chat/model/sessionMapping'
 import { useSessionMeta } from '@/features/chat/hooks/sessions/useSessionMeta'
 import { useSessionMessages } from '@/features/chat/hooks/sessions/useSessionMessages'
@@ -12,6 +12,8 @@ export type { Session } from '@/features/chat/model/sessionMapping'
 export { UNGROUPED, sessionTitle } from '@/features/chat/model/sessionMapping'
 
 export interface CreateSessionInput {
+  /** 新建项目时只准备空对话，激活和失败重试由发起导航的一方负责。 */
+  projectSetup?: 'create' | 'retry'
   firstText?: string
   projectId?: string | null
   workdir?: { label: string; path: string } | null
@@ -69,6 +71,8 @@ export interface SessionsState {
       taskId?: string
       attachments?: ContractMessage['attachments']
       references?: ContractMessage['references']
+      /** 只提问时传 'ask'（契约 §12.1）；修改不传 */
+      mode?: 'ask'
     },
   ) => Promise<ChatMessage>
   /** 保存一条属于该会话的本地附加消息（如工作台完成的 AI 创作答复），使其在 reload 或刷新后依然完整恢复 */
@@ -125,14 +129,16 @@ export function useSessions() {
 
   const mountedRef = useRef(true)
 
-  const begin = () => {
+  /* 只读写 ref 与稳定的 setLoading：用 useCallback 固定引用，
+     下游 create / retryCreate 才能如实把它们写进依赖而不每次重建。 */
+  const begin = useCallback(() => {
     inflight.current += 1
     if (mountedRef.current) setLoading(true)
-  }
-  const end = () => {
+  }, [])
+  const end = useCallback(() => {
     inflight.current = Math.max(0, inflight.current - 1)
     if (inflight.current === 0 && mountedRef.current) setLoading(false)
-  }
+  }, [])
 
   /** 拉取某项目的全部会话（翻页直到 nextCursor 为空）。失败保留错误，不清空已有列表。 */
   const { refresh, reload } = useSessionLoading({ begin, commitSessions, end, loadedRef, loadingProjects, mountedRef, projectRequests, setError, setLoadedProjects })
@@ -186,7 +192,6 @@ export function useSessions() {
   const clearRemoveError = useCallback(() => setRemoveError(null), [])
 
   const appendExtraMessage = useCallback((sessionId: string, message: ChatMessage) => {
-    saveSessionExtra(sessionId, message)
     commitSessions((list) => list.map((s) => {
       if (s.id !== sessionId) return s
       if (s.messages.some((m) => m.id === message.id)) return s
@@ -208,6 +213,14 @@ export function useSessions() {
     setActiveId(id)
     writeLastActiveId(id)
   }, [])
+
+  /* 兜底持久化：新建 / 重试换 id / 删除 / 归档这些子 hook 拿的是原始 setActiveId
+     （它们要用函数式更新），只改内存不写存储键 —— 实测首页新建的会话刷新后回不来，
+     删掉的会话刷新后又被「接回」成空选中。在这里跟随 activeId 统一写一次，
+     不用在每个子 hook 的调用点各补，也不改 SessionsState 的导出签名。 */
+  useEffect(() => {
+    writeLastActiveId(activeId)
+  }, [activeId])
 
   /* 这里刻意不做「列表里找不到就清空」的校验：
      会话是按项目懒加载的，某个时刻 sessions 里可能只有别的项目的会话，

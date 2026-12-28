@@ -357,6 +357,14 @@ public class AssetService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "素材不存在"));
     }
 
+    /** 按请求顺序还原清单，同一条目只返回一次，已删除的记录留给调用方标记缺失。 */
+    public List<Asset> lookup(List<String> ids) {
+        var unique = ids.stream().distinct().toList();
+        var found = new java.util.HashMap<String, Asset>();
+        for (Asset item : assets.findByIds(unique)) found.put(item.id(), item);
+        return unique.stream().filter(found::containsKey).map(found::get).toList();
+    }
+
     public List<Asset> search(AssetQuery query) {
         return assets.search(query);
     }
@@ -365,6 +373,7 @@ public class AssetService {
         return assets.count(query);
     }
 
+    @Transactional(readOnly = true)
     public AssetCounts counts() {
         return assets.counts();
     }

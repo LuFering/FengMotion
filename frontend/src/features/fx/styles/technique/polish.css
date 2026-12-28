@@ -111,20 +111,18 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc-poster .fxc-media::before {
 
 /* 详情遮罩：轻遮罩、不模糊背后页面（方案 §4.4）。弹窗经 portal 渲染在 .fxlib 之外，
    遮罩与内容是兄弟节点，用 :has 只命中特效库详情，不影响其它弹窗。 */
-[data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg) {
+[data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg, + .fx-cmp) {
   background: rgb(5 5 8 / .52);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg) { background: rgb(20 22 28 / .28); }
+html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg, + .fx-cmp) { background: rgb(20 22 28 / .28); }
 
 /* 页签计数：浅灰、正文字体（覆盖全局 .num 的等宽） */
 .fxlib .fx-meta-scope em.num { font-family: inherit; color: var(--tx3); }
 
 /* ═══ 第二轮 · 使用与观感（方案 §8） ═══════════════════════════════ */
 
-/* 工具条：分类 / 来源 / 排序 同款下拉按钮 */
-.fxlib .fx-meta-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--line2); }
 .fxlib .fx-meta .fx-cmd-search { flex: 0 1 260px; max-width: 260px; margin-right: 0; }
 /* technique/page-chrome.css 给搜索 order:1、旧 .fx-sort order:3；新排序按钮没有 .fx-sort，
    不补 order 会被排到左侧。顺序：范围 | 分类 来源 …… 搜索 筛选 排序 */
@@ -151,44 +149,7 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fx-grid .fxc-media .silent-media-preview > img { transition: transform .5s var(--eo); }
 .fxlib .fx-grid .fxc-poster:hover .fxc-media .silent-media-preview > img { transform: scale(1.03); }
 
-/* 详情：预览限高，主图完整显示，同图虚化铺底 */
-.fx-modal .fx-preview { aspect-ratio: auto; height: min(320px, 38vh); border-radius: 0; background: #08090b; }
-.fx-modal .fx-preview img.fx-preview-main { object-fit: contain; z-index: 1; }
-.fx-modal .fx-preview video { z-index: 2; object-fit: contain; }
-.fx-modal .fx-preview img.fx-preview-bg { object-fit: cover; filter: blur(28px) saturate(1.15); transform: scale(1.18); opacity: .42; }
-.fx-modal .fx-preview-toggle, .fx-modal .fx-preview-caption { z-index: 3; }
-
-/* 详情：标题 + 说明 + 操作吸顶（正文 .fx-drawer-body 内边距 18/22） */
-.fx-modal .fxm-top {
-  position: sticky; top: -18px; z-index: 4;
-  margin: -18px -22px 0; padding: 16px 22px 14px;
-  background: var(--surf);
-  border-bottom: 1px solid var(--line);
-}
-.fx-modal .fx-drawer-body > .fxm-sec { margin-top: 2px; }
-.fx-modal .fxm-head h2 { font-size: 17px; font-weight: 600; }
-.fx-modal .fxm-intent { margin-top: 8px; }
-.fx-modal .fxm-actions { margin-top: 14px; }
-.fx-modal .fxm-actions .fx-btn { height: 32px; padding: 0 13px; font-weight: 550; }
-.fx-modal .fxm-actions .fx-btn.is-primary { flex: none; }
-.fx-modal .fxm-actions .fx-btn.is-primary:disabled { background: var(--sel); color: var(--acc-tx); filter: none; cursor: default; }
-.fx-modal .fx-io .num { font-family: inherit; font-variant-numeric: tabular-nums; }
-.fx-modal .fx-io a { color: var(--acc-tx); text-decoration: none; }
-.fx-modal .fx-io a:hover { text-decoration: underline; }
-
-/* 详情：上一条 / 下一条，与关闭键同一款深色底 */
-.fx-modal-nav {
-  position: absolute; top: 10px; right: 46px; z-index: 5;
-  display: inline-flex; align-items: center; height: 28px; padding: 0 2px;
-  border: 1px solid rgb(255 255 255 / .16); border-radius: 8px;
-  background: rgb(0 0 0 / .5); backdrop-filter: blur(6px); color: #fff;
-}
-.fx-modal-navbtn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: inherit; }
-.fx-modal-navbtn:hover:not(:disabled) { background: rgb(255 255 255 / .12); }
-.fx-modal-navbtn:disabled { opacity: .32; cursor: default; }
-.fx-modal-navbtn:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-.fx-modal-count { min-width: 56px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: rgb(255 255 255 / .78); }
-.fx-modal:not(:has(.fx-preview)) .fxm-head { padding-right: 150px; }
+/* 详情弹窗的布局与排版统一在 detail-dialog.css（2026-11-25 改为左右两栏） */
 
 /* ═══ 第三轮 · 弹窗、多选、状态与窄屏（方案 §9） ═══════════════════ */
 
@@ -252,3 +213,121 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fx-loading .fm-skeleton-card { padding: 0; border: 0; background: none; }
 .fxlib .fx-loading .fm-skeleton-media { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; }
 .fxlib .fx-loading .fm-skeleton-lines { display: none; }
+
+/* 加入工作流的项目列表骨架：结构同 .fx-wf-item，首字母方块改为扫光底 */
+.fx-wf-skel { pointer-events: none; cursor: default; }
+.fx-wf-skel .fx-wf-mark { position: relative; overflow: hidden; background: var(--hole); border-color: transparent; }
+.fx-wf-skel .fx-wf-mark::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent 80%); transform: translateX(-100%); animation: fmShimmer 1.4s var(--fm-ease) infinite; }
+@media (prefers-reduced-motion: reduce) { .fx-wf-skel .fx-wf-mark::after { animation: none; } }
+
+/* 分区导航（第四轮 §1）：在滚动区之外，始终可见；不是筛选，只负责跳到某一段。
+   当前分区用 aria-current 标记，靠字色与浅底区分，不加下划线或发光。 */
+.fxlib .fx-secnav {
+  flex: none; display: flex; align-items: center; gap: 2px;
+  margin: 0 16px 10px; padding: 0; overflow-x: auto; scrollbar-width: none;
+}
+.fxlib .fx-secnav::-webkit-scrollbar { display: none; }
+.fxlib .fx-secnav .fx-secnav-item {
+  height: 26px; padding: 0 10px; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--tx2);
+  border-radius: 7px; transition: color .15s, background-color .15s;
+}
+.fxlib .fx-secnav .fx-secnav-item em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.fxlib .fx-secnav .fx-secnav-item:hover { color: var(--tx); }
+.fxlib .fx-secnav .fx-secnav-item[aria-current='true'] { color: var(--tx); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+
+/* 按类的网格密度（第四轮 §2）：运镜看镜头怎么走，给大卡 16:9；
+   粒子看叠在画面上的氛围，用方卡、更密；其余类沿用 216px / 16:10。 */
+/* 卡片统一（第五轮）：三种类型、各个分类用同一张卡——同一列宽、同一 16:9 画幅、封面铺满。
+   之前运镜大卡 / 粒子方卡 / 其余 16:10 三种尺寸混排，切换分段时墙面忽大忽小，看起来像三个产品。
+   源素材都是 16:9（remotion 1280×720、shotcraft 1920×1080、lemo 1920×1080），16:9 不裁不留边。 */
+.fxlib .fx-grid { grid-template-columns: repeat(auto-fill, minmax(min(248px, 100%), 1fr)); gap: 14px; }
+.fxlib .fx-grid .fxc-poster .fxc-media { aspect-ratio: 16 / 9; }
+.fxlib .fx-grid .fxc-poster .fxc-media .silent-media-preview > img,
+.fxlib .fx-grid .fxc-poster .fxc-media .silent-media-preview > video { object-fit: cover; }
+.fxlib .fx-loading .fm-skeleton-media { aspect-ratio: 16 / 9; }
+
+/* 预览角标统一：「动态预览」与「仅封面」同位置同规格，后者更淡，悬停前就知道会不会动 */
+.fxlib .fxc-preview-label[data-still] { background: rgb(10 11 14 / .42); color: rgb(255 255 255 / .62); }
+/* 封面角标「仅封面」：原片卡等预览视频开始播放再淡出，其他视频卡沿用悬停即隐 */
+.fxlib .fxc-poster .fxc-preview-label { transition: opacity .16s var(--fm-ease, ease-out); }
+.fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-preview-label,
+.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-preview-label { opacity: 0; }
+
+/* 类型页签：组件特效 / 镜头 / 创作风格。比范围页签大一档，是墙面的第一层入口 */
+.fxlib .fx-kinds { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 16px 12px; padding: 3px; width: fit-content; border-radius: 9px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.fxlib .fx-kind { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--tx2); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: color .15s, background-color .15s; }
+.fxlib .fx-kind em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.fxlib .fx-kind:hover { color: var(--tx); }
+.fxlib .fx-kind[data-on] { color: var(--tx); background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.fxlib .fx-kind:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* 卡片首行的类型字样：只用字色区分，不加色块 */
+.fxlib .fxc-category[data-kind='shot'] { color: var(--tx2); }
+.fxlib .fxc-category[data-kind='style'] { color: var(--tx2); }
+
+/* 中文短名下的原名：来自前端对照表时保留来源原名，元数据字号、半透明白 */
+.fxlib .fx-grid .fxc-poster .fxc-orig { display: block; margin-top: -1px; font-size: 11px; line-height: 1.3; color: rgb(255 255 255 / .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 段内小组（第四轮 §2）：转场按机制、粒子按氛围。小组标题不吸顶，只做轻分隔 */
+.fxlib .fx-sub + .fx-sub { margin-top: 18px; }
+.fxlib .fx-sub-head {
+  display: flex; align-items: baseline; gap: 6px;
+  margin: 0 0 8px; padding: 0 2px;
+  font-size: 12px; font-weight: 500; color: var(--tx2);
+}
+.fxlib .fx-sub-head em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
+
+/* 合成分组横排（第四轮 §3）：每组一行、横向滚动，卡宽与网格同为 216px；
+   「查看全部」把这一行展开成普通网格。一屏能看到十几组都是什么。 */
+.fxlib .fx-row .fx-sub-head { align-items: center; }
+.fxlib .fx-row .fx-row-src { font-size: 11px; font-weight: 400; color: var(--tx3); }
+.fxlib .fx-row .fx-row-more { margin-left: auto; height: 22px; padding: 0 8px; font-size: 11.5px; color: var(--tx2); }
+.fxlib .fx-row .fx-row-more:hover { color: var(--tx); }
+.fxlib .fx-row .fx-grid.fx-row-track {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 216px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+.fxlib .fx-row .fx-grid.fx-row-track > * { scroll-snap-align: start; }
+
+/* 对比台通过 Portal 渲染。三项用同一行，四项用两行，完整保留原始画幅。 */
+.fx-cmp[data-slot='dialog-content'] {
+  display: flex; flex-direction: column; gap: 0;
+  width: min(1160px, calc(100vw - 48px)); max-width: none; max-height: min(calc(100dvh - 48px), 920px);
+  padding: 0; overflow: hidden; background: var(--surf); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-overlay);
+}
+.fx-cmp-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 17px 56px 15px 20px; border-bottom: 1px solid var(--line); }
+.fx-cmp-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 650; color: var(--fg); }
+.fx-cmp-title .num { padding: 2px 7px; background: var(--hole); color: var(--dim); font-size: 12px; border-radius: 6px; }
+.fx-cmp-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.fx-cmp-actions { display: flex; gap: 6px; }
+.fx-cmp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; padding: 18px 20px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.fx-cmp-grid[data-n='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fx-cmp-cell { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.fx-cmp-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #08090b; }
+.fx-cmp-media > img, .fx-cmp-media > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fx-cmp-flag { position: absolute; left: 8px; bottom: 8px; padding: 2px 7px; border-radius: 5px; background: rgb(10 11 14 / .72); color: #fff; font-size: 11px; }
+.fx-cmp-retry { position: absolute; left: 10px; bottom: 10px; }
+.fx-cmp-cap { display: flex; flex-direction: column; min-width: 0; padding: 0 2px; gap: 4px; overflow-wrap: anywhere; }
+.fx-cmp-row { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.fx-cmp-name { font-size: 15px; font-weight: 600; color: var(--fg); }
+.fx-cmp-orig, .fx-cmp-meta { font-size: 11.5px; line-height: 1.6; color: var(--dim); }
+.fx-cmp-intent { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.6; }
+.fx-cmp-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: auto; padding-top: 7px; }
+.fx-cmp-meta b { font-weight: 600; color: var(--fg); }
+.fx-cmp-rm { flex: none; margin-left: auto; height: 26px; padding: 0 7px; font-size: 12px; color: var(--dim); }
+html[data-theme='tactile'] .fx-cmp[data-slot='dialog-content'] { border: 1.5px solid var(--fg); box-shadow: 4px 5px 0 var(--fg); }
+@media (max-width: 760px) {
+  .fx-cmp[data-slot='dialog-content'] { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
+  .fx-cmp-grid, .fx-cmp-grid[data-n='3'] { grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 20px; }
+  .fx-cmp-head { padding: 14px 42px 12px 14px; }
+  .fx-cmp-cell { gap: 6px; }
+  .fx-cmp-meta { padding-top: 1px; }
+}

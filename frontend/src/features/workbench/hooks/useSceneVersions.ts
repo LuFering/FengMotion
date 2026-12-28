@@ -1,55 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { ProjectSceneState, ProjectSceneVersion } from '@/api/taskClient'
+import { describeRestoreFailure, type RestoreFailure } from '@/features/workbench/model/restoreFailure'
 
-/**
- * 回退失败的原因。
- *
- * <p>为什么要分开：界面对这几种的处理完全不同 ——
- * 「有别的修改抢先了」应该让用户刷新后重试；「就是当前版本」根本不该报错，
- * 是用户点错了；「没有快照」则是这个项目从没留下历史。
- * 全塞进一个 message 里，用户只能看到一串文字而不知道该怎么办。</p>
- */
-export type RestoreFailure =
-  /** 看到的版本已过期，期间有别的修改提交了 */
-  | { reason: 'conflict'; message: string }
-  /** 目标就是当前版本，无需回退 */
-  | { reason: 'noop'; message: string }
-  /** 快照数据损坏，不能用来覆盖当前场景 */
-  | { reason: 'corrupt'; message: string }
-  /** 后端连不上 */
-  | { reason: 'unreachable'; message: string }
-  /** 其它拒绝 */
-  | { reason: 'rejected'; message: string }
-
-/**
- * 把回退异常归类。
- *
- * <p>只看错误码与 HTTP 状态，不猜文案 —— 靠 message 关键词判断
- * 会在改文案时静默失效。</p>
- *
- * @param error 抛出的异常
- * @returns 归类结果
- */
-function describeRestoreFailure(error: unknown): RestoreFailure {
-  const status = (error as { httpStatus?: number | null })?.httpStatus ?? null
-  const code = (error as { code?: string })?.code ?? null
-  const message = error instanceof Error ? error.message : String(error)
-
-  if (status === null) {
-    return { reason: 'unreachable', message }
-  }
-  if (code === 'scene_version_conflict' || status === 409) {
-    return { reason: 'conflict', message }
-  }
-  if (code === 'noop_restore') {
-    return { reason: 'noop', message }
-  }
-  if (code === 'snapshot_corrupt') {
-    return { reason: 'corrupt', message }
-  }
-  return { reason: 'rejected', message }
-}
+/** 归类与兜底文案已抽到 model/restoreFailure.ts（纯函数，有单测）；类型从这里继续导出，保持冻结契约的导入路径不变。 */
+export type { RestoreFailure }
 
 /**
  * 场景版本历史与回退。
@@ -64,7 +19,7 @@ function describeRestoreFailure(error: unknown): RestoreFailure {
  */
 export function useSceneVersions(projectId: string, onRestored?: (scene: ProjectSceneState) => void) {
   const [versions, setVersions] = useState<ProjectSceneVersion[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(projectId))
   /** 读列表失败的原因是「读不到」，与「没有版本」必须区分开 */
   const [loadError, setLoadError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState<number | null>(null)
@@ -78,34 +33,35 @@ export function useSceneVersions(projectId: string, onRestored?: (scene: Project
     return () => { alive.current = false }
   }, [])
 
-  /**
-   * 重新读取版本列表。
-   *
-   * @param silent 静默刷新（不显示加载态），用于提交任务后刷新
-   */
-  const refresh = useCallback(async (silent = false) => {
-    if (!projectId) return
-    if (!silent) setLoading(true)
-    try {
-      const items = await studioHttpApi().task.sceneVersions(projectId)
-      if (!alive.current) return
-      setVersions(items)
-      setLoadError(null)
-    } catch (error) {
-      if (!alive.current) return
-      // 读不到就如实说读不到，不要把列表清空冒充「没有版本」
-      setLoadError(error instanceof Error ? error.message : String(error))
-    } finally {
-      if (alive.current && !silent) setLoading(false)
-    }
+  // 工作台按 projectId 挂载。回退、手动重试与后台刷新可能交错，只有最新请求能落地。
+  const activeRead = useRef(0)
+  const readVersions = useCallback(() => {
+    if (!projectId) return Promise.resolve()
+    const request = ++activeRead.current
+    const current = () => alive.current && request === activeRead.current
+    return studioHttpApi().task.sceneVersions(projectId)
+      .then(items => {
+        if (!current()) return
+        setVersions(items)
+        setLoadError(null)
+      })
+      .catch((error: unknown) => {
+        if (!current()) return
+        const message = error instanceof Error ? error.message.trim() : ''
+        setLoadError(message || '暂时无法获取版本，请检查本机服务后重试。')
+      })
+      .finally(() => { if (current()) setLoading(false) })
   }, [projectId])
 
+  const refresh = useCallback((silent = false) => {
+    if (projectId && !silent) setLoading(true)
+    return readVersions()
+  }, [projectId, readVersions])
+
   useEffect(() => {
-    setVersions([])
-    setFailure(null)
-    setLastRestored(null)
-    void refresh()
-  }, [projectId, refresh])
+    void readVersions()
+    return () => { activeRead.current += 1 }
+  }, [readVersions])
 
   /**
    * 回退到指定版本。
@@ -114,8 +70,11 @@ export function useSceneVersions(projectId: string, onRestored?: (scene: Project
    * @param expectedVersion 界面当前看到的版本号，用于并发校验
    * @returns 是否成功
    */
+  const restoreLock = useRef(false)
   const restore = useCallback(async (targetVersion: number, expectedVersion?: number) => {
     if (!projectId) return false
+    if (restoreLock.current) return false
+    restoreLock.current = true
     setRestoring(targetVersion)
     setFailure(null)
     try {
@@ -139,6 +98,7 @@ export function useSceneVersions(projectId: string, onRestored?: (scene: Project
       if (alive.current) setFailure(describeRestoreFailure(error))
       return false
     } finally {
+      restoreLock.current = false
       if (alive.current) setRestoring(null)
     }
   }, [projectId, refresh, onRestored])

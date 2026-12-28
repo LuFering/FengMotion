@@ -1,5 +1,6 @@
 package com.fengmotion.server.skill.api;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -62,6 +64,26 @@ class SkillPackageApiTest {
     @Value("${fengmotion.skill-packages.root}") String root;
 
     private static final String SKILL = "---\nname: logo-reveal\ndescription: Logo 动效\n---\n```bash\nbash scripts/check.sh\n```\n";
+    private static final String SCRIPT = "#!/bin/bash\nprintf 'skill helper\\n'\n";
+    private static final long MIB = 1024L * 1024;
+    private static final long DEFAULT_MAX_TOTAL_BYTES = 128 * MIB;
+
+    /** 复用 8 MiB 的字节块构造素材包，避免测试为 128 MiB 的解压边界分配同等大小的堆内存。 */
+    private static Map<String, byte[]> rootPackageWithAssets(long totalBytes) {
+        var entries = new LinkedHashMap<String, byte[]>();
+        entries.put("demo-0123/SKILL.md", SKILL.getBytes(StandardCharsets.UTF_8));
+        entries.put("demo-0123/scripts/check.sh", SCRIPT.getBytes(StandardCharsets.UTF_8));
+        long remaining = totalBytes - entries.values().stream().mapToLong(bytes -> bytes.length).sum();
+        byte[] chunk = new byte[8 * (int) MIB];
+        java.util.Arrays.fill(chunk, (byte) 0xA5);
+        for (int i = 0; remaining > 0; i++) {
+            int size = (int) Math.min(remaining, chunk.length);
+            entries.put("demo-0123/examples/sample-" + i + ".gif",
+                    size == chunk.length ? chunk : java.util.Arrays.copyOf(chunk, size));
+            remaining -= size;
+        }
+        return entries;
+    }
 
     private String sha() {
         return UUID.randomUUID().toString().replace("-", "") + "00000000";
@@ -80,7 +102,7 @@ class SkillPackageApiTest {
         String response = mvc.perform(post("/api/skill-packages/import").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(body)))
                 .andExpect(status().is(expected.value()))
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return json.readTree(response);
     }
 
@@ -118,6 +140,50 @@ class SkillPackageApiTest {
         try (Stream<Path> staging = Files.list(Path.of(root))) {
             assertTrue(staging.noneMatch(p -> p.getFileName().toString().startsWith(".staging-")), "不留临时目录");
         }
+    }
+
+    @Test
+    @DisplayName("默认 128 MiB 总量边界可完整导入根 SKILL、脚本和全部素材，不裁剪依赖")
+    void importsWholeRootPackageAtDefaultTotalLimit() throws Exception {
+        String repo = repo(), sha = sha();
+        Map<String, byte[]> entries = rootPackageWithAssets(DEFAULT_MAX_TOTAL_BYTES);
+        serve(repo, null, sha, TestZips.raw(entries));
+
+        JsonNode pkg = importJson(body("acme/" + repo, null, null), HttpStatus.OK).path("skillPackage");
+        Path dir = Path.of(pkg.path("rootDir").asText());
+        try {
+            assertEquals("", pkg.path("subPath").asText());
+            assertEquals(DEFAULT_MAX_TOTAL_BYTES, pkg.path("totalBytes").asLong());
+            assertEquals(entries.size(), pkg.path("fileCount").asInt());
+            assertEquals(entries.size(), pkg.path("report").path("files").size());
+            assertEquals(DEFAULT_MAX_TOTAL_BYTES, pkg.path("report").path("summary").path("totalBytes").asLong());
+            assertEquals("SKILL.md", pkg.path("report").path("skills").path(0).path("path").asText());
+            assertEquals("scripts/check.sh", pkg.path("report").path("scripts").path(0).path("path").asText());
+            for (var entry : entries.entrySet()) {
+                String relative = entry.getKey().substring("demo-0123/".length());
+                assertArrayEquals(entry.getValue(), Files.readAllBytes(dir.resolve(relative)), relative);
+            }
+        } finally {
+            mvc.perform(delete("/api/skill-packages/{id}", pkg.path("id").asText())).andExpect(status().isNoContent());
+        }
+        assertFalse(Files.exists(dir), "大包只读文件也应完整清理");
+    }
+
+    @Test
+    @DisplayName("默认总量上限仅超 1 字节：413，清理临时文件且不登记半成品")
+    void rejectsRootPackageOneByteOverDefaultTotalLimit() throws Exception {
+        String repo = repo(), sha = sha();
+        serve(repo, null, sha, TestZips.raw(rootPackageWithAssets(DEFAULT_MAX_TOTAL_BYTES + 1)));
+
+        JsonNode error = importJson(body("acme/" + repo, null, null), HttpStatus.PAYLOAD_TOO_LARGE);
+        assertEquals("package_too_large", error.path("error").path("code").asText());
+        assertTrue(error.path("error").path("message").asText().contains("总量"));
+        assertFalse(Files.exists(Path.of(root, "acme__" + repo)), "超限不留落盘目录");
+        try (Stream<Path> staging = Files.list(Path.of(root))) {
+            assertTrue(staging.noneMatch(p -> p.getFileName().toString().startsWith(".staging-")), "超限不留临时目录");
+        }
+        mvc.perform(get("/api/skill-packages")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.repo == '" + repo + "')]").isEmpty());
     }
 
     @Test

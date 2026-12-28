@@ -256,8 +256,13 @@ public class LivePreviewService {
 
     public boolean isActive(String projectId) {
         synchronized (sessions) {
-            Session session = sessions.get(projectId);
-            return session != null && session.status != null && session.process.alive();
+            for (Session session : sessions.values()) {
+                if (projectId != null && projectId.equals(session.projectId)
+                        && session.status != null && session.process.alive()) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -286,9 +291,17 @@ public class LivePreviewService {
 
     private Project requireProject(String projectId) {
         return projects.findById(projectId).orElseThrow(() -> {
-            Session removed;
-            synchronized (sessions) { removed = detach(projectId, LivePreviewProcess.unavailable("项目已删除")); }
-            stopProcess(removed);
+            List<Session> removed = new ArrayList<>();
+            synchronized (sessions) {
+                for (String k : List.copyOf(sessions.keySet())) {
+                    Session s = sessions.get(k);
+                    if (s != null && projectId.equals(s.projectId)) {
+                        Session detached = detach(k, LivePreviewProcess.unavailable("项目已删除"));
+                        if (detached != null) removed.add(detached);
+                    }
+                }
+            }
+            removed.forEach(this::stopProcess);
             return new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在");
         });
     }

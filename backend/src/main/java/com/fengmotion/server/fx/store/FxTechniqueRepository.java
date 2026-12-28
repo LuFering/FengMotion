@@ -19,6 +19,9 @@ public interface FxTechniqueRepository {
 
     Optional<FxTechnique> findById(String id);
 
+    /** 只改封面地址（导入 TSX 后台出完静帧时写回）；返回是否找到该条。 */
+    boolean updatePreviewImage(String id, String url);
+
     int countAll();
 
     List<FxTechnique> search(FxQuery query);

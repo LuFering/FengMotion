@@ -1,6 +1,1860 @@
-.ph-page{margin-left:var(--hm-sidebar,68px);width:calc(100% - var(--hm-sidebar,68px));box-sizing:border-box;height:100dvh;overflow:auto;padding:36px clamp(24px,4vw,64px);color:var(--fg);background:var(--bg)}.ph-page>header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:30px}.ph-page h1{font-size:27px;font-weight:620;letter-spacing:-.03em;margin:0}.ph-page header p{font-size:13px;color:var(--dim);margin-top:8px}.ph-page header>div:last-child{display:flex;flex-wrap:wrap;gap:8px}.ph-tools{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}.ph-tools label{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:6px;background:var(--surf);color:var(--dim)}.ph-tools input{border:0;outline:0;background:transparent;color:var(--fg);font-size:12px;width:210px}.ph-tools>span{margin-left:auto;font-size:12px;color:var(--dim)}.ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}.ph-card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surf);min-width:0}.ph-cover{position:relative;display:grid;place-items:center;width:100%;height:170px;background:var(--hole);color:var(--dim);overflow:hidden}.ph-cover img{width:100%;height:100%;object-fit:cover}.ph-cover>span{position:absolute;left:12px;bottom:12px;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:var(--surf);color:var(--fg)}.ph-copy{padding:16px}.ph-copy h2{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}.ph-copy p{font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:8px 0 20px}.ph-copy>div{display:flex;align-items:center;gap:12px;font-size:11px;color:var(--dim)}.ph-copy time{flex:1}.ph-copy button{display:inline-flex;align-items:center;gap:5px;color:var(--fg)}.ph-card:hover{border-color:var(--acc)}.ph-empty{min-height:340px;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--dim);gap:12px}.ph-empty h2{font-size:19px;color:var(--fg)}.ph-empty p{font-size:13px}.ph-page button:focus-visible,.ph-page input:focus-visible{outline:2px solid var(--acc);outline-offset:3px}@media(max-width:820px){.ph-page{padding:24px 18px}.ph-page>header{align-items:flex-start;flex-direction:column}.ph-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}}
-/* 嵌在对话页里：贴边铺满阅读区，和阅读区同一个底色，不再是一块缩进的卡片 */
-.ph-page.ph-page-embedded{margin:0;flex:1;width:auto;height:auto;min-width:0;min-height:0;padding:14px clamp(24px,4vw,48px) 32px;background:var(--cv-page,var(--surf))}
-.ph-page-embedded>header{min-height:52px;margin:-14px 0 20px}
-.ph-page-embedded h1{font-size:18px;font-weight:600;letter-spacing:-.01em}
-.ph-page-embedded .ph-grid{grid-template-columns:repeat(auto-fill,minmax(235px,1fr))}
+/* ═══════════════════════════════════════════════════════════════
+   我的创作 · 光影年鉴与按需目录
+   严格复用 FengMotion 主题 token（零硬编码十六进制色值），
+   在深色炭黑 / 浅色纯白画廊 / 四阶暖纸手帐三套主题中自然融合。
+   ═══════════════════════════════════════════════════════════════ */
+
+.hm-main:has(.pj-page) {
+  padding: 0 !important;
+  min-height: 0;
+  overflow: hidden;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#pane-conversation > .hm-content[data-view='projects'] {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.pj-page {
+  container: catalogue / size;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  color: var(--fg);
+  background: var(--surf);
+  font: 400 13px/1.55 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  --pj-column: 920px;
+  --pj-card: color-mix(in srgb, var(--surf) 88%, var(--hole));
+  --pj-card-border: var(--line);
+  --pj-card-shadow: var(--fm-shadow-card);
+  --pj-accent: var(--acc-fg, var(--acc-tx));
+  --pj-hm-0: var(--hole);
+  --pj-hm-1: color-mix(in srgb, var(--fg) 15%, var(--hole));
+  --pj-hm-2: color-mix(in srgb, var(--fg) 32%, var(--hole));
+  --pj-hm-3: color-mix(in srgb, var(--fg) 56%, var(--hole));
+  --pj-hm-4: var(--acc);
+  --pj-hm-core: var(--brand-sky);
+  --pj-bar-idle: color-mix(in srgb, var(--fg) 10%, transparent);
+  --pj-bar-low: color-mix(in srgb, var(--fg) 26%, transparent);
+  --pj-bar-mid: color-mix(in srgb, var(--fg) 52%, transparent);
+  --pj-bar-high: var(--acc);
+}
+
+html[data-theme='dark'] .pj-page {
+  --pj-card: color-mix(in srgb, var(--hole) 68%, var(--surf));
+  --pj-card-border: var(--line);
+  --pj-hm-0: color-mix(in srgb, var(--fg) 5%, var(--surf));
+  --pj-hm-1: color-mix(in srgb, var(--acc) 24%, var(--surf));
+  --pj-hm-2: color-mix(in srgb, var(--acc) 48%, var(--surf));
+  --pj-hm-3: color-mix(in srgb, var(--acc) 76%, var(--surf));
+  --pj-hm-4: var(--acc-tx);
+  --pj-hm-core: var(--surf);
+  --pj-bar-idle: color-mix(in srgb, var(--fg) 9%, transparent);
+  --pj-bar-low: color-mix(in srgb, var(--acc) 32%, transparent);
+  --pj-bar-mid: color-mix(in srgb, var(--acc) 64%, transparent);
+  --pj-bar-high: var(--acc-tx);
+}
+
+html[data-theme='tactile'] .pj-page {
+  --pj-card: var(--ht-tag);
+  --pj-card-border: var(--line2);
+  --pj-card-shadow: var(--fm-shadow-card);
+  --pj-hm-0: var(--hole);
+  --pj-hm-1: color-mix(in srgb, var(--acc) 36%, var(--hole));
+  --pj-hm-2: color-mix(in srgb, var(--acc) 78%, var(--hole));
+  --pj-hm-3: color-mix(in srgb, var(--acc-fg, var(--acc-tx)) 62%, var(--acc));
+  --pj-hm-4: var(--line2);
+  --pj-hm-core: var(--acc);
+  --pj-bar-idle: var(--hole);
+  --pj-bar-low: color-mix(in srgb, var(--acc) 55%, var(--hole));
+  --pj-bar-mid: var(--acc);
+  --pj-bar-high: var(--line2);
+}
+
+/* 光线穿过整个汇总页。卡片只让少量环境光透过，文字与图表保持原色。 */
+.pj-page[data-mode='chronicle'] {
+  --pj-glass: color-mix(in srgb, var(--pj-card) 78%, transparent);
+  --pj-edge: color-mix(in srgb, var(--fm-caption-ink) 72%, transparent);
+}
+
+html[data-theme='dark'] .pj-page[data-mode='chronicle'] {
+  --pj-glass: color-mix(in srgb, var(--pj-card) 84%, transparent);
+  --pj-edge: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.pj-ambient-sticky {
+  position: sticky;
+  top: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pj-ambient {
+  position: relative;
+  height: 100cqh;
+  overflow: hidden;
+  --pj-angle: calc(124deg + 36deg * var(--pj-direction) - 20deg * var(--pj-night));
+  --pj-source: calc(52% + 36% * var(--pj-direction));
+  --pj-daylight: color-mix(in srgb, var(--warn) 35%, var(--fm-caption-ink));
+  --pj-amber: color-mix(in srgb, var(--warn) 66%, var(--bad));
+  --pj-blue: color-mix(in srgb, var(--brand-sky) 56%, var(--brand-deep));
+  --pj-sunset: color-mix(in srgb, var(--pj-amber) calc(100% * var(--pj-twilight)), var(--pj-daylight));
+  --pj-illuminant: color-mix(in srgb, var(--pj-blue) calc(100% * var(--pj-night)), var(--pj-sunset));
+  --pj-shade: color-mix(in srgb, var(--fg) 45%, var(--brand-deep));
+  --pj-shade-strength: 10%;
+  --pj-light-strength: 17%;
+  --pj-glint: var(--fm-caption-ink);
+  --pj-cast: color-mix(in srgb, var(--pj-shade) var(--pj-shade-strength), transparent);
+  --pj-brightness: calc(var(--pj-light-strength) + 8% * var(--pj-twilight) + 9% * var(--pj-night));
+  --pj-sun: color-mix(in srgb, var(--pj-illuminant) var(--pj-brightness), transparent);
+  background:
+    radial-gradient(ellipse 65% 75% at var(--pj-source) calc(26% * var(--pj-stretch)), var(--pj-sun), transparent),
+    linear-gradient(var(--pj-angle), var(--pj-cast), transparent 27%, var(--pj-cast) 31% 35%,
+      transparent 39% 57%, var(--pj-cast) 61% 64%, transparent 68%, var(--pj-cast) 91%),
+    linear-gradient(to bottom, var(--pj-sun), transparent 75%), var(--surf);
+}
+
+.pj-ambient[data-scene='leaves'] {
+  --pj-shade: color-mix(in srgb, var(--fg) 55%, var(--ok));
+}
+
+html[data-theme='dark'] .pj-ambient {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 38%;
+  --pj-light-strength: 14%;
+  --pj-glint: color-mix(in srgb, var(--pj-illuminant) 26%, transparent);
+}
+
+html[data-theme='tactile'] .pj-ambient {
+  --pj-light-strength: 14%;
+  --pj-shade-strength: 9%;
+  --pj-shade: var(--fg);
+}
+
+.pj-leaf-shadow {
+  position: absolute;
+  inset: -3%;
+  width: 106%;
+  height: 106%;
+  color: var(--pj-shade);
+  /* 晨昏的斜照拉长叶影；平移量限制在画布的 3% 出血内。 */
+  transform: translateX(calc(-2.3% * var(--pj-direction)))
+    skewX(calc(9deg * var(--pj-direction))) scaleY(calc(1 + 0.18 * var(--pj-stretch)));
+  opacity: 0.25;
+  filter: blur(clamp(2.5px, 0.36cqw, 5px));
+}
+
+.pj-ambient[data-scene='mist'] .pj-leaf-shadow {
+  opacity: calc(0.24 - 0.095 * var(--pj-fog));
+  filter: blur(calc(3px + 2px * var(--pj-fog)));
+  scale: -1 1;
+  /* 镜像后的左上角是问候语，保留边沿叶影，淡出文字下方的细节。 */
+  mask-image: radial-gradient(ellipse 26% 16% at 71% 13%, rgb(0 0 0 / 12%) 46%, black);
+}
+@container catalogue (max-width: 940px) {
+  .pj-ambient[data-scene='mist'] .pj-leaf-shadow {
+    mask-image: linear-gradient(to bottom, rgb(0 0 0 / 25%) 12%, black 34%);
+  }
+}
+html[data-theme='dark'] .pj-leaf-shadow { opacity: 0.68; }
+html[data-theme='tactile'] .pj-leaf-shadow { opacity: 0.19; filter: blur(3px); }
+
+.pj-ambient::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='152' height='152'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.06;
+}
+
+.pj-page[data-mode='chronicle'] :is(.pj-board, .pj-focus) {
+  background: var(--pj-glass);
+  box-shadow: inset 0 1px var(--pj-edge), var(--pj-card-shadow);
+}
+
+/* 同一扇窗下的五幅光影，影子与光线延伸到卡片下方。 */
+.pj-ambient[data-scene='mist'] {
+  --pj-shade: color-mix(in srgb, var(--fg) 55%, var(--ok));
+  --pj-haze: color-mix(in srgb, var(--surf) 84%, var(--ok));
+  --pj-shade-strength: 6%;
+}
+.pj-ambient[data-scene='mist'] .pj-cloudbank {
+  opacity: calc(0.18 + 0.7 * var(--pj-fog));
+  translate: 0 calc(-13% * (1 - var(--pj-fog)));
+}
+.pj-mist-ridges {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 44% 24% at 102% 62%, var(--pj-shade) 22%, transparent 76%),
+    radial-gradient(ellipse 30% 26% at -5% 74%, var(--pj-shade) 37%, transparent 92%);
+  opacity: calc(0.26 - var(--pj-fog) * 0.13);
+}
+.pj-ambient[data-scene='snow'] {
+  --pj-daylight: color-mix(in srgb, var(--brand-sky) 48%, var(--dim));
+  --pj-light-strength: 26%;
+  --pj-shade: color-mix(in srgb, var(--brand-deep) 26%, var(--fg));
+  --pj-shade-strength: 14%;
+}
+.pj-ambient[data-scene='snow'] .pj-leaf-shadow { filter: blur(2.5px); }
+.pj-ambient[data-scene='rain'] {
+  --pj-daylight: color-mix(in srgb, var(--brand-sky) 55%, var(--dim));
+  --pj-amber: color-mix(in srgb, var(--bad) 38%, var(--brand-sky));
+  --pj-light-strength: 22%;
+  --pj-shade-strength: 12%;
+  --pj-lamp: color-mix(in srgb, var(--warn) 82%, var(--fm-caption-ink));
+}
+.pj-ambient[data-scene='rain'] .pj-leaf-shadow { filter: blur(7px); }
+html[data-theme='dark'] .pj-ambient:is([data-scene='snow'], [data-scene='mist']) {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 28%;
+}
+html[data-theme='dark'] .pj-ambient[data-scene='mist'] .pj-leaf-shadow { opacity: 0.56; }
+.pj-precipitation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(to right, black 3%, rgb(0 0 0 / 8%) 23% 77%, black 97%),
+    linear-gradient(black, transparent 24%);
+  color: color-mix(in srgb, var(--brand-deep) 36%, var(--fg));
+}
+html[data-theme='dark'] .pj-precipitation { color: var(--fg); }
+.pj-ambient[data-scene='snow'] .pj-precipitation {
+  color: var(--fm-caption-ink);
+  filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--brand-deep) 28%, transparent));
+}
+
+/* 庭前竹影：淡玉暖白窗光 + 纸窗格影 + 暮夜暖灯晕 */
+.pj-ambient[data-scene='bamboo'] {
+  --pj-daylight: color-mix(in srgb, var(--ok) 22%, var(--fm-caption-ink));
+  --pj-shade: color-mix(in srgb, var(--fg) 58%, var(--ok));
+  --pj-shade-strength: 9%;
+  --pj-light-strength: 18%;
+  --pj-lamp: color-mix(in srgb, var(--warn) 78%, var(--fm-caption-ink));
+}
+.pj-ambient[data-scene='bamboo'] .pj-leaf-shadow { filter: blur(clamp(2px, 0.3cqw, 4px)); }
+.pj-ambient[data-scene='bamboo'] .pj-precipitation {
+  color: var(--pj-illuminant);
+  mask-image: linear-gradient(to right, black 5%, rgb(0 0 0 / 16%) 25% 75%, black 95%);
+}
+.pj-lattice {
+  position: absolute;
+  inset: -6%;
+  opacity: calc(0.24 - 0.1 * var(--pj-night));
+  transform: translateX(calc(-2% * var(--pj-direction)))
+    skewX(calc(11deg * var(--pj-direction))) scaleY(calc(1 + 0.12 * var(--pj-stretch)));
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 18%,
+      color-mix(in srgb, var(--pj-shade) 18%, transparent) 18% 18.8%,
+      transparent 18.8% 36%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 26%,
+      color-mix(in srgb, var(--pj-shade) 14%, transparent) 26% 26.7%,
+      transparent 26.7% 52%
+    );
+  mask-image: radial-gradient(ellipse 74% 68% at var(--pj-source) 34%, black 18%, transparent 82%);
+  filter: blur(2.5px);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='bamboo'] {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 34%;
+}
+html[data-theme='dark'] .pj-ambient[data-scene='bamboo'] .pj-lattice { opacity: 0.34; }
+
+/* 湖畔水光：岸柳垂影 + 墙面流动折射水波光斑 */
+.pj-ambient[data-scene='water'] {
+  --pj-daylight: color-mix(in srgb, var(--brand-sky) 36%, var(--fm-caption-ink));
+  --pj-shade: color-mix(in srgb, var(--brand-deep) 44%, var(--fg));
+  --pj-shade-strength: 9%;
+  --pj-light-strength: 20%;
+  --pj-caustic: color-mix(in srgb, var(--fm-caption-ink) 74%, var(--pj-illuminant));
+  --pj-caustic-soft: color-mix(in srgb, var(--pj-illuminant) 28%, transparent);
+}
+.pj-ambient[data-scene='water'] .pj-leaf-shadow {
+  opacity: 0.21;
+  filter: blur(clamp(3px, 0.42cqw, 5.5px));
+}
+.pj-ambient[data-scene='water'] .pj-precipitation {
+  filter: blur(clamp(1.6px, 0.22cqw, 3px));
+  mask-image: linear-gradient(to right, black 6%, rgb(0 0 0 / 12%) 26% 74%, black 94%);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='water'] {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 32%;
+  --pj-caustic: color-mix(in srgb, var(--pj-illuminant) 62%, var(--fg));
+  --pj-caustic-soft: color-mix(in srgb, var(--pj-illuminant) 18%, transparent);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='water'] .pj-leaf-shadow { opacity: 0.58; }
+
+/* 檐下樱雪：柔焦花枝影 + 缓慢翻飞落瓣，由暖春粉白过渡至夜樱清蓝 */
+.pj-ambient[data-scene='blossom'] {
+  --pj-daylight: color-mix(in srgb, var(--bad) 15%, var(--fm-caption-ink));
+  --pj-amber: color-mix(in srgb, var(--bad) 48%, var(--warn));
+  --pj-shade: color-mix(in srgb, var(--fg) 56%, var(--bad));
+  --pj-shade-strength: 9%;
+  --pj-light-strength: 19%;
+  --pj-petal: color-mix(in srgb, var(--bad) 44%, var(--fm-caption-ink));
+}
+.pj-ambient[data-scene='blossom'] .pj-leaf-shadow { filter: blur(clamp(2.5px, 0.36cqw, 5px)); }
+.pj-ambient[data-scene='blossom'] .pj-precipitation {
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--pj-shade) 24%, transparent));
+  mask-image: linear-gradient(to right, black 4%, rgb(0 0 0 / 12%) 24% 76%, black 96%);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='blossom'] {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 34%;
+  --pj-petal: color-mix(in srgb, var(--bad) 26%, var(--fg));
+}
+html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
+  --pj-petal: color-mix(in srgb, var(--bad) 42%, var(--fm-caption-ink));
+}
+
+.pj-ambient[data-scene='moon'] {
+  --pj-moon-x: calc(70% + 10% * var(--pj-direction));
+  --pj-moon-y: calc(100px + 17px * var(--pj-stretch));
+  --pj-source: calc((52% + 36% * var(--pj-direction)) * (1 - var(--pj-moon)) + var(--pj-moon-x) * var(--pj-moon));
+  --pj-light-strength: 22%;
+  --pj-haze: color-mix(in srgb, var(--surf) 84%, var(--brand-sky));
+}
+.pj-full-moon {
+  position: absolute;
+  left: var(--pj-moon-x);
+  top: var(--pj-moon-y);
+  opacity: var(--pj-moon);
+  transform: translate(-50%, -50%);
+  width: clamp(36px, 4.2cqw, 58px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  --moon: color-mix(in srgb, var(--fm-caption-ink) 92%, var(--brand-sky));
+  --sea: color-mix(in srgb, var(--brand-deep) 12%, transparent);
+  background:
+    radial-gradient(ellipse 21% 23% at 36% 35%, var(--sea), transparent),
+    radial-gradient(ellipse 14% 22% at 22% 44%, var(--sea), transparent),
+    radial-gradient(circle at 64% 55%, var(--sea), transparent 19%),
+    radial-gradient(circle at 42% 39%, var(--fm-caption-ink), var(--moon) 63%, var(--brand-sky) 120%);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--moon) 54%, transparent),
+    0 0 95px 26px color-mix(in srgb, var(--moon) 23%, transparent);
+}
+
+.pj-cloudbank {
+  position: absolute;
+  inset: 0 -18%;
+  opacity: 0.68;
+  background:
+    radial-gradient(ellipse 33% 9% at 75% 16%, var(--pj-haze), transparent),
+    radial-gradient(ellipse 37% 14% at 16% 46%, var(--pj-haze), transparent),
+    radial-gradient(ellipse 45% 14% at 83% 69%, var(--pj-haze), transparent);
+}
+.pj-cloudbank::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 35% 10% at 10% 69%, var(--pj-haze), transparent),
+    radial-gradient(ellipse 37% 9% at 72% 43%, var(--pj-haze), transparent);
+}
+.pj-ambient:not([data-still]) .pj-cloudbank { animation: pj-clouds 14s ease-in-out -5s infinite alternate; }
+.pj-ambient:not([data-still]) .pj-cloudbank::before { animation: pj-clouds 19s ease-in-out -4s infinite alternate-reverse; }
+@keyframes pj-clouds {
+  from { transform: translate(-10%, 2%); }
+  to { transform: translate(10%, -2%); }
+}
+
+.pj-opening-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pj-opening-date .pj-scenery-trigger {
+  padding: 0 6px;
+  height: 24px;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dim);
+  font-weight: 450;
+}
+.pj-scenery-menu[data-slot='popover-content'] {
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  color: var(--fg);
+  background: var(--surf);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  box-shadow: var(--fm-shadow-float);
+  font: 400 12px/1.5 var(--font-sans);
+}
+.pj-scenery-menu strong { font-size: 13px; }
+.pj-scenery-menu [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pj-scenery-menu button { height: 28px; padding: 0 5px; font-size: 12px; }
+.pj-scenery-menu button[aria-pressed='true'] { background: var(--acc); color: var(--on-accent); }
+.pj-scenery-menu p { margin: 0; color: var(--dim); font-size: 11px; }
+@container catalogue (max-width: 940px) {
+  .pj-ambient[data-scene='moon'] { --pj-moon-x: calc(84% + 6% * var(--pj-direction)); --pj-moon-y: calc(86px + 9px * var(--pj-stretch)); }
+  .pj-opening-date .pj-scenery-trigger span { display: none; }
+}
+@container catalogue (max-width: 510px) {
+  .pj-ambient[data-scene='moon'] { --pj-moon-x: calc(87% + 4% * var(--pj-direction)); --pj-moon-y: 40px; }
+}
+
+/* ── 居中时光汇总容器 ─────────────────────────────────────────── */
+.pj-chronicle {
+  position: relative;
+  z-index: 1;
+  max-width: var(--pj-column);
+  margin: 0 auto;
+  --pj-gap: clamp(12px, 2.4cqh, 24px);
+  height: 100%;
+  padding: clamp(12px, 3cqh, 32px) clamp(14px, 2.6cqw, 40px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pj-gap);
+}
+
+/* 顶部操作常驻，概览与作品栏分别占用剩余高度。 */
+.pj-dashboard {
+  flex: 1;
+  min-height: 0;
+  /* 留出卡片投影和键盘焦点轮廓。 */
+  margin: -8px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: max(0px, var(--pj-gap) - 16px);
+}
+.pj-insights, .pj-works {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pj-gap);
+  min-width: 0;
+  padding: 8px;
+}
+.pj-works { container: works / size; }
+.pj-insights, .pj-works, .pj-stream-list, .pj-results,
+.pj-page > .pj-state-shell, .pj-chronicle > .fm-notice, .pj-library > .fm-notice {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pj-chronicle > .fm-notice, .pj-library > .fm-notice { max-height: 24cqh; }
+.pj-page > .pj-state-shell { height: 100%; }
+
+.pj-state-shell {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 40px 24px;
+}
+
+.pj-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pj-skeleton-board {
+  height: 240px;
+  border-radius: var(--fm-radius-panel, 16px);
+}
+
+/* ── 1. 时序开场 ──────────────────────────────────────────────── */
+.pj-opening {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pj-opening-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pj-date-stamp {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ph);
+}
+.pj-opening-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pj-page .pj-dir-toggle {
+  height: 30px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--dim);
+  background: var(--hole);
+  border: 1px solid transparent;
+  gap: 6px;
+}
+.pj-page .pj-dir-toggle:hover {
+  color: var(--fg);
+  background: var(--hm-hover);
+}
+html[data-theme='tactile'] .pj-page .pj-dir-toggle {
+  background: var(--ht-tag);
+  border-color: var(--line2);
+}
+
+.pj-page .pj-create-btn {
+  gap: 6px;
+  padding-inline: 12px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--on-accent);
+  background: var(--acc);
+  box-shadow: inset 0 1px 0 var(--fm-divider);
+}
+html[data-theme='tactile'] .pj-page .pj-create-btn {
+  border: 1.5px solid var(--line2);
+  box-shadow: 2px 2px 0 var(--line2);
+}
+.pj-page .pj-create-btn:hover:not(:disabled) {
+  background: var(--acc-d);
+}
+
+.pj-opening-title h1 {
+  text-wrap: balance;
+  margin: 0;
+  font: 640 clamp(22px, 2.6cqw, 28px)/1.28 var(--font-sans);
+  letter-spacing: -0.025em;
+  color: var(--fg);
+}
+html[data-theme='tactile'] .pj-opening-title h1 {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.pj-poetic {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.pj-poetic-ico {
+  color: var(--pj-accent);
+  flex-shrink: 0;
+}
+
+/* ── 2. 一体化创作光场聚合台 ──────────────────────────────────── */
+.pj-board {
+  background: var(--pj-card);
+  border: 1px solid var(--pj-card-border);
+  border-radius: 16px;
+  box-shadow: var(--pj-card-shadow);
+  padding: 16px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html[data-theme='tactile'] .pj-board {
+  border-width: 1.5px;
+  border-radius: 16px;
+}
+
+.pj-board-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pj-seg {
+  display: inline-flex;
+  padding: 2.5px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--hole);
+}
+html[data-theme='tactile'] .pj-seg {
+  border: 1px solid var(--line2);
+}
+.pj-seg-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: 500 11.5px/1 var(--font-sans);
+  padding: 6px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
+}
+.pj-seg-btn:hover {
+  color: var(--fg);
+}
+.pj-seg-btn[aria-pressed='true'] {
+  background: var(--surf);
+  color: var(--fg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 10%, transparent);
+}
+html[data-theme='dark'] .pj-seg-btn[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--fg) 12%, var(--surf));
+}
+html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
+  background: var(--line2);
+  color: var(--ht-tag);
+  box-shadow: none;
+}
+
+/* 四项轻盈指标带 */
+.pj-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--fm-divider);
+  border-bottom: 1px solid var(--fm-divider);
+  padding: 12px 0;
+}
+.pj-metric {
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  position: relative;
+}
+.pj-metric:first-child {
+  padding-left: 2px;
+}
+.pj-metric:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--fm-divider);
+}
+.pj-metric-label {
+  font-size: 11px;
+  color: var(--ph);
+}
+.pj-metric-val {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font: 600 20px/1.2 var(--font-mono);
+  letter-spacing: -0.035em;
+  color: var(--fg);
+}
+.pj-metric-val small {
+  font: 400 11px/1 var(--font-sans);
+  letter-spacing: 0;
+  color: var(--ph);
+}
+
+/* 主仪器双栏：左热力光场 / 画幅阶段 | 右 24h 片场生物钟 */
+/* 未读取时保留图表高度，不显示空记录或没有依据的时段判断。 */
+.pj-board[aria-busy="true"] .pj-board-foot { visibility: hidden; }
+.pj-board[aria-busy="true"] .pj-instrument { background: var(--soft); border-radius: 10px; }
+.pj-board[aria-busy="true"] .pj-instrument > * { visibility: hidden; }
+
+.pj-instrument {
+  display: grid;
+  grid-template-columns: minmax(0, 1.62fr) minmax(172px, 1fr);
+  gap: clamp(14px, 2cqw, 24px);
+  align-items: stretch;
+}
+.pj-instrument-main {
+  container: instrument / inline-size;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* 16:11 电影帧格热力图 */
+.pj-matrix-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pj-matrix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--dim);
+}
+.pj-matrix-body {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 7px;
+  align-items: stretch;
+}
+.pj-weekdays {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3.5px;
+  font-size: 10.5px;
+  color: var(--ph);
+  align-items: center;
+  text-align: right;
+}
+.pj-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 3.5px;
+}
+.pj-matrix-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3.5px;
+}
+.pj-cell {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 11;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 12px;
+  border-radius: 3px;
+  border: 0;
+  padding: 0;
+  background: var(--pj-hm-0);
+  cursor: pointer;
+  transition: transform var(--fm-dur-micro) var(--fm-ease), opacity var(--fm-dur-micro) var(--fm-ease), outline-color var(--fm-dur-micro) var(--fm-ease);
+  outline: 1.5px solid transparent;
+  outline-offset: 1px;
+}
+.pj-cell[data-lv='1'] { background: var(--pj-hm-1); }
+.pj-cell[data-lv='2'] { background: var(--pj-hm-2); }
+.pj-cell[data-lv='3'] { background: var(--pj-hm-3); }
+.pj-cell[data-lv='4'] { background: var(--pj-hm-4); }
+.pj-cell[data-outside] { opacity: 0.34; }
+.pj-cell[data-future] {
+  opacity: 0.16;
+  cursor: default;
+}
+.pj-cell[data-rendered]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--pj-hm-core);
+}
+.pj-cell[data-today] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 42%, transparent);
+}
+.pj-cell:not(:disabled):hover,
+.pj-cell:not(:disabled):focus-visible,
+.pj-cell[data-pinned] {
+  transform: scale(1.06);
+  opacity: 1;
+  z-index: 2;
+  outline-color: var(--pj-accent);
+}
+
+.pj-matrix-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 23px;
+  font-size: 10.5px;
+  color: var(--ph);
+}
+.pj-months {
+  flex: 1;
+  display: grid;
+  gap: 3.5px;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.pj-months span:last-child { justify-self: center; }
+.pj-months span[data-end] { justify-self: end; }
+.pj-legend-cell[data-lv='4'] { margin-left: 6px; }
+.pj-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.pj-legend-cell {
+  width: 11px;
+  height: 8px;
+  border-radius: 2.5px;
+  display: inline-block;
+  position: relative;
+}
+.pj-legend-cell[data-lv='0'] { background: var(--pj-hm-0); }
+.pj-legend-cell[data-lv='1'] { background: var(--pj-hm-1); }
+.pj-legend-cell[data-lv='2'] { background: var(--pj-hm-2); }
+.pj-legend-cell[data-lv='3'] { background: var(--pj-hm-3); }
+.pj-legend-cell[data-lv='4'] { background: var(--pj-hm-4); }
+.pj-legend-cell[data-lv='4']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 3px;
+  height: 3px;
+  transform: rotate(45deg);
+  background: var(--pj-hm-core);
+}
+
+/* 画幅与阶段视角 */
+.pj-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.pj-dist-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--pj-hm-0);
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+}
+.pj-dist-seg[data-tone='done'] { background: var(--pj-hm-4); }
+.pj-dist-seg[data-tone='edit'] { background: var(--pj-hm-2); }
+.pj-dist-seg[data-tone='draft'] { background: var(--pj-hm-1); }
+
+.pj-dist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.pj-dist-item {
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--hole);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.pj-dist-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+}
+.pj-dist-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2.5px;
+}
+.pj-dist-swatch[data-tone='done'] { background: var(--pj-hm-4); }
+.pj-dist-swatch[data-tone='edit'] { background: var(--pj-hm-2); }
+.pj-dist-swatch[data-tone='draft'] { background: var(--pj-hm-1); }
+.pj-dist-num {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.pj-ratio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pj-ratio-label {
+  font-size: 11px;
+  color: var(--ph);
+}
+.pj-ratio-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pj-ratio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--fm-divider);
+  font: 400 11px/1.3 var(--font-mono);
+  color: var(--dim);
+}
+.pj-ratio-frame {
+  display: inline-block;
+  border: 1.2px solid currentColor;
+  border-radius: 1.5px;
+}
+.pj-ratio-frame--wide { width: 12px; height: 7px; }
+.pj-ratio-frame--tall { width: 6px; height: 10px; }
+.pj-ratio-frame--sq { width: 8px; height: 8px; }
+
+/* 24h 片场生物钟（右栏，单根发丝线自然分隔） */
+.pj-circadian {
+  border-left: 1px solid var(--fm-divider);
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pj-circadian-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--dim);
+}
+.pj-clock-bars {
+  height: 80px;
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  align-items: end;
+  gap: 2.5px;
+}
+.pj-clock-bar {
+  border-radius: 999px;
+  background: var(--pj-bar-idle);
+  min-height: 4px;
+  transition: height var(--fm-dur-panel) var(--fm-ease), background var(--fm-dur-panel) var(--fm-ease);
+}
+.pj-clock-bar[data-tier='low'] { background: var(--pj-bar-low); }
+.pj-clock-bar[data-tier='mid'] { background: var(--pj-bar-mid); }
+.pj-clock-bar[data-tier='high'] { background: var(--pj-bar-high); }
+
+.pj-clock-axis {
+  display: flex;
+  justify-content: space-between;
+  font: 400 10.5px/1 var(--font-mono);
+  color: var(--ph);
+}
+.pj-persona {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pj-persona-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.pj-persona-hint {
+  font-size: 11px;
+  color: var(--ph);
+}
+
+/* 聚合台底栏 */
+.pj-board-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--fm-divider);
+  min-height: 28px;
+  flex-wrap: wrap;
+}
+.pj-foot-copy {
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--dim);
+}
+.pj-foot-note {
+  font-size: 11px;
+  color: var(--ph);
+  white-space: nowrap;
+}
+.pj-board-foot[data-pinned] { gap: 8px; }
+.pj-pin-links {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.pj-pin-links .pj-pin-btn {
+  min-width: 0;
+  height: 34px;
+  padding-inline: 10px;
+  font-size: 12px;
+  gap: 8px;
+  color: var(--fg);
+  background: var(--surf);
+  border-color: var(--line);
+}
+.pj-pin-links .pj-pin-btn:hover { background: var(--hole); }
+.pj-pin-btn span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.pj-pin-btn small { font-size: 11px; color: var(--dim); }
+
+/* ── 3. 轻盈「手头这部」焦点条 ────────────────────────────────── */
+.pj-focus {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--pj-card);
+  border: 1px solid var(--pj-card-border);
+  border-radius: 14px;
+  padding: 6px;
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), background var(--fm-dur-micro) var(--fm-ease);
+}
+html[data-theme='tactile'] .pj-focus {
+  border-width: 1.5px;
+  box-shadow: var(--fm-shadow-card);
+}
+.pj-focus:hover {
+  border-color: var(--line2);
+}
+.pj-focus-main {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 6px 8px 6px 6px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.pj-focus-main:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 2px;
+}
+.pj-focus-thumb {
+  position: relative;
+  width: clamp(72px, 22cqw, 112px);
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+.pj-focus-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.pj-focus-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pj-focus-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pj-focus-title {
+  font-size: 15px;
+  font-weight: 620;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme='tactile'] .pj-focus-title {
+  font-family: var(--font-serif);
+  font-weight: 700;
+}
+.pj-focus-note {
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pj-focus-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 560;
+  background: var(--acc);
+  color: var(--on-accent);
+  flex-shrink: 0;
+  transition: background var(--fm-dur-micro) var(--fm-ease);
+}
+html[data-theme='tactile'] .pj-focus-cta {
+  border: 1.5px solid var(--line2);
+}
+.pj-focus-main:hover .pj-focus-cta {
+  background: var(--acc-d);
+}
+.pj-focus-more {
+  color: var(--ph);
+  flex-shrink: 0;
+}
+
+/* ── 4. 接触印相 · 近期定格 ──────────────────────────────────── */
+.pj-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pj-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+.pj-sec-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.pj-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--prints, 4), minmax(0, 1fr));
+  gap: 12px;
+}
+.pj-contact-grid[data-count="2"] { --prints: 2; }
+.pj-contact-grid[data-count="3"] { --prints: 3; }
+.pj-frame-card {
+  min-width: 0;
+  container-type: inline-size;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity var(--fm-dur-panel) var(--fm-ease), transform var(--fm-dur-panel) var(--fm-ease);
+}
+.pj-contact-grid:hover .pj-frame-card:not(:hover):not(:focus-visible) {
+  opacity: 0.68;
+}
+.pj-frame-card:is(:hover, :focus-visible) {
+  transform: translateY(-2px);
+}
+.pj-frame-card:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.pj-frame-index, .pj-frame-aspect {
+  font: 500 11px/1.4 var(--font-mono);
+  color: var(--dim);
+}
+.pj-frame-index {
+  border-right: 1px solid var(--line2);
+  padding-right: 7px;
+}
+.pj-frame-foot .pj-mono-meta { flex: none; }
+.pj-frame-still {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--fm-divider);
+}
+html[data-theme='tactile'] .pj-frame-still {
+  border: 1.5px solid var(--line2);
+  box-shadow: 2px 2px 0 var(--line2);
+}
+.pj-frame-still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.pj-frame-foot {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+.pj-frame-name {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 220px) {
+  .pj-frame-aspect { display: none; }
+}
+@container (max-width: 162px) {
+  .pj-frame-index { display: none; }
+  .pj-frame-still:has(.pj-duration) .pj-vf-label { -webkit-line-clamp: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pj-frame-card:is(:hover, :focus-visible) { transform: none; }
+}
+
+/* 极简取景框无图板 */
+.pj-vf {
+  position: relative;
+  width: 82%;
+  height: 74%;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  text-align: center;
+}
+.pj-vf[data-compact] {
+  width: 78%;
+  height: 76%;
+  padding: 2px;
+}
+.pj-vf-corners {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(currentColor, currentColor) top left / 7px 1px no-repeat,
+    linear-gradient(currentColor, currentColor) top left / 1px 7px no-repeat,
+    linear-gradient(currentColor, currentColor) top right / 7px 1px no-repeat,
+    linear-gradient(currentColor, currentColor) top right / 1px 7px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom left / 7px 1px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom left / 1px 7px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom right / 7px 1px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom right / 1px 7px no-repeat;
+  opacity: 0.45;
+}
+.pj-vf-label {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pj-vf[data-compact] .pj-vf-label {
+  font-size: 14px;
+}
+
+/* ── 5. 近期脉络（轻盈无框时间流） ────────────────────────────── */
+.pj-stream {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pj-stream-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px 4px;
+  flex-wrap: wrap;
+}
+.pj-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pj-chip {
+  appearance: none;
+  border: 1px solid var(--fm-divider);
+  background: transparent;
+  color: var(--dim);
+  font: 500 11.5px/1 var(--font-sans);
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease), border-color var(--fm-dur-micro) var(--fm-ease);
+}
+.pj-chip:hover {
+  color: var(--fg);
+  background: var(--hm-hover);
+}
+.pj-chip[aria-pressed='true'] {
+  background: var(--hole);
+  color: var(--fg);
+  border-color: var(--line2);
+}
+html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
+  background: var(--acc);
+  color: var(--on-accent);
+  border-color: var(--line2);
+}
+.pj-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+.pj-chip-dot[data-tone='warn'] { background: var(--warn); }
+.pj-chip-dot[data-tone='running'] { background: var(--pj-accent); }
+
+.pj-kbd-trigger {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ph);
+  font: 400 11.5px/1 var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pj-kbd-trigger:hover {
+  color: var(--fg);
+  background: var(--hm-hover);
+}
+.pj-kbd-trigger kbd,
+.pj-search kbd {
+  font: 500 10.5px/1 var(--font-mono);
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--hole);
+  color: var(--dim);
+}
+
+.pj-stream-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pj-stream-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  transition: background var(--fm-dur-micro) var(--fm-ease);
+}
+.pj-stream-item:hover {
+  background: var(--hm-hover);
+}
+.pj-stream-open {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 8px 10px;
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.pj-stream-open:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: -2px;
+}
+.pj-stream-badge {
+  width: 34px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 620;
+}
+.pj-stream-main {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.pj-stream-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.pj-stream-note {
+  font-size: 12px;
+  color: var(--ph);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pj-stream-note[data-failed] {
+  color: var(--bad);
+}
+.pj-stream-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.pj-stream-more {
+  color: var(--ph);
+  opacity: 0;
+  transition: opacity var(--fm-dur-micro) var(--fm-ease);
+  margin-right: 4px;
+}
+.pj-stream-item:is(:hover, :focus-within) .pj-stream-more {
+  opacity: 1;
+}
+
+.pj-stream-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--fm-divider);
+  flex-wrap: wrap;
+}
+.pj-expand-link {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: 500 12px/1.4 var(--font-sans);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.pj-expand-link:hover {
+  color: var(--fg);
+}
+
+/* ── 共用元信息、时长微标与状态 ──────────────────────────────── */
+.pj-mono-meta {
+  font: 400 11px/1.3 var(--font-mono);
+  color: var(--ph);
+}
+.pj-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ph);
+}
+.pj-status[data-tone='running'] { color: var(--pj-accent); }
+.pj-status[data-tone='failed'] { color: var(--bad); }
+.pj-status[data-tone='done'] { color: var(--ok); }
+
+.pj-duration {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font: 500 10.5px/1.35 var(--font-mono);
+  color: var(--fm-caption-ink);
+  background: var(--fm-caption-shade);
+}
+
+/* ── 按需展开的完整目录管理视图（及 embedded 嵌入态） ────────── */
+.pj-library {
+  --gutter: clamp(20px, 4cqw, 56px);
+  max-width: 1560px;
+  margin: auto;
+  height: 100%;
+  padding-inline: var(--gutter);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pj-heading,
+.pj-location,
+.pj-actions,
+.pj-search,
+.pj-view,
+.pj-meta {
+  display: flex;
+  align-items: center;
+}
+.pj-results {
+  flex: 1;
+  min-height: 0;
+  margin: -6px -6px 0;
+  padding: 6px 6px 24px;
+}
+.pj-heading {
+  flex: none;
+  gap: clamp(12px, 1.6cqw, 22px);
+  background: var(--surf);
+  padding-block: clamp(18px, 2.4cqw, 28px);
+  flex-wrap: wrap;
+}
+.pj-location {
+  margin-right: auto;
+  gap: 12px;
+  white-space: nowrap;
+}
+.pj-location h1 {
+  margin: 0;
+  font: 640 clamp(19px, 2cqw, 23px)/1.35 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+.pj-back-btn {
+  gap: 5px;
+  height: 30px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.pj-location .pj-filter {
+  gap: 5px;
+  height: 30px;
+  border-radius: 9px;
+  padding: 0 8px 0 10px;
+  background: var(--hole);
+  font-size: 12px;
+}
+.pj-location .pj-filter:is(:hover, [data-state='open']) { background: var(--hm-hover); }
+.pj-location .pj-filter[data-on] { background: var(--soft); border-color: transparent; }
+.pj-location .pj-filter[data-on] .fm-menubtn-value { color: var(--pj-accent); }
+.pj-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pj-search {
+  gap: 7px;
+  height: 32px;
+  width: clamp(170px, 20cqw, 260px);
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--hole);
+  color: var(--ph);
+}
+.pj-search input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  height: 100%;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+.pj-matches {
+  font-size: 11px;
+  color: var(--ph);
+  white-space: nowrap;
+}
+.pj-view {
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--hole);
+}
+.pj-view button[aria-pressed='true'] {
+  box-shadow: 0 1px 3px var(--line), inset 0 0 0 1px var(--line);
+  background: var(--surf);
+  color: var(--fg);
+}
+
+.pj-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 20px;
+}
+.pj-rows[data-view='gallery'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+}
+.pj-rows[data-view='list'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.pj-item {
+  position: relative;
+}
+.pj-rows[data-view='gallery'] .pj-item {
+  container-type: inline-size;
+}
+.pj-open {
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border-radius: 12px;
+  display: grid;
+  text-align: left;
+  align-items: start;
+  justify-content: stretch;
+  gap: 10px;
+}
+.pj-rows[data-view='gallery'] .pj-open {
+  height: 100%;
+  grid-template-rows: auto 1fr auto;
+}
+.pj-rows[data-view='list'] .pj-open {
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 8px 40px 8px 8px;
+  gap: 14px;
+}
+.pj-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--fm-divider);
+}
+html[data-theme='tactile'] .pj-thumb {
+  border: 1.5px solid var(--line2);
+  box-shadow: 2px 2px 0 var(--line2);
+}
+.pj-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.pj-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pj-copy strong {
+  font: 600 14px/1.4 var(--font-sans);
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pj-summary {
+  font-size: 12px;
+  color: var(--ph);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pj-summary[data-failed] { color: var(--bad); }
+.pj-meta {
+  gap: 10px;
+  font-size: 11px;
+  color: var(--ph);
+  min-width: 0;
+}
+.pj-rows[data-view='gallery'] .pj-item[data-has-menu] .pj-copy {
+  padding-right: 32px;
+}
+.pj-more-btn {
+  position: absolute;
+  right: 4px;
+  top: calc(56.25cqw + 8px);
+  color: var(--ph);
+}
+.pj-rows[data-view='list'] .pj-thumb:has(.pj-duration) .pj-vf-label { margin: 0 auto auto 6px; font-size: 11px; }
+.pj-rows[data-view='list'] .pj-more-btn {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* ── 响应式容器适配 ──────────────────────────────────────────── */
+@container catalogue (min-width: 900px) {
+  .pj-chronicle:has(.pj-dashboard[data-panel]) { max-width: 1360px; }
+  .pj-panel-switch { display: none; }
+  .pj-dashboard[data-panel] { grid-template-columns: minmax(0, 1.42fr) minmax(340px, 1fr); }
+  .pj-contact-grid[data-count="2"] { --prints: 3; }
+}
+@container catalogue (width < 900px) {
+  .pj-panel-switch { align-self: start; }
+  .pj-dashboard[data-panel='works'] .pj-insights,
+  .pj-dashboard[data-panel='insights'] .pj-works { display: none; }
+}
+@container catalogue (max-height: 730px) {
+  .pj-chronicle { padding-block: 14px; }
+  .pj-opening { gap: 5px; }
+  .pj-board { padding: 12px 14px; gap: 9px; }
+  .pj-metrics { padding-block: 8px; }
+  .pj-circadian { gap: 7px; }
+  .pj-clock-bars { height: 64px; }
+  .pj-contact, .pj-frame-card { gap: 6px; }
+}
+@container catalogue (max-height: 560px) {
+  .pj-poetic { display: none; }
+  .pj-heading { padding-block: 10px; }
+}
+@container instrument (max-width: 365px) {
+  .pj-dist-item { flex-direction: column; gap: 4px; padding: 6px 2px; }
+  .pj-dist-name { gap: 4px; }
+}
+/* 矮窗整栏滚动，避免把近期列表压成一行或产生内外两层滚动。 */
+@container works (max-height: 370px) {
+  .pj-stream { flex: none; }
+  .pj-stream-list { overflow: visible; }
+}
+@container works (max-width: 560px) {
+  .pj-stream-head { gap: 6px; }
+  .pj-chips { gap: 4px; }
+  .pj-chip { padding-inline: 6px; }
+  .pj-kbd-trigger { margin-left: auto; }
+  .pj-focus-main { gap: 10px; padding-right: 0; }
+  .pj-focus-kicker { gap: 3px 8px; }
+  .pj-focus-cta { padding-inline: 8px; }
+  .pj-stream-open { gap: 8px; padding: 7px 6px; }
+  .pj-stream-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .pj-stream-right { gap: 7px; }
+  .pj-stream-foot > .pj-mono-meta { display: none; }
+  .pj-stream-more { opacity: 1; }
+}
+@container works (max-width: 430px) {
+  .pj-stream-open { grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; }
+  .pj-stream-badge { grid-row: span 2; }
+  .pj-stream-right { grid-column: 2; justify-self: start; }
+  .pj-stream-note:not([data-failed]) { display: none; }
+}
+@container works (max-width: 335px) {
+  .pj-focus-main { flex-wrap: wrap; }
+  .pj-focus-cta { width: 100%; justify-content: center; }
+}
+@container catalogue (max-width: 760px) {
+  .pj-heading { gap: 10px; padding-block: 14px; }
+  .pj-location { width: 100%; gap: 8px; }
+  .pj-location .pj-filter { margin-left: auto; }
+  .pj-actions { width: 100%; gap: 8px; }
+  .pj-search { flex: 1 1 130px; min-width: 0; }
+  .pj-search:focus-within { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .pj-actions .pj-create-btn { margin-left: auto; }
+}
+
+@container catalogue (max-width: 500px) {
+  .pj-library { --gutter: 16px; gap: 8px; }
+  .pj-actions { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .pj-search { grid-column: 1 / 4; width: 100%; }
+  .pj-actions .pj-sort { justify-self: end; }
+  .pj-actions .pj-create-btn { grid-column: 3 / -1; }
+  .pj-actions .pj-refresh { width: 32px; height: 32px; }
+}
+
+@container catalogue (max-width: 310px) {
+  .pj-date-stamp { font-family: var(--font-sans); letter-spacing: normal; }
+  .pj-opening-date { gap: 2px; }
+  .pj-opening-actions { gap: 3px; }
+  .pj-opening-actions :is(.pj-create-btn, .pj-dir-toggle) { padding-inline: 6px; }
+  .pj-opening-title h1 { font-size: 19px; }
+  .pj-back-btn span { display: none; }
+  .pj-location h1 { font-size: 17px; }
+  .pj-location .pj-filter { padding-inline: 6px; }
+}
+
+@container catalogue (max-width: 540px) {
+  .pj-chronicle { padding-block: 14px; --pj-gap: 12px; }
+  .pj-opening { gap: 5px; }
+  .pj-opening-bar { gap: 8px; }
+  .pj-panel-switch { align-self: stretch; }
+  .pj-contact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pj-board { padding: 12px; gap: 8px; }
+  .pj-board-foot { gap: 4px; }
+  .pj-cell { aspect-ratio: auto; height: 100%; }
+  .pj-matrix-grid, .pj-months { gap: 2px; }
+  .pj-instrument { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pj-circadian {
+    gap: 6px;
+    border-left: 0;
+    border-top: 1px solid var(--fm-divider);
+    padding: 10px 0 0;
+  }
+  .pj-clock-bars { height: 48px; }
+  .pj-board:has(.pj-board-foot[data-pinned]) .pj-instrument { display: contents; }
+  .pj-board:has(.pj-board-foot[data-pinned]) .pj-circadian { order: 1; }
+  .pj-board-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pj-seg-btn { flex: 1; min-height: 28px; padding-inline: 6px; }
+  .pj-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 6px;
+    padding-block: 8px;
+  }
+  .pj-metric:nth-child(3)::before {
+    display: none;
+  }
+  .pj-metric:nth-child(3) {
+    padding-left: 2px;
+  }
+  .pj-dist-grid {
+    grid-template-columns: 1fr;
+  }
+  .pj-rows[data-view='list'] .pj-open {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 8px 10px;
+  }
+  .pj-rows[data-view='list'] .pj-meta {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pj-cell,
+  .pj-frame-card,
+  .pj-clock-bar,
+  .pj-seg-btn {
+    transition: none;
+  }
+}

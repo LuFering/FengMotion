@@ -1,36 +1,35 @@
-import { type ThemeId, type WallpaperId, type WallpaperScope } from '@/features/settings/model/settings-model'
+import type {
+  FontScale,
+  FollowUpBehavior,
+  SendKeyMode,
+  ThemeId,
+} from '@/features/settings/model/settings-model'
 
-/** 主题样片的三条色带 = 各主题的 bg / surf / acc（设计常量，与 brand.css 一致） */
-export const THEMES: Array<{ id: ThemeId; label: string; desc: string }> = [
-  { id: 'dark', label: '深色', desc: '默认' },
-  { id: 'light', label: '浅色', desc: '' },
-  { id: 'tactile', label: '纸感', desc: '' },
+/** 主题样片定义（三套主题） */
+export const THEMES: Array<{ id: ThemeId; label: string }> = [
+  { id: 'dark', label: '深色' },
+  { id: 'light', label: '浅色' },
+  { id: 'tactile', label: '纸感' },
 ]
 
-/** 壁纸候选：id 与 wallpaper.css 的 data-wall 一一对应 */
-export const WALLPAPERS: Array<{ id: WallpaperId; label: string }> = [
-  { id: 'none', label: '默认背景' },
-  { id: 'aurora', label: '极光' },
-  { id: 'dusk', label: '暮色' },
-  { id: 'paper', label: '纸纹' },
-  { id: 'grid', label: '网格' },
+export const FONT_SCALES: Array<{ value: FontScale; label: string }> = [
+  { value: 'compact', label: '紧凑' },
+  { value: 'normal', label: '标准' },
+  { value: 'large', label: '舒适' },
 ]
 
-/** 显示范围：按真实视图 id 匹配（global = 全部） */
-export const SCOPES: Array<{ value: WallpaperScope; label: string }> = [
-  { value: 'global', label: '全部页面' },
-  { value: 'home', label: '仅首页' },
-  { value: 'conversation', label: '仅我的创作' },
-  { value: 'assets', label: '仅我的素材' },
-  { value: 'production', label: '仅制作工作台' },
+export const SEND_KEY_OPTIONS: Array<{ value: SendKeyMode; label: string }> = [
+  { value: 'enter', label: 'Enter 发送' },
+  { value: 'mod-enter', label: 'Ctrl+Enter' },
 ]
 
-export const CONTEXTS = [32, 64, 128] as const
+export const FOLLOW_UP_OPTIONS: Array<{ value: FollowUpBehavior; label: string }> = [
+  { value: 'queue', label: '加入队列' },
+  { value: 'steer', label: '立即插话' },
+]
 
-/** 「设置与偏好」占用量：真实量一下 localStorage 里的设置 JSON，不估算 */
-export function settingsBytes(): number {
-  try {
-    const raw = localStorage.getItem('fengmotion:settings') ?? ''
-    return Math.max(1, Math.ceil(new TextEncoder().encode(raw).byteLength / 1024))
-  } catch { return 0 }
-}
+export const TIMEOUT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '15000', label: '15 秒' },
+  { value: '30000', label: '30 秒' },
+  { value: '60000', label: '60 秒' },
+]

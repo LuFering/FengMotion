@@ -21,14 +21,11 @@ import type {
   FxImpl,
   FxInputKind,
   FxTechnique,
-  Genome,
   Page,
   PageQuery,
   ReferenceCollection,
   ReferencePreference,
   ReferencePreferenceUpdate,
-  ReferenceShot,
-  ReferenceShotQuery,
   ReferenceStatus,
   ReferenceVideo,
   TaskAcceptedResponse,
@@ -89,8 +86,8 @@ export function createLibraryResource(http: HttpClient) {
     /*
      * 参考片：视频 / 片段 / 集合 / 偏好（对应后端 ReferenceVideoController 等）。
      *
-     * 这一组刻意与上面的 `referenceVideos`/`referenceShots`/`collections` 分开：
-     * 那三个是按契约原始类型（`ReferenceShot`、带 ETag 的集合）暴露的，
+     * 这一组刻意与上面的 `referenceVideos`/`collections` 分开：
+     * 那些是按契约原始类型（带 ETag 的集合）暴露的，
      * 而这里是我方后端实际实现的 `segments` 端点与「单元」语义。
      * 两套共存期间以本组为准，避免调用方为了一个字段去猜走哪条路。
      */
@@ -117,12 +114,16 @@ export function createLibraryResource(http: HttpClient) {
        * 原先固定 `limit: 200` 并丢弃 `nextCursor` —— 超过 200 条的参考片
        * 永远不会出现在界面上，且没有任何提示。现在按游标翻到底。
        */
-      async listVideos(query: { status?: string; tag?: string; q?: string } = {}): Promise<any[]> {
+      async listVideos(
+        query: { status?: string; tag?: string; q?: string } = {},
+        options: { signal?: AbortSignal } = {},
+      ): Promise<any[]> {
         const all: any[] = []
         let cursor: string | undefined
         for (let guard = 0; guard < 200; guard += 1) {
           const page = await http.get<{ items: any[]; nextCursor?: string | null }>('/reference-videos', {
             query: { ...query, limit: 200, ...(cursor ? { cursor } : {}) },
+            signal: options.signal,
           })
           all.push(...(page.items ?? []))
           cursor = page.nextCursor ?? undefined
@@ -154,15 +155,21 @@ export function createLibraryResource(http: HttpClient) {
        * 单个视频的片段是完整数组端点；跨视频的 `/reference-segments` 是分页的，
        * 同样不能只取第一页。
        */
-      async listSegments(query: { videoId?: string; limit?: number } = {}): Promise<any[]> {
+      async listSegments(
+        query: { videoId?: string; limit?: number } = {},
+        options: { signal?: AbortSignal } = {},
+      ): Promise<any[]> {
         if (query.videoId) {
-          return http.get<any[]>(`/reference-videos/${encodeURIComponent(query.videoId)}/segments`)
+          return http.get<any[]>(`/reference-videos/${encodeURIComponent(query.videoId)}/segments`, {
+            signal: options.signal,
+          })
         }
         const all: any[] = []
         let cursor: string | undefined
         for (let guard = 0; guard < 200; guard += 1) {
           const page = await http.get<{ items: any[]; nextCursor?: string | null }>('/reference-segments', {
             query: { limit: query.limit ?? 200, ...(cursor ? { cursor } : {}) },
+            signal: options.signal,
           })
           all.push(...(page.items ?? []))
           cursor = page.nextCursor ?? undefined
@@ -250,9 +257,12 @@ export function createLibraryResource(http: HttpClient) {
        * 形状用 `asPage` 归一：裸数组与 `Page<T>` 两种口径都接受，认不出形状抛错
        * （技法库条目多，这里尤其不能把「没读到」显示成「没有技法」）。
        */
-      async listTechniques(query: FxTechniqueQuery = {}): Promise<Page<FxTechnique>> {
+      async listTechniques(
+        query: FxTechniqueQuery = {},
+        options: { signal?: AbortSignal } = {},
+      ): Promise<Page<FxTechnique>> {
         const path = '/fx-techniques'
-        const payload = await http.get<unknown>(path, { query: { ...query } })
+        const payload = await http.get<unknown>(path, { query: { ...query }, signal: options.signal })
         return asPage<FxTechnique>(payload, { source: `GET ${path}` })
       },
 
@@ -288,31 +298,18 @@ export function createLibraryResource(http: HttpClient) {
       },
     },
 
-    /* ---------------- 片型画像（只读） ---------------- */
-    genomes: {
-      /**
-       * `GET /genomes`：返回数组而不是 `Page<T>` —— 端点没有游标参数（library.md §3），
-       * 按「文档给了 cursor 才分页」处理（README §2.5）。
-       */
-      listGenomes(): Promise<Genome[]> {
-        return http.get<Genome[]>('/genomes')
-      },
-
-      /** `GET /genomes/{genomeId}`：详情（含 `method` 方法步骤）。 */
-      getGenome(genomeId: string): Promise<Genome> {
-        return http.get<Genome>(`/genomes/${encodeURIComponent(genomeId)}`)
-      },
-    },
-
     /* ---------------- 参考片与镜头段 ---------------- */
     referenceVideos: {
       /**
        * `GET /reference-videos`：列表（library.md §4.3）。
        * 形状用 `asPage` 归一：裸数组与 `Page<T>` 两种口径都接受，认不出形状抛错。
        */
-      async listVideos(query: ReferenceVideoQuery = {}): Promise<Page<ReferenceVideo>> {
+      async listVideos(
+        query: ReferenceVideoQuery = {},
+        options: { signal?: AbortSignal } = {},
+      ): Promise<Page<ReferenceVideo>> {
         const path = '/reference-videos'
-        const payload = await http.get<unknown>(path, { query: { ...query } })
+        const payload = await http.get<unknown>(path, { query: { ...query }, signal: options.signal })
         return asPage<ReferenceVideo>(payload, { source: `GET ${path}` })
       },
 
@@ -336,27 +333,6 @@ export function createLibraryResource(http: HttpClient) {
         return http.post<TaskAcceptedResponse>(
           `/reference-videos/${encodeURIComponent(videoId)}/analyze`,
         )
-      },
-    },
-
-    referenceShots: {
-      /**
-       * `GET /reference-shots`：镜头段列表（`ReferenceShotQuery` 已由契约冻结）。
-       * 形状用 `asPage` 归一：认不出就抛错，避免把「没读到镜头段」显示成「这片没有镜头段」。
-       */
-      async listShots(query: ReferenceShotQuery = {}): Promise<Page<ReferenceShot>> {
-        const path = '/reference-shots'
-        const payload = await http.get<unknown>(path, { query: { ...query } })
-        return asPage<ReferenceShot>(payload, { source: `GET ${path}` })
-      },
-
-      /**
-       * `GET /reference-shots/{shotId}`：详情。
-       * 十维分析里 `pending=true` 的维度表示**尚未解析**，界面显示「未解析」，不得填默认值
-       * 或 0（library.md §4.2 铁律）；观察（`observation`）与推断（`inference`）必须分块呈现。
-       */
-      getShot(shotId: string): Promise<ReferenceShot> {
-        return http.get<ReferenceShot>(`/reference-shots/${encodeURIComponent(shotId)}`)
       },
     },
 

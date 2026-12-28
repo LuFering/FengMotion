@@ -378,19 +378,18 @@
   padding: 0 16px 12px;
 }
 
-/* 最后一条回复的操作条常显（dsh：一轮以正文结尾时 actions-reveal="always"），
-   更早的回复仍是悬停才出现，避免整页都是按钮。 */
+/* 最后一条回复的操作条静息时保持轻声存在，悬停或键盘聚焦时升至完全可见；
+   更早的回复仍是悬停才出现，避免整页都是按钮。触屏设备保持常显。 */
 .cv3-ai-block[data-last] .ai-actions .cm-actions {
+  opacity: .48;
+  transition: opacity 150ms ease;
+}
+.cv3-ai-block[data-last]:hover .ai-actions .cm-actions,
+.cv3-ai-block[data-last]:focus-within .ai-actions .cm-actions {
   opacity: 1;
 }
-/* 用量：跟在时间后面，最弱一档；悬停看输入 / 输出 / 缓存明细 */
-.cv3-usage-badge {
-  margin-inline-start: 8px;
-  font-family: inherit; /* 正文字体，不用等宽体（打磨方案 §3.3） */
-  color: var(--ph);
-  font-size: 11px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: default;
+@media (hover: none) {
+  .cv3-ai-block[data-last] .ai-actions .cm-actions {
+    opacity: 1;
+  }
 }

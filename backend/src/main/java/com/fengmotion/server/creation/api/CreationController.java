@@ -1,10 +1,14 @@
 package com.fengmotion.server.creation.api;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fengmotion.server.creation.domain.CreateRequest;
+import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.service.CreationJobs;
 import com.fengmotion.server.creation.service.ProjectCreationService;
 import com.fengmotion.server.creation.store.CreationProgressStore;
@@ -40,6 +45,79 @@ public class CreationController {
             @PathVariable String projectId, @RequestParam String sessionId) {
         var progress = creationProgress.get(projectId, sessionId);
         return progress == null ? new CreationProgressStore.Snapshot(null, "") : progress;
+    }
+
+    /**
+     * 创作与多步技能工作流的实时进度 SSE 流：毫秒级推送思考增量、正文增量与工具调用状态，
+     * 消除 2 秒轮询导致的阶梯跳变；断线时前端仍可退回 GET /creation-progress 兜底。
+     */
+    @GetMapping(value = "/creation-progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter creationProgressStream(
+            @PathVariable String projectId,
+            @RequestParam String sessionId,
+            @org.springframework.web.bind.annotation.RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
+        SseEmitter emitter = new SseEmitter(30L * 60L * 1000L);
+        AtomicBoolean closed = new AtomicBoolean(false);
+        final AutoCloseable[] subHolder = new AutoCloseable[1];
+        final Thread[] senderHolder = new Thread[1];
+        // 有界异步派发队列：慢客户端/网络阻塞不会卡死底层 Agent 事件读取线程
+        var queue = new java.util.concurrent.LinkedBlockingQueue<CreationProgressStore.StreamEvent>(512);
+        Runnable cleanup = () -> {
+            if (!closed.compareAndSet(false, true)) return;
+            AutoCloseable sub = subHolder[0];
+            if (sub != null) {
+                try { sub.close(); } catch (Exception ignored) { }
+            }
+            queue.clear();
+            Thread worker = senderHolder[0];
+            if (worker != null && worker != Thread.currentThread()) {
+                worker.interrupt();
+            }
+        };
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(() -> { cleanup.run(); try { emitter.complete(); } catch (RuntimeException ignored) { } });
+        emitter.onError(ignored -> cleanup.run());
+        subHolder[0] = creationProgress.subscribe(projectId, sessionId, lastEventId, event -> {
+            if (closed.get()) return;
+            if (!queue.offer(event)) {
+                // 队列满时优先丢弃旧增量保留终态 done/snapshot，避免背压阻塞 Agent 线程
+                if ("done".equals(event.type()) || "snapshot".equals(event.type())) {
+                    queue.poll();
+                    queue.offer(event);
+                }
+            }
+        });
+        senderHolder[0] = Thread.ofVirtual().name("creation-sse-sender").start(() -> {
+            try {
+                // 让控制器线程先返回 SseEmitter 并完成 Servlet startAsync()，避免初始化竞态触发 Cannot start async: [ERROR]
+                Thread.sleep(15);
+                while (!closed.get()) {
+                    CreationProgressStore.StreamEvent event = queue.poll(15, java.util.concurrent.TimeUnit.SECONDS);
+                    if (closed.get()) break;
+                    if (event == null) {
+                        emitter.send(SseEmitter.event().comment("heartbeat"));
+                        continue;
+                    }
+                    var builder = SseEmitter.event().name(event.type()).data(event);
+                    if (event.eventId() != null) builder.id(event.eventId());
+                    emitter.send(builder);
+                    if ("done".equals(event.type())) {
+                        cleanup.run();
+                        try { emitter.complete(); } catch (RuntimeException ignored) { }
+                        break;
+                    }
+                }
+            } catch (IOException | IllegalStateException broken) {
+                cleanup.run();
+                if (broken instanceof IOException) {
+                    try { emitter.complete(); } catch (RuntimeException ignored) { }
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                cleanup.run();
+            }
+        });
+        return emitter;
     }
 
     /**
@@ -186,6 +264,9 @@ public class CreationController {
     @PostMapping("/create")
     public CreateResponse create(@PathVariable String projectId,
                                  @RequestBody(required = false) CreateRequest request) {
+        if (request != null && Boolean.TRUE.equals(request.botDispatch())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "Bot 派遣须通过异步 creation-jobs 提交");
+        }
         if (request != null && request.filmFormat() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filmFormat 请通过异步 creation-jobs 提交");
         }
@@ -282,62 +363,36 @@ public class CreationController {
     @GetMapping("/film")
     public FilmResponse film(@PathVariable String projectId) {
         var state = service.state(projectId);
-        var config = filmConfig.tryRead(java.nio.file.Path.of(state.directory()));
-        if (config.isEmpty()) {
-            return new FilmResponse(projectId, false, null, null, null);
+        var root = java.nio.file.Path.of(state.directory());
+        var config = filmConfig.tryRead(root);
+        List<String> files;
+        try {
+            files = projectRender.sourceFiles(projectId);
+        } catch (ApiException unavailable) {
+            if (config.isPresent() || !"source_unreadable".equals(unavailable.getCode())) throw unavailable;
+            files = List.of();
         }
+        var latest = latestSource(root, files);
+        if (config.isEmpty()) return new FilmResponse(projectId, false, null, null, null, latest);
         var c = config.get();
-        return new FilmResponse(projectId, true, c.entry(), c.compositionId(),
-                projectRender.sourceFiles(projectId));
+        return new FilmResponse(projectId, true, c.entry(), c.compositionId(), files, latest);
     }
 
-    /**
-     * 渲染项目工程并提交为新版本。
-     *
-     * <p>这是「真实创作」的出口：agent 写的 Remotion 源码在这里被构建、
-     * 渲染成 mp4，并留下源码指纹与版本记录。与内置 scenes 渲染不同，
-     * 它渲的是项目自己的工程入口。</p>
-     *
-     * @param projectId 项目 ID
-     * @param request   可选的需求说明
-     * @return 渲染结果
-     */
-    @PostMapping("/render")
-    public RenderResponse render(@PathVariable String projectId,
-                                 @RequestBody(required = false) RenderRequest request) {
-        String prompt = request == null ? null : request.prompt();
-        var outcome = projectRender.render(projectId, prompt);
-        return new RenderResponse(
-                outcome.artifactPath(), outcome.version(), outcome.entry(),
-                outcome.compositionId(), outcome.result().durationInFrames(),
-                outcome.result().width(), outcome.result().height(),
-                outcome.result().fps(), outcome.renderMs());
-    }
+    public record SourceChange(String file, java.time.Instant updatedAt) {}
 
-    /**
-     * 渲染请求。
-     *
-     * @param prompt 这次渲染对应的用户要求；可省略
-     */
-    public record RenderRequest(String prompt) {
-    }
-
-    /**
-     * 渲染结果。
-     *
-     * @param artifactPath     产物相对路径
-     * @param version          提交的版本号
-     * @param entry            使用的入口
-     * @param compositionId    使用的 composition
-     * @param durationInFrames 时长帧数
-     * @param width            宽
-     * @param height           高
-     * @param fps              帧率
-     * @param renderMs         渲染耗时
-     */
-    public record RenderResponse(String artifactPath, long version, String entry,
-                                 String compositionId, int durationInFrames,
-                                 int width, int height, double fps, long renderMs) {
+    static SourceChange latestSource(java.nio.file.Path root, List<String> files) {
+        SourceChange latest = null;
+        for (String file : files) {
+            if (file.startsWith("public/") || !file.matches(".*[.](tsx?|jsx?|mjs|css|json)$")) continue;
+            try {
+                var at = java.nio.file.Files.getLastModifiedTime(root.resolve(file),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS).toInstant();
+                if (latest == null || at.isAfter(latest.updatedAt())) latest = new SourceChange(file, at);
+            } catch (IOException changed) {
+                // 工作稿可能正被替换，下一轮再读。
+            }
+        }
+        return latest;
     }
 
     /**
@@ -350,7 +405,7 @@ public class CreationController {
      * @param sourceFiles   参与渲染的源码文件
      */
     public record FilmResponse(String projectId, boolean ready, String entry,
-                               String compositionId, List<String> sourceFiles) {
+                               String compositionId, List<String> sourceFiles, SourceChange latestSource) {
     }
 
 }

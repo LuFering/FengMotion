@@ -1,18 +1,31 @@
 /* ═══════════════════════════════════════════════════════════════
-   实时画面：iframe 里运行工程源码，外层只放播放条、状态与报错
+   实时画面：iframe 里运行工程源码，外层只放状态与元素工具条
 
    尺寸和成片播放器同一套算法：舞台是尺寸容器，画面按比例塞满（宽 = min(容器宽, 容器高 × 比例)）。
    ═══════════════════════════════════════════════════════════════ */
+/* 外壳：画面占满舞台，画布内部零浮标遮挡（播控统一由时间线负责） */
+.fw-live-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: min(100cqw, calc(100cqh * var(--live-ratio, 1.7778)));
+  max-width: 100%;
+  flex: none;
+}
 .fw-live {
   position: relative;
-  width: min(100cqw, calc(100cqh * var(--live-ratio, 1.7778)));
+  width: 100%;
   aspect-ratio: var(--live-ratio, 1.7778);
   flex: none;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--stage-bg, #101216);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tx, #fff) 9%, transparent);
 }
 .fw-live-frame {
+  /* 与预览页（color-scheme: normal）一致：两边不一致时 Chrome 会给 iframe 画不透明白底，画面边缘露出白线 */
+  color-scheme: normal;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -20,6 +33,18 @@
   border: 0;
   background: transparent;
 }
+
+/* 同一画幅上覆盖已解码帧，指针直接交给常驻探针，切层不做淡入淡出。 */
+.fw-live-proxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--stage-bg, #101216);
+}
+.fw-live-proxy[data-visible] { opacity: 1; }
 
 /* 启动 / 刷新中：薄薄一层，不挡住上一帧的样子 */
 .fw-live-veil {
@@ -40,152 +65,127 @@
 .fw-live-spin { animation: fw-live-spin 1s linear infinite; }
 @keyframes fw-live-spin { to { transform: rotate(360deg); } }
 
-/* 编译失败 / 运行出错：左上角一张小卡，不盖满画面（画面还停在上一次成功的结果） */
-.fw-live-error {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(420px, calc(100% - 24px));
-  max-height: calc(100% - 72px);
-  padding: 10px 12px 12px;
-  box-sizing: border-box;
-  border: .5px solid rgb(255 255 255 / .12);
-  border-radius: 12px;
-  background: rgb(22 20 22 / .92);
-  box-shadow: 0 12px 32px rgb(0 0 0 / .4);
-  color: #f3f3f3;
-  font-size: 12px;
-  backdrop-filter: blur(8px);
-}
-.fw-live-error-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.fw-live-error-head svg { color: #ff7b72; flex: none; }
-.fw-live-error-body {
-  margin: 0;
-  max-height: 140px;
-  overflow: auto;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / .35);
-  color: rgb(255 255 255 / .78);
-  font: 11px/17px var(--font-mono, ui-monospace, monospace);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.fw-live-x {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: rgb(255 255 255 / .6);
-  cursor: pointer;
-}
-.fw-live-x:hover { background: rgb(255 255 255 / .1); color: #fff; }
-.fw-live-btn {
-  align-self: flex-start;
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: #fff;
-  color: #111;
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-.fw-live-btn:disabled { opacity: .45; cursor: default; }
-.fw-live-error-pill {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: rgb(22 20 22 / .88);
-  color: #ffb4ad;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-/* 只留读数（打磨方案 §5 第 2 条）：底边 2px 进度细线 + 右下角深色玻璃读数，不接收点击。
-   播放 / 逐帧 / 拖动定位在时间线顶栏。 */
-.fw-live-readout { position: absolute; right: 0; bottom: 0; left: 0; z-index: 3; pointer-events: none; }
-.fw-live-line { display: block; height: 2px; background: oklch(1 0 0 / .18); }
-.fw-live-line > i { display: block; height: 100%; background: #fff; }
-.fw-live-readout .fw-live-time {
-  position: absolute; right: 8px; bottom: 8px;
-  padding: 2px 8px; border-radius: 99px;
-  background: rgb(12 14 18 / .62); color: #fff;
-  font-size: 11px; font-variant-numeric: tabular-nums;
-}
-.fw-live-readout .fw-live-time em { font-style: normal; color: oklch(1 0 0 / .6); }
-
-/* 工作稿改动胶囊：右上角，黑底 45% 胶囊（规范 §8.3 角标），等宽数字 */
-.fw-live-edits {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 3px 0 11px;
-  border-radius: 99px;
-  background: var(--media-scrim, rgb(0 0 0 / .45));
-  color: var(--on-media, #fff);
-  font-size: 12px;
-  backdrop-filter: blur(10px);
-  animation: fw-live-in 180ms var(--eo, ease-out);
-}
-@keyframes fw-live-in { from { opacity: 0; transform: translateY(-4px) scale(.965); } }
-.fw-live-edits b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.fw-live-edits-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--mark, #f5b83d); }
-.fw-live-edits-btn {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 99px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.fw-live-edits-btn:hover:not(:disabled) { background: oklch(1 0 0 / .14); }
-.fw-live-edits-render {
-  height: 24px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 99px;
-  background: var(--acc, #3b8cf8);
-  color: var(--acc-ink, #fff);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 150ms var(--eo, ease-out);
-}
-.fw-live-edits-render:active:not(:disabled) { transform: scale(.97); }
-.fw-live-edits-btn:disabled,
-.fw-live-edits-render:disabled { opacity: .5; cursor: default; }
-
 /* 源码刷新时只轻轻罩一下：改个字号不该整屏闪一次 */
 .fw-live-veil[data-soft] { background: transparent; backdrop-filter: none; align-items: flex-start; justify-content: flex-start; padding: 12px; }
 .fw-live-veil[data-soft] { font-size: 11.5px; }
 
-@media (prefers-reduced-motion: reduce) { .fw-live-spin, .fw-live-edits { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fw-live-spin { animation: none; } }
+
+/* 待命：实时画面没就绪或运行出错，前台放成片；实时画面留在原位透明加载（不占位、不接收点击），就绪后切回。
+   不用 display:none —— 预览窗口要有尺寸才能出首帧、采元素轨。 */
+.fw-mon-visual[data-live-standby] { position: relative; }
+/* 选择器带上监视器作用域：要压过 #pane-flow .wb-a2 .fw-mon-visual > .fw-stage 的 flex / position，否则待命画面仍占一半高度 */
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage-live[data-standby],
+.fw-stage-live[data-standby] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 实时预览出错：画面下方一行，不遮画面；完整报错在 title 里 */
+.fw-mon-visual > .fm-notice { margin: 6px 10px 10px; padding: 8px 10px; }
+.fw-live-issue-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/16px var(--font-mono); }
+
+/* 回看成片时保留恢复操作，画面与选区始终使用同一块可见区域。 */
+.fw-live-fallback {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, var(--line));
+  border-radius: var(--fm-radius-card, 10px);
+  background: color-mix(in srgb, var(--panel) 92%, var(--bad));
+  box-shadow: var(--fm-shadow-card);
+  color: var(--tx);
+  font-size: var(--fm-text-meta, 11px);
+  line-height: var(--fm-leading-meta, 16px);
+  text-align: left;
+}
+.fw-live-fallback .fm-dot { flex: none; }
+.fw-live-fallback-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fw-live-fallback-copy strong { flex: none; font-weight: 600; color: var(--tx); }
+.fw-live-fallback-copy span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tx2); }
+.fw-live-fallback-copy small {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--tx3);
+  font: 400 10.5px/16px var(--font-mono);
+}
+.fw-live-fallback-btn {
+  flex: none;
+  height: 24px !important;
+  padding-inline: 8px !important;
+  border-radius: var(--fm-radius-ctl, 6px) !important;
+  font-size: 11px !important;
+  gap: 4px;
+}
+@container (width < 520px) {
+  .fw-live-fallback-copy small { display: none; }
+}
+
+/* 画面上方紧凑状态胶囊：靠左对齐项目标题轴线，紧凑收束且不与界面中上方全局提示重叠 */
+.fw-mon-status {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, 100%);
+  min-height: 32px;
+  margin: 0 0 10px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--tx2);
+  background: var(--raised);
+  box-shadow: var(--fm-shadow-card);
+  min-width: 0;
+}
+.fw-mon-status-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fw-mon-status-meta { flex: none; color: var(--tx3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fw-mon-status-meta::before { content: "·"; margin-inline-end: 8px; opacity: .55; }
+.fw-mon-status[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--err, var(--bad)) 28%, var(--line));
+  background: color-mix(in srgb, var(--err, var(--bad)) 8%, var(--raised));
+}
+.fw-mon-status[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn, #e0a64b) 32%, var(--line));
+  background: color-mix(in srgb, var(--warn, #e0a64b) 8%, var(--raised));
+}
+.fw-mon-status[data-collapsed] { min-height: 28px; padding: 3px 10px; }
+.fw-mon-status-fold {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 0; background: none; color: inherit; padding: 2px; cursor: pointer; font: inherit;
+}
+.fw-mon-status-fold:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 999px; }
+.fw-mon-status-kind { font-weight: 550; color: var(--tx); white-space: nowrap; }
+.fw-mon-status[data-tone="running"] .fw-mon-status-kind { color: var(--acc-fg, var(--acc)); }
+.fw-mon-status-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fw-mon-status-text { color: var(--tx); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fw-mon-status-detail { color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fw-mon-status-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 2px; }
+.fw-mon-status-stop { border-radius: 999px !important; height: 24px !important; padding-inline: 10px !important; font-size: 11.5px !important; }
+.fw-mon-status-x { border: 0; background: none; color: var(--tx2); cursor: pointer; padding: 4px; border-radius: 999px; display: grid; place-items: center; }
+.fw-mon-status-x:hover { background: var(--hover); color: var(--tx); }
+.fw-mon-status-spin { animation: fw-spin 1s linear infinite; }
+@keyframes fw-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fw-mon-status-spin { animation: none; } }

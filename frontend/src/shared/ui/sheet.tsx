@@ -5,7 +5,7 @@ import { cn } from "cn"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { Button } from "@/shared/ui/button"
-import { X } from "@untitledui/icons"
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -75,9 +75,8 @@ function SheetContent({
               className="absolute top-3 right-3"
               size="icon-sm"
             >
-              <X
-              />
-              <span className="sr-only">Close</span>
+              <UiIcon icon={SemIcons.close} />
+              <span className="sr-only">关闭</span>
             </Button>
           </SheetPrimitive.Close>
         )}

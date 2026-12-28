@@ -11,7 +11,7 @@ import org.apache.ibatis.annotations.Update;
 /**
  * chat_messages 表的 MyBatis 映射。
  *
- * <p>消息表只追加：本接口提供插入和按序号读取，没有 UPDATE 正文的语句。
+ * <p>消息表只追加：本接口提供插入和按序号读取，没有 UPDATE 正文的语句（只有补写出片结论的 {@link #updateRender}）。
  * {@code seq} 由调用方在同一事务内取「当前最大值 + 1」，唯一约束
  * {@code UNIQUE(session_id, seq)} 是并发下的最后一道保护。</p>
  *
@@ -45,12 +45,12 @@ public interface ChatMessageMapper {
             INSERT INTO chat_messages
                 (id, session_id, seq, role, text, task_id, references_json, attachments_json,
                  tool_calls_json, reasoning, todos_json, usage_json, deliverables_json,
-                 reasoning_segments_json, created_at)
+                 reasoning_segments_json, status, diagnostics_json, render_json, mode, created_at)
             VALUES
                 (#{id}, #{sessionId}, #{seq}, #{role}, #{text}, #{taskId},
                  #{referencesJson}, #{attachmentsJson}, #{toolCallsJson}, #{reasoning},
                  #{todosJson}, #{usageJson}, #{deliverablesJson},
-                 #{reasoningSegmentsJson}, #{createdAt})
+                 #{reasoningSegmentsJson}, #{status}, #{diagnosticsJson}, #{renderJson}, #{mode}, #{createdAt})
             """)
     int insert(ChatMessageRow row);
 
@@ -75,11 +75,52 @@ public interface ChatMessageMapper {
                    usage_json       AS usageJson,
                    deliverables_json AS deliverablesJson,
                    reasoning_segments_json AS reasoningSegmentsJson,
+                   status         AS status,
+                   diagnostics_json AS diagnosticsJson,
+                   render_json    AS renderJson,
+                   mode           AS mode,
                    created_at     AS createdAt
             FROM chat_messages
             WHERE id = #{id}
             """)
     ChatMessageRow findById(@Param("id") String id);
+
+    /**
+     * 补写一条消息的出片结论。
+     *
+     * <p>消息正文只追加不改；出片结论是例外：对话流先存回复、发 completed，
+     * 自动出片 10~60 秒后才有结论，只能按消息 ID 事后补到同一行上。只动 render_json 一列。</p>
+     *
+     * @param id         消息 ID
+     * @param renderJson 出片结论 JSON
+     * @return 受影响行数；消息不存在时为 0
+     */
+    @Update("UPDATE chat_messages SET render_json = #{renderJson} WHERE id = #{id}")
+    int updateRender(@Param("id") String id, @Param("renderJson") String renderJson);
+
+    /**
+     * 补写助手回复的 token / 上下文窗口用量（不改正文，供上下文占用环刷新后持续显示）。
+     */
+    @Update("UPDATE chat_messages SET usage_json = #{usageJson} WHERE id = #{id}")
+    int updateUsage(@Param("id") String id, @Param("usageJson") String usageJson);
+
+    @Update("UPDATE chat_messages SET diagnostics_json = #{diagnosticsJson} WHERE id = #{id} AND role = 'assistant'")
+    int updateDiagnostics(@Param("id") String id, @Param("diagnosticsJson") String diagnosticsJson);
+
+    /**
+     * 补写创作/工作流助手回复的思考与工具调用轨迹（不改正文，供刷新后回看过程）。
+     */
+    @Update("""
+            UPDATE chat_messages
+            SET tool_calls_json = #{toolCallsJson},
+                reasoning = #{reasoning},
+                reasoning_segments_json = #{reasoningSegmentsJson}
+            WHERE id = #{id}
+            """)
+    int updateProcess(@Param("id") String id,
+                      @Param("toolCallsJson") String toolCallsJson,
+                      @Param("reasoning") String reasoning,
+                      @Param("reasoningSegmentsJson") String reasoningSegmentsJson);
 
     /**
      * 查询会话的最大序号。
@@ -125,6 +166,10 @@ public interface ChatMessageMapper {
                    usage_json       AS usageJson,
                    deliverables_json AS deliverablesJson,
                    reasoning_segments_json AS reasoningSegmentsJson,
+                   status         AS status,
+                   diagnostics_json AS diagnosticsJson,
+                   render_json    AS renderJson,
+                   mode           AS mode,
                    created_at     AS createdAt
             FROM chat_messages
             WHERE session_id = #{sessionId} AND seq > #{afterSeq} AND role <> 'system'

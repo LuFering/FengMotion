@@ -1,30 +1,35 @@
+import { canvasDefinition } from './model/production'
+import { useProduction } from './hooks/useProduction'
+import type { WorkflowLaunch } from './Workflow'
+import { SourceEnginePicker } from './components/SourceEnginePicker'
+import { Button } from '@/shared/ui/button'
 /**
- * 工作流编辑器（v5 重构）
+ * 工作流编辑器（无界片场画布版）
  *
- * 骨架沿用第一期（命令条/左构建栏/画布/Inspector/执行抽屉，React Flow 仅作引擎），
- * 内容模型换成 workflow-v0.1.1：Prompt-first 自由节点图（无 Gate）、Structured
- * 阶段泳道 + 产物节点 + Gate 检查点。Gate 的确认只能由用户在检查器里对
- * 具体产物版本做出；演示运行永不代确认。
+ * 拆除全部四边固定横竖栏：整块内容浮岛 100% 归还给无限画布，
+ * 身份、操作、节点库、检查器与运行日志全部以微型悬浮浮岛按需呈现，不遮挡、不挤压画布。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Clock, SlashCircle01 } from '@untitledui/icons'
 import { ReactFlowProvider, useReactFlow, useNodesInitialized, type Edge } from '@xyflow/react'
-import { type FmNode, RUN_STATUS_TXT } from '@/features/workflow/model/editorNodes'
+import { nudgeSelectedNodes, toggleLaneInNodes, type FmNode, workflowRunStatus } from '@/features/workflow/model/editorNodes'
+import type { SpatialLayoutMode } from '@/features/workflow/model/graphLayout'
 import '@xyflow/react/dist/style.css'
 import '@/features/workflow/styles/skill-presets.css'
 import { type WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
 
 import { workflowService, type WorkflowDef, type WorkflowRun, type WfArtifact } from '@/features/workflow/services/workflowService'
+import { workflowEditSignature } from '@/features/workflow/services/workflowProjectBinding'
 import type { TaskEvent } from '@/api/studioApi'
-import { WorkflowProjectPicker } from '@/features/workflow/components/WorkflowProjectPicker'
+import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
+import { WorkflowSkillConnection } from '@/features/workflow/components/WorkflowSkillConnection'
+import { SourceSkillWorkflowEditor } from '@/features/workflow/components/SourceSkillWorkflowEditor'
 import { WorkflowDraftsPanel } from '@/features/workflow/components/WorkflowDraftsPanel'
 import { hasLegacyDrafts } from '@/features/workflow/services/workflowMigration'
-import { formatApplyPresetSummary } from '@/features/workflow/services/workflowPresetBinding'
-import { studioHttpApi } from '@/api'
 import { upgradeLegacyPromptLayout, upgradeLegacyStructuredLayout } from '@/features/workflow/services/workflowGraph'
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
-import { documentsStatus } from '@/shared/local-documents/localDocuments'
+import { documentsStatus, subscribeDocuments } from '@/shared/local-documents/localDocuments'
 import { workflowRunLabel } from '@/features/workflow/services/workflowPresentation'
 import { nid, toRfEdge } from '@/features/workflow/model/editorStorage'
 import { runCapability } from '@/features/workflow/services/workflowCapabilities'
@@ -39,52 +44,91 @@ import { EditorRunDrawer } from '@/features/workflow/components/editor/EditorRun
 import { EditorInspectorPanel } from '@/features/workflow/components/editor/EditorInspectorPanel'
 import { EditorCanvas } from '@/features/workflow/components/editor/EditorCanvas'
 import { EditorBuildPanel } from '@/features/workflow/components/editor/EditorBuildPanel'
+import { canvasDuration, canvasSafeArea, fitCanvas, layoutNodes, overlayInset } from '@/features/workflow/hooks/editor/canvasFrame'
+import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
+import { useProjects } from '@/features/project/hooks/useProjects'
 
 /** 节点库开关（只记用户手动的开 / 关，本机，不上传） */
 const PANEL_OPEN_KEY = 'fm-wf-library-open'
 
-export function WorkflowEditor(props: { workflowId: string; onBack: () => void; autoRun?: boolean }) {
+export function WorkflowEditor(props: EditorInnerProps & { initialStep?: WorkflowLaunch['step']; onOpenCanvas?: (id: string) => void }) {
+  const definition = workflowService.getWorkflow(props.workflowId)
+  if (definition?.path === 'structured') return <section className="wf-new" aria-label="历史评估只读">
+    <header className="wf-new-header"><Button variant="ghost" onClick={props.onBack}>返回工作流库</Button><b>{definition.name}</b>历史评估 · 只读</header>
+    <ol className="production-archive">{definition.nodes.map(node => <li key={node.id}>
+      <b>{String(node.params.title || node.params.label || node.id)}</b>
+      {Object.entries(node.params).filter(([, value]) => typeof value === 'string' && value).map(([key, value]) => <p key={key}>{String(value)}</p>)}
+    </li>)}</ol>
+  </section>
+  if (definition?.sourceSkillId && definition.sourceIntegrationRevision && !definition.skillPresetId) {
+    return <SourceSkillWorkflowEditor key={props.workflowId} {...props} />
+  }
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={props.workflowId}>
       <EditorInner {...props} />
     </ReactFlowProvider>
   )
 }
 
-export interface EditorInnerProps { workflowId: string; onBack: () => void; autoRun?: boolean }
+/** 工作流定义 → 画布节点。模块级纯函数：引用稳定，可放进 hook 依赖而不引起重建。 */
+function mapNodes(wf: WorkflowDef | null): FmNode[] {
+  if (!wf) return []
+  return (wf.path === 'structured' ? upgradeLegacyStructuredLayout(wf.nodes) : upgradeLegacyPromptLayout(wf.nodes, wf.edges)).map((n) => ({
+    id: n.id,
+    type: n.type === 'lane' ? 'lane' : 'fm',
+    position: n.position,
+    parentId: n.parentId,
+    hidden: n.hidden,
+    style: n.type === 'lane' ? { width: n.width ?? 1020, height: n.height ?? 148 } : undefined,
+    data: { defType: n.type, params: n.params, status: 'idle' as const },
+  })) as FmNode[]
+}
 
-function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
+export interface EditorInnerProps { initialNodeId?: string; workflowId: string; onBack: () => void; onOpenProject?: (projectId: string) => void; onOpenWorkbench?: (projectId: string) => void }
+
+function EditorInner({ workflowId, initialNodeId, onBack, onOpenProject, onOpenWorkbench }: EditorInnerProps) {
+  const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const navigation = useNavigationGuard()
-  const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
+  const initial = useMemo(() => {
+    const stored = workflowService.getWorkflow(workflowId)
+    return stored && canvasDefinition(stored)
+  }, [workflowId])
   const [workflow, setWorkflow] = useState<WorkflowDef | null>(initial)
+  const projects = useProjects()
+  const projectBinding = useProjectWorkflowBinding(workflow?.projectId)
+  const [skipSkillFor, setSkipSkillFor] = useState<string | null>(null)
+  const defaultSkill = projectBinding.binding
+  const canOverride = !!workflow?.projectId && !workflow.sourceSkillId && !workflow.skillPresetId && !!defaultSkill
+  const skipDefault = canOverride && skipSkillFor === defaultSkill.workflowId
+  const [projectOpen, setProjectOpen] = useState(false)
   const [name, setName] = useState(initial?.name ?? '')
-  const [nodes, setNodes] = useState<FmNode[]>(() => mapNodes(initial))
+  const [nodes, setNodes] = useState<FmNode[]>(() => mapNodes(initial).map(n => n.id === initialNodeId && !['create', 'review'].includes(n.data.defType)
+    ? { ...n, selected: true } : n))
   const [edges, setEdges] = useState<Edge[]>(() =>
     (initial?.edges ?? []).map((e) => toRfEdge(e, initial?.nodes ?? [])),
   )
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirty] = useState(initial?.definitionKind === 'skill-reference')
   const [runNotice, setRunNotice] = useState('')
+  const [layoutMode, setLayoutMode] = useState<SpatialLayoutMode>('stage')
   const [leftTab, setLeftTab] = useState<'stages' | 'nodes' | 'pending'>(initial?.path === 'structured' ? 'stages' : 'nodes')
-  /* 节点库：空画布要靠它起步，照常打开；已有节点的流程默认收起，按你上次手动的开关来（打磨方案 §5 第 3 条）。
-     窄窗自动收起不算手动，不记。 */
   const [panelOpen, setPanelOpen] = useState(() => {
     if (window.innerWidth < 760) return false
-    if (!initial?.nodes.length) return true
     try { return localStorage.getItem(PANEL_OPEN_KEY) === '1' } catch { return false }
   })
-  const setPanelOpenByUser = (next: boolean | ((prev: boolean) => boolean)) => {
-    setPanelOpen((prev) => {
-      const open = typeof next === 'function' ? next(prev) : next
-      try { localStorage.setItem(PANEL_OPEN_KEY, open ? '1' : '0') } catch { /* 存不下只影响下次打开 */ }
-      return open
-    })
-  }
+  const setPanelOpenByUser = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    const open = typeof next === 'function' ? next(panelOpen) : next
+    setPanelOpen(open)
+    try { localStorage.setItem(PANEL_OPEN_KEY, open ? '1' : '0') } catch { /* ignore */ }
+    if (open) {
+      setNodes((list) => list.some((n) => n.selected) ? list.map((n) => ({ ...n, selected: false })) : list)
+      setEdges((list) => list.some((e) => e.selected) ? list.map((e) => ({ ...e, selected: false })) : list)
+    }
+  }, [panelOpen])
   const [activeStage, setActiveStage] = useState<number | null>(initial?.path === 'structured' ? 0 : null)
   const [zoom, setZoom] = useState(1)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerTab, setDrawerTab] = useState<'events' | 'outputs' | 'artifacts' | 'history'>('events')
   const [nodeQuery, setNodeQuery] = useState('')
-  const [inspectorTab, setInspectorTab] = useState<'params' | 'inputs' | 'outputs'>('params')
   const [historyVersion, setHistoryVersion] = useState(0)
   const [running, setRunning] = useState(false)
   const [liveEvents, setLiveEvents] = useState<TaskEvent[]>([])
@@ -94,35 +138,19 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
   const [compact, setCompact] = useState(false)
   const [draftsOpen, setDraftsOpen] = useState(false)
   const [legacyDrafts, setLegacyDrafts] = useState<WorkflowLegacyDrafts | undefined>(() => initial?.legacyDrafts)
-  const [integrityWarn, setIntegrityWarn] = useState<string | null>(null)
   const [, setPendingTick] = useState(0)
-  const runHandle = useRef<{ cancel: () => void } | null>(null)
   const flow = useReactFlow()
   const nodesInitialized = useNodesInitialized()
-  const initialFramed = useRef(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   const focusRequest = useRef<string | null>(null)
-
-  function mapNodes(wf: WorkflowDef | null): FmNode[] {
-    if (!wf) return []
-    return (wf.path === 'structured' ? upgradeLegacyStructuredLayout(wf.nodes) : upgradeLegacyPromptLayout(wf.nodes, wf.edges)).map((n) => ({
-      id: n.id,
-      type: n.type === 'lane' ? 'lane' : 'fm',
-      position: n.position,
-      parentId: n.parentId,
-      hidden: n.hidden,
-      style: n.type === 'lane' ? { width: n.width ?? 1020, height: n.height ?? 148 } : undefined,
-      data: { defType: n.type, params: n.params, status: 'idle' as const },
-    })) as FmNode[]
-  }
 
   const selectedNode = nodes.find((n) => n.selected && n.type === 'fm')
   const selectedEdge = edges.find((e) => e.selected)
   const selectionId = selectedNode?.id
-  useEffect(() => {
-    setInspectorTab('params')
-    if (selectionId && window.innerWidth < 1100) setPanelOpen(false)
-  }, [selectionId])
+  // 节点与浮盘互斥，本次渲染即收起浮盘，避免检查器先挤占一帧再重新取景。
+  if (selectionId && panelOpen) setPanelOpen(false)
+  const requestFocus = useCallback((id: string) => { focusRequest.current = id }, [])
+
   useEffect(() => {
     if (window.innerWidth < 1100 && panelOpen) return
     if (!selectionId || focusRequest.current !== selectionId) return
@@ -130,18 +158,18 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
       const node = flow.getInternalNode(selectionId)
       if (!node) return
       focusRequest.current = null
-      const zoom = Math.min(1, Math.max(.8, flow.getZoom()))
+      const z = Math.min(1, Math.max(.8, flow.getZoom()))
       const rect = wrapRef.current?.getBoundingClientRect()
       if (!rect) return
-      const available = rect.width - (window.innerWidth <= 1180 ? 340 : 0)
+      const available = rect.width - overlayInset(wrapRef.current)
       const centerX = node.internals.positionAbsolute.x + (node.measured.width ?? 292) / 2
       const centerY = node.internals.positionAbsolute.y + (node.measured.height ?? 220) / 2
-      void flow.setViewport({ x: Math.max(160, available / 2) - centerX * zoom, y: rect.height / 2 - centerY * zoom, zoom }, { duration: 180 })
+      void flow.setViewport({ x: Math.max(160, available / 2) - centerX * z, y: rect.height / 2 - centerY * z, zoom: z }, { duration: canvasDuration() })
     })
     return () => cancelAnimationFrame(frame)
   }, [selectionId, panelOpen, flow])
 
-  /* 选中的节点被检查器（窄窗时浮在画布上）或画布边缘挡住时，平移到刚好露出来，不改缩放 */
+  /* 选中的节点被右侧浮动检查器或四边微岛挡住时，平滑微移至安全区内 */
   useEffect(() => {
     if (!selectionId) return
     let frame = requestAnimationFrame(() => {
@@ -149,30 +177,55 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
         const node = flow.getInternalNode(selectionId)
         const canvas = wrapRef.current?.getBoundingClientRect()
         if (!node || !canvas) return
-        const insp = document.querySelector<HTMLElement>('.wfe-inspector:not([hidden])')?.getBoundingClientRect()
-        const right = insp && insp.left < canvas.right && insp.left > canvas.left ? insp.left : canvas.right
-        const margin = 24
+        const safe = canvasSafeArea(wrapRef.current)
+        const right = canvas.right - safe.right
+        const bottom = canvas.bottom - safe.bottom
+        const top = canvas.top + safe.top
+        const left = canvas.left + safe.left
         const a = flow.flowToScreenPosition(node.internals.positionAbsolute)
-        const b = flow.flowToScreenPosition({ x: node.internals.positionAbsolute.x + (node.measured.width ?? 240), y: node.internals.positionAbsolute.y + (node.measured.height ?? 160) })
-        const dx = b.x > right - margin ? right - margin - b.x : a.x < canvas.left + margin ? canvas.left + margin - a.x : 0
-        const dy = b.y > canvas.bottom - 72 ? canvas.bottom - 72 - b.y : a.y < canvas.top + margin ? canvas.top + margin - a.y : 0
+        const b = flow.flowToScreenPosition({
+          x: node.internals.positionAbsolute.x + (node.measured.width ?? 240),
+          y: node.internals.positionAbsolute.y + (node.measured.height ?? 160),
+        })
+        const dx = b.x > right ? right - b.x : a.x < left ? left - a.x : 0
+        const dy = b.y > bottom ? bottom - b.y : a.y < top ? top - a.y : 0
         if (!dx && !dy) return
-        const { x, y, zoom } = flow.getViewport()
-        void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 220 })
+        const { x, y, zoom: z } = flow.getViewport()
+        void flow.setViewport({ x: x + dx, y: y + dy, zoom: z }, { duration: canvasDuration() })
       })
     })
     return () => cancelAnimationFrame(frame)
   }, [selectionId, flow])
 
   const { redo, undo, markDirty, snapshot, fxIntents, refIds, refConsumed, undoStack, redoStack } = useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, setDirty, setEdges, setHistoryVersion, setName, setNodes, setWorkflow, workflow })
-  /* 画布快捷键（列表见 EditorMoreMenu）：输入框里打字时不拦截 */
+  const production = useProduction(workflow, plan => {
+    markDirty()
+    setWorkflow(prev => prev ? { ...prev, production: plan } : null)
+  }, running, initialNodeId)
+  const latestSnapshotRef = useRef(snapshot)
+  useLayoutEffect(() => { latestSnapshotRef.current = snapshot }, [snapshot])
+  const toggleLane = useCallback((laneId: string) => {
+    markDirty()
+    setNodes((prev) => toggleLaneInNodes(prev, laneId))
+  }, [markDirty])
+
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (target.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tablist"]')) return
       if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
-      if (mod && key === 'z') {
+      const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+      if (arrow) {
+        if (!nodes.some((n) => n.selected)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (mod || event.altKey) return
+        markDirty()
+        setNodes((prev) => nudgeSelectedNodes(prev, event.key, event.shiftKey))
+      } else if (mod && key === 'z') {
         event.preventDefault()
         if (event.shiftKey) redo(); else undo()
       } else if (mod && key === 'd') {
@@ -184,39 +237,55 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
         setNodes((prev) => [...prev.map((n) => ({ ...n, selected: false })), { ...picked, id, selected: true, className: 'is-new', position: { x: picked.position.x + 36, y: picked.position.y + 36 }, data: { ...picked.data, params: structuredClone(picked.data.params), status: 'idle' } }])
       } else if (!mod && !event.altKey && key === 'f') {
         event.preventDefault()
-        void flow.fitView({ padding: 0.16, minZoom: 0.2, maxZoom: 1, duration: 200 })
+        void fitCanvas(flow, wrapRef.current, { duration: canvasDuration() })
       } else if (!mod && event.key === '/') {
         event.preventDefault()
         setPanelOpenByUser(true)
         setLeftTab('nodes')
         window.setTimeout(() => document.querySelector<HTMLInputElement>('.wfe-library-search input')?.focus(), 30)
       } else if (event.key === 'Escape') {
+        setProjectOpen(false)
+        setDrawerOpen(false)
         setNodes((prev) => prev.some((n) => n.selected) ? prev.map((n) => ({ ...n, selected: false })) : prev)
         setEdges((prev) => prev.some((e) => e.selected) ? prev.map((e) => ({ ...e, selected: false })) : prev)
       }
     }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [undo, redo, nodes, markDirty, flow])
+    window.addEventListener('keydown', handleKey, true)
+    return () => window.removeEventListener('keydown', handleKey, true)
+  }, [undo, redo, nodes, markDirty, flow, setNodes, setPanelOpenByUser])
   void historyVersion
 
-  /* Gate 评估与泳道摘要注入节点数据（Gate 口径与首页一致，来自服务层 evaluateGate） */
-  useEditorEffects({ edges, flow, initial, initialFramed, markDirty, nodes, nodesInitialized, setNodes, setPanelOpen, snapshot, wrapRef })
+  useEditorEffects({ flow, initial, nodesInitialized, setNodes, setPanelOpen, snapshot, wrapRef })
+  const { addNode, updateParams, onConnect, onConnectStart, onConnectEnd, isValidConnection, connectMenu, connectCandidates, pickConnectCandidate, setConnectMenu, linking } = useGraphEditing({ edges, flow, requestFocus, markDirty, nodes, setActiveStage, setEdges, setNodes, workflow, wrapRef })
 
-  const { addNode, updateParams, onConnect, onConnectStart, onConnectEnd, isValidConnection, connectMenu, connectCandidates, pickConnectCandidate, setConnectMenu, linking } = useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, setActiveStage, setEdges, setNodes, workflow, wrapRef })
+  const { doSave, doRun, doRunNode, needsEngineCheck, clearLegacyDraftKey, runStarting, cancelRun, observeRun, canResume, integrityWarn, dismissIntegrity } = useEditorRun({ beforeBlocked: production.beforeBlocked, expectedBinding: defaultSkill, skipDefault, clearOverride: () => setSkipSkillFor(null), dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow })
 
-  const { doSave, doRun, doRunNode, clearLegacyDraftKey } = useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow })
+  const { runMatches, resumeSavedRun, awaitingDelivery, deliverSavedRun, goReview, addFxIntent, addRefSegment, latestRenderInfo, downloading, downloadArtifact } = useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, canResume, observeRun, running, setActiveRunLabel, setDrawerOpen, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId })
 
-  /* 待处理资源 */
-  const { runMatches, resumeSavedRun, awaitingDelivery, deliverSavedRun, goReview, addFxIntent, addRefSegment, latestRenderInfo, downloading, downloadArtifact } = useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, running, setActiveRunLabel, setDrawerOpen, setDrawerTab, setLastRun, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId })
+  const handleQuickRunNode = useCallback((nodeId: string) => {
+    void doRunNode(nodeId)
+  }, [doRunNode])
 
-  const { displayedNodes, visibleEdges } = useDisplayedGraph({ activeStage, edges, lastRun, nodes, runMatches, running, workflow })
+  const { displayedNodes, visibleEdges } = useDisplayedGraph({
+    activeStage,
+    edges,
+    lastRun,
+    nodes,
+    runMatches,
+    running,
+    workflow,
+    onToggleLane: toggleLane,
+    onQuickRunNode: handleQuickRunNode,
+    skillLabel: skipDefault ? '本次不用默认技能' : projectBinding.error || defaultSkill?.available === false ? '技能待核对' : defaultSkill?.name || defaultSkill?.workflowName,
+  })
 
   if (!workflow) {
     return (
-      <section className="wfe">
-        <div className="wfe-cmd">
-          <button type="button" className="wfe-iconbtn" onClick={onBack} aria-label="返回工作流首页"><UiIcon icon={SemIcons.back} size="md" /></button>
+      <section className="wfe wfe-missing">
+        <div className="wfe-pill wfe-pill-left">
+          <button type="button" className="wfe-micro-btn" onClick={onBack} aria-label="返回工作流首页">
+            <UiIcon icon={SemIcons.back} size="sm" />
+          </button>
           <b>工作流不存在或已被删除</b>
         </div>
       </section>
@@ -225,170 +294,365 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
 
   const isStructured = workflow.path === 'structured'
   const runCap = runCapability({ path: workflow.path, projectId: workflow.projectId })
-  const saveError = !!documentsStatus().error
-  const savePending = !!documentsStatus().pending
+  const createCount = nodes.filter(n => n.data.defType === 'create').length
+  const realRun = runCap.real && createCount > 0
+  const checking = realRun && projectBinding.loading
+  const wrongDefault = !!workflow.sourceSkillId && (defaultSkill?.workflowId !== workflow.id || defaultSkill.skillId !== workflow.sourceSkillId)
+  const bindingBlocked = realRun && (checking || !!projectBinding.error || wrongDefault ||
+    (!skipDefault && (defaultSkill?.available === false || (canOverride && !!defaultSkill.integrationRevision))))
+  const needsProject = !isStructured && !workflow.projectId
+  const pendingRun = !running && lastRun?.status === 'running' && lastRun.executionMode === 'project'
+  const bindingHint = pendingRun ? '上一轮制作结果待确认，请先接回运行'
+    : needsProject ? '选择制作项目。仅演示可从更多操作进入。'
+    : bindingBlocked ? '请先核对制作项目与默认技能' : runCap.detail
+  const linkedProjectName = workflow.projectId ? projects.list.find(p => p.id === workflow.projectId)?.name || '核对项目' : ''
+  const showProjectPopover = projectOpen
+  const sameProject = runMatches && !!workflow.projectId && workflow.projectId === lastRun?.projectId
+  const primaryLabel = isStructured ? '评估阶段' : needsProject ? '关联制作项目'
+    : !createCount ? '检查输入' : bindingBlocked ? '核对项目' : needsEngineCheck ? '检查引擎' : createCount > 1 ? `制作并渲染 × ${createCount}` : '制作并渲染'
+  const reviewChecks = displayedNodes.find(n => n.id === awaitingDelivery?.reviewId)?.data.params.checks as Record<string, unknown> | undefined
+  const reviewAction = reviewChecks?.rework ? null : awaitingDelivery
+  const saveError = !!savingState.error
+  const savePending = !!savingState.pending
   const eventsToShow = running || liveEvents.length > 0 ? liveEvents : (lastRun?.events ?? [])
   const artifactsToShow = running ? [] : lastRun?.artifacts ?? []
-  const selectedRunCaption = running ? activeRunLabel : lastRun ? `${workflowRunLabel(lastRun)} · 工作流 v${lastRun.revision} · ${RUN_STATUS_TXT[lastRun.status] ?? lastRun.status}` : ''
+  const locateNode = (id: string) => {
+    setDrawerOpen(false)
+    requestFocus(id)
+    setNodes(prev => prev.map(n => ({ ...n, selected: n.id === id })))
+  }
+  const selectedRunCaption = running ? activeRunLabel : lastRun ? `${workflowRunLabel(lastRun)} · 工作流 v${lastRun.revision} · ${workflowRunStatus(lastRun)}` : ''
+
   const focusStage = (index: number | null) => {
     setActiveStage(index)
     setNodes((prev) => prev.map((n) => ({ ...n, selected: false })))
-    window.setTimeout(() => { void flow.fitView({ nodes: flow.getNodes().filter((n) => n.type !== 'lane').map((n) => ({ id: n.id })), padding: 0.16, minZoom: 0.2, maxZoom: 1, duration: 250 }) }, 60)
+    window.setTimeout(() => { void fitCanvas(flow, wrapRef.current, { nodes: layoutNodes(flow).map((n) => ({ id: n.id })), duration: canvasDuration() }) }, 60)
   }
   const targetForRefs = isStructured
     ? nodes.some((n) => n.data.defType === 'artifact' && String(n.data.params.kind) === 'reference-log')
     : nodes.some((n) => n.data.defType === 'refs')
 
-  return (
-    <section className="wfe" aria-label="工作流编辑器" data-structured={workflow.path === 'structured' || undefined} data-stage-focused={isStructured && activeStage !== null || undefined} data-panel-open={panelOpen || undefined} data-inspecting={!!(selectedNode || selectedEdge) || undefined}>
-      <div className="wfe-cmd">
-        {/* 面包屑：工作流 / 名称（可直接改）· 版本与保存状态 */}
-        <nav className="wfe-crumb" aria-label="位置">
-          <button type="button" className="wfe-crumb-back" onClick={() => navigation.request(onBack)} title="返回工作流首页"><UiIcon icon={SemIcons.back} size="sm" />工作流</button>
-          <span className="wfe-crumb-sep" aria-hidden="true">/</span>
-          <span className="wfe-titleblock"><input className="wfe-name" value={name} onChange={(e) => { setName(e.target.value); markDirty() }} aria-label="工作流名称" maxLength={120} size={Math.max(4, Math.min(28, name.length + 1))} /></span>
-          <span className="wfe-savestate" data-state={dirty ? 'dirty' : saveError ? 'error' : savePending ? 'pending' : 'saved'} title={dirty ? '有未保存的更改（Ctrl+S 保存）' : undefined}>
-            <span className="wfe-revision">v{workflow.revision}</span>
-            <i aria-hidden="true" />
-            {dirty ? '未保存' : saveError ? '本机保存失败' : savePending ? '正在保存…' : '已保存'}
-          </span>
-        </nav>
+  const onProjectWorkflowSaved = (saved: WorkflowDef, applied?: WorkflowDef) => {
+    const current = latestSnapshotRef.current()
+    if (applied && current && current.id === applied.id && workflowEditSignature(current) !== workflowEditSignature(applied)) {
+      setWorkflow((prev) => prev ? {
+        ...prev,
+        projectId: saved.projectId,
+        revision: saved.revision,
+        updatedAt: saved.updatedAt,
+        sourceSkillId: saved.sourceSkillId,
+        sourceSkillMeta: saved.sourceSkillMeta,
+        sourceIntegrationRevision: saved.sourceIntegrationRevision,
+        sourceGraphMode: saved.sourceGraphMode,
+        sourceStepPositions: saved.sourceStepPositions,
+      } : saved)
+      return
+    }
+    setWorkflow(saved)
+    setLegacyDrafts(saved.legacyDrafts)
+    setDirty(false)
+  }
 
-        <span className="wfe-spacer" />
-        {!running && lastRun?.definition && lastRun.projectId && lastRun.status === 'running' && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : undefined} onClick={()=>resumeSavedRun()}>接回上次运行</button>}
-        {!running && lastRun?.definition && lastRun.projectId && lastRun.status === 'failed' && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : undefined} onClick={()=>resumeSavedRun(true)}>重试失败节点</button>}
-        {!running && lastRun?.definition && lastRun.projectId && awaitingDelivery && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : '读取最新审片结论，审片通过最新渲染时输出成片；不重新渲染'} onClick={deliverSavedRun}>按最新审片交付</button>}
-        <WorkflowProjectPicker
-          projectId={workflow.projectId}
-          disabled={running}
-          onChange={(projectId) => {
-            markDirty()
-            setWorkflow((prev) => prev ? { ...prev, projectId } : prev)
-            if (projectId && workflow.skillPresetId) {
-              const presetLabel = workflow.skillPresetMeta?.name || workflow.presetId
-              void studioHttpApi().skillPresets.applyPresetToProject(projectId, workflow.skillPresetId)
-                .then((res) => setRunNotice(formatApplyPresetSummary(presetLabel, res)))
-                .catch((err) => setRunNotice(`预设没有写入项目：${err instanceof Error ? err.message : String(err)}`))
-            }
-          }}
-        />
-        <button type="button" className="wfe-iconbtn" aria-label="运行记录" title="运行记录" data-active={drawerOpen && drawerTab === 'history' || undefined} onClick={() => { setDrawerOpen(true); setDrawerTab('history') }}><UiIcon icon={Clock} size="md" /></button>
-        <EditorMoreMenu
-          showDrafts={!isStructured}
-          draftsNeedMigration={!isStructured && hasLegacyDrafts({ legacyDrafts })}
-          onOpenDrafts={() => setDraftsOpen(true)}
-          projectLinked={!!workflow.projectId}
-          onOpenWorkbench={goReview}
-        />
-        <i className="wfe-cmd-sep" aria-hidden="true" />
-        <button type="button" className="wfe-btn wfe-save" title="保存（Ctrl+S）" onClick={doSave} disabled={!dirty || running}>保存</button>
-        {running ? (
-          <button type="button" className="wfe-btn wfe-run is-running" onClick={() => runHandle.current?.cancel()} title="请求停止这次运行">
-            <UiIcon icon={SemIcons.loading} size="sm" className="wfe-spin" />运行中<span className="wfe-run-sep" />
-            <UiIcon icon={SlashCircle01} size="sm" />取消
-          </button>
-        ) : (
-          /* 执行方式与运行合成一组：左边说这次运行会做什么，右边是动作 */
-          <span className="wfe-run-group">
-            <span className="wfe-run-hint" data-real={runCap.real || undefined} title={runCap.detail}>{runCap.real ? <><i aria-hidden="true" />{runCap.label}</> : runCap.label}</span>
-            <button type="button" className="wfe-btn is-primary wfe-run" onClick={doRun} title={runCap.detail}>
-              <UiIcon icon={SemIcons.play} size="sm" />{isStructured ? '评估' : '运行'}
+  return (
+    <section
+      className="wfe"
+      aria-label="工作流编辑器"
+      data-structured={workflow.path === 'structured' || undefined}
+      data-stage-focused={isStructured && activeStage !== null || undefined}
+      data-panel-open={panelOpen || undefined}
+      data-inspecting={!drawerOpen && !!(selectedNode || selectedEdge) || undefined}
+      data-log={drawerOpen || undefined}
+      onClickCapture={event => {
+        const target = event.target as HTMLElement
+        if (target.closest('.react-flow__node, .react-flow__edge, .wfe-dock-add')) setDrawerOpen(false)
+        if (target.closest('.wfe-canvas')) setProjectOpen(false)
+      }}
+    >
+      {/* 1. 100% 全幅无遮挡无限画布铺满整块区域 */}
+      <EditorCanvas
+        production={production}
+        onCopy={text => {
+          const prompt = nodes.find(n => n.data.defType === 'prompt')
+          if (prompt) { updateParams(prompt.id, { text: [prompt.data.params.text, text].filter(Boolean).join('\n') }); locateNode(prompt.id); production.select(undefined) }
+          else setRunNotice('请先添加创作需求节点。')
+        }}
+        onRework={text => {
+          const review = nodes.find(n => n.data.defType === 'review')
+          const create = nodes.find(n => n.data.defType === 'create')
+          if (!review || !create) { setRunNotice('请先连接制作和审片节点。'); return }
+          const issues = String(review.data.params.issues ?? '')
+          updateParams(review.id, { issues: issues.includes(text) ? issues : [issues, text].filter(Boolean).join('\n'),
+            checks: { done: false, rework: true }, decidedAt: new Date().toISOString() })
+          locateNode(create.id)
+          setRunNotice('已把返工清单带回制作。请核对后保存并重新制作。')
+        }}
+        activeStage={activeStage}
+        addNode={addNode}
+        compact={compact}
+        linking={linking}
+        connectCandidates={connectCandidates}
+        connectMenu={connectMenu}
+        displayedNodes={displayedNodes}
+        edges={edges}
+        flow={flow}
+        focusStage={focusStage}
+        isStructured={isStructured}
+        isValidConnection={isValidConnection}
+        layoutMode={layoutMode}
+        setLayoutMode={setLayoutMode}
+        markDirty={markDirty}
+        nodes={nodes}
+        onConnect={onConnect}
+        onConnectEnd={onConnectEnd}
+        onConnectStart={onConnectStart}
+        panelOpen={panelOpen}
+        pickConnectCandidate={pickConnectCandidate}
+        redo={redo}
+        redoStack={redoStack}
+        setCompact={setCompact}
+        setConnectMenu={setConnectMenu}
+        setEdges={setEdges}
+        setLeftTab={setLeftTab}
+        setNodes={setNodes}
+        setPanelOpen={setPanelOpenByUser}
+        setRunNotice={setRunNotice}
+        setZoom={setZoom}
+        undo={undo}
+        undoStack={undoStack}
+        visibleEdges={visibleEdges}
+        wrapRef={wrapRef}
+        zoom={zoom}
+      />
+
+      {/* 2. 顶部悬浮微岛层（pointer-events: none，不遮挡中段画布拖拽） */}
+      <div className="wfe-hud-top">
+        {/* 左上身份微岛：返回 · 行内改名 · 版本/保存点 · 关联项目胶囊 */}
+        <div className="wfe-hud-cluster">
+          <div className="wfe-pill wfe-pill-left">
+            <button
+              type="button"
+              className="wfe-micro-btn"
+              onClick={() => navigation.request(onBack)}
+              title="返回工作流首页"
+              aria-label="返回工作流首页"
+            >
+              <UiIcon icon={SemIcons.back} size="sm" />
             </button>
-          </span>
-        )}
+            <input
+              className="wfe-name"
+              value={name}
+              onChange={(e) => { setName(e.target.value); markDirty() }}
+              aria-label="工作流名称"
+              maxLength={120}
+              size={Math.max(4, Math.min(22, name.length + 1))}
+            />
+            <span
+              className="wfe-savestate"
+              data-state={saveError ? 'error' : dirty ? 'dirty' : savePending ? 'pending' : 'saved'}
+              title={saveError ? '本机保存失败' : dirty ? '有未保存的更改（Ctrl+S 保存）' : savePending ? '正在保存…' : `v${workflow.revision} · 已保存`}
+            >
+              {saveError ? '保存失败' : dirty ? '未保存' : <span className="wfe-revision">v{workflow.revision}</span>}
+              <i aria-hidden="true" />
+            </span>
+            <i className="wfe-pill-sep" aria-hidden="true" />
+            {!needsProject && <button
+              type="button"
+              className="wfe-project-chip"
+              data-linked={(!!workflow.projectId && !bindingBlocked) || undefined}
+              data-warn={bindingBlocked || undefined}
+              aria-expanded={showProjectPopover}
+              onClick={() => setProjectOpen((v) => !v)}
+              title={linkedProjectName ? `已关联项目：${linkedProjectName}（点击配置）` : '关联或应用到项目'}
+            >
+              <i className="fm-dot" data-s={bindingBlocked ? 'waiting' : workflow.projectId ? 'done' : 'idle'} aria-hidden="true" />
+              <span>{linkedProjectName || '关联项目'}</span>
+            </button>}
+          </div>
+
+          {/* 关联项目与源技能配置改为悬浮下拉卡片，绝不推出横栏挤占画布 */}
+          {showProjectPopover && (
+            <div className="wfe-float-popover" role="region" aria-label="项目与技能关联">
+              <div className="wfe-float-popover-head">
+                <span>{workflow.sourceSkillId || workflow.skillPresetId ? '项目默认技能' : '关联制作项目'}</span>
+                <button type="button" className="wfe-micro-btn" aria-label="关闭项目关联" onClick={() => setProjectOpen(false)}>
+                    <UiIcon icon={SemIcons.close} size="xs" />
+                </button>
+              </div>
+              <WorkflowProjectApplication
+                key={workflow.id}
+                workflow={workflow}
+                snapshot={snapshot}
+                disabled={running || runStarting}
+                dirty={dirty}
+                onSaved={onProjectWorkflowSaved}
+                onOpenProject={onOpenProject}
+              />
+              {canOverride && !isStructured && <div className="wfe-skill-choice">
+                <label><input type="checkbox" disabled={running || runStarting} checked={skipDefault}
+                  onChange={event => setSkipSkillFor(event.target.checked ? defaultSkill.workflowId : null)} />
+                  仅本次不用默认技能</label>
+                {defaultSkill.integrationRevision && !skipDefault && <p>该技能需要分步执行。请从工作流库打开技能步骤，或仅本次不用技能。</p>}
+              </div>}
+              <WorkflowSkillConnection workflow={workflow} />
+            </div>
+          )}
+        </div>
+
+        {/* 右上动作微岛：条件恢复 · 保存 · 运行记录 · 更多 · 运行/评估 */}
+        <div className="wfe-pill wfe-pill-right">
+          {realRun && <SourceEnginePicker disabled={running || runStarting} />}
+          {!running && sameProject && lastRun?.definition && lastRun.status === 'running' && (
+            <button type="button" className="wfe-run-pill" disabled={dirty || production.beforeBlocked} title={production.beforeBlocked ? '请先完成前置节点' : dirty ? '先保存工作流' : undefined} onClick={() => resumeSavedRun()}>
+              接回运行
+            </button>
+          )}
+          {!running && sameProject && lastRun?.definition && lastRun.status === 'failed' && (
+            <button type="button" className="wfe-micro-pill-btn" disabled={dirty || production.beforeBlocked} title={production.beforeBlocked ? '请先完成前置节点' : dirty ? '先保存工作流' : undefined} onClick={() => resumeSavedRun(true)}>
+              重试失败
+            </button>
+          )}
+          <button
+            type="button"
+            className="wfe-micro-pill-btn wfe-save"
+            data-dirty={dirty || undefined}
+            title="保存（Ctrl+S）"
+            onClick={doSave}
+            disabled={!dirty || running || runStarting}
+          >
+            保存
+          </button>
+          <button
+            type="button"
+            className="wfe-micro-btn"
+            aria-label="运行记录"
+            title={running ? '查看当前运行记录' : '运行记录'}
+            data-active={drawerOpen || undefined}
+            data-live={running || undefined}
+            onClick={() => {
+              setDrawerOpen((v) => !v)
+              if (!drawerOpen) setDrawerTab(running ? 'events' : 'history')
+            }}
+          >
+            <UiIcon icon={SemIcons.clock} size="sm" />
+            {running && <i className="wfe-live-dot" aria-hidden="true" />}
+          </button>
+          <EditorMoreMenu
+            onDemo={needsProject && !running && !runStarting ? doRun : undefined}
+            showDrafts={!isStructured}
+            draftsNeedMigration={!isStructured && hasLegacyDrafts({ legacyDrafts })}
+            onOpenDrafts={() => setDraftsOpen(true)}
+            projectLinked={!!workflow.projectId}
+            onOpenWorkbench={() => {
+              if (workflow.projectId && onOpenWorkbench) onOpenWorkbench(workflow.projectId)
+              else goReview()
+            }}
+          />
+          <i className="wfe-pill-sep" aria-hidden="true" />
+          {running ? (
+            <button type="button" className="wfe-run-pill is-running" onClick={cancelRun} title="请求停止这次运行">
+              <UiIcon icon={SemIcons.loading} size="xs" className="wfe-spin" />
+              <span>停止</span>
+            </button>
+          ) : pendingRun && sameProject && lastRun?.definition ? null : reviewAction ? (
+            reviewAction.approved ? (
+              <button type="button" className="wfe-run-pill" disabled={dirty || production.afterBlocked || !!production.pins.length} title={production.afterBlocked || production.pins.length ? '请先完成后置节点和返工核对' : dirty ? '先保存审片结论' : '使用已审片的版本，无需重新制作'} onClick={deliverSavedRun}>
+                按审片交付
+              </button>
+            ) : (
+              <button type="button" className="wfe-run-pill" onClick={() => locateNode(reviewAction.reviewId)}>去审片</button>
+            )
+          ) : (
+            <button
+              type="button"
+              className="wfe-run-pill"
+              data-real={realRun || undefined}
+              onClick={bindingBlocked || needsProject ? () => setProjectOpen(true) : doRun}
+              disabled={checking || runStarting || (pendingRun && realRun) || (realRun && production.beforeBlocked)}
+              title={production.beforeBlocked ? '请先完成前置节点' : runStarting ? '正在检查关联项目…' : needsEngineCheck && !bindingBlocked ? '重新检查制作能力，不提交制作' : bindingHint}
+            >
+              <UiIcon icon={needsProject || bindingBlocked ? SemIcons.folder : SemIcons.play} size="xs" />
+              <span>{runStarting || checking ? '检查中…' : primaryLabel}</span>
+              {realRun && <i className="wfe-real-dot" aria-hidden="true" />}
+            </button>
+          )}
+        </div>
       </div>
 
-      {integrityWarn && <div className="wfe-run-alert is-warn" role="alert"><span>原始需求（prompt.original.md）检测存疑：{integrityWarn}</span><button type="button" aria-label="关闭原文警告" onClick={() => setIntegrityWarn(null)}><UiIcon icon={SemIcons.close} size="sm" /></button></div>}
-      {hasLegacyDrafts({ legacyDrafts }) && !isStructured && (
-        <div className="wfe-legacy-banner" role="status">
-          <span>旧版画布中的工作稿（视觉构想 / 导演处理）已保留到迁移草稿中，尚未写入项目文件。</span>
-          <button type="button" className="wfe-btn sm is-primary" onClick={() => setDraftsOpen(true)}>查看并写入工作稿</button>
+      {/* 3. 悬浮提醒堆（仅异常或迁移草稿存在时出现，绝不推挤画布） */}
+      {(integrityWarn || runNotice || (hasLegacyDrafts({ legacyDrafts }) && !isStructured)) && (
+        <div className="wfe-float-alerts">
+          {integrityWarn && (
+            <NoticeBanner
+              className="wfe-run-alert"
+              tone="warn"
+              title="原始需求（prompt.original.md）检测存疑"
+              body={integrityWarn}
+              dismiss={{ label: '关闭原文警告', onClick: dismissIntegrity }}
+            />
+          )}
+          {hasLegacyDrafts({ legacyDrafts }) && !isStructured && (
+            <div className="wfe-legacy-pill" role="status">
+              <span>旧版工作稿已保留到迁移草稿</span>
+              <button type="button" className="wfe-micro-pill-btn is-accent" onClick={() => setDraftsOpen(true)}>查看写入</button>
+            </div>
+          )}
+          {runNotice && (
+            <NoticeBanner
+              className="wfe-run-alert"
+              tone={runNotice.startsWith('本轮') ? 'info' : 'error'}
+              title={runNotice}
+              dismiss={{ label: '关闭运行提示', onClick: () => setRunNotice('') }}
+            />
+          )}
         </div>
       )}
-      {runNotice && <div className="wfe-run-alert" role="alert"><span>{runNotice}</span><button type="button" aria-label="关闭运行提示" onClick={() => setRunNotice('')}><UiIcon icon={SemIcons.close} size="sm" /></button></div>}
-      <div className="wfe-body">
-        <EditorBuildPanel
-          activeStage={activeStage}
-          addFxIntent={addFxIntent}
-          addNode={addNode}
-          addRefSegment={addRefSegment}
-          focusStage={focusStage}
-          fxIntents={fxIntents}
-          isStructured={isStructured}
-          leftTab={leftTab}
-          nodeQuery={nodeQuery}
-          nodes={nodes}
-          panelOpen={panelOpen}
-          refConsumed={refConsumed}
-          refIds={refIds}
-          setLeftTab={setLeftTab}
-          setNodeQuery={setNodeQuery}
-          setPanelOpen={setPanelOpenByUser}
-          targetForRefs={targetForRefs}
-          workflowId={workflowId}
-        />
 
-        <EditorCanvas
-          activeStage={activeStage}
-          addNode={addNode}
-          compact={compact}
-          linking={linking}
-          connectCandidates={connectCandidates}
-          connectMenu={connectMenu}
-          displayedNodes={displayedNodes}
-          edges={edges}
-          flow={flow}
-          focusStage={focusStage}
-          isStructured={isStructured}
-          isValidConnection={isValidConnection}
-          markDirty={markDirty}
-          nodes={nodes}
-          onConnect={onConnect}
-          onConnectEnd={onConnectEnd}
-          onConnectStart={onConnectStart}
-          panelOpen={panelOpen}
-          pickConnectCandidate={pickConnectCandidate}
-          redo={redo}
-          redoStack={redoStack}
-          setCompact={setCompact}
-          setConnectMenu={setConnectMenu}
-          setEdges={setEdges}
-          setLeftTab={setLeftTab}
-          setNodes={setNodes}
-          setPanelOpen={setPanelOpenByUser}
-          setRunNotice={setRunNotice}
-          setZoom={setZoom}
-          undo={undo}
-          undoStack={undoStack}
-          visibleEdges={visibleEdges}
-          wrapRef={wrapRef}
-          zoom={zoom}
-        />
+      {/* 4. 左侧悬浮节点抽屉（默认隐身，点底部「+ 节点」或按 / 浮出，绝不挤压画布） */}
+      <EditorBuildPanel
+        activeStage={activeStage}
+        addFxIntent={addFxIntent}
+        addNode={addNode}
+        addRefSegment={addRefSegment}
+        focusStage={focusStage}
+        fxIntents={fxIntents}
+        isStructured={isStructured}
+        leftTab={leftTab}
+        nodeQuery={nodeQuery}
+        nodes={nodes}
+        panelOpen={panelOpen}
+        refConsumed={refConsumed}
+        refIds={refIds}
+        setLeftTab={setLeftTab}
+        setNodeQuery={setNodeQuery}
+        setPanelOpen={setPanelOpenByUser}
+        targetForRefs={targetForRefs}
+        workflowId={workflowId}
+      />
 
-        <EditorInspectorPanel
-          activeStage={activeStage}
-          doRunNode={doRunNode}
-          edges={edges}
-          inspectorTab={inspectorTab}
-          isStructured={isStructured}
-          lastRun={lastRun}
-          latestRenderInfo={latestRenderInfo}
-          markDirty={markDirty}
-          nodes={nodes}
-          projectId={workflow.projectId}
-          runMatches={runMatches}
-          running={running}
-          selectedEdge={selectedEdge}
-          selectedNode={selectedNode}
-          setActiveStage={setActiveStage}
-          setEdges={setEdges}
-          setInspectorTab={setInspectorTab}
-          setNodes={setNodes}
-          snapshot={snapshot}
-          updateParams={updateParams}
-        />
-      </div>
+      {/* 5. 右侧悬浮检查器（未选中时 100% 隐身，选中节点/连线时轻浮出现） */}
+      {!drawerOpen && <EditorInspectorPanel
+        activeStage={activeStage}
+        doRunNode={doRunNode}
+        edges={edges}
+        key={selectionId}
+        isStructured={isStructured}
+        lastRun={lastRun}
+        latestRenderInfo={latestRenderInfo}
+        markDirty={markDirty}
+        nodes={nodes}
+        projectId={workflow.projectId}
+        runMatches={runMatches}
+        running={running}
+        selectedEdge={selectedEdge}
+        selectedNode={displayedNodes.find(n => n.id === selectionId) ?? selectedNode}
+        setActiveStage={setActiveStage}
+        setEdges={setEdges}
+        setNodes={setNodes}
+        snapshot={snapshot}
+        updateParams={updateParams}
+      />}
 
+      {/* 6. 悬浮运行日志卡（默认 0px，点击右上时钟按钮或运行时浮出） */}
       <EditorRunDrawer
         artifactsToShow={artifactsToShow}
         dirty={dirty}
@@ -400,7 +664,7 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
         isStructured={isStructured}
         lastRun={lastRun}
         nodes={nodes}
-        onLocateNode={(id) => { focusRequest.current = id; setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === id }))) }}
+        onLocateNode={locateNode}
         runMatches={runMatches}
         running={running}
         selectedRunCaption={selectedRunCaption}
@@ -412,6 +676,7 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
         viewing={viewing}
         workflowId={workflowId}
       />
+
       <WorkflowDraftsPanel
         open={draftsOpen}
         onClose={() => setDraftsOpen(false)}

@@ -1,6 +1,7 @@
 package com.fengmotion.server.harness.api;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,14 +30,19 @@ class HarnessApiTest {
     @Autowired
     private MockMvc mvc;
 
-    /** 引擎未启用时，列表返回一条 unavailable 记录而不是空列表。 */
+    /** 引擎未启用时，列表返回全部 unavailable 记录而不是空列表。 */
     @Test
     void listsDisabledEngineAsUnavailable() throws Exception {
         mvc.perform(get("/api/harnesses"))
                 .andExpect(status().isOk())
                 // 关键断言：不是空数组。返回空列表会让前端以为「本机没装引擎」，
                 // 而真实原因是配置里关掉了接入。
-                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items.length()").value(4))
+                .andExpect(jsonPath("$.items[3].kind").value("acp"))
+                .andExpect(jsonPath("$.items[3].id").value("opencode"))
+                .andExpect(jsonPath("$.items[3].capabilities.readOnlyPlan").value(false))
+                .andExpect(jsonPath("$.items[3].checkedAt").exists())
+                .andExpect(jsonPath("$.items[3].status").value("unavailable"))
                 .andExpect(jsonPath("$.items[0].id").value(HarnessService.DSH_ID))
                 .andExpect(jsonPath("$.items[0].status").value("unavailable"))
                 // 必须给出原因，否则用户无从排查。
@@ -70,5 +76,20 @@ class HarnessApiTest {
         mvc.perform(get("/api/harnesses/{id}/models", HarnessService.DSH_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
+    void onlyRegisteredEnginesCanBeProbedOrConfigured() throws Exception {
+        mvc.perform(get("/api/harnesses").param("refresh", "true").param("harnessId", "opencode"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/harnesses").param("refresh", "true").param("harnessId", "unknown"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/harnesses/deepseek/models")).andExpect(status().isOk());
+        mvc.perform(post("/api/harnesses/unknown/options").contentType("application/json").content("{}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/harnesses/opencode/options").contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/harnesses/opencode/options").contentType("application/json").content("{\"model\":\"m\"}"))
+                .andExpect(status().isBadRequest());
     }
 }

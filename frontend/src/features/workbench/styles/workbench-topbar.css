@@ -1,64 +1,39 @@
 /* ═══════════════════════════════════════════════════════════════════
    FengMotion Workbench Topbar
-   一行式画面控制栏（44px）：
-   [版本 ▾] [实时|成片] │ 引用帧 存帧 │ 辅助 全屏 ──── [对比] [任务] [导出] [⋯] │ [对话|工作台]
-   顶栏窄于 600px 时对比 / 导出 / 存帧收进「更多」（见 WorkbenchTopBar 的 COMPACT_BELOW）
+   三区单行控制栏（44px 高 · 28px 控件 · var(--fm-radius-ctl) 圆角）：
+   左：返回 · 项目名▾ │ 版本▾ · 状态胶囊
+   中：实时 / 成片分段
+   右：画面 · 对比 │ 单一主操作（出片 / 下载 vN） · 更多
+   窄于 600px 时文字按钮仅收为图标，保持原地不挪位。
    ═══════════════════════════════════════════════════════════════════ */
-
-/* ── Portal 弹出层全局主题作用域保障（彻底消除透明背景问题） ── */
-:root {
-  --portal-menu-bg: #14171e;
-  --portal-menu-line: #282d38;
-  --portal-menu-tx: #f0f2f5;
-  --portal-menu-tx2: #9ba3b0;
-  --portal-menu-tx3: #687082;
-  --portal-menu-hover: rgba(255, 255, 255, 0.08);
-  --portal-menu-active: rgba(59, 140, 248, 0.16);
-  --portal-menu-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-
-/* 菜单挂在 body 上读不到 #pane-flow 的变量：按主题在根上给一份同值的菜单色（值与 workbench-a2/themes.css 一致） */
-html[data-theme="light"] {
-  --portal-menu-bg: #ffffff;
-  --portal-menu-line: #cdcdd6;
-  --portal-menu-tx: #191a20;
-  --portal-menu-tx2: #5b5e66;
-  --portal-menu-tx3: #7a7d86;
-  --portal-menu-hover: rgba(25, 25, 50, 0.05);
-  --portal-menu-active: rgba(47, 111, 228, 0.10);
-  --portal-menu-shadow: 0 16px 36px rgba(30, 30, 60, 0.16), 0 0 0 1px rgba(25, 25, 50, 0.06);
-}
-
-html[data-theme="tactile"] {
-  --portal-menu-bg: #f4f1e8;
-  --portal-menu-line: #22231f;
-  --portal-menu-tx: #22231f;
-  --portal-menu-tx2: #55534a;
-  --portal-menu-tx3: #7a7666;
-  --portal-menu-hover: rgba(34, 35, 31, 0.07);
-  --portal-menu-active: rgba(247, 201, 72, 0.40);
-  --portal-menu-shadow: 6px 6px 0 #22231f, 0 0 0 2px #22231f;
-}
 
 .wb-topbar {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 0;
-  padding: 5px 12px;
-  background: var(--panel, #14171d);
-  border-bottom: 1px solid var(--line, #272c35);
-  user-select: none;
+  padding: 0 14px;
   min-height: 44px;
+  height: 44px;
+  background: var(--panel, var(--surf));
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+#pane-flow .wb-topbar {
+  padding: 0 14px;
+  min-height: 44px;
+  height: 44px;
+  background: transparent;
+  border-bottom: 0;
 }
 
 .wb-topbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 34px;
-  min-height: 34px;
-  gap: 10px;
+  height: 44px;
+  min-height: 44px;
+  gap: 8px;
 }
 
 .wb-topbar-group {
@@ -69,17 +44,74 @@ html[data-theme="tactile"] {
 }
 
 .wb-topbar-left {
-  flex: 1 1 auto;
+  /* 以操作区实际让出的空间为准。开关控制台或切换版本会改变可用宽度。 */
+  container: wb-topbar-left / inline-size;
+  flex: 1 1 50%;
   justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wb-topbar-center {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .wb-topbar-right {
-  flex: 0 0 auto;
+  flex: 1 0 auto;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 4px;
 }
 
-/* 图标按钮（规范 §4 / §7 / §9.6）：28px、控件圆角、悬停 150ms、按下 scale(.97)、仅键盘焦点显示焦点环 */
+.wb-topbar-cluster {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.wb-topbar-project {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* 顶栏内的返回与项目切换按钮统一为 28px 高与控件圆角 */
+#pane-flow .wb-topbar .wb-topbar-project .wb-crumb-root {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--fm-radius-ctl);
+}
+#pane-flow .wb-topbar .wb-topbar-project .wb-project-switch {
+  height: 28px;
+  padding: 0 6px 0 4px;
+  border-radius: var(--fm-radius-ctl);
+}
+#pane-flow .wb-topbar .wb-topbar-project .wb-project-switch .wb-project-name {
+  font-size: var(--fm-text-body, 13px);
+  font-weight: 600;
+}
+
+.wb-topbar-identity {
+  flex: none;
+  max-width: max(100px, calc(100% - 140px));
+  min-width: 0;
+  gap: 6px;
+}
+
+/* 组间 1px 发丝竖分隔 */
+.wb-topbar-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+  margin: 0 4px;
+  flex: none;
+}
+
+/* ── 统一顶栏图标/文字按钮（28px 高、var(--fm-radius-ctl) 圆角） ── */
 .wb-topbar-icon-btn {
   position: relative;
   display: inline-flex;
@@ -89,23 +121,22 @@ html[data-theme="tactile"] {
   height: 28px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--r-ctl, 10px);
+  border-radius: var(--fm-radius-ctl);
   background: transparent;
   color: var(--tx2);
   cursor: pointer;
   flex: none;
-  transition: background-color 150ms var(--eo, ease-out), color 150ms var(--eo, ease-out), border-color 150ms var(--eo, ease-out), transform 150ms var(--eo, ease-out);
+  transition:
+    background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    border-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    transform var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out);
 }
 
 .wb-topbar-icon-btn svg,
 .wb-topbar-icon-btn span[aria-hidden="true"] {
   flex: none;
   color: inherit;
-}
-
-.wb-topbar-icon-btn svg {
-  width: 17px;
-  height: 17px;
 }
 
 .wb-topbar-icon-btn:hover:not(:disabled) {
@@ -122,83 +153,193 @@ html[data-theme="tactile"] {
   color: var(--tx);
 }
 
-/* 开启态（辅助线开着、全屏中、对比中）：强调色浅底 */
+/* 开启态（辅助线、对比中）：强调色浅底 + 高对比强调文字 */
 .wb-topbar-icon-btn[data-active],
 .wb-topbar-icon-btn-active {
   background: var(--sel);
   border-color: transparent;
-  color: var(--acc-tx);
+  color: var(--acc-fg, var(--acc-tx, var(--acc)));
 }
 
 .wb-topbar-icon-btn:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring, var(--acc));
   outline-offset: 2px;
 }
 
-/* 禁用：降低存在感但仍看得清是什么；原因写在悬停提示里（外层 span 接收悬停） */
 .wb-topbar-icon-btn:disabled {
   opacity: 0.38;
   cursor: not-allowed;
   pointer-events: none;
 }
 
-/* Tactile：按键有行程（规范 §7 例外条款） */
+html:is([data-theme="light"], [data-theme="tactile"]) #pane-flow .wb-topbar-row .wb-topbar-icon-btn:not(:disabled, [data-active], .wb-topbar-icon-btn-active, .wb-topbar-dl) {
+  color: var(--tx);
+}
+
+/* 带短文字按钮 */
+.wb-topbar-icon-btn.wb-topbar-text-btn {
+  width: auto;
+  height: 28px;
+  gap: 5px;
+  padding: 0 9px 0 7px;
+  font: inherit;
+  font-size: var(--fm-text-sub, 12px);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.wb-topbar-btn-text {
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile 主题按键触感与激活态 */
 html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:active:not(:disabled) {
-  transform: translateY(1.5px);
+  transform: translateY(1px);
 }
 
 html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn[data-active],
 html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn-active {
   border: 1.5px solid var(--line2);
   background: var(--acc);
-  color: var(--acc-ink);
-  box-shadow: 0 2px 0 var(--line2);
+  color: var(--on-accent, var(--acc-ink));
 }
 
 html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
-  outline: 2.5px solid var(--line2);
+  outline: 2px solid var(--line2);
 }
 
-/* 任务执行中脉冲动画 */
-@keyframes wbTaskPulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.3); opacity: 0.6; }
+/* ── 主操作：出片（实心强调主按钮） ── */
+.wb-topbar-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--fm-radius-ctl);
+  background: var(--acc);
+  color: var(--on-accent, var(--acc-ink));
+  font: inherit;
+  font-size: var(--fm-text-sub, 12px);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+  transition:
+    background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    transform var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    opacity var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out);
 }
 
-.wb-topbar-task-running-dot {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: #3b8cf8;
-  box-shadow: 0 0 6px rgba(59, 140, 248, 0.8);
-  animation: wbTaskPulse 1.6s ease-in-out infinite;
+.wb-topbar-primary-btn.wb-topbar-primary-icon {
+  width: 28px;
+  padding: 0;
 }
 
-/* 版本选择器：保留版本号文字与箭头，无版本时不虚构 v1 */
+.wb-topbar-primary-btn:hover:not(:disabled) {
+  background: var(--acc-d, color-mix(in srgb, var(--acc) 88%, #000));
+  color: var(--on-accent, var(--acc-ink));
+}
+
+.wb-topbar-primary-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.wb-topbar-primary-btn:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.wb-topbar-primary-btn:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 2px;
+}
+
+html[data-theme="tactile"] #pane-flow .wb-topbar-primary-btn {
+  border: 1.5px solid var(--line2);
+  color: var(--on-accent, var(--acc-ink));
+}
+
+html[data-theme="tactile"] #pane-flow .wb-topbar-primary-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* ── 次级主操作：下载 vN（透明底 + var(--line2) 描边；特异性覆盖 stage-card 旧实心规则） ── */
+.wb-topbar-icon-btn.wb-topbar-dl,
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-icon-btn.wb-topbar-dl {
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--fm-radius-ctl);
+  background: transparent;
+  color: var(--tx);
+  font-size: var(--fm-text-sub, 12px);
+  font-weight: 550;
+  box-shadow: none;
+}
+
+.wb-topbar-icon-btn.wb-topbar-dl:not(.wb-topbar-text-btn),
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-icon-btn.wb-topbar-dl:not(.wb-topbar-text-btn) {
+  width: 28px;
+  padding: 0;
+}
+
+.wb-topbar-icon-btn.wb-topbar-dl:hover:not(:disabled),
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-icon-btn.wb-topbar-dl:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--tx) 26%, var(--line2));
+  color: var(--tx);
+}
+
+.wb-topbar-icon-btn.wb-topbar-dl:disabled,
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-icon-btn.wb-topbar-dl:disabled {
+  opacity: 0.42;
+}
+
+.wb-topbar-icon-btn.wb-topbar-dl-busy:disabled,
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-icon-btn.wb-topbar-dl-busy:disabled {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+html[data-theme="tactile"] #pane-flow .fw-canvas .wb-topbar .wb-topbar-icon-btn.wb-topbar-dl {
+  border-width: 1.5px;
+  border-color: var(--line2);
+  color: var(--tx);
+}
+
+/* ── 版本选择器（28px 高、var(--fm-radius-ctl) 圆角） ── */
 .wb-topbar-version-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 28px;
-  padding: 0 8px 0 10px;
-  border: 1px solid color-mix(in srgb, var(--tx) 10%, var(--line));
-  border-radius: var(--r-ctl, 10px);
-  background: color-mix(in srgb, var(--tx, #f0f2f5) 3%, var(--panel, #14171d));
-  color: var(--tx, #f0f2f5);
-  font-family: var(--sans);
-  font-size: 12px;
-  font-weight: 600;
+  padding: 0 6px 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--fm-radius-ctl);
+  background: transparent;
+  color: var(--tx);
+  font-family: var(--font-sans);
+  font-size: var(--fm-text-sub, 12px);
+  font-weight: 520;
+  white-space: nowrap;
+  min-width: max-content;
+  flex: none;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out), color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out);
   user-select: none;
 }
 
-.wb-topbar-version-pill:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--tx, #f0f2f5) 7%, var(--panel, #14171d));
-  border-color: color-mix(in srgb, var(--tx, #f0f2f5) 20%, var(--line, #272c35));
+.wb-topbar-version-pill:hover:not(:disabled),
+.wb-topbar-version-pill[data-state="open"] {
+  background: var(--hover);
+  color: var(--tx);
+}
+
+.wb-topbar-version-pill svg {
+  color: var(--tx3);
 }
 
 .wb-topbar-version-pill:disabled {
@@ -206,18 +347,22 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   cursor: not-allowed;
 }
 
+.wb-topbar-version-pill[data-empty] {
+  font-weight: 500;
+  color: var(--tx2);
+}
+
 .wb-topbar-version-pill[data-historical] {
-  border-color: color-mix(in srgb, var(--warn, #e0a64b) 35%, var(--line, #272c35));
-  background: color-mix(in srgb, var(--warn, #e0a64b) 8%, var(--panel, #14171d));
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
 }
 
 .wb-topbar-version-hist-tag {
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini, 10.5px);
   font-weight: 600;
-  color: var(--warn, #e0a64b);
-  background: color-mix(in srgb, var(--warn, #e0a64b) 16%, transparent);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--fm-radius-mark, 4px);
   line-height: 1.2;
 }
 
@@ -226,11 +371,182 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   letter-spacing: -0.01em;
 }
 
-.wb-topbar-chevron {
-  color: var(--tx3, #687082);
+.wb-topbar-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--fm-radius-ctl);
+  background: color-mix(in srgb, var(--tx) 5%, transparent);
+  color: var(--tx2);
+  font-size: var(--fm-text-sub, 12px);
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
 }
 
-/* 辅助查看开启指示微小圆点（5px，位于右下方，降低噪音） */
+.wb-topbar-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--fm-radius-pill, 999px);
+  background: var(--acc-fg, var(--acc));
+  flex: none;
+}
+
+/* ── 状态胶囊：color-mix 弱底色 + 圆点/图标 + 文字 ── */
+.wb-topbar-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--fm-radius-pill, 999px);
+  background: color-mix(in srgb, var(--tx) 5%, transparent);
+  color: var(--tx2);
+  font-size: var(--fm-text-meta, 11px);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-topbar-note > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-topbar-note > i {
+  flex: none;
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: var(--fm-radius-pill, 999px);
+  background: var(--tx3);
+}
+
+.wb-topbar-note > svg {
+  flex: none;
+}
+
+.wb-topbar-note[data-tone="dirty"] {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: color-mix(in srgb, var(--warn) 82%, var(--tx));
+}
+
+.wb-topbar-note[data-tone="dirty"] > i {
+  background: var(--warn);
+}
+
+.wb-topbar-note[data-tone="busy"] {
+  background: color-mix(in srgb, var(--acc) 12%, transparent);
+  color: var(--acc-fg, var(--acc-tx, var(--acc)));
+}
+
+html[data-theme="dark"] .wb-topbar-note[data-tone="dirty"] {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: color-mix(in srgb, var(--warn) 80%, #fff);
+}
+
+html[data-theme="tactile"] .wb-topbar-note {
+  border: 1px solid var(--line);
+}
+
+html[data-theme="tactile"] .wb-topbar-note[data-tone="dirty"] {
+  border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+}
+
+html[data-theme="tactile"] .wb-topbar-note[data-tone="busy"] {
+  color: var(--acc-fg, var(--acc));
+  border-color: color-mix(in srgb, var(--acc-fg, var(--acc)) 36%, transparent);
+}
+
+/* ── 中区：实时 | 成片分段控件（28px 高、var(--fm-radius-ctl) 圆角） ── */
+.wb-topbar-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 28px;
+  padding: 2px;
+  border-radius: var(--fm-radius-ctl);
+  background: color-mix(in srgb, var(--tx) 5%, transparent);
+  border: 1px solid var(--line);
+}
+
+.wb-topbar-source button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: calc(var(--fm-radius-ctl) - 2px);
+  background: transparent;
+  color: var(--tx3);
+  font: inherit;
+  font-size: var(--fm-text-sub, 12px);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
+    box-shadow var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out);
+}
+
+.wb-topbar-source button:hover:not(:disabled) {
+  color: var(--tx);
+  background: transparent;
+}
+
+.wb-topbar-source button[aria-checked="true"] {
+  background: var(--raised);
+  color: var(--tx);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .07);
+}
+
+html[data-theme="dark"] .wb-topbar-source button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--tx) 12%, var(--panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+
+html[data-theme="tactile"] .wb-topbar-source {
+  border-color: var(--line2);
+}
+
+html[data-theme="tactile"] .wb-topbar-source button[aria-checked="true"] {
+  background: var(--acc);
+  color: var(--on-accent, var(--acc-ink));
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+.wb-topbar-source button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wb-topbar-source button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 1px;
+}
+
+.wb-topbar-source-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--fm-radius-pill, 999px);
+  background: var(--line2);
+}
+
+.wb-topbar-source button[aria-checked="true"] .wb-topbar-source-dot { background: var(--acc-fg, var(--acc)); }
+.wb-topbar-source button[data-state="ready"] .wb-topbar-source-dot { background: var(--ok); }
+.wb-topbar-source button[data-state="starting"] .wb-topbar-source-dot { background: var(--warn); }
+.wb-topbar-source button[data-state="unavailable"] .wb-topbar-source-dot { background: var(--bad); }
+
+/* 辅助查看开启指示微小圆点 */
 .wb-topbar-guides-btn {
   position: relative;
 }
@@ -241,74 +557,44 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   bottom: 5px;
   width: 5px;
   height: 5px;
-  border-radius: 999px;
-  background: var(--acc, #3b8cf8);
-  box-shadow: 0 0 0 1.5px var(--panel, #14171d);
+  border-radius: var(--fm-radius-pill, 999px);
+  background: var(--acc-fg, var(--acc));
+  box-shadow: 0 0 0 1.5px var(--surf);
 }
 
-/* 视图切换器插槽：固定在最右上角 */
-.wb-topbar-switch-slot {
-  flex: none;
-  display: flex;
-  align-items: center;
+/* 空间不足时整枚收起，版本组仍保留状态说明，出片进度也在画面旁显示。 */
+@container wb-topbar-left (width < 350px) {
+  .wb-topbar-note { display: none; }
 }
 
-/* 下行工具排布 */
-
-.wb-topbar-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
+/* ── 紧凑宽度（<600px）：文字收成图标，状态胶囊让位，按钮保持原位 ── */
+.wb-topbar[data-compact] .wb-topbar-row { gap: 6px; }
+.wb-topbar[data-compact] .wb-topbar-sep { margin: 0 2px; }
+.wb-topbar[data-compact] .wb-topbar-note { display: none; }
+/* 紧凑时先截项目名，避免版本菜单随容器收缩后覆盖实时切换。 */
+.wb-topbar[data-compact] .wb-topbar-identity { flex: none; }
+.wb-topbar[data-compact] .wb-topbar-version-name {
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.wb-topbar-divider {
-  width: 1px;
-  height: 14px;
-  background: var(--line2);
-  opacity: 0.6;
-  margin: 0 4px;
-  flex: none;
-}
-
-/* 对比模式下行横幅：精炼事实陈述，无多余冗余按钮 */
-.wb-topbar-comparison-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin-left: 6px;
-  font-size: 11.5px;
-}
-
-.wb-topbar-comparison-tag {
-  padding: 1.5px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--acc, #3b8cf8) 18%, var(--panel, #14171d));
-  color: var(--acc, #3b8cf8);
-  font-weight: 600;
-  font-size: 10.5px;
-}
-
-.wb-topbar-comparison-desc {
-  color: var(--tx2, #9ba3b0);
-  font-variant-numeric: tabular-nums;
-}
+.wb-topbar[data-compact] .wb-topbar-source button { padding: 0 7px; gap: 4px; }
 
 /* ═══════════════════════════════════════════════════════════════════
-   下拉菜单样式（解决 Portal 透明问题，保证不透明与清晰层级）
+   下拉菜单与画面工具浮层（复用全局设计 token：--surf / --line2 /
+   --fg / --dim / --ph / --hm-hover / --soft / --fm-radius-card /
+   --fm-shadow-float，三主题同步生效）
    ═══════════════════════════════════════════════════════════════════ */
 .wb-topbar-menu,
 :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]).wb-topbar-menu {
   min-width: 240px;
-  background-color: var(--portal-menu-bg) !important;
-  border: 1px solid var(--portal-menu-line) !important;
-  color: var(--portal-menu-tx) !important;
-  border-radius: 10px;
+  background-color: var(--surf) !important;
+  border: 1px solid var(--line2) !important;
+  color: var(--fg) !important;
+  border-radius: var(--fm-radius-card);
   padding: 5px;
-  box-shadow: var(--portal-menu-shadow) !important;
+  box-shadow: var(--fm-shadow-float) !important;
   z-index: 9999;
-  backdrop-filter: blur(16px);
 }
 
 .wb-topbar-menu-label {
@@ -316,18 +602,9 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 6px 8px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta, 11px);
   font-weight: 600;
-  color: var(--portal-menu-tx2);
-}
-
-.wb-topbar-menu-latest {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--acc, #3b8cf8);
-  background: color-mix(in srgb, var(--acc, #3b8cf8) 14%, transparent);
-  padding: 1px 6px;
-  border-radius: 999px;
+  color: var(--dim);
 }
 
 .wb-topbar-version-list {
@@ -342,29 +619,39 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 6px 8px;
-  font-size: 12px;
-  color: var(--portal-menu-tx);
-  border-radius: 5px; /* 同心：菜单 10px − 内边距 5px */
+  font-size: var(--fm-text-sub, 12px);
+  color: var(--fg);
+  border-radius: var(--fm-radius-ctl);
   cursor: pointer;
   transition: background-color 100ms ease;
+}
+
+.wb-topbar-menu-item > span:first-child {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .wb-topbar-menu-item:hover,
 .wb-topbar-menu-item:focus,
 .wb-topbar-menu-item[data-state="open"] {
-  background: var(--portal-menu-hover);
-  color: var(--portal-menu-tx);
+  background: var(--hm-hover, color-mix(in srgb, var(--fg) 5%, transparent));
+  color: var(--fg);
 }
 
 .wb-topbar-menu-item[data-current] {
-  background: var(--portal-menu-active);
+  background: var(--soft);
   font-weight: 600;
 }
 
 .wb-topbar-menu-item-jump {
-  color: var(--acc, #3b8cf8) !important;
+  color: var(--acc-fg, var(--acc-tx, var(--acc))) !important;
   font-weight: 600;
+}
+
+.wb-topbar-menu-item-muted {
+  color: var(--dim);
 }
 
 .wb-topbar-item-info {
@@ -377,99 +664,61 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
 .wb-topbar-item-version {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--portal-menu-tx);
-}
-
-.wb-topbar-item-name {
-  color: var(--portal-menu-tx2);
-  font-size: 11.5px;
-  max-width: 130px;
-}
-
-.wb-topbar-lead-pill {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--acc, #3b8cf8);
-  border: 1px solid color-mix(in srgb, var(--acc, #3b8cf8) 30%, transparent);
-  padding: 0 4px;
-  border-radius: 4px;
-  line-height: 14px;
-}
-
-.wb-topbar-item-time {
-  font-size: 10.5px;
-  color: var(--portal-menu-tx3);
-  font-variant-numeric: tabular-nums;
+  color: var(--fg);
 }
 
 .wb-topbar-menu-check-item {
-  font-size: 12px;
+  font-size: var(--fm-text-sub, 12px);
   padding: 6px 8px 6px 26px;
   cursor: pointer;
-  border-radius: 4px;
-  color: var(--portal-menu-tx);
+  border-radius: var(--fm-radius-ctl);
+  color: var(--fg);
 }
 
 .wb-topbar-menu-check-item:hover,
 .wb-topbar-menu-check-item:focus {
-  background: var(--portal-menu-hover);
+  background: var(--hm-hover, color-mix(in srgb, var(--fg) 5%, transparent));
 }
 
-/* 规格与信息菜单样式 */
-.wb-topbar-info-section {
-  padding: 6px 8px;
+.wb-topbar-menu-check-item [data-slot="dropdown-menu-checkbox-item-indicator"] {
+  left: 8px;
+  right: auto;
 }
 
-.wb-topbar-info-title {
-  font-size: 10.5px;
+.wb-topbar-menu-check-item [data-slot="dropdown-menu-checkbox-item-indicator"] svg {
+  width: 13px;
+  height: 13px;
+}
+
+.wb-topbar-check-state {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: var(--fm-text-meta, 11px);
+  color: var(--ph);
+}
+
+.wb-topbar-menu-check-item[data-state="checked"] .wb-topbar-check-state {
+  color: var(--acc-fg, var(--acc-tx, var(--acc)));
   font-weight: 600;
-  color: var(--portal-menu-tx3);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 4px;
 }
 
-.wb-topbar-info-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11.5px;
-  padding: 2px 0;
-}
-
-.wb-topbar-info-key {
-  color: var(--portal-menu-tx2);
-}
-
-.wb-topbar-info-val {
-  color: var(--portal-menu-tx);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ── 当前工程版本行（与「最新可下载」分开表达）───────────────
-   两件事必须能分辨：工程改到第几版（可能还没渲出片），
-   与哪一版能下载（可能落后于工程版本）。 */
 .wb-topbar-version-project {
   padding: 4px 10px 6px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta, 11px);
   line-height: 15px;
-  color: var(--portal-menu-tx2);
+  color: var(--dim);
 }
 
-/* 未能确认权威版本时用警示色：这句话是在说「别把它当准」，
-   与正常状态混在一起用户会忽略。 */
 .wb-topbar-version-project[data-authoritative='no'] {
-  color: var(--warn, #d97706);
+  color: var(--warn);
 }
 
-/* 无可跳转版本时的说明行：不是可点项，不能有 hover 反馈 */
 .wb-topbar-menu-item-note {
   display: block;
   padding: 6px 8px;
-  font-size: 11px;
+  font-size: var(--fm-text-meta, 11px);
   line-height: 16px;
-  color: var(--portal-menu-tx2);
+  color: var(--dim);
   cursor: default;
 }
 
@@ -477,14 +726,17 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   background: transparent;
 }
 
-/* ── 更多菜单：窄面板收进来的项，后面跟一句为什么不能用 ── */
 .wb-topbar-menu-why {
-  margin-left: 12px;
-  color: var(--portal-menu-tx3);
-  font-size: 10.5px;
+  margin-left: auto;
+  color: var(--ph);
+  font-size: var(--fm-text-mini, 10.5px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
 }
 
-/* 快捷键表：键帽 = 边框 + 2px 底边（规范 §8.8） */
+/* 快捷键表 */
 [data-slot="dropdown-menu-sub-content"].wb-topbar-keys {
   min-width: 260px;
   padding: 6px;
@@ -496,8 +748,8 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
   justify-content: space-between;
   gap: 16px;
   padding: 5px 6px;
-  color: var(--portal-menu-tx2);
-  font-size: 12px;
+  color: var(--dim);
+  font-size: var(--fm-text-sub, 12px);
 }
 
 .wb-topbar-kbds {
@@ -508,30 +760,85 @@ html[data-theme="tactile"] #pane-flow .wb-topbar-icon-btn:focus-visible {
 .wb-topbar-kbds kbd {
   min-width: 20px;
   padding: 1px 5px;
-  border: 1px solid var(--portal-menu-line);
+  border: 1px solid var(--line2);
   border-bottom-width: 2px;
-  border-radius: 5px;
-  color: var(--portal-menu-tx);
+  border-radius: var(--fm-radius-mark, 4px);
+  color: var(--fg);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10.5px;
+  font-size: var(--fm-text-mini, 10.5px);
   text-align: center;
 }
 
+/* 画面工具面板 */
+.wb-picture-palette[data-slot="popover-content"] {
+  width: 264px;
+  padding: 12px;
+  border-radius: var(--fm-radius-card);
+  background: var(--surf);
+  border: 1px solid var(--line2);
+  color: var(--fg);
+  box-shadow: var(--fm-shadow-float);
+}
+
+.wb-picture-palette > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 10px;
+  font-size: var(--fm-text-body, 13px);
+}
+
+.wb-picture-palette .wb-topbar-stage-spec {
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  font-size: var(--fm-text-meta, 11px);
+}
+
+.wb-picture-palette .wb-topbar-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-picture-palette .wb-topbar-tool-group + .wb-topbar-tool-group {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.wb-picture-palette .wb-topbar-tool-group button {
+  min-width: 28px;
+  color: var(--dim);
+  background: transparent;
+}
+
+.wb-picture-palette .wb-topbar-tool-group .wb-topbar-text-btn {
+  flex: 1;
+  flex-direction: column;
+  height: 60px;
+  padding: 0;
+  gap: 6px;
+  background: var(--hm-hover, color-mix(in srgb, var(--fg) 5%, transparent));
+  border-radius: var(--fm-radius-ctl);
+  font-size: var(--fm-text-sub, 12px);
+  color: var(--fg);
+}
+
+.wb-picture-palette .wb-topbar-tool-group .wb-topbar-btn-text {
+  display: inline;
+}
+
+.wb-picture-palette .wb-topbar-tool-group button:is(:hover, .wb-topbar-icon-btn-active):not(:disabled) {
+  background: var(--soft);
+  color: var(--fg);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .wb-topbar-icon-btn { transition: none; }
-}
-
-/* 紧凑模式（顶栏 < 600px）：左侧去掉细分隔线、收紧间距，保证一行放得下不互相挤压 */
-.wb-topbar[data-compact] .wb-topbar-row { gap: 6px; }
-.wb-topbar[data-compact] .wb-topbar-left .wb-topbar-divider { display: none; }
-.wb-topbar[data-compact] .wb-live-toggle { margin: 0 2px; }
-
-/* Tactile：分段控件的选中段一律信号黄 + 墨色硬阴影（规范 §10），和「对话 | 工作台」一致 */
-html[data-theme="tactile"] #pane-flow .wb-live-toggle {
-  box-shadow: inset 0 0 0 1.5px var(--line2);
-}
-html[data-theme="tactile"] #pane-flow .wb-live-toggle button[aria-checked="true"] {
-  background: var(--acc);
-  color: var(--acc-ink);
-  box-shadow: 0 2px 0 var(--line2);
+  .wb-topbar-icon-btn,
+  .wb-topbar-primary-btn,
+  .wb-topbar-version-pill,
+  .wb-topbar-source button {
+    transition: none;
+  }
 }

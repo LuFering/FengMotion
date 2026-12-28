@@ -83,3 +83,10 @@ test('requestId：可复用的旧 id 去掉空白后复用，否则新生成', (
   assert.match(fresh, /^[0-9a-f-]{36}$/i)
   assert.notEqual(req.requestIdFor(null), req.requestIdFor(null))
 })
+
+test('上传支持 .lrc 歌词文件并默认归类为 information 用途', () => {
+  assert.equal(req.isSupportedUploadAttachment({ name: 'call-you-tonight.lrc', mimeType: '' }), true)
+  assert.equal(req.isSupportedUploadAttachment({ name: 'call-you-tonight.lrc', mimeType: 'application/octet-stream' }), true)
+  assert.equal(req.isSupportedUploadAttachment({ name: 'call-you-tonight.lrc', mimeType: 'application/x-lrc' }), true)
+  assert.equal(req.uploadPurposeOf({ name: 'call-you-tonight.lrc', mimeType: 'text/plain' }), 'information')
+})

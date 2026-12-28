@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import type { SceneEditElement, SceneEditMetadata } from '@/api/taskClient'
-import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
+import type { AnnotationActions } from '@/features/workbench/model/annotation'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import type { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -19,20 +19,84 @@ export type InspectorTarget =
   | { kind: 'region'; rect: NormRect; frame: number }
 
 export interface UseElementInspectorArgs {
+  shortcuts?: boolean
   projectId: string
   viewedPreview: StageVisual | null
   sceneVersions: ReturnType<typeof useSceneVersions>
   previewMediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
   stageRef: React.RefObject<HTMLDivElement | null>
+  /** 同一版本从实时切回成片时，播放器节点会重新挂载。 */
+  mediaElement: HTMLVideoElement | HTMLImageElement | null
   fps: number
   /** 工作台有任务在跑（渲染、修改、工作流）：这时不能再提交 */
   busy: boolean
   setNotice: (text: string) => void
   /** 编辑成功后切回最新画面 */
   showLatest: () => void
-  referenceElement: (bbox: NormRect, label: string) => string | undefined
-  submit: (prompt: string) => Promise<boolean>
-  draft: SessionDraft
+  annotation: AnnotationActions
+  /** 工作稿有未出片改动：这时直接改文字必然被后端 409 拒绝，提前说明而不是让用户白提交一次 */
+  worktreeDirty?: boolean
+}
+
+/** 元素声明的读取状态 */
+export type EditMetaState = 'idle' | 'loading' | 'ready' | 'unavailable'
+
+const WORKTREE_DIRTY_BLOCK = '工作稿有未出片改动，请先生成新版本再直接修改画面文字'
+const HISTORY_BLOCK = '这是历史版本，只能在最新版本上直接修改'
+const BUSY_BLOCK = '有任务正在进行，完成后再修改'
+
+/**
+ * 为什么现在不能直接改文字（空字符串 = 可以改）。
+ *
+ * <p>顺序即优先级：工作稿有未出片改动时无论声明是否读到都先说这一条 —— 它与元素无关，
+ * 却是必然失败的原因。声明还在读取时不给任何结论：读不到结论不等于「没有可编辑的元素」，
+ * 那句话要等真的读完（ready / unavailable）再说。</p>
+ */
+export function editBlockReason(input: {
+  declared: boolean
+  unavailable: string
+  isLatest: boolean
+  busy: boolean
+  metaState: EditMetaState
+  worktreeDirty: boolean
+}): string {
+  if (input.worktreeDirty) return WORKTREE_DIRTY_BLOCK
+  if (!input.declared) {
+    if (input.metaState === 'loading') return ''
+    return input.unavailable || previewOnlyReason(null)
+  }
+  if (!input.isLatest) return HISTORY_BLOCK
+  if (input.busy) return BUSY_BLOCK
+  return ''
+}
+
+/**
+ * 「应用修改」的防重入锁。同一帧里 Ctrl+Enter 与点击会各发一次，
+ * 这时 `saving` 状态还没来得及重新渲染，拦不住第二次 —— 只能靠一个同步置位的引用。
+ */
+export function createApplyLock() {
+  let held = false
+  return {
+    /** 占用成功返回 true；已被占用返回 false */
+    tryEnter: () => {
+      if (held) return false
+      held = true
+      return true
+    },
+    leave: () => { held = false },
+  }
+}
+
+/**
+ * 「重新读取」之后要不要重读这一版的元素声明：
+ * 只有仍停在点击时那一版（没有被切走）、且它还是最新版本时才需要 ——
+ * 版本号没变时 metaKey 不变，effect 不会自己重读。已经跟到新版本时 metaKey 随版本变化，声明会自动重读。
+ */
+export function staysOnSameLatest(
+  pending: { previewId?: string; version: number | null },
+  now: { previewId?: string; version: number | null; isLatest: boolean },
+): boolean {
+  return pending.previewId === now.previewId && pending.version === now.version && now.isLatest
 }
 
 /** 拖动超过这么多像素才算框选，否则算点击 */
@@ -40,12 +104,12 @@ const DRAG_THRESHOLD = 5
 
 /**
  * 工作台画面区的元素编辑：读这一版的元素声明、点选 / 框选、属性小窗的状态，
- * 以及两条修改路径 —— 自己改文字（版本化写回）和交给 AI（挂上画面目标后走工作台提交）。
+ * 以及两条修改路径 —— 自己改文字（版本化写回）和批注（携带画面目标回填到对话）。
  *
  * <p>只按契约做事：命中只认声明里的帧区间与矩形；写回原样带上读到的版本和源码指纹；
  * 不是最新版本、没有声明、读不到声明时都不让直接改，只能交给 AI。</p>
  */
-export function useElementInspector({ projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef, fps, busy, setNotice, showLatest, referenceElement, submit, draft }: UseElementInspectorArgs) {
+export function useElementInspector({ shortcuts = true, projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef, mediaElement, fps, busy, setNotice, showLatest, annotation, worktreeDirty = false }: UseElementInspectorArgs) {
   /* ── 这段画面对应哪个场景版本 ──
      场景来源的画面 revision 就是版本号；其他来源按登记的视频路径找，找不到就不是场景版本 */
   const version = useMemo(() => {
@@ -79,7 +143,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
   }, [metaKey, projectId, version])
   const current = loaded && loaded.key === metaKey ? loaded : null
   const meta = current?.meta ?? null
-  const metaState: 'idle' | 'loading' | 'ready' | 'unavailable' = !metaKey ? 'idle' : !current ? 'loading' : current.meta ? 'ready' : 'unavailable'
+  const metaState: EditMetaState = !metaKey ? 'idle' : !current ? 'loading' : current.meta ? 'ready' : 'unavailable'
   const unavailable = current?.unavailable ?? ''
 
   const declared = meta?.status === 'declared' ? meta : null
@@ -90,11 +154,17 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
   const [paused, setPaused] = useState(true)
   const [frame, setFrame] = useState(0)
   const [target, setTarget] = useState<InspectorTarget | null>(null)
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  /* 以归一化边界定位批注条，缩放窗口后跟随画面。 */
+  const [anchor, setAnchor] = useState<{ x: number; y: number; leftX?: number; top?: number; bottom?: number; stage?: DOMRect } | null>(null)
   useEffect(() => {
-    const media = previewMediaRef.current
+    const media = mediaElement
     if (!(media instanceof HTMLVideoElement)) return
-    const sync = () => { setPaused(media.paused); setFrame(frameAt(media.currentTime, fps)) }
+    const sync = () => {
+      const next = frameAt(media.currentTime, fps)
+      setPaused(media.paused)
+      setFrame(next)
+      setTarget(old => old && old.frame !== next ? null : old)
+    }
     const onPlay = () => { setPaused(false); setTarget(null); setAnchor(null) }
     sync()
     media.addEventListener('play', onPlay)
@@ -107,10 +177,10 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
       media.removeEventListener('seeked', sync)
       media.removeEventListener('loadeddata', sync)
     }
-  }, [previewMediaRef, viewedPreview?.id, fps])
+  }, [mediaElement, viewedPreview?.id, fps])
 
   /* 换了画面或版本：之前的选择不再属于这段画面（渲染期间比对，不用 effect 多渲染一轮） */
-  const selectionKey = `${viewedPreview?.id ?? ''}|${version ?? ''}`
+  const selectionKey = `${viewedPreview?.id ?? ''}|${version ?? ''}|${Boolean(mediaElement)}`
   const [selectionFor, setSelectionFor] = useState(selectionKey)
   if (selectionFor !== selectionKey) {
     setSelectionFor(selectionKey)
@@ -130,7 +200,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     setFrameBox({ left: box.left - host.left + inner.left, top: box.top - host.top + inner.top, width: inner.width, height: inner.height })
   }, [previewMediaRef, stageRef])
   useEffect(() => {
-    const media = previewMediaRef.current
+    const media = mediaElement
     const stage = stageRef.current
     if (!(media instanceof HTMLVideoElement) || !stage) return
     const observer = new ResizeObserver(measure)
@@ -138,7 +208,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     media.addEventListener('loadedmetadata', measure)
     measure()
     return () => { observer.disconnect(); media.removeEventListener('loadedmetadata', measure) }
-  }, [previewMediaRef, stageRef, measure, viewedPreview?.id])
+  }, [mediaElement, stageRef, measure, viewedPreview?.id])
 
   /** 屏幕坐标 → 画面归一化坐标（落在黑边上返回 null） */
   const normAt = useCallback((clientX: number, clientY: number): NormPoint | null => {
@@ -157,7 +227,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
   /** 播放器自己的控件（播放键、进度条、音量……）与小窗不归这里管 */
   const ownsEvent = (event: React.PointerEvent | React.MouseEvent) => {
     const el = event.target as Element | null
-    return enabled && !el?.closest('.media-controls, .wb-player, .wb-sel-layer, .wb-time-range, a, button, input, textarea, [role="slider"], .el-inspector')
+    return enabled && !el?.closest('.media-controls, .wb-player, a, button, input, textarea, [role="slider"], .el-inspector')
   }
 
   const currentFrame = () => {
@@ -213,10 +283,22 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     const at = currentFrame()
     setFrame(at)
     if (p.dragging) {
-      const rect = dragRect
+      /* 松手位置重新量一次：pointermove 的最后一帧可能没触发 setDragRect（拖得很快、或合成事件只有起止两点），
+         只靠 dragRect 会出现「拖了却没有框选」 */
+      const media = previewMediaRef.current
+      let rect = dragRect
+      if (media instanceof HTMLVideoElement && media.videoWidth && media.videoHeight) {
+        const box = media.getBoundingClientRect()
+        const inner = containedRect(box.width, box.height, media.videoWidth, media.videoHeight)
+        if (inner.width > 0 && inner.height > 0) {
+          const x = Math.min(1, Math.max(0, (event.clientX - box.left - inner.left) / inner.width))
+          const y = Math.min(1, Math.max(0, (event.clientY - box.top - inner.top) / inner.height))
+          rect = { x: Math.min(p.norm.x, x), y: Math.min(p.norm.y, y), w: Math.abs(x - p.norm.x), h: Math.abs(y - p.norm.y) }
+        }
+      }
       setDragRect(null)
       /* 拖得太小当成没拖：一条细线不是有意义的区域 */
-      if (!rect || rect.w < 0.01 || rect.h < 0.01) return
+      if (!rect || rect.w < 0.01 || rect.h < 0.01) { setNotice('框选范围太小，请重新拖拽选择画面区域。'); return }
       setTarget({ kind: 'region', rect, frame: at })
       setAnchor({ x: event.clientX, y: event.clientY })
       return
@@ -239,15 +321,42 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
 
   /* Esc 收起小窗 */
   useEffect(() => {
-    if (!target) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    if (!shortcuts || !target) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) close() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [target, close])
+  }, [shortcuts, target, close])
+
+  /* 窗口或画面尺寸变化时，小窗锚点按目标的归一化位置重算：
+     松手时记下的是屏幕坐标，改窗口尺寸后它会离开框选框，甚至落到视口外（小窗被裁掉）。 */
+  useEffect(() => {
+    if (!target) return
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return
+    const reanchor = () => {
+      const box = media.getBoundingClientRect()
+      const inner = containedRect(box.width, box.height, media.videoWidth, media.videoHeight)
+      if (inner.width <= 0 || inner.height <= 0) return
+      const b: NormRect | null = target.kind === 'region' ? target.rect
+        : target.kind === 'element' ? target.element.placement?.bounds ?? null
+        : { x: target.point.x, y: target.point.y, w: 0, h: 0 }
+      if (!b) {
+        setAnchor({ x: box.left + box.width / 2, y: box.top + box.height / 2, stage: box })
+        return
+      }
+      setAnchor({ x: box.left + inner.left + (b.x + b.w) * inner.width, y: box.top + inner.top + (b.y + b.h / 2) * inner.height, leftX: box.left + inner.left + b.x * inner.width,
+        top: box.top + inner.top + b.y * inner.height, bottom: box.top + inner.top + (b.y + b.h) * inner.height, stage: box })
+    }
+    reanchor()
+    const observer = new ResizeObserver(reanchor)
+    observer.observe(media)
+    window.addEventListener('resize', reanchor)
+    return () => { observer.disconnect(); window.removeEventListener('resize', reanchor) }
+  }, [target, previewMediaRef])
 
   /* 空格切换播放：焦点在输入框里（含对话区 LeiBox 的 Shadow DOM 输入框）时不抢 */
   useEffect(() => {
-    if (!enabled) return
+    if (!shortcuts || !enabled) return
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       const editing = e.composedPath().some((node) => node instanceof HTMLElement
@@ -261,21 +370,20 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [enabled, previewMediaRef])
+  }, [shortcuts, enabled, previewMediaRef])
 
-  /** 从「元素」列表里选：跳到元素第一帧并选中，小窗贴在元素右侧 */
+  /** 无位置文字保留实际播放头，避免暂停事件按旧帧号撤销选择。 */
   const pickFromList = (element: SceneEditElement) => {
     const media = previewMediaRef.current
-    if (!(media instanceof HTMLVideoElement) || !element.placement) return
+    if (!(media instanceof HTMLVideoElement) || busy || saving) return
     media.pause()
-    const startFrame = element.placement.startFrame
-    media.currentTime = secondsAtFrame(startFrame, fps)
-    setFrame(startFrame)
-    const box = media.getBoundingClientRect()
-    const inner = containedRect(box.width, box.height, media.videoWidth, media.videoHeight)
-    const b = element.placement.bounds
-    setTarget({ kind: 'element', element, frame: startFrame })
-    setAnchor({ x: box.left + inner.left + (b.x + b.w) * inner.width, y: box.top + inner.top + (b.y + b.h / 2) * inner.height })
+    setHovered(null)
+    const startFrame = element.placement?.startFrame
+    if (startFrame !== undefined) {
+      media.currentTime = secondsAtFrame(startFrame, fps)
+      setFrame(startFrame)
+    }
+    setTarget({ kind: 'element', element, frame: startFrame ?? currentFrame() })
   }
 
   /** 跳到元素第一帧（小窗里点出现时间） */
@@ -285,6 +393,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     media.pause()
     media.currentTime = secondsAtFrame(startFrame, fps)
     setFrame(startFrame)
+    setTarget(old => old?.kind === 'element' ? { ...old, frame: startFrame } : old)
   }
 
   /* ── 自己改：版本化写回文字 ── */
@@ -295,60 +404,76 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
   const setFailure = (value: { text: string; reload: boolean } | null) => setFailureState(value ? { ...value, for: target } : null)
 
   /** 为什么不能直接改（空字符串 = 可以改） */
-  const editBlocked = !declared
-    ? (unavailable || previewOnlyReason(null))
-    : !isLatest
-      ? '这是历史版本，只能在最新版本上直接修改'
-      : busy
-        ? '有任务正在进行，完成后再修改'
-        : ''
+  const editBlocked = editBlockReason({
+    declared: Boolean(declared), unavailable, isLatest, busy, metaState, worktreeDirty,
+  })
+
+  /* 应用修改的同步锁：同帧双发时 saving 状态拦不住第二次，必须同步占位 */
+  const applyLock = useRef(createApplyLock())
 
   const applyText = async (text: string, note?: string) => {
-    if (!declared || target?.kind !== 'element' || editBlocked || saving || !declared.sourceHash) return false
-    if (text === target.element.properties.text) {
-      setFailure(elementEditFailure('element_edit_noop'))
-      return false
-    }
-    setSaving(true)
-    setFailure(null)
+    if (!declared || target?.kind !== 'element' || editBlocked || !declared.sourceHash) return false
+    if (!applyLock.current.tryEnter()) return false
     try {
-      const result = await studioHttpApi().task.editSceneElement(projectId, {
-        baseVersion: declared.version,
-        sourceHash: declared.sourceHash,
-        elementId: target.element.id,
-        properties: { text },
-        prompt: note?.trim() || `修改「${target.element.label}」的文字`,
-      })
-      setNotice(`「${target.element.label}」已改好，生成了新版本 v${result.version}`)
-      close()
-      await sceneVersions.refresh(true)
-      showLatest()
-      notifyProjectRendered(projectId, result.version)
-      return true
-    } catch (error) {
-      const code = error instanceof ApiError
-        ? (typeof error.details?.rawCode === 'string' ? error.details.rawCode : error.code)
-        : null
-      setFailure(elementEditFailure(code, error instanceof Error ? error.message : undefined))
-      return false
+      if (text === target.element.properties.text) {
+        setFailure(elementEditFailure('element_edit_noop'))
+        return false
+      }
+      setSaving(true)
+      setFailure(null)
+      try {
+        const result = await studioHttpApi().task.editSceneElement(projectId, {
+          baseVersion: declared.version,
+          sourceHash: declared.sourceHash,
+          elementId: target.element.id,
+          properties: { text },
+          prompt: note?.trim() || `修改「${target.element.label}」的文字`,
+        })
+        setNotice(`「${target.element.label}」已改好，生成了新版本 v${result.version}`)
+        close()
+        await sceneVersions.refresh(true)
+        showLatest()
+        notifyProjectRendered(projectId, result.version)
+        return true
+      } catch (error) {
+        const code = error instanceof ApiError
+          ? (typeof error.details?.rawCode === 'string' ? error.details.rawCode : error.code)
+          : null
+        setFailure(elementEditFailure(code, error instanceof Error ? error.message : undefined))
+        return false
+      } finally {
+        setSaving(false)
+      }
     } finally {
-      setSaving(false)
+      applyLock.current.leave()
     }
   }
 
+  /* 「重新读取」的收尾：版本列表刷新完成后，用刷新后的画面与版本号判断要不要重读声明。
+     判断放在渲染期做 —— 刷新结果的 setState 与这里的收尾在同一次渲染里落定，读到的才是新版本列表。 */
+  const [reread, setReread] = useState<{ previewId?: string; version: number | null; settled: boolean } | null>(null)
+  if (reread?.settled) {
+    setReread(null)
+    if (staysOnSameLatest(reread, { previewId: viewedPreview?.id, version, isLatest })) setReloadTick((n) => n + 1)
+  }
+
+  /**
+   * 冲突后点「重新读取」。冲突多半是别处已经出了新版本，而当前看的这一版因此成了历史版本：
+   * 先回到最新画面并收起小窗，再刷新版本列表 —— 顺序反了的话，刷新完还停在看的那一版上，
+   * 读到的仍是历史版本的声明，照样不能改。
+   */
   const reload = () => {
     setFailure(null)
-    void sceneVersions.refresh(true)
-    setReloadTick((n) => n + 1)
+    showLatest()
+    close()
+    setReread({ previewId: viewedPreview?.id, version, settled: false })
+    void sceneVersions.refresh(true).then(
+      () => setReread((pending) => (pending && !pending.settled ? { ...pending, settled: true } : pending)),
+      () => setReread(null),
+    )
   }
 
-  /* ── 交给 AI：先把元素区域挂成修改目标，等草稿里的目标确实换成它，再提交 ── */
-  const [aiSending, setAiSending] = useState(false)
-  const pendingAi = useRef<{ label: string; prompt: string; at: number } | null>(null)
-  /* submit 每次渲染都是新函数；放进 effect 依赖会让「等目标挂上」的计时器反复重来 */
-  const submitRef = useRef(submit)
-  useEffect(() => { submitRef.current = submit })
-
+  /* 点选和框选共用截帧链路，在用户确认批注时才挂上引用。 */
   const targetBox = (t: InspectorTarget): NormRect => {
     if (t.kind === 'element') return t.element.placement?.bounds ?? { x: 0, y: 0, w: 1, h: 1 }
     if (t.kind === 'region') return t.rect
@@ -361,45 +486,13 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     }
   }
 
-  const sendToAi = (instruction: string) => {
-    const text = instruction.trim()
-    if (!target || !text || aiSending || busy) return
-    const name = target.kind === 'element' ? target.element.label : target.kind === 'region' ? '框选区域' : '画面这一处'
-    const label = referenceElement(targetBox(target), name)
-    if (!label) return
-    const prompt = target.kind === 'element'
-      ? `修改画面元素「${target.element.label}」（元素 ID ${target.element.id}，当前文字「${target.element.properties.text}」）：${text}`
-      : text
-    pendingAi.current = { label, prompt, at: Date.now() }
-    setAiSending(true)
-  }
-
-  const draftLabel = draft.targetSnapshot?.label
-  useEffect(() => {
-    const pending = pendingAi.current
-    if (!pending) return
-    if (draftLabel === pending.label) {
-      pendingAi.current = null
-      void submitRef.current(pending.prompt).then((ok) => {
-        setAiSending(false)
-        if (ok) close()
-      })
-      return
-    }
-    /* 目标没挂上（例如画面不能作为修改目标，原因已经在提示里）：别一直转圈 */
-    const timer = window.setTimeout(() => {
-      if (pendingAi.current === pending) { pendingAi.current = null; setAiSending(false) }
-    }, 1500)
-    return () => window.clearTimeout(timer)
-  }, [draftLabel, aiSending, close])
-
   return {
     version, isLatest, meta, metaState, unavailable, declared, elements, pickable,
     paused, frame, hovered, target, anchor, dragRect, frameBox, editBlocked,
-    saving, failure, aiSending, enabled,
+    saving, failure, annotation, targetBox, busy, enabled,
     visibleNow: elementsAtFrame(pickable, frame),
     handlers: { onPointerDownCapture, onPointerMove, onPointerUp, onPointerLeave, onClickCapture },
-    close, applyText, reload, sendToAi, pickFromList, seekTo,
+    close, applyText, reload, pickFromList, seekTo,
   }
 }
 

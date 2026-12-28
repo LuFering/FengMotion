@@ -1,4 +1,4 @@
-import { InfoCircle } from '@untitledui/icons'
+import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
 /**
  * 我的素材 —— 原生多媒体素材管理器（G 深度优化版落地）。
@@ -23,20 +23,8 @@ import { InfoCircle } from '@untitledui/icons'
  * 本文件不写任何色值（标签色点除外：数据色点，取自文件内固定调色板）。
  */
 
-/**
- * 雪碧图里没有的图标走 Untitled UI，避免 <use> 指向不存在的 id 时渲染成空白。
- * 已知缺口：info（卡片警告角标曾因此完全不显示）。
- */
-export const SPRITE_FALLBACK: Record<string, typeof InfoCircle> = {
-  info: InfoCircle,
-}
-
 export function Icon({ name, className = 'ui-icon' }: { name: string; className?: string }) {
-  const Fallback = SPRITE_FALLBACK[name]
-  if (Fallback) return <Fallback size={12} className={className} aria-hidden="true" />
-  return (
-    <svg className={className} aria-hidden="true">
-      <use href={`./assets/paba-icons.svg#${name}`} />
-    </svg>
-  )
+  const { icon, filled } = resolveSpriteIcon(name)
+  const classes = [className, name === 'loader-circle' ? 'ico-spin' : ''].filter(Boolean).join(' ')
+  return <UiIcon icon={icon} size="md" fill={filled ? 'currentColor' : undefined} className={classes} />
 }

@@ -45,6 +45,25 @@ class SourceDraftServiceTest {
         return service.run(root, request, "仅修改工作稿", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
     }
 
+    @Test void retrievalToolLivesInCandidateAndReadUseRecordsSurviveWriteBack() throws Exception {
+        Files.writeString(root.resolve("prompt.original.md"),"文字像打字机一样出现");
+        var index=mock(com.fengmotion.server.retrieval.SemanticIndex.class);
+        when(index.search(anyString(),anyList(),anyInt())).thenReturn(com.fengmotion.server.retrieval.RetrievalResult.empty(
+                com.fengmotion.server.retrieval.RetrievalResult.Status.SUCCESS_NO_MATCH,"query",java.util.List.of("skill")));
+        var references=new CreationReferenceService(index);
+        when(agent.run(any(),any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
+            Path candidate=call.getArgument(0);references.resolveCandidates(candidate,"标题动画");
+            assertTrue(Files.isRegularFile(candidate.resolve(".fengmotion/tools/library.mjs")));
+            assertFalse(Files.exists(root.resolve(".fengmotion/tools/library.mjs")));
+            Files.writeString(candidate.resolve("retrieval-agent-log.md"),"{\"action\":\"read\"}\n");
+            Files.writeString(candidate.resolve("reference-usage.md"),"{\"verification\":\"agent-declared-file-present\"}\n");
+            return outcome();
+        });
+        run();
+        assertTrue(Files.readString(root.resolve("retrieval-agent-log.md")).contains("read"));
+        assertTrue(Files.readString(root.resolve("reference-usage.md")).contains("agent-declared-file-present"));
+    }
+
     @Test void appliesMultipleSourceChangesAfterAgentFinishesAndCleansTemporaryCopies() throws Exception {
         var candidatePath = new AtomicReference<Path>();
         when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
@@ -168,5 +187,151 @@ class SourceDraftServiceTest {
         }
         assertEquals(request.sourceHash(), ProjectSourceFingerprint.compute(root));
         CreationCancellation.requireRunning();
+    }
+
+    @Test void timeoutPreservesSkillWorkspaceFilesEvenWhenSourceIsUnchanged() throws Exception {
+        // 项目已存在外部技能工作目录（模拟对话页续做或外部技能工程），即使超时未改 src/，mv/ 与 sketches/ 也必须写回保稿
+        Files.createDirectories(root.resolve("mv"));
+        Files.writeString(root.resolve("mv/base.js"), "export const v = 1;");
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            Path candidate = invocation.getArgument(0);
+            assertEquals("export const v = 1;", Files.readString(candidate.resolve("mv/base.js")));
+            Files.writeString(candidate.resolve("mv/scenes.js"), "export const scenes = 12;");
+            Files.createDirectories(candidate.resolve("sketches"));
+            Files.writeString(candidate.resolve("sketches/01.png"), "png-bytes");
+            throw AgentFailure.from(new java.io.IOException("等待 Agent 完成超时（1200 秒）"), true, 1200);
+        });
+        var failure = assertThrows(ApiException.class, this::run);
+        assertEquals(AgentFailure.TIMEOUT, failure.getCode());
+        assertTrue(AgentFailure.draftKept(failure));
+        assertEquals("export const scenes = 12;", Files.readString(root.resolve("mv/scenes.js")));
+        assertEquals("png-bytes", Files.readString(root.resolve("sketches/01.png")));
+    }
+
+    @Test void directModeCancellationKeepsPartialEditsAndRecordsRevertibleCheckpoint() throws Exception {
+        var directReq = new CreateRequest("重画样图", null, null, 1L, null, "req-cancel-direct", "sess-1", "msg-1",
+                null, null, null, null, null, "draft", ProjectSourceFingerprint.compute(root), null);
+        when(agent.withPersistentSession(any(), any(), any(), any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(3)).get());
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            Path dir = invocation.getArgument(0);
+            assertEquals(root.toAbsolutePath().normalize(), dir);
+            Files.createDirectories(dir.resolve("styles"));
+            Files.writeString(dir.resolve("styles/diorama.html"), "<html>ok</html>");
+            throw new ApiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "creation_cancelled", "制作已取消");
+        });
+        assertEquals("creation_cancelled", assertThrows(ApiException.class, () ->
+                service.run(root, directReq, "重画样图", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project")).getCode());
+        // 直接模式下取消不再回滚擦掉已完成部分，且留下可一键回退的检查点
+        assertTrue(Files.isRegularFile(root.resolve("styles/diorama.html")));
+        Path manifest = root.resolve(".fengmotion/source-snapshots/checkpoints.json");
+        assertTrue(Files.isRegularFile(manifest));
+        assertTrue(Files.readString(manifest).contains("[已停止]"));
+    }
+
+    @Test void genericDraftNoteForbidsFilmButKeepsStillSelfCheck() {
+        String note = ProjectCreationService.DRAFT_WORKFLOW_NOTE;
+        assertTrue(note.startsWith("\n\n本轮仅修改工作稿"), "userWords / 续轮范围截断依赖这个前缀");
+        assertTrue(note.contains("不要出片、不要登记版本"));
+        assertTrue(note.contains("截关键帧自检不算出片"));
+        assertFalse(note.contains("不要执行渲染"), "一律禁渲染会让模型连截帧看画面都不做");
+    }
+
+    @Test void draftTurnAndResumeCarryMultiTrackAndScopedEditRules() throws Exception {
+        var seen = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(agent.run(any(), any(), any(), any(), eq("project"), any(), any(), any())).thenAnswer(call -> {
+            seen.set(call.getArgument(1));
+            return outcome();
+        });
+        run();
+        assertTrue(seen.get().contains("## 真实多轨与改稿范围"));
+        assertTrue(seen.get().contains("<Sequence name=\"…\" from={…} durationInFrames={…}>"));
+        assertTrue(seen.get().contains("不要求也不生成空轨、空 Sequence 或假轨"));
+        assertTrue(seen.get().contains("旧工程默认不重构轨道；只有用户主动要求多轨化时才拆分或补声明"));
+        assertTrue(seen.get().contains("目标改稿只改指定时间段/区域/JSX 片段"));
+        assertTrue(seen.get().contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
+
+        var draftReq = new CreateRequest("开始制作", null, null, 1L, null, "req-resume-tracks", "sess-tracks", "msg-tracks",
+                null, null, null, null, null, "draft", null, null);
+        String resumed = SourceDraftService.buildResumeTurnPrompt(draftReq, "开始制作" + ProjectCreationService.DRAFT_WORKFLOW_NOTE, false);
+        assertTrue(resumed.contains("## 真实多轨与改稿范围"));
+        assertTrue(resumed.contains("旧工程默认不重构轨道"));
+        assertTrue(resumed.contains("目标改稿只改指定时间段/区域/JSX 片段"));
+    }
+
+    @Test void externalSkillDraftAdaptsBlanketNoRenderBanAndAddsNativeAdapterBridge() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var spec = json.readTree("{\"execution\":\"native-page\"}");
+        var integration = new com.fengmotion.server.skill.domain.SkillIntegration(
+                "pkg.music", 6L, "checked", null, spec, java.util.List.of(), true, "2026-12-04T00:00:00Z");
+        String raw = "进入整片阶段" + ProjectCreationService.DRAFT_WORKFLOW_NOTE;
+        String adapted = SourceDraftService.adaptExternalSkillDraftInstruction(raw, true, false, true, true, integration);
+        assertFalse(adapted.contains(ProjectCreationService.DRAFT_WORKFLOW_NOTE.strip()));
+        assertFalse(adapted.contains("截关键帧自检不算出片"), "外部技能按技能自己的自检脚本，不叠通用截帧口径");
+        assertTrue(adapted.contains("技能自带的出图、试片、音画分析与自检脚本照常使用"));
+        assertFalse(adapted.contains("driver.json"), "驱动桥接只在技能接入说明里写一次，不在草稿说明里重复");
+
+        String natural = SourceDraftService.integrationInstruction(integration, false);
+        assertFalse(natural.contains("完整读取 `.fengmotion/integrations/"), "自然对话模式不应强令模型通读 25KB 接入记录 JSON");
+        assertFalse(natural.contains("reviewChecks"), "自然对话模式不应塞入重复的审阅官僚条款");
+        assertTrue(natural.contains(".fengmotion/skill-progress.json"));
+        assertTrue(natural.contains("FENGMOTION_SKILL_NODE_MODULES"));
+        assertTrue(natural.contains(".fengmotion/integrations/pkg.music.driver.json"));
+
+        var draftReq = new CreateRequest("开始制作", null, null, 1L, null, "req-resume-1", "sess-1", "msg-2",
+                null, null, null, null, null, "draft", null, null);
+        assertEquals("开始制作", SourceDraftService.buildResumeTurnPrompt(draftReq, raw, true),
+                "外部技能续轮不应每轮追加平台草稿禁令");
+        assertTrue(SourceDraftService.buildResumeTurnPrompt(draftReq, raw, false).contains("本轮仅在工作稿里推进与保存产物"),
+                "常规非外部技能草稿轮保留草稿提醒");
+    }
+
+    @Test void askOnlyRunsWithReadOnlyFlagAndRollsBackAccidentalEdits() throws Exception {
+        var askReq = new CreateRequest("这版节奏怎么样？", null, null, null, null, "req-ask-1", "sess-ask-1", "msg-ask-1",
+                null, null, null, null, null, "ask", null, null);
+        assertTrue(askReq.askOnly());
+        assertDoesNotThrow(askReq::validateOutputMode);
+
+        when(agent.withReadOnly(eq(true), any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(1)).get());
+        when(agent.withPersistentSession(any(), eq("sess-ask-1"), anyString(), any()))
+                .thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(3)).get());
+        when(agent.run(any(), anyString(), any(), any(), eq("project"), eq("sess-ask-1"), eq("req-ask-1"), any())).thenAnswer(inv -> {
+            Path dir = inv.getArgument(0);
+            String prompt = inv.getArgument(1);
+            assertTrue(prompt.contains("只提问 / Plan（只读）"));
+            // 即使模型意外改写了工程文件，askOnly 结束后也必须回滚到基线快照
+            Files.writeString(dir.resolve("src/index.tsx"), "export const Main = () => <div>Accidental</div>");
+            return new CreateAgentRunner.AgentOutcome("整体节奏偏缓，建议提速。", 5L, true, true, true, "h0", "h1");
+        });
+
+        var result = service.run(root, askReq, "这版节奏怎么样？", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
+        verify(agent).withReadOnly(eq(true), any());
+        assertFalse(result.changed());
+        assertEquals("整体节奏偏缓，建议提速。", result.reply());
+        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("Original"));
+    }
+
+    @Test void naturalChatContinuesWhenWorkflowBindingCheckFailsAndTellsTheModel() throws Exception {
+        var bindings = mock(ProjectWorkflowBindingService.class);
+        doThrow(new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                "integration_source_changed", "原始技能文件已变化")).when(bindings).requireForCreation(eq("project"), any());
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<ProjectWorkflowBindingService> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(bindings);
+        service.setWorkflowBindings(provider);
+        var seen = new AtomicReference<String>();
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+            seen.set(call.getArgument(1));
+            return outcome();
+        });
+        assertDoesNotThrow(this::run, "自然对话不应因绑定核对失败整轮 409");
+        assertTrue(seen.get().contains("原始技能文件已变化"), "核对结果应作为一行提示交给模型");
+    }
+
+    @org.junit.jupiter.api.Test
+    void firstTurnPaceExcludesEditsAndWorkflowSteps() {
+        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("sketch", true, false).contains("方向样帧"));
+        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("direct", true, false).contains("首版"));
+        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("sketch", false, false));
+        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, true));
     }
 }

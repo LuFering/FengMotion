@@ -18,6 +18,8 @@ public class DshSdkSession {
 
     public interface Listener {
 
+        default CodexTurnTools codexTools() { return null; }
+
         default void onHeartbeat() { }
 
         void onTurnStarted(int turn);
@@ -40,6 +42,12 @@ public class DshSdkSession {
 
         default boolean collectAfterHandoff() { return false; }
 
+        /**
+         * 原生引擎刚拿到（或确认续接到）会话 ID 时回调，早于本轮结束。
+         * 调用方据此立即保存会话绑定：即使本轮随后失败或被停止，下一轮也能续接同一段上下文。
+         */
+        default void onNativeSession(String sessionId) { }
+
         default void onSessionTitle(String title) {
             // 默认忽略
         }
@@ -51,6 +59,9 @@ public class DshSdkSession {
         record TokenUsage(long inputTokens, long outputTokens, long cacheReadTokens,
                           long cacheWriteTokens, long totalTokens) {
         }
+
+        /** 当前上下文占用量快照，与本轮计费输入分开。 */
+        default void onContextUsed(long tokens) { }
 
         default void onContextWindow(long contextWindow) {
             // 默认忽略
@@ -111,6 +122,8 @@ public class DshSdkSession {
     private final String model;
     private final String reasoningEffort;
     private final ContextBreakdownMeter breakdownMeter = new ContextBreakdownMeter();
+    private String lastSessionId;
+    private String lastSelection;
     private String cwd;
 
     public DshSdkSession(DshProcess channel, ObjectMapper json, String provider, String model) {
@@ -154,6 +167,22 @@ public class DshSdkSession {
         transport.request("session/resume", params, timeout);
     }
 
+    /** 发送协议级取消通知（session/cancel），优先优雅中断而不粗暴强杀热进程。 */
+    public void cancel(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        try {
+            ObjectNode params = json.createObjectNode();
+            params.put("sessionId", sessionId);
+            transport.notify("session/cancel", params);
+        } catch (IOException ignored) {
+            // 通道已关或不支持时交由上层关闭进程
+        }
+    }
+
+    public boolean isAlive() {
+        return transport.isAlive();
+    }
+
     public Outcome prompt(String sessionId, String text, Listener listener, Duration timeout)
             throws IOException {
         return prompt(sessionId, text, java.util.List.of(), listener, timeout);
@@ -186,9 +215,21 @@ public class DshSdkSession {
                 blocks.add(imageBlock);
             }
         }
-        transport.request("session/prompt", params, timeout);
-        return new DshTurnReader(transport, new DshTurnEvents(sessionId, cwd, breakdownMeter), heartbeatInterval)
+        Duration handshakeTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
+                ? Duration.ofSeconds(60) : timeout;
+        transport.clearStreamFrames();
+        transport.request("session/prompt", params, handshakeTimeout);
+        DshTurnEvents events = new DshTurnEvents(sessionId, cwd, breakdownMeter);
+        Outcome result = new DshTurnReader(transport, events, heartbeatInterval)
                 .read(listener, timeout, foreground, onHandoff);
+        // SDK 只在配置变化时重发 header。只沿用同一进程、同一会话的实际回读。
+        if (!sessionId.equals(lastSessionId)) lastSelection = null;
+        lastSessionId = sessionId;
+        if (events.selection() != null) lastSelection = events.selection();
+        else if (lastSelection != null && !result.failed()) {
+            listener.onDiagnostic("selection", lastSelection + "（沿用本会话上次回读）");
+        }
+        return result;
     }
 
 }

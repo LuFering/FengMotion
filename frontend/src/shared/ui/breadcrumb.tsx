@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Slot } from "radix-ui"
-import { ChevronRight, DotsHorizontal } from "@untitledui/icons"
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon"
 
 function Breadcrumb({ className, ...props }: React.ComponentProps<"nav">) {
   return (
@@ -82,7 +82,7 @@ function BreadcrumbSeparator({
       {...props}
     >
       {children ?? (
-        <ChevronRight />
+        <UiIcon icon={SemIcons.chevronRight} />
       )}
     </li>
   )
@@ -103,8 +103,7 @@ function BreadcrumbEllipsis({
       )}
       {...props}
     >
-      <DotsHorizontal
-      />
+      <UiIcon icon={SemIcons.more} />
       <span className="sr-only">More</span>
     </span>
   )

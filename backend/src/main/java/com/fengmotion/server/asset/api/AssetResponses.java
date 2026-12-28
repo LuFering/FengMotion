@@ -33,6 +33,15 @@ public class AssetResponses {
                     .map(AssetResponses::toRef)
                     .toList();
         }
+        return build(asset, refList);
+    }
+
+    public List<AssetResponse> page(List<Asset> assets, java.util.Map<String, List<RefRow>> references) {
+        return assets.stream().map(asset -> build(asset, references.getOrDefault(asset.id(), List.of())
+                .stream().map(AssetResponses::toRef).toList())).toList();
+    }
+
+    private AssetResponse build(Asset asset, List<RefResponse> refList) {
         return new AssetResponse(
                 asset.id(),
                 asset.name(),

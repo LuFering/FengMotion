@@ -12,9 +12,8 @@ export interface UseUnsavedRepliesArgs {
   unsavedReplies: { userMessageId: string; reply: string; sessionId: string; requestId?: string }[]
 }
 
-/** 未能写回会话的 AI 回复：恢复待补存列表，并支持逐条或批量重新保存到会话。 */
+/** 未能写回会话的 AI 回复：完全以服务端任务记录为唯一事实源，支持逐条或批量重试同步到会话。 */
 export function useUnsavedReplies({ boundSessionId, projectId, setNotice, setUnsavedReplies, threads, unsavedReplies }: UseUnsavedRepliesArgs) {
-  // 跨刷新与多轮可靠恢复待补存回复：以服务端任务记录为依据，合并本地未落盘项
   useEffect(() => {
     if (!projectId) return
     let active = true
@@ -22,47 +21,19 @@ export function useUnsavedReplies({ boundSessionId, projectId, setNotice, setUns
       try {
         const serverList = await studioHttpApi().workflowContext.unsavedReplies(projectId, boundSessionId ?? undefined)
         if (!active) return
-        const map = new Map<string, { userMessageId: string; reply: string; sessionId: string; requestId?: string }>()
-        serverList.forEach(item => {
-          map.set(item.userMessageId, {
-            userMessageId: item.userMessageId,
-            reply: item.reply,
-            sessionId: item.sessionId,
-            requestId: item.requestId,
-          })
-        })
-        try {
-          const raw = localStorage.getItem(`fm_unsaved_replies_${projectId}`)
-          if (raw) {
-            const localMap: Record<string, { userMessageId: string; reply: string; sessionId: string; requestId?: string }> = JSON.parse(raw)
-            Object.values(localMap).forEach(item => {
-              if (!boundSessionId || item.sessionId === boundSessionId) {
-                if (!map.has(item.userMessageId)) {
-                  map.set(item.userMessageId, item)
-                }
-              }
-            })
-          }
-        } catch {}
-        if (active) {
-          setUnsavedReplies(Array.from(map.values()))
-        }
+        setUnsavedReplies(serverList.map((item) => ({
+          userMessageId: item.userMessageId,
+          reply: item.reply,
+          sessionId: item.sessionId,
+          requestId: item.requestId,
+        })))
       } catch {
-        try {
-          const raw = localStorage.getItem(`fm_unsaved_replies_${projectId}`)
-          if (raw && active) {
-            const localMap: Record<string, { userMessageId: string; reply: string; sessionId: string; requestId?: string }> = JSON.parse(raw)
-            const list = Object.values(localMap).filter(item => !boundSessionId || item.sessionId === boundSessionId)
-            setUnsavedReplies(list)
-          }
-        } catch {
-          if (active) setUnsavedReplies([])
-        }
+        if (active) setUnsavedReplies([])
       }
     }
     void loadUnsaved()
     return () => { active = false }
-  }, [projectId, boundSessionId])
+  }, [projectId, boundSessionId, setUnsavedReplies])
 
   const handleRetrySaveReply = async (targetItem?: { userMessageId: string; reply: string; sessionId: string; requestId?: string }) => {
     const item = targetItem ?? unsavedReplies[0]
@@ -78,14 +49,6 @@ export function useUnsavedReplies({ boundSessionId, projectId, setNotice, setUns
           await studioHttpApi().workflowContext.syncReply(projectId, item.requestId)
         } catch { /* 辅助标记失败不阻断 */ }
       }
-      try {
-        const raw = localStorage.getItem(`fm_unsaved_replies_${projectId}`)
-        if (raw) {
-          const map = JSON.parse(raw)
-          delete map[item.userMessageId]
-          localStorage.setItem(`fm_unsaved_replies_${projectId}`, JSON.stringify(map))
-        }
-      } catch { /* 忽略本地存储清理异常 */ }
       setUnsavedReplies(prev => prev.filter(r => r.userMessageId !== item.userMessageId))
       setNotice('该回复已成功同步到会话。')
     } catch (err: unknown) {
@@ -107,27 +70,18 @@ export function useUnsavedReplies({ boundSessionId, projectId, setNotice, setUns
         if (item.requestId) {
           try {
             await studioHttpApi().workflowContext.syncReply(projectId, item.requestId)
-          } catch {}
+          } catch { /* 忽略同步辅助异常 */ }
         }
-        try {
-          const raw = localStorage.getItem(`fm_unsaved_replies_${projectId}`)
-          if (raw) {
-            const map = JSON.parse(raw)
-            delete map[item.userMessageId]
-            localStorage.setItem(`fm_unsaved_replies_${projectId}`, JSON.stringify(map))
-          }
-        } catch {}
         count++
       } catch (err) {
         console.warn('批量补存中断：', err)
         break
       }
     }
-    // 重新加载待补存列表
     try {
       const remaining = await studioHttpApi().workflowContext.unsavedReplies(projectId, boundSessionId ?? undefined)
       setUnsavedReplies(remaining)
-    } catch {}
+    } catch { /* 保留现状 */ }
     setNotice(`已完成 ${count} 条回复的同步保存。`)
   }
   return { handleRetrySaveReply, handleRetrySaveAllReplies }

@@ -11,6 +11,46 @@ const NODE = { width: FRAME.w, height: 50, colGap: 18, rowGap: 10 }
 /* 节点太多（分阶段工作流 22 个）时只画小方格和连线，不放字 */
 const COMPACT = { width: 18, height: 12, colGap: 9, rowGap: 5 }
 const COMPACT_ABOVE = 8
+/* 目录行流程条（variant="strip"）：一律小方格不放字，比 COMPACT 大一号，在 50px 高的缩略框里按约 1:1 画清 */
+const STRIP = { width: 22, height: 14, colGap: 10, rowGap: 6 }
+
+export interface PreviewStepStatus {
+  id: string
+  status: string
+}
+
+function laneLayout(all: WfNodeInstance[], items: WfNodeInstance[]) {
+  const lanes = all.filter((n) => n.type === 'lane').sort((a, b) => a.position.y - b.position.y)
+  if (!lanes.length) return null
+  const laneById = new Map(lanes.map((l, i) => [l.id, i]))
+  const rowOf = (n: WfNodeInstance) => {
+    const own = n.parentId ? laneById.get(n.parentId) : undefined
+    if (own !== undefined) return own
+    let best = 0, dist = Infinity
+    lanes.forEach((l, i) => {
+      const top = l.position.y, bottom = top + (l.height ?? 148)
+      const d = n.position.y < top ? top - n.position.y : n.position.y > bottom ? n.position.y - bottom : 0
+      if (d < dist) { dist = d; best = i }
+    })
+    return best
+  }
+  const absX = (n: WfNodeInstance) => n.position.x + (n.parentId ? all.find((l) => l.id === n.parentId)?.position.x ?? 0 : 0)
+  const rows = lanes.map(() => [] as WfNodeInstance[])
+  for (const n of items) rows[rowOf(n)].push(n)
+  const filled = rows.filter((r) => r.length).map((r) => r.sort((a, b) => absX(a) - absX(b)))
+  const positions: Record<string, { x: number; y: number }> = {}
+  const cols: Record<string, number> = {}
+  filled.forEach((row, r) => row.forEach((n, c) => {
+    positions[n.id] = { x: c * (COMPACT.width + COMPACT.colGap), y: r * (COMPACT.height + COMPACT.rowGap) }
+    cols[n.id] = c
+  }))
+  const maxCols = Math.max(...filled.map((r) => r.length))
+  return {
+    positions, cols, rowOf: (id: string) => Math.round(positions[id].y / (COMPACT.height + COMPACT.rowGap)),
+    width: maxCols * COMPACT.width + (maxCols - 1) * COMPACT.colGap,
+    height: filled.length * COMPACT.height + (filled.length - 1) * COMPACT.rowGap,
+  }
+}
 
 const labelOf = (node: WfNodeInstance) =>
   NODE_COPY[node.type]?.title
@@ -18,10 +58,6 @@ const labelOf = (node: WfNodeInstance) =>
   ?? defForNode(node, { includeLegacy: true })?.label
   ?? node.type
 
-/**
- * 画框里画的是这个节点「产出什么」：需求是一页字，参考是一组拼片，制作是一块带播放键的画面，
- * 审片是取景框，交付是打了勾的成片。看一眼就知道这条工作流从什么做到什么。
- */
 function FrameGlyph({ type }: { type: string }) {
   const { w, h } = FRAME
   const box = <rect className="wf-sb-frame" x="0.5" y="0.5" width={w - 1} height={h - 1} rx="4" />
@@ -47,17 +83,213 @@ function FrameGlyph({ type }: { type: string }) {
   }
 }
 
+function stepStateTone(status?: string): 'done' | 'running' | 'waiting' | 'failed' | 'idle' {
+  switch (status) {
+    case 'completed': return 'done'
+    case 'running': return 'running'
+    case 'needs_input': return 'waiting'
+    case 'failed':
+    case 'cancelled':
+    case 'stale': return 'failed'
+    default: return 'idle'
+  }
+}
+
+/**
+ * 来源技能微型步骤图：不再在极小方框里塞残缺中文，改用与通用分镜图一致的几何节点 + 蛇形连线，
+ * 突出真实步骤数、及来自后端的实时完成进度。
+ */
+function SkillStepsMiniMap({ nodes, stepStatuses }: {
+  nodes: WfNodeInstance[]
+  stepStatuses?: PreviewStepStatus[]
+}) {
+  const count = nodes.length
+  const cols = count <= 5 ? count : count <= 8 ? 4 : 5
+  const rows = Math.ceil(count / cols)
+  const cellW = 28
+  const cellH = 16
+  const colGap = 16
+  const rowGap = 14
+  const pad = 4
+
+  const statusById = new Map<string, PreviewStepStatus>()
+  stepStatuses?.forEach((s) => statusById.set(s.id, s))
+
+  const coords = nodes.map((node, i) => {
+    const r = Math.floor(i / cols)
+    const rev = r % 2 === 1
+    const c = rev ? cols - 1 - (i % cols) : i % cols
+    const stepId = typeof node.params.stepId === 'string'
+      ? node.params.stepId
+      : node.id.startsWith('skill-step:') ? node.id.slice('skill-step:'.length) : node.id
+    const live = statusById.get(stepId)
+    return {
+      id: node.id,
+      x: c * (cellW + colGap),
+      y: r * (cellH + rowGap),
+      row: r,
+      col: c,
+      rev,
+      tone: stepStateTone(live?.status),
+    }
+  })
+
+  const width = cols * cellW + (cols - 1) * colGap
+  const height = rows * cellH + (rows - 1) * rowGap
+
+  return (
+    <svg
+      className="wf-graph-preview"
+      data-skill-steps
+      viewBox={`${-pad} ${-pad} ${width + pad * 2} ${height + pad * 2}`}
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden="true"
+      style={{ '--nw': width + pad * 2 } as React.CSSProperties}
+    >
+      {coords.slice(1).map((curr, idx) => {
+        const prev = coords[idx]
+        const sameRow = prev.row === curr.row
+        let d: string
+        if (sameRow) {
+          const leftToRight = curr.x > prev.x
+          const x1 = leftToRight ? prev.x + cellW + 1 : prev.x - 1
+          const x2 = leftToRight ? curr.x - 1 : curr.x + cellW + 1
+          const y = prev.y + cellH / 2
+          d = `M${x1},${y} L${x2},${y}`
+        } else {
+          const x = prev.x + cellW / 2
+          const y1 = prev.y + cellH + 1
+          const y2 = curr.y - 1
+          d = `M${x},${y1} L${x},${y2}`
+        }
+        const done = prev.tone === 'done'
+        return (
+          <g key={`${prev.id}->${curr.id}`}>
+            <path className="wf-sb-edge" data-done={done || undefined} d={d} />
+            <path className="wf-sb-trace" pathLength={1} style={{ '--col': Math.min(idx, 8) * 0.55 } as React.CSSProperties} d={d} />
+          </g>
+        )
+      })}
+      {coords.map((item, idx) => (
+        <g
+          key={item.id}
+          className="wf-sb wf-sb-step"
+          data-tone={item.tone}
+          transform={`translate(${item.x},${item.y})`}
+          style={{ '--col': Math.min(idx, 8) * 0.55 } as React.CSSProperties}
+        >
+          <rect className="wf-sb-step-box" x="0.5" y="0.5" width={cellW - 1} height={cellH - 1} rx="4" />
+          {item.tone === 'done'
+            ? <path className="wf-sb-step-check" d="M10.5 8.2l2.4 2.4 4.6-5" />
+              : <line className="wf-sb-step-bar" x1="8" y1="8" x2="20" y2="8" />}
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/* 目录行流程条：方格按节点类别着色（--cat-*，见 workflow.css），检查点画成菱形 */
+function StripGraph({ items, pos, paths, colOf, width, height }: {
+  items: WfNodeInstance[]
+  pos: Record<string, { x: number; y: number }>
+  paths: { id: string; col: number; d: string }[]
+  colOf: (id: string) => number
+  width: number
+  height: number
+}) {
+  const pad = 2, w = STRIP.width, h = STRIP.height
+  return (
+    <svg className="wf-graph-preview" data-strip
+         viewBox={`${-pad} ${-pad} ${width + pad * 2} ${height + pad * 2}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true"
+         style={{ '--nw': width + pad * 2 } as React.CSSProperties}>
+      {paths.map((p) => <g key={p.id}><path className="wf-sb-edge" d={p.d} /><path className="wf-sb-trace" pathLength={1} style={{ '--col': p.col } as React.CSSProperties} d={p.d} /></g>)}
+      {items.map((node) => {
+        const { x, y } = pos[node.id]
+        return (
+          <g key={node.id} className="wf-sb" data-cat={nodeCategory(node.type)} transform={`translate(${x},${y})`} style={{ '--col': colOf(node.id) } as React.CSSProperties}>
+            {node.type === 'gate'
+              ? <path className="wf-sb-gate" d={`M${w / 2} 0.5L${w / 2 + h / 2 - 0.5} ${h / 2}L${w / 2} ${h - 0.5}L${w / 2 - h / 2 + 0.5} ${h / 2}Z`} />
+              : <rect className="wf-sb-cell" x="0.5" y="0.5" width={w - 1} height={h - 1} rx="3" />}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
 /**
  * 工作流结构缩略图：不挂 React Flow、不读保存的坐标，按连线关系重新分层排，
  * 所以同一种结构不管用户在画布上怎么摆，卡片上看起来都一样整齐。
  */
-export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, edges }: {
+export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, edges, stepStatuses, variant }: {
   nodes: WfNodeInstance[]
   edges: WfEdgeInstance[]
+  stepStatuses?: PreviewStepStatus[]
+  /* strip：目录行流程条；不传时与原来完全一致（新建页预设卡片在用） */
+  variant?: 'strip'
 }) {
+  if (nodes.length && nodes.every((node) => node.type === 'skill-step')) {
+    return <SkillStepsMiniMap nodes={nodes} stepStatuses={stepStatuses} />
+  }
   const items = nodes.filter((n) => n.type !== 'lane' && !n.hidden)
   if (!items.length) {
     return <div className="wf-graph-empty"><svg viewBox="0 0 56 36" aria-hidden="true"><rect x="0.5" y="0.5" width="55" height="35" rx="4" /><path d="M24 18h8m-4-4v8" /></svg><span>空白画布</span></div>
+  }
+  const strip = variant === 'strip'
+  const lanes = laneLayout(nodes, items)
+  if (lanes) {
+    const ids = new Set(items.map((n) => n.id))
+    const links = edges.filter((e) => ids.has(e.source) && ids.has(e.target) && lanes.rowOf(e.source) === lanes.rowOf(e.target))
+    if (strip) {
+      /* 目录条是横长格子：阶段改为从左到右一列一个，同阶段的节点往下叠 */
+      const pos: Record<string, { x: number; y: number }> = {}
+      for (const n of items) pos[n.id] = { x: lanes.rowOf(n.id) * (STRIP.width + STRIP.colGap), y: lanes.cols[n.id] * (STRIP.height + STRIP.rowGap) }
+      const stages = Math.max(...items.map((n) => lanes.rowOf(n.id))) + 1
+      const depth = Math.max(...items.map((n) => lanes.cols[n.id])) + 1
+      const paths = links.map((edge) => {
+        const a = pos[edge.source], b = pos[edge.target]
+        return { id: edge.id, col: lanes.rowOf(edge.source), d: `M${a.x + STRIP.width / 2},${a.y + STRIP.height + 1} L${b.x + STRIP.width / 2},${b.y - 1}` }
+      })
+      return <StripGraph items={items} pos={pos} paths={paths} colOf={(id) => lanes.rowOf(id)}
+        width={stages * STRIP.width + (stages - 1) * STRIP.colGap} height={depth * STRIP.height + (depth - 1) * STRIP.rowGap} />
+    }
+    const pad = 2, midY = COMPACT.height / 2
+    return (
+      <svg className="wf-graph-preview" data-compact data-lanes
+           viewBox={`${-pad} ${-pad} ${lanes.width + pad * 2} ${lanes.height + pad * 2}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true"
+           style={{ '--nw': lanes.width + pad * 2 } as React.CSSProperties}>
+        {links.map((edge) => {
+          const a = lanes.positions[edge.source], b = lanes.positions[edge.target]
+          const d = `M${a.x + COMPACT.width + 1},${a.y + midY} L${b.x - 1},${b.y + midY}`
+          return <g key={edge.id}><path className="wf-sb-edge" d={d} /><path className="wf-sb-trace" pathLength={1} style={{ '--col': lanes.cols[edge.source] } as React.CSSProperties} d={d} /></g>
+        })}
+        {items.map((node) => {
+          const { x, y } = lanes.positions[node.id]
+          const w = COMPACT.width, h = COMPACT.height
+          return (
+            <g key={node.id} className="wf-sb" data-cat={nodeCategory(node.type)} transform={`translate(${x},${y})`} style={{ '--col': lanes.cols[node.id] } as React.CSSProperties}>
+              {node.type === 'gate'
+                ? <path className="wf-sb-gate" d={`M${w / 2} 0.5L${w / 2 + h / 2 - 0.5} ${h / 2}L${w / 2} ${h - 0.5}L${w / 2 - h / 2 + 0.5} ${h / 2}Z`} />
+                : <rect className="wf-sb-cell" x="0.5" y="0.5" width={w - 1} height={h - 1} rx="2.5" />}
+            </g>
+          )
+        })}
+      </svg>
+    )
+  }
+  if (strip) {
+    const ids = new Set(items.map((n) => n.id))
+    const links = edges.filter((e) => ids.has(e.source) && ids.has(e.target))
+    const layout = layeredLayout(items, links, STRIP)
+    const colOf = (id: string) => Math.round(layout.positions[id].x / (STRIP.width + STRIP.colGap))
+    const midY = STRIP.height / 2
+    const paths = links.map((edge) => {
+      const a = layout.positions[edge.source], b = layout.positions[edge.target]
+      const x1 = a.x + STRIP.width, y1 = a.y + midY, x2 = b.x, y2 = b.y + midY
+      const c = Math.max(4, (x2 - x1) / 2)
+      return { id: edge.id, col: colOf(edge.source), d: `M${x1 + 1.5},${y1} C${x1 + c},${y1} ${x2 - c},${y2} ${x2 - 1.5},${y2}` }
+    })
+    return <StripGraph items={items} pos={layout.positions} paths={paths} colOf={colOf} width={layout.width} height={layout.height} />
   }
   const compact = items.length > COMPACT_ABOVE
   const size = compact ? COMPACT : NODE
@@ -66,19 +298,16 @@ export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, 
   const links = edges.filter((e) => ids.has(e.source) && ids.has(e.target))
   const layout = layeredLayout(items, links, size)
   const pad = 2
-  /* 列号：卡片悬停时连线按列依次亮起（workflow-library.css「悬停」一节） */
   const colOf = (id: string) => Math.round(layout.positions[id].x / (size.width + size.colGap))
   return (
     <svg className="wf-graph-preview" data-compact={compact || undefined}
          viewBox={`${-pad} ${-pad} ${layout.width + pad * 2} ${layout.height + pad * 2}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true"
-         /* 撑满容器、等比缩放；最多放大到自然尺寸的 1.7 倍，两三个节点的小图不会被放得很粗 */
          style={{ '--nw': layout.width + pad * 2 } as React.CSSProperties}>
       {links.map((edge) => {
         const a = layout.positions[edge.source], b = layout.positions[edge.target]
         const x1 = a.x + size.width, y1 = a.y + midY, x2 = b.x, y2 = b.y + midY
         const c = Math.max(5, (x2 - x1) / 2)
         const d = `M${x1 + 2},${y1} C${x1 + c},${y1} ${x2 - c},${y2} ${x2 - 2},${y2}`
-        /* 底线常驻；亮线叠在上面，平时不显示，悬停时描出来 */
         return <g key={edge.id}><path className="wf-sb-edge" d={d} /><path className="wf-sb-trace" pathLength={1} style={{ '--col': colOf(edge.source) } as React.CSSProperties} d={d} /></g>
       })}
       {items.map((node) => {

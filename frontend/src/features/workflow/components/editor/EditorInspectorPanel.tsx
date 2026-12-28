@@ -1,3 +1,5 @@
+import { navigateTabs } from '../tabNavigation'
+import { useState } from 'react'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { nid } from '@/features/workflow/model/editorStorage'
@@ -17,7 +19,6 @@ export interface EditorInspectorPanelProps {
   activeStage: number | null
   doRunNode: ReturnType<typeof useEditorRun>['doRunNode']
   edges: Edge[]
-  inspectorTab: 'outputs' | 'params' | 'inputs'
   isStructured: boolean
   lastRun: WorkflowRun | null
   latestRenderInfo: ReturnType<typeof useEditorArtifacts>['latestRenderInfo']
@@ -30,24 +31,24 @@ export interface EditorInspectorPanelProps {
   selectedNode: FmNode | undefined
   setActiveStage: React.Dispatch<React.SetStateAction<number | null>>
   setEdges: React.Dispatch<React.SetStateAction<Edge[]>>
-  setInspectorTab: React.Dispatch<React.SetStateAction<'outputs' | 'params' | 'inputs'>>
   setNodes: React.Dispatch<React.SetStateAction<FmNode[]>>
   snapshot: ReturnType<typeof useEditorHistory>['snapshot']
   updateParams: ReturnType<typeof useGraphEditing>['updateParams']
 }
 
 /** 工作流编辑器右侧检查器：选中节点时显示其设置、输入与输出并可单独运行，选中连线时显示连线设置；都没选中时隐藏。 */
-export function EditorInspectorPanel({ activeStage, doRunNode, edges, inspectorTab, isStructured, lastRun, latestRenderInfo, markDirty, nodes, projectId, runMatches, running, selectedEdge, selectedNode, setActiveStage, setEdges, setInspectorTab, setNodes, snapshot, updateParams }: EditorInspectorPanelProps) {
+export function EditorInspectorPanel({ activeStage, doRunNode, edges, isStructured, lastRun, latestRenderInfo, markDirty, nodes, projectId, runMatches, running, selectedEdge, selectedNode, setActiveStage, setEdges, setNodes, snapshot, updateParams }: EditorInspectorPanelProps) {
+  const [inspectorTab, setInspectorTab] = useState<'params' | 'inputs' | 'outputs'>('params')
   return (
     <aside className="wfe-inspector" aria-label="检查器" hidden={!selectedNode && !selectedEdge}>
       {selectedNode ? (<>
-        <div className="wfe-inspector-toolbar"><span className="wfe-insp-type"><NodeMark type={selectedNode.data.defType} />{NODE_COPY[selectedNode.data.defType]?.title ?? defForNode({ type: selectedNode.data.defType, params: selectedNode.data.params })?.label ?? '节点'}</span>{(() => { const st = running ? selectedNode.data.status : runMatches ? lastRun?.nodeStatus[selectedNode.id] ?? 'idle' : 'idle'; return st !== 'idle' ? <NodeState status={st} /> : null })()}<div className="wfe-insp-tools"><button type="button" aria-label="关闭检查器" title="关闭检查器" onClick={() => setNodes((prev) => prev.map((n) => ({ ...n, selected: false })))}><UiIcon icon={SemIcons.close} size="md" /></button><button type="button" title="复制节点" aria-label="复制节点" onClick={() => { markDirty(); const id = nid(); setNodes((prev) => [...prev.map((n) => ({ ...n, selected: false })), { ...selectedNode, id, selected: true, className: 'is-new', position: { x: selectedNode.position.x + 35, y: selectedNode.position.y + 35 }, data: { ...selectedNode.data, params: structuredClone(selectedNode.data.params), status: 'idle' } }]) }}><UiIcon icon={SemIcons.copy} size="sm" /></button><button type="button" title="删除节点" aria-label="删除节点" onClick={() => { markDirty(); setNodes((prev) => prev.filter((n) => n.id !== selectedNode.id)); setEdges((prev) => prev.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id)) }}><UiIcon icon={SemIcons.trash} size="sm" /></button></div></div>
+        <div className="wfe-inspector-toolbar"><span className="wfe-insp-type"><NodeMark type={selectedNode.data.defType} /><span className="wfe-insp-title">{NODE_COPY[selectedNode.data.defType]?.title ?? defForNode({ type: selectedNode.data.defType, params: selectedNode.data.params })?.label ?? '节点'}</span>{/* 运行状态只在这里出现一次，紧跟标题 */}{(() => { const st = running ? selectedNode.data.status : runMatches ? lastRun?.nodeStatus[selectedNode.id] ?? 'idle' : 'idle'; return st !== 'idle' && !(selectedNode.data.defType === 'review' && !lastRun?.demo && st === 'completed') ? <NodeState status={st} label={!running && lastRun?.demo && st === 'completed' ? isStructured ? '已评估' : '已演示' : undefined} /> : null })()}</span><div className="wfe-insp-tools"><button type="button" title="复制节点" aria-label="复制节点" onClick={() => { markDirty(); const id = nid(); setNodes((prev) => [...prev.map((n) => ({ ...n, selected: false })), { ...selectedNode, id, selected: true, className: 'is-new', position: { x: selectedNode.position.x + 35, y: selectedNode.position.y + 35 }, data: { ...selectedNode.data, params: structuredClone(selectedNode.data.params), status: 'idle' } }]) }}><UiIcon icon={SemIcons.copy} size="sm" /></button><button type="button" className="wfe-insp-del" title="删除节点（可撤销：Ctrl+Z）" aria-label="删除节点" onClick={() => { markDirty(); setNodes((prev) => prev.filter((n) => n.id !== selectedNode.id)); setEdges((prev) => prev.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id)) }}><UiIcon icon={SemIcons.trash} size="sm" /></button>{/* 关闭放最右：右上角是大多数人找「关闭」的位置。删除和关闭之间隔一条竖线，避免手滑误删（误删可撤销） */}<span className="wfe-insp-sep" aria-hidden="true" /><button type="button" aria-label="关闭检查器" title="关闭检查器" onClick={() => setNodes((prev) => prev.map((n) => ({ ...n, selected: false })))}><UiIcon icon={SemIcons.close} size="md" /></button></div></div>
         {(() => {
           const cap = nodeCapability(selectedNode.data.defType, { path: isStructured ? 'structured' : 'prompt-first', projectId })
           /* 一行小字：圆点 + 执行方式 + 说明，不再是一整块色块 */
           return <p className="wfe-insp-exec" data-x={cap.execution} title={cap.detail}><i aria-hidden="true" /><span>{cap.label}</span>{cap.detail}</p>
         })()}
-        <div className="wfe-inspector-tabs" role="tablist" aria-label="节点详情">{([['params', '设置'], ['inputs', '输入'], ['outputs', '输出']] as const).map(([id, label]) => <button type="button" key={id} role="tab" aria-selected={inspectorTab === id} onClick={() => setInspectorTab(id)}>{label}</button>)}</div>
+        <div className="wfe-inspector-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="节点详情">{([['params', '设置'], ['inputs', '输入'], ['outputs', '输出']] as const).map(([id, label]) => <button type="button" key={id} role="tab" aria-selected={inspectorTab === id} tabIndex={inspectorTab === id ? 0 : -1} onClick={() => setInspectorTab(id)}>{label}</button>)}</div>
         <Inspector
           tab={inspectorTab}
           node={{ ...selectedNode, data: { ...selectedNode.data, status: running ? selectedNode.data.status : runMatches ? lastRun?.nodeStatus[selectedNode.id] ?? 'idle' : 'idle' } }}

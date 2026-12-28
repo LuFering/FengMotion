@@ -14,36 +14,37 @@
  * 一段代码晚 20ms 上色比先闪一块灰框更不打扰。
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { Children, cloneElement, createContext, Fragment, isValidElement, memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { studioHttpApi } from '@/api'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
-import Markdown from 'react-markdown'
+import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
+import { splitMarkdownBlocks } from '@/features/chat/model/markdownBlocks'
+import { isInternalAssistantLink } from '@/features/chat/model/assistantLink'
+import { splitTimecodeSegments } from '@/features/chat/model/timecodeTokens'
 import '@/features/chat/styles/components/markdown.css'
+
+/* remark-breaks 是必需的：Markdown 规范里单个换行不算换行，必须空一行才是新段落。
+   但 AI 回复的排版习惯是「一行一句」，不启用它，回复里所有单换行会被合并成一大段。
+   放在模块级：按块渲染时 memo 才能跳过没变的块。 */
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
 
 /* ── shiki 单例 ──────────────────────────────────────────────
    高亮器很重（几百 KB），整个应用只该有一个实例，且只在真的出现代码块时
    才去载入。用一个模块级 Promise 缓存，多个代码块共享同一次初始化。 */
 
-type Highlighter = {
-  codeToHast: (
-    code: string,
-    opts: { lang: string; themes: Record<string, string> },
-  ) => unknown
-}
+type Highlighter = (code: string, lang: string) => Promise<unknown>
 
 let highlighterPromise: Promise<Highlighter> | null = null
 
 function loadHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
-    highlighterPromise = import('shiki').then((m) =>
-      m.createHighlighter({
-        /* 只带对话里真会出现的语言，避免把全部语法包打进来 */
-        langs: ['bash', 'json', 'ts', 'tsx', 'js', 'jsx', 'python', 'sql', 'yaml', 'markdown', 'diff', 'text'],
-        themes: ['github-light', 'github-dark'],
-      }) as unknown as Promise<Highlighter>,
-    )
+    highlighterPromise = import('../services/codeHighlighter')
+      .then(m => m.createChatHighlighter())
+      .catch(error => { highlighterPromise = null; throw error })
   }
   return highlighterPromise
 }
@@ -51,7 +52,9 @@ function loadHighlighter(): Promise<Highlighter> {
 /* ── 代码块 ────────────────────────────────────────────────── */
 
 function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; plain?: boolean }) {
-  const [html, setHtml] = useState<string | null>(null)
+  const [highlight, setHighlight] = useState<{ code: string; lang: string; html: string } | null>(null)
+  // 切到新内容后立刻显示当前原文，语法加载或失败期间不得残留上一段着色结果。
+  const html = highlight?.code === code && highlight.lang === lang ? highlight.html : null
 
   useEffect(() => {
     /* 流式中代码每帧都在变长：这时不上色，否则每帧都要重新高亮一遍，
@@ -59,14 +62,8 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
     if (plain) return
     let cancelled = false
     loadHighlighter()
-      .then((hl) => {
-        if (cancelled) return
-        const hast = hl.codeToHast(code, {
-          lang: SUPPORTED.has(lang) ? lang : 'text',
-          themes: { light: 'github-light', dark: 'github-dark' },
-        })
-        setHtml(hastToHtml(hast))
-      })
+      .then(hl => cancelled ? null : hl(code, lang))
+      .then(hast => { if (!cancelled && hast) setHighlight({ code, lang, html: hastToHtml(hast) }) })
       .catch(() => {
         /* 高亮失败就保持纯文本：代码本身仍然可读，不该因为上色失败而消失 */
       })
@@ -75,9 +72,34 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
     }
   }, [code, lang, plain])
 
+  /* 头部：左边语言名，右边复制（参考开源对话客户端 的代码块头）。
+     复制成功换成对勾 1.4s，与文件路径的复制反馈一致。流式中代码还没写完，不给复制。 */
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1400)
+    return () => clearTimeout(timer)
+  }, [copied])
+
   return (
     <div className="md-code">
-      {lang ? <span className="md-code-lang">{lang}</span> : null}
+      <div className="md-code-head">
+        <span className="md-code-lang">{lang || 'text'}</span>
+        {!plain ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="md-code-copy"
+            data-copied={copied || undefined}
+            aria-label={copied ? '已复制代码' : '复制代码'}
+            title={copied ? '已复制' : '复制代码'}
+            onClick={() => { void navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined) }}
+          >
+            <UiIcon icon={copied ? SemIcons.check : SemIcons.copy} size="xs" />
+          </Button>
+        ) : null}
+      </div>
       {html && !plain ? (
         <div className="md-code-body" dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
@@ -128,11 +150,7 @@ function FileMention({ path }: { path: string }) {
   )
 }
 
-/** shiki 支持的语言集合，用于把不认识的语言名降级成 text 而不是报错 */
-const SUPPORTED = new Set([
-  'bash', 'sh', 'shell', 'json', 'ts', 'typescript', 'tsx', 'js', 'javascript',
-  'jsx', 'python', 'py', 'sql', 'yaml', 'yml', 'markdown', 'md', 'diff', 'text', 'txt',
-])
+
 
 /**
  * 把 shiki 的 HAST 转成 HTML 字符串。
@@ -169,45 +187,181 @@ function escapeAttr(s: string) {
 /* ── 对外组件 ──────────────────────────────────────────────── */
 
 /**
- * @param streaming 正在逐字输出：代码块先不上色（见 CodeBlock）。
- *   还没闭合的代码块由 Markdown 解析器当作「一直延伸到末尾」的代码块，显示为正在变长的代码，
- *   不会露出裸的 ``` 。
+ * 组件表放在模块级、只建两份：react-markdown 把这里的函数当作元素类型，
+ * 每次渲染新建函数会让代码块、文件标签整棵重挂（流式时每来一批就重建一次，代码行的淡入从头再放）。
  */
-export function MarkdownText({ text, className, streaming = false }: { text: string; className?: string; streaming?: boolean }) {
+const MarkdownTimecodeContext = createContext<((seconds: number) => void) | null>(null)
+
+function decorateTimecodeString(text: string, onSeekTime: (seconds: number) => void, keyPrefix: string): ReactNode {
+  const segments = splitTimecodeSegments(text)
+  if (segments.length === 0 || (segments.length === 1 && segments[0].kind === 'text')) return text
   return (
-    <div className={`md${className ? ` ${className}` : ''}`}>
-      <Markdown
-        /* remark-breaks 是必需的：Markdown 规范里单个换行不算换行，
-           必须空一行才是新段落。但 AI 回复的排版习惯是「一行一句」，
-           不启用它，回复里所有单换行会被合并成一大段 —— 真机验收时
-           看到的就是一段带 \n 字面量的文字，完全没法读。 */
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        /* 不启用 raw HTML：AI 输出里的 HTML 不执行 */
-        components={{
-          /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
-          a: ({ href, children }: { href?: string; children?: ReactNode }) => (
-            <a href={href} target="_blank" rel="noreferrer noopener">
-              {children}
-            </a>
-          ),
-          /* 代码块走 shiki；行内代码保持轻量，不上色器 */
-          code: ({ className: cls, children }: { className?: string; children?: ReactNode }) => {
-            const raw = String(children ?? '')
-            const match = /language-([\w-]+)/.exec(cls ?? '')
-            /* 有 language-* 才是块级；否则是行内 `code` */
-            if (!match) {
-              const inline = raw.replace(/\n$/, '')
-              return looksLikeFilePath(inline) ? <FileMention path={inline} /> : <code className="md-inline-code">{inline}</code>
-            }
-            return <CodeBlock code={raw.replace(/\n$/, '')} lang={match[1]} plain={streaming} />
-          },
-          /* react-markdown 默认会给块级代码再套一层 <pre>，这里已经自带容器，去掉 */
-          pre: ({ children }: { children?: ReactNode }) => <>{children}</>,
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
+    <Fragment key={keyPrefix}>
+      {segments.map((seg, idx) =>
+        seg.kind === 'text' ? (
+          seg.text
+        ) : (
+          <button
+            key={`${keyPrefix}-${idx}`}
+            type="button"
+            className="md-timecode num"
+            onClick={() => onSeekTime(seg.startSeconds)}
+            title={`跳转到 ${seg.text}`}
+            aria-label={`跳转到时间点 ${seg.text}`}
+          >
+            {seg.text}
+          </button>
+        ),
+      )}
+    </Fragment>
+  )
+}
+
+function decorateTimecodes(children: ReactNode, onSeekTime: (seconds: number) => void, prefix = 'tc'): ReactNode {
+  return Children.map(children, (child, idx) => {
+    if (typeof child === 'string') {
+      return decorateTimecodeString(child, onSeekTime, `${prefix}-${idx}`)
+    }
+    if (
+      isValidElement<{ children?: ReactNode }>(child) &&
+      (child.type === 'strong' || child.type === 'em' || child.type === 'del')
+    ) {
+      return cloneElement(child, undefined, decorateTimecodes(child.props.children, onSeekTime, `${prefix}-${idx}`))
+    }
+    return child
+  })
+}
+
+function ParagraphWithLines({ children }: { children?: ReactNode }) {
+  const onSeekTime = useContext(MarkdownTimecodeContext)
+  const nodes = Children.toArray(children)
+  const lines: ReactNode[][] = [[]]
+  for (const node of nodes) {
+    if (isValidElement(node) && node.type === 'br') {
+      lines.push([])
+    } else {
+      lines[lines.length - 1].push(node)
+    }
+  }
+  // 首行始终留在原位置。收到第一个换行时只挂新行，保留首行的选区和时间码焦点。
+  return (
+    <p>
+      {lines.map((line, i) => {
+        const content = onSeekTime ? decorateTimecodes(line, onSeekTime, `pl-${i}`) : line
+        return i === 0
+          ? <Fragment key={i}>{content}</Fragment>
+          : <span key={i} className="md-line">{line.length ? content : '\u00A0'}</span>
+      })}
+    </p>
+  )
+}
+
+function ListItemWithTimecodes({ children }: { children?: ReactNode }) {
+  const onSeekTime = useContext(MarkdownTimecodeContext)
+  return <li>{onSeekTime ? decorateTimecodes(children, onSeekTime, 'li') : children}</li>
+}
+
+const MarkdownProjectContext = createContext<string | null>(null)
+
+const RELATIVE_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif)$/i
+
+/**
+ * 解析 Markdown 图片地址：
+ * - http(s)/data:image/blob URL 原样放行；
+ * - 项目内相对图片路径（如 `storyboard-preview.jpg`、`sketches/01.png`）在有 projectId 时重写到受控预览端点；
+ * - 拒绝目录穿越（`..`）、隐藏目录（`.fengmotion`）或非图片后缀。
+ */
+function resolveMarkdownImageSrc(src: string | undefined, projectId?: string | null): string | null {
+  if (!src) return null
+  const trimmed = src.trim()
+  if (!trimmed) return null
+  if (/^(?:https?:\/\/|data:image\/|blob:)/i.test(trimmed)) return trimmed
+  if (!projectId) return null
+  const clean = trimmed.replace(/^\.\//, '')
+  if (!clean || clean.startsWith('/') || clean.includes('\\') || clean.includes('..') || clean.includes('://')) return null
+  if (clean.startsWith('.') || clean.startsWith('node_modules/')) return null
+  if (!RELATIVE_IMAGE_EXT.test(clean)) return null
+  return studioHttpApi().http.url(`/projects/${encodeURIComponent(projectId)}/preview-image`, { path: clean })
+}
+
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const projectId = useContext(MarkdownProjectContext)
+  const [failed, setFailed] = useState(false)
+  const resolved = resolveMarkdownImageSrc(src, projectId)
+  if (!resolved || failed) {
+    return <span className="md-img-broken">{alt || src || '图片暂不可用'}</span>
+  }
+  return (
+    <span className="md-img-wrap">
+      <img
+        className="md-inline-img"
+        src={resolved}
+        alt={alt ?? ''}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+      />
+    </span>
+  )
+}
+
+function markdownComponents(streaming: boolean): Components {
+  return {
+    p: ParagraphWithLines,
+    li: ListItemWithTimecodes,
+    img: MarkdownImage,
+    /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => isInternalAssistantLink(href) ? <span>{children}</span> : (
+      <a href={href} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+    ),
+    /* 代码块走 shiki；行内代码保持轻量，不上色器 */
+    code: ({ className: cls, children }: { className?: string; children?: ReactNode }) => {
+      const raw = String(children ?? '')
+      const match = /language-([\w-]+)/.exec(cls ?? '')
+      /* 有 language-* 才是块级；否则是行内 `code` */
+      if (!match) {
+        const inline = raw.replace(/\n$/, '')
+        return looksLikeFilePath(inline) ? <FileMention path={inline} /> : <code className="md-inline-code">{inline}</code>
+      }
+      return <CodeBlock code={raw.replace(/\n$/, '')} lang={match[1]} plain={streaming} />
+    },
+    /* react-markdown 默认会给块级代码再套一层 <pre>，这里已经自带容器，去掉 */
+    pre: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  }
+}
+const LIVE_COMPONENTS = markdownComponents(true)
+const SETTLED_COMPONENTS = markdownComponents(false)
+
+/** 一块 Markdown。memo：流式时前面写完的块文字不再变，整块跳过解析和渲染 */
+const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: string; streaming: boolean }) {
+  /* 不启用 raw HTML：AI 输出里的 HTML 不执行 */
+  return <Markdown remarkPlugins={REMARK_PLUGINS} components={streaming ? LIVE_COMPONENTS : SETTLED_COMPONENTS}>{text}</Markdown>
+})
+
+/**
+ * @param streaming 流式中：按空行分块渲染，只有最后一块随新文字重渲染（分块规则见 model/markdownBlocks）；
+ *   代码块先不上色（见 CodeBlock）；根节点带 `data-streaming`，新插入的段落、列表、代码块等淡入一次
+ *   （markdown.css）。还没闭合的代码块由解析器当作「一直延伸到末尾」，显示为正在变长的代码。
+ */
+export function MarkdownText({ text, className, streaming = false, projectId = null, onSeekTime }: {
+  text: string
+  className?: string
+  streaming?: boolean
+  projectId?: string | null
+  onSeekTime?: (seconds: number) => void
+}) {
+  /* 流式与收尾保持同一套分块结构：前面已写完的块 key 与节点不变，结束时不会整棵 DOM 重建闪烁 */
+  const blocks = splitMarkdownBlocks(text) ?? [text]
+  return (
+    <MarkdownProjectContext.Provider value={projectId}>
+      <MarkdownTimecodeContext.Provider value={onSeekTime ?? null}>
+        <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
+          {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
+        </div>
+      </MarkdownTimecodeContext.Provider>
+    </MarkdownProjectContext.Provider>
   )
 }
 

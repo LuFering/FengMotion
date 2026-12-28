@@ -30,11 +30,10 @@ npm run lint      # 静态检查
 | `src/styles/`、`src/index.css` | 全局样式与 token |
 | `public/` | 应用需要的静态资源与示例 |
 | `workflow-v0.1.1/` | 当前创作方法、模板、工具与评估计划 |
-| `docs/` | 设计、接口、开发记录与界面评审 |
-| `design/` | 设计素材与早期页面探索 |
+| `docs/` | 接口契约与开发记录 |
 
 应用打包详见[桌面说明](../desktop/README.md)。已有多平台配置；2026-11-20 这轮桌面验证覆盖本机 Linux，构建配置不等于其他机器或平台已验收。当前功能与限制见 [项目进度](../PROGRESS.md)。
 
 ## 协作
 
-界面变更先参考[前端设计原则](docs/design/前端设计原则与已确认界面.md)与[开发协作规范](docs/dev/前端开发者协作规范.md)。更多协作信息见[参与开发](CONTRIBUTING.md)。
+协作信息见[开发协作规范](docs/dev/前端开发者协作规范.md)与[参与开发](CONTRIBUTING.md)。

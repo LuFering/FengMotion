@@ -1,5 +1,5 @@
-import { LayersTwo01, Type01 } from '@untitledui/icons'
-import { UiIcon } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
@@ -9,7 +9,7 @@ import type { ElementInspector } from '@/features/workbench/hooks/stage/useEleme
  * 顶栏「元素」列表：这一版所有可编辑元素。
  *
  * <p>元素只在自己的时间段里点得到，用户不一定知道标题在第几秒出现；
- * 从这里选一个就跳到它的第一帧并选中，属性小窗贴在元素右侧打开。</p>
+ * 有位置时跳到第一帧，无位置时保留播放头并打开文字编辑。</p>
  */
 export function TopBarElements({ inspector, fps, suppressTooltip }: { inspector: ElementInspector; fps: number; suppressTooltip?: boolean }) {
   const { elements, declared, metaState, unavailable } = inspector
@@ -20,11 +20,17 @@ export function TopBarElements({ inspector, fps, suppressTooltip }: { inspector:
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <button type="button" className="wb-topbar-icon-btn wb-topbar-elements-btn" aria-label={label}
-                    disabled={!inspector.enabled || metaState === 'idle'}>
-              <UiIcon icon={LayersTwo01} size="sm" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="wb-topbar-icon-btn wb-topbar-elements-btn"
+              aria-label={label}
+              disabled={!inspector.enabled || metaState === 'idle'}
+            >
+              <UiIcon icon={SemIcons.layers} size="sm" />
               {declared && count > 0 && <span className="wb-topbar-count num">{count}</span>}
-            </button>
+            </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
         {!suppressTooltip && <TooltipContent side="bottom" sideOffset={6}>{label}</TooltipContent>}
@@ -37,9 +43,9 @@ export function TopBarElements({ inspector, fps, suppressTooltip }: { inspector:
         {!declared || count === 0 ? (
           <p className="wb-elements-empty">{declared ? '这一版没有声明元素' : unavailable || '这一版没有可编辑的元素'}<br />可以在画面上点选或框选，交给 AI 修改。</p>
         ) : elements.map((el) => (
-          <DropdownMenuItem key={el.id} className="wb-elements-item" disabled={!el.placement}
+          <DropdownMenuItem key={el.id} className="wb-elements-item" disabled={inspector.busy || inspector.saving}
                             onSelect={() => inspector.pickFromList(el)}>
-            <UiIcon icon={Type01} size="xs" className="wb-elements-icon" />
+            <UiIcon icon={SemIcons.text} size="xs" className="wb-elements-icon" />
             <span className="wb-elements-text">
               <span className="wb-elements-name">{el.label}</span>
               <span className="wb-elements-sub">{el.properties.text || '（空）'}</span>

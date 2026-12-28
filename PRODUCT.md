@@ -97,7 +97,7 @@ AI 直接产出**真实、可运行的 Remotion 源码工程**，而不是在固
   - `frontend/docs/design/navigation-map.md` —— 导航与数据模型边界。
   - `frontend/docs/design/FengMotion-创作工作台产品规格.docx` —— 三区职责与能力边界。
   - `frontend/docs/design/前端设计原则与已确认界面.md` —— 设计原则与已确认局部清单。
-  - `frontend/docs/design/design-system.md` —— token 与组件约束（注：文中深色取值已过时，以 `src/styles/brand.css` 的 `light` 主题为准）。
+  - `frontend/docs/design/design-system.md` —— v0.2.0 统一设计系统（三主题 token、字阶、圆角、状态与共享控件硬约束）。
 
 **不得虚构**：AI 推理过程、工具调用记录、用户确认、渲染进度、版本与对比数据，以及"已接入"的能力声明。
 

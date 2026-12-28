@@ -26,7 +26,6 @@
 import '@/features/chat/styles/components/deliverables.css'
 import { useEffect, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Monitor01 } from '@untitledui/icons'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
 import { fileKindOf } from '@/features/chat/model/fileKind'
 
@@ -108,7 +107,7 @@ export function Deliverables({ files, onOpenWorkbench }: { files: Deliverable[];
               <span className="dlv-actions">
                 {isVideo && onOpenWorkbench ? (
                   <button type="button" className="dlv-action" aria-label="在工作台查看" title="在工作台查看" onClick={onOpenWorkbench}>
-                    <UiIcon icon={Monitor01} size="sm" />
+                    <UiIcon icon={SemIcons.monitor} size="sm" />
                   </button>
                 ) : null}
                 <CopyPathButton path={f.path} />

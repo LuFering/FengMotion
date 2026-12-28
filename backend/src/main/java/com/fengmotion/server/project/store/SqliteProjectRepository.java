@@ -36,6 +36,9 @@ public class SqliteProjectRepository implements ProjectRepository {
         row.setCreatedAt(project.createdAt().toString());
         row.setUpdatedAt(project.createdAt().toString());
         row.setEtag(project.id());
+        row.setWidth(project.width());
+        row.setHeight(project.height());
+        row.setFps(project.fps());
         mapper.insert(row);
     }
 
@@ -53,6 +56,9 @@ public class SqliteProjectRepository implements ProjectRepository {
                 row.getGenomeId(),
                 row.getTargetDurationMs(),
                 row.getRootPath(),
-                Instant.parse(row.getCreatedAt())));
+                Instant.parse(row.getCreatedAt()),
+                row.getWidth(),
+                row.getHeight(),
+                row.getFps()));
     }
 }

@@ -14,7 +14,7 @@
  */
 import { studioHttpApi } from '@/api'
 import type { FxTechnique as ContractFxTechnique } from '@/api/contracts'
-import type { FxCategory, FxExecType, FxImpl, FxInputKind, FxTechnique } from '@/features/fx/model/fxTechniques'
+import type { FxCategory, FxExecType, FxImpl, FxInputKind, FxKind, FxTechnique } from '@/features/fx/model/fxTechniques'
 
 /** 服务端返回的技法形状（与契约 `FxTechnique` + `userState` 对齐）。 */
 interface ServerFxTechnique {
@@ -40,6 +40,8 @@ interface ServerFxTechnique {
   attribution?: string
   sourcePath?: string
   importedAt?: string
+  kind?: string
+  subcategoryLabel?: string
   impl: string
   implLabel: string
   complexity: number
@@ -56,6 +58,8 @@ interface ServerFxTechnique {
   previewImageUrl: string
   previewVideoUrl: string | null
   previewCaption: string
+  /** 没有封面时的原因（缺依赖、出静帧失败等）；有封面或原因未知时为 null（第九轮 N-FE-C） */
+  previewNote?: string | null
   related: string[]
   alternatives: string[]
   featured: boolean
@@ -133,6 +137,7 @@ function toLocal(item: ServerFxTechnique): FxTechnique & { executionStatus?: str
     previewImage: item.previewImageUrl ? toAbsolute(item.previewImageUrl, item.sourceProject) : '',
     previewVideo: item.previewVideoUrl ? toAbsolute(item.previewVideoUrl, item.sourceProject) : null,
     previewCaption: item.previewCaption,
+    previewNote: item.previewNote ?? null,
     related: item.related ?? [],
     alternatives: item.alternatives ?? [],
     featured: item.featured,
@@ -150,7 +155,22 @@ function toLocal(item: ServerFxTechnique): FxTechnique & { executionStatus?: str
     attribution: item.attribution,
     sourcePath: item.sourcePath,
     importedAt: item.importedAt,
+    kind: kindOf(item),
+    subcategoryLabel: item.subcategoryLabel ?? '',
   }
+}
+
+/* 兼容旧后端（尚未返回 kind 的已安装 JAR）：按来源回退，规则与 backend fx/sources.yml 一致。
+   新后端返回 kind 后以后端为准；后端全部升级后可删除这张表。 */
+const LEGACY_KIND_BY_SOURCE: Record<string, FxKind> = {
+  'lemo-opuscar': 'style',
+  'video-shotcraft': 'shot',
+  'remotion-scenes': 'component',
+}
+
+function kindOf(item: Pick<ServerFxTechnique, 'kind' | 'sourceProject'>): FxKind {
+  if (item.kind === 'component' || item.kind === 'shot' || item.kind === 'style') return item.kind
+  return LEGACY_KIND_BY_SOURCE[item.sourceProject ?? ''] ?? 'component'
 }
 
 /**

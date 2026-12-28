@@ -35,6 +35,7 @@ export interface ChatListOptions extends PageQuery {
 }
 
 export interface SendMessageOptions {
+  projectId?: string
   /** 同一次「发送」的重试必须复用同一个键，否则会写出两条一样的用户消息（README §2.7）。 */
   idempotencyKey?: string
   signal?: AbortSignal
@@ -49,7 +50,7 @@ export interface ChatResource {
   ): Promise<ChatSession>
   getSession(sessionId: string): Promise<ChatSession>
   deleteSession(sessionId: string): Promise<void>
-  listMessages(sessionId: string, query?: ChatListOptions): Promise<Page<ChatMessage>>
+  listMessages(sessionId: string, query?: ChatListOptions & { projectId?: string }): Promise<Page<ChatMessage>>
   sendMessage(
     sessionId: string,
     body: ChatMessageCreateRequest,
@@ -80,6 +81,14 @@ export interface ChatResource {
       onProgress?: (percent: number) => void
     },
   ): Promise<UploadedAttachment>
+  /**
+   * 已上传图片附件的可访问地址（`GET /api/uploads/{fileId}`）。
+   *
+   * 返回完整地址，直接给 `<img src>` 用：打包态后端端口是动态的，相对路径会打到前端 dev server。
+   * 后端只放行 png / jpeg / webp / gif，其他类型或文件不在时返回 404，
+   * 所以调用方只应对图片附件取这个地址，加载失败时退回文件卡片。
+   */
+  attachmentUrl(fileId: string): string
   /**
    * 让服务端真正停下这条会话正在跑的那一轮。
    *
@@ -193,6 +202,10 @@ export function createChatResource(http: HttpClient): ChatResource {
       })
     },
 
+    attachmentUrl(fileId) {
+      return http.url(`/uploads/${encodeURIComponent(fileId)}`)
+    },
+
     async sendMessage(sessionId, body, options = {}) {
       // 服务端「先保存真实用户消息」再谈回复（02 §3.1）；失败时消息不落库或落库标 failed，
       // 不得假装已发送 —— 所以这里不缓存、不乐观插入，拿到结果才算发出。
@@ -200,6 +213,7 @@ export function createChatResource(http: HttpClient): ChatResource {
       const payload = await http.post<unknown>(`/chat-sessions/${sessionId}/messages`, body, {
         idempotencyKey: options.idempotencyKey,
         signal: options.signal,
+        query: options.projectId === undefined ? undefined : { projectId: options.projectId },
       })
       return unwrapSentMessage(payload)
     },

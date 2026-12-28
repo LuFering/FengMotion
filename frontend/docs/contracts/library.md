@@ -3,6 +3,8 @@
 状态：**待评审冻结**。类型：`FxTechnique`、`FxFacets`、`Genome`、`Method`、`ReferenceVideo`、`ReferenceShot`、`ReferenceCollection`、`ReferencePreference`。
 三套不同的数据模型，共用的只有搜索框、标签、卡片样式与详情抽屉，**不共用页面模板**。
 
+> **已移除（2026-12-24）**：§3 片型画像端点（`/genomes`）与 §4.2 的镜头段端点（`/reference-shots`）及前端客户端 `library.genomes`、`library.referenceShots` 已删除。参考片段统一走 `/reference-segments`（列表、修改、删除）与 `/reference-videos/{videoId}/segments`（按视频读取、新增），见 §4.3。
+
 ## 1. 三库边界
 
 | | 特效库 | 参考片库 | 片型画像 |
@@ -63,7 +65,7 @@
 - 界面**不得**因 `execType=runnable` 就显示「可执行」。
 - 选中技法后，agent 可将其作为**知识参考**；只有 `executionStatus=available` 才可作为可执行实现。
 
-## 3. 片型画像（Genome）
+## 3. 片型画像（Genome）（端点已移除，2026-12-24）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -76,7 +78,7 @@
 | `imageUrl` | string? | 判据图 |
 | `method` | Method | 这套片型怎么做：`name`/`lead`/`steps[{k,name,judge,star?}]` |
 
-端点：`GET /genomes`、`GET /genomes/{genomeId}`。只读；不作为「参考片解析结果」。
+端点 `GET /genomes`、`GET /genomes/{genomeId}` 已移除；类型保留，不作为「参考片解析结果」。
 
 ## 4. 参考片与镜头段
 
@@ -94,7 +96,9 @@
 | `createdAt` | ISO 8601 | 导入时间 |
 | `demo` | `true`? | 演示数据 |
 
-### 4.2 ReferenceShot
+### 4.2 ReferenceShot（端点已移除，2026-12-24）
+
+`/reference-shots` 端点已移除，下表仅为类型定义。实际片段由 `/reference-segments` 与 `/reference-videos/{videoId}/segments` 返回（参考片后端的 `ReferenceSegment`），字段以其响应为准；观察 / 推断 / 建议与 `pending` 不补值的规则继续适用。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -158,8 +162,11 @@
 | GET | `/reference-videos/{videoId}` | 详情 + 镜头段计数 |
 | POST | `/reference-videos/from-asset` | `{ assetId, title? }`：把素材库里的视频登记为参考片（复用同一 `assetId`，不重复存文件），返回 `201`（新建）或 `200`（已存在，`deduped=true`）+ `{ video, deduped }`；非视频素材返回 `400 validation_error` |
 | POST | `/reference-videos/{videoId}/analyze` | 发起解析，`202` + `TaskAcceptedResponse` |
-| GET | `/reference-shots?videoId=&status=&q=&tags=&sort=source&cursor=` | 镜头段列表 |
-| GET | `/reference-shots/{shotId}` | 镜头段详情 |
+| GET | `/reference-videos/{videoId}/segments` | 该视频的片段列表（完整数组） |
+| POST | `/reference-videos/{videoId}/segments` | 新增片段（`startMs` / `endMs` / `tags`） |
+| GET | `/reference-segments?videoId=&status=&tag=&q=&cursor=` | 跨视频的片段列表（分页） |
+| PATCH | `/reference-segments/{segmentId}` | 改起止 / 标签 / 观察 / 建议 |
+| DELETE | `/reference-segments/{segmentId}` | 删除片段（不删视频） |
 
 - 解析能力未接入 → `422 capability_unavailable`（`details.capability="referenceAnalysis"`）；视频保持 `pending`，不伪造 `partial`。
 - 解析是异步任务（`kind=analyze`），完成后由任务事件通知；前端轮询视频/镜头段状态即可。

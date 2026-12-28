@@ -3,7 +3,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Checkbox as CheckboxPrimitive } from "radix-ui"
-import { Check } from "@untitledui/icons"
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon"
 
 function Checkbox({
   className,
@@ -22,8 +22,7 @@ function Checkbox({
         data-slot="checkbox-indicator"
         className="grid place-content-center text-current transition-none [&>svg]:size-3.5"
       >
-        <Check
-        />
+        <UiIcon icon={SemIcons.check} />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   )

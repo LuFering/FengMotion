@@ -31,6 +31,6 @@ export function useLibraryPersistence({ outbox, segment, setStored, stored }: Us
       if (prev.recent[0] === segment.id) return prev
       return { ...prev, recent: [segment.id, ...prev.recent.filter((id) => id !== segment.id)].slice(0, 12) }
     })
-  }, [segment])
+  }, [segment, setStored])
   return {  }
 }

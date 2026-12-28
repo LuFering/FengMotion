@@ -184,19 +184,17 @@ public class WorkflowToolRunner {
                             "工作流工具超时（超过 " + timeoutSeconds + " 秒）");
                 }
             } finally {
-                if (process.isAlive()) {
-                    process.descendants().forEach(ProcessHandle::destroyForcibly);
-                    process.destroyForcibly();
-                }
+                com.fengmotion.server.common.ProcessOutput.terminate(process);
             }
 
             String stdout = com.fengmotion.server.common.ProcessOutput.read(stdoutFile, 2_097_152);
-            String stderr = com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384);
+            String stderr = com.fengmotion.server.common.ProcessOutput.redact(
+                    com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384));
             if (process.exitValue() != 0) {
                 log.warn("workflow 工具失败：{} exit={} stderr={}",
                         command.get(1), process.exitValue(), stderr.trim());
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "workflow_tool_failed",
-                        stderr.isBlank() ? stdout.trim() : stderr.trim());
+                        stderr.isBlank() ? com.fengmotion.server.common.ProcessOutput.redact(stdout.trim()) : stderr.trim());
             }
             log.info("workflow 工具完成：{}", command.get(1));
             return stdout;
@@ -225,6 +223,36 @@ public class WorkflowToolRunner {
                     "找不到 workflow-v0.1.1 目录。请设置 fengmotion.workflow.dir 指向 frontend/workflow-v0.1.1");
         }
         return root;
+    }
+
+    /** Remotion 导演工作稿：对原生网页技能项目无用（技能有自己的 song.md / storyboard.md 等笔记）。 */
+    static final List<String> GENERIC_DRAFTS = List.of("lookdev-brief.md", "film-plan.md", "quality-bar.md");
+
+    /**
+     * 删掉项目里仍与模板一字不差的通用导演工作稿（原生网页技能项目用）。
+     *
+     * <p>只删「从没被写过」的模板副本：用户或 agent 动过的文件一律保留。找不到模板目录时什么都不做。</p>
+     *
+     * @return 删掉的文件名
+     */
+    public List<String> removeUntouchedGenericDrafts(Path projectDir) {
+        Path root = resolveWorkflowRoot();
+        if (root == null || projectDir == null) return List.of();
+        Path templates = root.resolve("prompt-first").resolve("templates");
+        List<String> removed = new ArrayList<>();
+        for (String name : GENERIC_DRAFTS) {
+            Path draft = projectDir.resolve(name);
+            Path template = templates.resolve(name);
+            try {
+                if (!Files.isRegularFile(draft, java.nio.file.LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(template)) continue;
+                if (Files.mismatch(draft, template) != -1L) continue;
+                Files.delete(draft);
+                removed.add(name);
+            } catch (IOException ignored) {
+                // 删不掉只是多留一个没人读的模板，不影响创作
+            }
+        }
+        return List.copyOf(removed);
     }
 
     /**

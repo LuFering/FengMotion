@@ -1,9 +1,58 @@
 import type { ComposerAttachment } from '@/features/chat/model/composerAttachment'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 import type { SessionsState } from '@/features/chat/hooks/useSessions'
+import type { UploadReference } from '@/features/creation/services/creationResources'
 
 /** 会话消息上的引用列表（与 `threads.sendMessage` 的 references 同型）。 */
 export type MessageReferences = NonNullable<NonNullable<Parameters<SessionsState['sendMessage']>[2]>['references']>
+
+/** 能放进成片的上传类型（与后端 UploadReferences 白名单一致；不收 SVG）。 */
+export const FILM_UPLOAD_MIME = new Set([
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif',
+  'video/mp4', 'video/quicktime', 'video/webm',
+  'audio/mpeg', 'audio/mp3', 'audio/x-mpeg', 'audio/wav', 'audio/x-wav', 'audio/wave',
+  'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/flac', 'audio/x-flac', 'audio/ogg', 'audio/aac', 'audio/x-aac',
+])
+
+const SUPPORTED_UPLOAD_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'flac', 'ogg', 'aac', 'srt', 'lrc', 'md', 'txt'])
+
+/**
+ * 判断上传附件是否属于后端 UploadReferences 接受的类型（含 MIME 校验 + Linux 浏览器空 MIME/字幕扩展名兜底）。
+ */
+export function isSupportedUploadAttachment(a: { mimeType?: string; name?: string }): boolean {
+  const mime = (a.mimeType ?? '').toLowerCase()
+  if (FILM_UPLOAD_MIME.has(mime)) return true
+  const name = (a.name ?? '').toLowerCase()
+  const dot = name.lastIndexOf('.')
+  const ext = dot >= 0 ? name.slice(dot + 1) : ''
+  if (!ext || !SUPPORTED_UPLOAD_EXT.has(ext)) return false
+  // 字幕/歌词/文档在桌面端与各发行版下 MIME 差异极大（如 application/x-lrc、application/x-subrip、text/plain、空串），
+  // 后端 UploadService 按 ALLOWED_EXTENSIONS 放行并受控重命名，这里与后端保持同一口径。
+  if (ext === 'srt' || ext === 'lrc' || ext === 'md' || ext === 'txt') return true
+  return mime === '' || mime === 'application/octet-stream' || mime.startsWith('text/') || mime.startsWith('audio/') || mime.startsWith('video/') || mime.startsWith('image/')
+}
+
+/** 上传附件的缺省用途：字幕/歌词/文档 = information，音频 = audio，图片/视频 = visual；用户改成「仅参考」时尊重选择。 */
+export function uploadPurposeOf(a: Pick<ComposerAttachment, 'mimeType' | 'purpose' | 'name'>): 'visual' | 'reference' | 'audio' | 'information' {
+  const name = (a.name ?? '').toLowerCase()
+  if (name.endsWith('.srt') || name.endsWith('.lrc') || name.endsWith('.md') || name.endsWith('.txt')) return 'information'
+  if (a.purpose === 'reference') return 'reference'
+  if ((a.mimeType ?? '').startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.flac') || name.endsWith('.ogg') || name.endsWith('.aac')) return 'audio'
+  return 'visual'
+}
+
+/**
+ * 已上传完成的附件 → 创作请求里的上传文件引用（kind=upload，契约 project.md「上传文件引用」）。
+ * 后端据此把音/视/图放进 public/uploads/，字幕/文档/仅参考放进 public/captions/ 或 reference-uploads/。
+ */
+export function uploadReferencesOf(attachments: ComposerAttachment[]): UploadReference[] {
+  return attachments
+    .filter((a) => !a.assetId && a.fileId && !a.uploading && !a.uploadError && isSupportedUploadAttachment(a))
+    .map((a) => ({
+      id: `upload:${a.fileId}`, role: 'context', kind: 'upload', fileId: a.fileId!,
+      name: a.name, purpose: uploadPurposeOf(a), label: a.name,
+    }))
+}
 
 /**
  * 只把「上传成功」的附件带上。上传中或失败的跳过 ——

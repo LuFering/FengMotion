@@ -30,7 +30,7 @@
 }
 .set-rowtxt b { font-size: 13px; font-weight: 600; }
 .set-rowtxt small { color: var(--dim); font-size: 11px; }
-.set-ck { flex: 0 0 auto; width: 14px; height: 14px; color: var(--acc); }
+.set-ck { flex: 0 0 auto; width: 14px; height: 14px; color: var(--acc-fg, var(--acc)); }
 
 /* 主题样片：30×20 三色带（各主题 bg / surf / acc 的设计常量） */
 .set-swatch {
@@ -43,14 +43,14 @@
   overflow: hidden;
 }
 .set-swatch i { flex: 1; }
-.set-swatch[data-theme="dark"] i:nth-child(1) { background: #000000; }
-.set-swatch[data-theme="dark"] i:nth-child(2) { background: #0d0d0f; }
-.set-swatch[data-theme="dark"] i:nth-child(3) { background: #3B8CF8; }
-.set-swatch[data-theme="light"] i:nth-child(1) { background: #e0e2e9; }
-.set-swatch[data-theme="light"] i:nth-child(2) { background: #fcfcfd; }
-.set-swatch[data-theme="light"] i:nth-child(3) { background: #2F6FE4; }
-.set-swatch[data-theme="tactile"] i:nth-child(1) { background: #e6e1d5; }
-.set-swatch[data-theme="tactile"] i:nth-child(2) { background: #eae6da; }
+.set-swatch[data-theme="dark"] i:nth-child(1) { background: #060606; }
+.set-swatch[data-theme="dark"] i:nth-child(2) { background: #121214; }
+.set-swatch[data-theme="dark"] i:nth-child(3) { background: #e5e5e5; }
+.set-swatch[data-theme="light"] i:nth-child(1) { background: #EFEFEF; }
+.set-swatch[data-theme="light"] i:nth-child(2) { background: #FFFFFF; }
+.set-swatch[data-theme="light"] i:nth-child(3) { background: #18181B; }
+.set-swatch[data-theme="tactile"] i:nth-child(1) { background: #ddd6c5; }
+.set-swatch[data-theme="tactile"] i:nth-child(2) { background: #f3efe4; }
 .set-swatch[data-theme="tactile"] i:nth-child(3) { background: #f7c948; }
 
 /* 引擎行 */
@@ -114,13 +114,7 @@
 /* 端点输入用项目标准 Input（ui/input.tsx），这里只定宽度与等宽字 */
 .set-endpoint { width: 240px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
 
-/* 数据分区的操作回执：一行说明字，不加底色不加框 */
-.set-notice {
-  margin: 8px 2px 0;
-  color: var(--dim);
-  font-size: 11px;
-  line-height: 1.6;
-}
+.set-notice { margin: 8px 2px 0; }
 
 /* ── 减弱动效（设置 → 外观）：手动压平全局动画/过渡 ──────────
    写法沿用 myassets.css 对 prefers-reduced-motion 的处理 */
@@ -162,6 +156,6 @@ html[data-motion="reduce"] *::after {
 .set-wall-prev { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); }
 .set-wall[data-on] .set-wall-prev { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 30%, transparent); }
 
-/* 「关于」里的外链：触感主题的强调黄做文字读不清，用 --acc-tx */
-.set-link { color: var(--acc); }
+/* 「关于」里的外链：走 --acc-fg / --acc-tx 保证三主题高对比度 */
+.set-link { color: var(--acc-fg, var(--acc)); }
 html[data-theme="tactile"] .set-link { color: var(--acc-tx); }

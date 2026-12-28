@@ -1,18 +1,18 @@
 import type * as React from 'react'
-import { useState, useRef, useMemo } from 'react'
-import { WORKBENCH_ARTIFACTS } from '@/features/workbench/model/workbenchArtifacts'
-import { ACTIVE_DURATION, FILM_FPS } from '@/demo/timeline'
+import { useState, useMemo } from 'react'
 import type { MonitorProblem, MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
 import { fmtDay, fmtClock } from '@/shared/lib/status'
 import { evaluateGate, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { versionStanding, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
+import { filmTotalFrames, projectTotalFrames } from '@/features/workbench/model/workbenchSession'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { ContentOutline } from '@/features/workbench/model/contentOutline'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { AgentReference } from '@/api/studioApi'
+import { isTransientPreviewTarget } from '../../model/draftReferences'
 
 export interface UseVisualSelectionArgs {
   capturedPreview: React.RefObject<{ id: string; image: string } | null>
@@ -23,7 +23,6 @@ export interface UseVisualSelectionArgs {
   references: AgentReference[]
   regionStart: React.RefObject<{ sx: number; sy: number; mx: number; my: number; pointerId: number } | null>
   sceneVersions: ReturnType<typeof useSceneVersions>
-  selectedArtifactId: string | null
   sessionDraft: ReturnType<typeof useSessionDraft>
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPreviewDuration: React.Dispatch<React.SetStateAction<number>>
@@ -40,15 +39,12 @@ export interface UseVisualSelectionArgs {
 
 /**
  * 监看区正在看的画面：按项目维护画面选择，换画面时撤下旧画面的框选与时间引用；
- * 派生版本状态、渲染元信息与监看区问题清单，另管项目切换菜单的开合。
+ * 派生版本状态、渲染元信息与监看区问题清单。
  */
-export function useVisualSelection({ capturedPreview, catalog, outline, projectId, projectVersion, references, regionStart, sceneVersions, selectedArtifactId, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot }: UseVisualSelectionArgs) {
-  const [switchOpen, setSwitchOpen] = useState(false)
-  const switchRef = useRef<HTMLDivElement | null>(null)
-  const selectedArtifact = useMemo(() => WORKBENCH_ARTIFACTS.find((a) => a.id === selectedArtifactId) ?? null, [selectedArtifactId])
-  const totalFrames = Math.round(ACTIVE_DURATION * FILM_FPS)
+export function useVisualSelection({ capturedPreview: capturedPreviewRef, catalog, outline, projectId, projectVersion, references, regionStart: regionStartRef, sceneVersions, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot }: UseVisualSelectionArgs) {
 
-  const projectName = catalog.find((p) => p.id === projectId)?.name ?? projectId
+  const project = useMemo(() => catalog.find((p) => p.id === projectId) ?? null, [catalog, projectId])
+  const projectName = project?.name ?? projectId
   /* 问题：工作流返工（未关联场景）+ 场景缺素材（带真实场景与时间，来自运行产物）。 */
   const monitorProblems = useMemo((): MonitorProblem[] => {
     if (!projectId) return []
@@ -86,9 +82,9 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
      只动 target（要改的那一个）：context 引用（参考、素材）是资料，不该跟着消失。 */
   const dropTargetCapture = (reason: string) => {
     const target = references.find((ref) => ref.role === 'target')
-    if (!target || target.kind !== 'preview') return
+    if (!target || !isTransientPreviewTarget(target, sessionDraft.draft.targetSnapshot)) return
     setReferences((old) => old.filter((ref) => ref.id !== target.id))
-    capturedPreview.current = null
+    capturedPreviewRef.current = null
     setPreviewLocation(null)
     sessionDraft.updateDraft({ targetSnapshot: null })
     setNotice(reason)
@@ -107,7 +103,7 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     }
     setVisualSel({ projectId, item })
     setStageVisualSel({ projectId, visual: null })
-    regionStart.current = null; setRegionMode(false); setRegionRect(null)
+    regionStartRef.current = null; setRegionMode(false); setRegionRect(null)
   }
 
   const setSelectedStageVisual = (visual: StageVisual | null) => {
@@ -130,7 +126,7 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
         sourceLabel: visual.tierLabel,
       },
     })
-    regionStart.current = null; setRegionMode(false); setRegionRect(null)
+    regionStartRef.current = null; setRegionMode(false); setRegionRect(null)
   }
 
   const viewedPreview = selectedStageVisual ?? (selectedVisual ? stage.visuals.find((v) => `stage:${v.id}` === selectedVisual.id || v.id === selectedVisual.id) ?? null : stageLead)
@@ -159,10 +155,19 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     if (viewedPreview?.origin !== 'scene') return null
     const film = sceneVersions.versions.find((version) => version.version === viewedPreview.revision)?.film
     if (!film || typeof film !== 'object') return null
-    const output = 'output' in film ? (film.output as { fps?: number } | undefined) : undefined
-    const fps = output?.fps ?? ('fps' in film ? (film.fps as number) : undefined)
+    const output = 'output' in film ? (film.output as { fps?: number; width?: unknown; height?: unknown } | undefined) : undefined
+    const rawFps = output?.fps ?? ('fps' in film ? (film.fps as number) : undefined)
+    const fps = typeof rawFps === 'number' && Number.isFinite(rawFps) && rawFps > 0 ? rawFps : undefined
     const sourceHash = 'sourceHash' in film && typeof film.sourceHash === 'string' ? film.sourceHash : undefined
-    return { fps, sourceHash }
-  }, [sceneVersions.versions, viewedPreview?.origin, viewedPreview?.revision])
-  return { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, switchOpen, switchRef, setSwitchOpen, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems }
+    /* 这一版成片的画幅（N-FE-B）：实时预览在工程 meta 到达前先按它排版，不再先按 16:9 排一帧再跳 */
+    const dim = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
+    const width = dim(output?.width)
+    const height = dim(output?.height)
+    const totalFrames = filmTotalFrames(film)
+    return { fps, sourceHash, width, height, totalFrames }
+  }, [sceneVersions.versions, viewedPreview])
+  /* 总帧数只来自当前场景版本 film 或真实项目元数据；两处都没有就是 0（不可用），
+     不拿演示片的 152s × 30fps 顶上。 */
+  const totalFrames = sceneFilmMeta?.totalFrames ?? projectTotalFrames(project)
+  return { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, setSelectedVisual, setSelectedStageVisual, selectedVisual, monitorProblems }
 }

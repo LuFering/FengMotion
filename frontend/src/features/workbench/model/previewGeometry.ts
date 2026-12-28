@@ -1,10 +1,5 @@
-/** Media timestamps use seconds, without assuming a frame rate for arbitrary video files. */
-export function formatMediaTime(seconds: number): string {
-  const millis = Math.max(0, Math.round(seconds * 1000))
-  const minutes = Math.floor(millis / 60000)
-  const wholeSeconds = Math.floor(millis / 1000) % 60
-  return `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${String(millis % 1000).padStart(3, '0')}`
-}
+/** 媒体时间戳写法已收进 shared/lib/time（对话输入框也要用）；这里保留同名转出，冻结签名不变。 */
+export { formatMediaTime } from '@/shared/lib/time'
 
 /** The actual picture rectangle inside an object-fit:contain element, excluding letterboxing. */
 export function containedMediaRect(box: { left: number; top: number; width: number; height: number }, naturalWidth: number, naturalHeight: number) {

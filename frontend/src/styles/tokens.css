@@ -96,6 +96,9 @@
   --fm-ease-in: cubic-bezier(.4, 0, 1, 1);      /* 退场 */
   --fm-dur-micro: 140ms;                        /* 悬停、按压、选中 */
   --fm-dur-panel: 220ms;                        /* 抽屉、面板 */
+  --fm-motion-fast: 140ms;
+  --fm-motion-medium: 220ms;
+  --fm-motion-slow: 360ms;
 }
 
 /* 触感主题：纸更厚，岛面圆角大一档（沿用三库现状，不引入新数值） */
@@ -106,4 +109,42 @@ html[data-theme="tactile"] {
 /* 窄窗：页边距收一档 */
 @media (max-width: 900px) {
   :root { --fm-page-pad: var(--fm-page-pad-narrow); }
+}
+
+/* ── 统一减弱动效（设置 data-motion="reduce" 与系统 prefers-reduced-motion 同轨）──
+   放在全局核心 token 层，确保懒加载设置页未打开前也始终生效。 */
+html[data-motion="reduce"] {
+  --fm-dur-micro: 0ms;
+  --fm-dur-panel: 0ms;
+  --fm-motion-fast: 0ms;
+  --fm-motion-medium: 0ms;
+  --fm-motion-slow: 0ms;
+}
+
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fm-dur-micro: 0ms;
+    --fm-dur-panel: 0ms;
+    --fm-motion-fast: 0ms;
+    --fm-motion-medium: 0ms;
+    --fm-motion-slow: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

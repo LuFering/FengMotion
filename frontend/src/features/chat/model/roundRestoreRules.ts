@@ -111,7 +111,14 @@ export function shouldRefetchBackfill(
  */
 export type ReplyLookup =
   /** 找到了：服务端确实有这条回复 */
-  | { kind: 'found'; messageId: string; text: string }
+  | {
+      kind: 'found'
+      messageId: string
+      text: string
+      toolCalls?: import('@/api/contracts').ChatMessage['toolCalls']
+      reasoning?: string
+      reasoningSegments?: import('@/api/contracts').ChatMessage['reasoningSegments']
+    }
   /** 查完了（翻到末页）确实没有 */
   | { kind: 'absent' }
   /** 没查成：网络/接口失败，或翻页上限被触及 —— 结果未知 */

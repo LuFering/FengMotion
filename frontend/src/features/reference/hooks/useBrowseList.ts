@@ -43,6 +43,6 @@ export function useBrowseList({ collId, filters, query, segmentByIdMap, segments
     if (sortKey === 'timecode') list.sort((a, b) => a.start - b.start)
     if (sortKey === 'status') list.sort((a, b) => byStatus(a) - byStatus(b))
     return list
-  }, [tab, collId, filters, query, sortKey, stored, segments, videos])
+  }, [tab, collId, filters, query, sortKey, stored, segments, videos, videoOrder, segmentByIdMap])
   return { browseList }
 }

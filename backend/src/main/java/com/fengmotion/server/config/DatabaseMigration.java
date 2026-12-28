@@ -26,7 +26,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DependsOnDatabaseInitialization
 public class DatabaseMigration {
     public DatabaseMigration(JdbcTemplate jdbc, TransactionTemplate transactions) {
+        // journal_mode=WAL 必须在事务外设置；对标 T3 Code，确保读写并发不互斥、等锁不瞬爆
+        configureSqlitePragmas(jdbc);
         transactions.executeWithoutResult(status -> migrate(jdbc));
+    }
+
+    /** 为文件型 SQLite 开启 WAL 日志与 NORMAL 同步，并为当前连接设置 10s busy_timeout（内存库自动兼容跳过）。 */
+    static void configureSqlitePragmas(JdbcTemplate jdbc) {
+        try {
+            jdbc.execute("PRAGMA busy_timeout = 10000");
+            jdbc.queryForObject("PRAGMA journal_mode = WAL", String.class);
+            jdbc.execute("PRAGMA synchronous = NORMAL");
+        } catch (RuntimeException ignored) {
+            // 非 SQLite 或只读测试环境忽略，不阻断启动
+        }
     }
 
     /**
@@ -51,7 +64,10 @@ public class DatabaseMigration {
                     updated_at TEXT,
                     archived INTEGER NOT NULL DEFAULT 0,
                     archived_at TEXT,
-                    etag TEXT
+                    etag TEXT,
+                    width INTEGER,
+                    height INTEGER,
+                    fps REAL
                 )
                 """);
         Set<String> columns = new HashSet<>(jdbc.query("PRAGMA table_info(projects)",
@@ -62,6 +78,9 @@ public class DatabaseMigration {
         if (!columns.contains("archived")) jdbc.execute("ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0");
         if (!columns.contains("archived_at")) jdbc.execute("ALTER TABLE projects ADD COLUMN archived_at TEXT");
         if (!columns.contains("etag")) jdbc.execute("ALTER TABLE projects ADD COLUMN etag TEXT");
+        if (!columns.contains("width")) jdbc.execute("ALTER TABLE projects ADD COLUMN width INTEGER");
+        if (!columns.contains("height")) jdbc.execute("ALTER TABLE projects ADD COLUMN height INTEGER");
+        if (!columns.contains("fps")) jdbc.execute("ALTER TABLE projects ADD COLUMN fps REAL");
         jdbc.update("UPDATE projects SET updated_at = created_at WHERE updated_at IS NULL");
         jdbc.update("UPDATE projects SET etag = id WHERE etag IS NULL");
         jdbc.execute("""
@@ -111,6 +130,7 @@ public class DatabaseMigration {
                     usage_json TEXT,
                     deliverables_json TEXT,
                     reasoning_segments_json TEXT,
+                    status TEXT,
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (session_id) REFERENCES chat_sessions(id),
                     UNIQUE (session_id, seq)
@@ -147,6 +167,25 @@ public class DatabaseMigration {
         // 思考分段列：把每段思考放回它那一阶段。历史消息为 NULL，界面退回整块显示。
         if (!messageColumns.contains("reasoning_segments_json")) {
             jdbc.execute("ALTER TABLE chat_messages ADD COLUMN reasoning_segments_json TEXT");
+        }
+        // 回复状态列：NULL 表示正常完成，stopped 表示用户中途停止。
+        // 停止的回复也落库保留已输出的内容，界面据此标「已停止」，重读历史后不会消失。
+        if (!messageColumns.contains("status")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN status TEXT");
+        }
+        // 诊断列：这一轮的压缩 / token 上限 / 重试 / 中断提示（JSON 数组）。
+        // 不落库的话，重开会话后每条回复下面的诊断就没了。旧消息为 NULL，界面不显示。
+        if (!messageColumns.contains("diagnostics_json")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN diagnostics_json TEXT");
+        }
+        // 出片结论列：这一轮最终是已出片 / 已改工作稿 / 渲染失败 / 没出片（JSON 对象，同 render 帧）。
+        // 不落库的话，刷新或重读历史后就看不出这一轮有没有出片。旧消息为 NULL，界面不显示。
+        if (!messageColumns.contains("render_json")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN render_json TEXT");
+        }
+        // 发送模式列：ask 表示「只提问」（这一轮强制只读）。旧消息为 NULL，即修改工程。
+        if (!messageColumns.contains("mode")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN mode TEXT");
         }
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(session_id, seq)");
         // 任务域：任务主表与事件表。旧库没有，新库由这里补出。
@@ -216,6 +255,41 @@ public class DatabaseMigration {
                 """);
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_scene_versions_project_version "
                 + "ON project_scene_versions(project_id, version DESC)");
+        // 项目当前轨道：轨是项目本身的实体，随创建就存在、随编辑变化，不由渲染期采集定义。
+        // 它与某一版成片的关系是「出片时把当前状态定格存档」，而不是「出片才有轨道」。
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_tracks (
+                    project_id TEXT NOT NULL,
+                    track_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    origin TEXT NOT NULL DEFAULT 'project',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects(id),
+                    PRIMARY KEY (project_id, track_id)
+                )
+                """);
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_tracks_order "
+                + "ON project_tracks(project_id, ordinal)");
+        // 轨道上的片段：属于项目当前状态，不是某一版成片的结果快照。
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_track_clips (
+                    project_id TEXT NOT NULL,
+                    clip_id TEXT NOT NULL,
+                    track_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    start_ms INTEGER NOT NULL,
+                    duration_ms INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects(id),
+                    FOREIGN KEY (project_id, track_id) REFERENCES project_tracks(project_id, track_id),
+                    PRIMARY KEY (project_id, clip_id)
+                )
+                """);
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_track_clips_track "
+                + "ON project_track_clips(project_id, track_id, start_ms)");
         // 任务上的场景版本关联：可追溯「这次任务基于哪一版、产出了哪一版」。
         Set<String> taskColumns = new HashSet<>(jdbc.query("PRAGMA table_info(tasks)",
                 (rs, row) -> rs.getString("name")));
@@ -388,6 +462,13 @@ public class DatabaseMigration {
         }
         if (!fxCols.contains("imported_at")) {
             jdbc.execute("ALTER TABLE fx_techniques ADD COLUMN imported_at TEXT");
+        }
+        /* 类型与细分类：老库补列后为默认值，启动时的能力库重导入会按 sources.yml 写回真实值 */
+        if (!fxCols.contains("kind")) {
+            jdbc.execute("ALTER TABLE fx_techniques ADD COLUMN kind TEXT NOT NULL DEFAULT 'component'");
+        }
+        if (!fxCols.contains("subcategory_label")) {
+            jdbc.execute("ALTER TABLE fx_techniques ADD COLUMN subcategory_label TEXT NOT NULL DEFAULT ''");
         }
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_fx_techniques_source "
                 + "ON fx_techniques(source_kind)");

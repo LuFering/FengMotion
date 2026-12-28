@@ -14,7 +14,7 @@ export function deliveredReferences(items: DeliverableAsset[]): LibraryReference
     }
     if (item.source === 'fx') return {
       id: `technique:${item.fxId ?? item.assetId}`, kind: 'technique', role: 'context', label: item.name,
-      techniqueId: item.fxId ?? item.assetId, version: item.fxVersion,
+      techniqueId: item.fxId ?? item.assetId, version: item.fxVersion, techniqueVersion: item.fxVersion,
       intent: item.purpose === 'reference' ? 'reference' : 'apply',
     }
     return {
@@ -24,12 +24,18 @@ export function deliveredReferences(items: DeliverableAsset[]): LibraryReference
   })
 }
 
-export const libraryReferences = (refs: AgentReference[]) =>
-  refs.filter((ref): ref is LibraryReference => ref.kind === 'asset' || ref.kind === 'reference' || ref.kind === 'technique')
+export type UploadReference = Extract<AgentReference, { kind: 'upload' }>
 
-/** 与界面所示范围同源；定位元数据是用户要求，仍需 agent 实际观察并实现。 */
+/** 三库引用与用户上传文件引用都要随创作请求送达；其余（project/frame 等定位）由各自链路处理。 */
+export const libraryReferences = (refs: AgentReference[]) =>
+  refs.filter((ref): ref is LibraryReference | UploadReference => ref.kind === 'asset' || ref.kind === 'reference' || ref.kind === 'technique' || ref.kind === 'upload')
+
+/** 与界面所示范围同源；未指定局部定位或保留条件时原样发送用户原话，不拼接系统样板约束。 */
 export function creationIntent(prompt: string, refs: AgentReference[], constraints: ModificationConstraints, keepNotes: string): string {
-  const locations = refs.filter((ref) => !['asset', 'reference', 'technique'].includes(ref.kind))
+  const locations = refs.filter((ref) =>
+    !['asset', 'reference', 'technique', 'upload'].includes(ref.kind)
+    && !(ref.kind === 'project' && ref.role === 'target')
+  )
   const rules = [
     constraints.preserveCamera && '保留已有运镜',
     constraints.preserveCaptions && '保留已有字幕',
@@ -40,6 +46,7 @@ export function creationIntent(prompt: string, refs: AgentReference[], constrain
     constraints.resolution && `目标分辨率 ${constraints.resolution}`,
     keepNotes.trim(),
   ].filter(Boolean)
+  if (!locations.length && !rules.length) return prompt
   return [prompt, locations.length ? `用户指定的目标与上下文（时间单位为秒；bbox 为画面归一化坐标）：\n${JSON.stringify(locations, null, 2)}` : '',
     rules.length ? `保留与修改要求：\n${rules.map((rule) => `- ${rule}`).join('\n')}` : '',
     '若无法定位目标、缺少实际画面或不能满足保留条件，请说明并询问，不要悄悄扩大修改范围。',

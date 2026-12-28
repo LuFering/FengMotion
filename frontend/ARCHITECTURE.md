@@ -1,18 +1,69 @@
 # ARCHITECTURE.md — 代码地图
 
+## 工作稿代理与风格参考（2026-12-28）
+
+工作台 usePreviewRender 通过 api/previewRender 调度代理，api/previewRenderSignals 观察已有请求并更新灵动岛。HybridPlayback 管理实时播放器与代理的声音、时钟和同帧交接。首页和工作台共用 features/creation/StyleReferences，按需请求真实检索接口。
+
 本文只描述相对稳定的系统边界、目录职责与核心链路，帮助贡献者判断「一个改动应该落在哪里」。它不替代模块内的设计文档与源码注释；改动不熟悉的模块前，先读对应章节，再用符号搜索定位实现。
+
+## 桌面设置（2026-12-27）
+
+`features/settings/components/DesktopSettings.tsx` 消费 `shared/lib/desktopBridge.ts` 的可选能力。主进程负责原生选择、代理、迁移与凭据，随包后端管理模型和转写队列。前端只轮询进行中的下载。见[设置契约](docs/contracts/settings-ui.md)。
+
+## 加载与交互边界
+
+- **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
+
+- **角色空间**　BotWorkspace 维护单人和并肩模式。BotBrief 保留居中首屏。BotThread 按时间合并派单与直接对话，CrewCards 复用交付操作。StudioTools 管理班底方案、连接、试跑和析木的技能包。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
+
+- **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
+
+- **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 LeiBox 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。`rightpanel/WorkbenchModelCapsule` 负责引擎与模型两级浏览、跨引擎搜索和运行模式选择。`rightpanel/ReasoningSlider` 用共享滑轨呈现当前模型的推理档位。
+- **顶栏创作动态**　`app/AppShell.tsx` 持有唯一的 `useIslandActivities`。创作、出片与 `shared/lib/islandSignals.ts` 发布已有回执，`features/bots/services/projectTaskStream.ts` 按项目复用 SSE。`app/islandActivity.ts` 映射身份与阶段，`app/islandFeed.ts` 负责排序、去重与内存历史。`DynamicIsland`、`IslandSatellite`、`useIslandSwipe` 管理主行、卫星与横滑。`IslandRail` 复用既有取消、追问和采用服务。`IslandCrew` 与 `useIslandCrew` 负责点名，`IslandDrop` 和 `islandDelivery` 分发文件与仓库地址，`islandCommands` 复用全局搜索。`shared/hooks/usePreviewPlayback.ts` 以原播放器为唯一时钟，`IslandPlayback` 只订阅跨页播控。
+- **轨道样本**　`live-preview/harness/trackSamples.ts` 使用离屏画面单独登记片段，`capture.ts` 克隆单个图层，`audioPeaks.ts` 与成片混音共用解码算法。`features/workbench/model/trackSamples.ts` 仅装饰同项目、同指纹的渲染清单，`TimelineRows` 只展示各轨自身样本。
+
+- **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。
+
+- **批注单项操作**　`AnnotationDetails` 复用目标详情行，`useAnnotationItems` 协调重选和取消。`model/annotationItems.ts` 从当前草稿生成文字和快照，按最后一项同步主引用，只保留仍被引用的截图。单条区域使用 `workbenchTargetEvaluator` 核对目标、原帧及版本，`submitFilmCorrection` 发送前复查工作稿指纹。
+
+- **精确元素批注**　`sourceNotes` 保存有序定位，复用 `timelineNotes` 的编号与解析。工作稿状态声明批量支持后，`useWorkbenchSubmit` 逐个解析元素，`submitFilmCorrection` 只提交一组 `sourceTargets`。
+
+- **画面与轨道联合批注**　`useFrameCapture` 登记选中时的图像和像素坐标，`timelineNotes` 与轨道共用编号和来源校验。`workbenchTargetEvaluator` 逐项复核原帧，`useWorkbenchSubmit` 调用 `model/annotationSheet.ts` 生成编号参考图，随后复查会话和目标是否变化。单个源码目标沿用独立路径。
+
+- **多条轨道批注**　`model/timelineNotes.ts` 负责草稿追加、版本和重复目标检查，`timelineNoteText.ts` 解析主输入框中的编号与要求。`workbenchTargetEvaluator` 复用单条校验生成有序范围，`useWorkbenchSubmit` 读取用户最终编辑的要求，`submitFilmCorrection` 复核工作稿后按一个作业发送。
+
+- **轨道批注**　`WorkbenchTimeline` 管理用户选中和画面联动高亮。`components/timeline/TimelineAnnotation` 按可见矩形定位，和画面共用 `AnnotationEditor`。确认后由 `WorkbenchMonitor` 调用 `useTimeRangeTarget` 固化目标，发送前由 `workbenchTargetEvaluator` 核对版本、来源及工作稿指纹。
+
+- **画面批注**　`workbench/components/stage/AnnotationBar` 统一实时元素工具与成片属性窗的批注输入。`model/annotationPlacement` 计算锚点避让。`Workbench` 把元素定位或 `useFrameCapture` 的区域截图写入会话草稿，`hooks/submit/useWorkbenchSubmit` 在用户发送时复核源码目标。
+
+- **工作台多轨**　`workbench/hooks/stage/useLivePreview` 采集实时序列，`hooks/modify-target/useTimelineManifest` 核对成片清单。`components/timeline/multitrackUpgrade` 决定轨道展示、轨头选段和拆分预填。`services/workbenchTargetEvaluator` 与 `submitFilmCorrection` 负责片段恢复、歧义检查、提交校验与回显核对。实时预览打包复用 `backend/remotion/sequence-window.mjs` 采集声明时长，工作台与成片共用 `backend/remotion/clip-path.mjs` 生成可区分的场景名称。
+
+- **应用外壳**　App 按视图加载 Workbench 和 ProjectsHome。导航消息和场景文件校验分别在 app/navigationMessage、features/scene-editor/model/sceneFile。图标入口仍是 shared/icons/UiIcon，渲染器与映射分开。shared/hooks/useReducedMotion 同时订阅系统和应用设置。
+- **构建与实时预览**　live-preview/harness/entry 挂载 LivePreview。chat/services/codeHighlighter 缓存已加载的语法。build/packAudioWorker 仅压缩媒体库的内联 Worker，仍由上游创建 Blob。依赖升级后运行 tests/production-modules.mjs。
+- **对话与模型状态**　harness/hooks/useHarnesses 维护各引擎目录、单项重测和 ACP 模型选项。harness/model/selection 解析当前选择，harness/components/HarnessModelPicker 提供共享选择器。harness/components/HarnessEffort 统一首页、设置和工作台的档位、键盘操作与失效恢复。chat/services/creationTurnsStore 按项目与请求合并取消操作，chat/model/speechSummary 只将上传解析结果转为简短提示。
+
+- **对话与模型状态**　harness/hooks/useHarnesses 维护各引擎目录、单项重测和 ACP 模型选项。harness/model/selection 解析当前选择，harness/components/HarnessModelPicker 提供共享选择器。chat/services/creationTurnsStore 按项目与请求合并取消操作，chat/model/speechSummary 只将上传解析结果转为简短提示。
+- **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
+- **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
+- **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。工作流首页由 Workflow 管理目录和选择，components/WorkflowOverview 使用 model/graphLayout 绘制只读预览。components/import/SkillImportCenter 展示导入入口与包列表，components/editor/ProductionCanvas 与 components/ProductionStrip 共享 model/production 和 hooks/useProduction 的制片状态。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
+- **成员配置与点名**　`features/bots/services/memberProfiles` 在应用启动时读取 SQLite 名册并串行提交配置修改。导入卡片的 `ArchitectSettings` 和技能解读使用同一份析木设置。`WorkbenchTimeline` 只共享核验后的片段身份，`RightPanel` 保存可移除的成员标签，`submitFilmCorrection` 复核版本并在用户消息持久化后直接派单。未选定制片线时由顶栏菜单承载 `ProductionActions`。
+- **项目 Bot 协作**　`features/bots/components/useProjectTasks` 订阅项目任务与班底，`crewContext` 在工作台共享连接及定位、草稿和采用操作。`ProjectBotMenu` 聚合项目委托与本机创作记录。`TrackCrew` 处理轨头和画布的成员选择、模板与规则，`CrewCards` 处理协作卡、追问、成员和点名。`useProjectTasks` 收到新任务时优先提交协作卡，历史快照和进度更新继续批处理。`live-preview/harness/audioPeaks` 每 100 毫秒汇总全部声道的均方根和接近满幅的采样比例，`workbench/model/crewReview` 按持续时间生成试听提示。原有 `model/workbench` 继续校验本机配方、会话和运行来源。
+- **工作台与引用**　workbench/model 中 homeTransfer、monitorStatus、timelineControls 分别负责首页交接、监看状态和时间线控制。hooks/stage/useStageTimeRange 处理选段，ResourcePicker 独立加载每页 40 项。
 
 ## 鸟瞰
 
-FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态：**可运行的前端 + 明确标注的演示适配器**；Agent 后端尚未接入，任务状态均为演示数据，不伪装真实执行。
+FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先）。当前前端已接入本地后端的项目、会话、创作任务、工作稿、渲染版本、资源与能力接口；真实状态和演示适配器并存，界面必须按来源区分，不能把演示运行当真实制作。
 
-前端为 React + TypeScript + Vite 单页应用（`src/`），共 8 个视图：
+前端为 React + TypeScript + Vite 单页应用（`src/`）：
 
-- 导航级（6）：首页 `Home`、我的创作 `WorkbenchCatalog`、工作流 `WorkflowGallery`、特效库 `FxLibrary`、参考片库 `RefLibrary`、我的素材 `Assets`
-- 项目级（2）：制作工作台 `Workbench`、发布与验收 `RenderDelivery`
-- 其中工作流、发布与验收、项目总览（`ProjectOverview`）当前以 iframe 装载 `public/replica/` 下的静态复刻页，是过渡形态，原生化路径见 [前端开发计划](docs/dev/开发进度.md)
+- 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 创作 `Bots`（`BotWorkspace` 单人和双栏布局、`PairDelivery` 与 `model/pair.ts` 分镜交接和方案定位、`BotTaskList` 项目成员浮层、`model/team.ts` 成员身份与交接草稿、`BotBrief` 首轮提问、`Assignment` 任务确认、`BotThread` 轻对话、`BotOverview` 角色概览与项目任务、`BotHandoff` 多人交接与内容预览、`BotProfile` 资料编辑，以上三者与 `BotExecution` 共用页面内右栏，执行流复用工作台 `RightPanelThread` 的消息线程与实时执行流、`Delivery` 成稿预览、`BotManuscript` 按需读稿）、资源库入口、社区占位。
+- 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 
-创作管线位于 `workflow-v0.1.1/`，定义「怎么创作」；前端工作台是它的操作界面。工作流默认采用 Prompt-first，相关规格见 `docs/design/`。
+  我的素材中 useAssetNavigation 管理会话位置，useAssetLoad 读取一页并保留勾选和详情，useAssetCollections 按需读取分类，model/assetPaging 为旧服务提供等价的本地筛选，model/pendingDelivery 维护清单投递规则。
+- 项目内：制作工作台 `Workbench`、交付页 `RenderDelivery`，以及按需加载的场景编辑器。
+- 工作流目录与编辑画布、真实交付信息均为 React 页面。`public/replica/` 中的 QC 示例仍作为明确标注、默认折叠的演示存在。
+
+当前主线为需求沟通→制作工作稿→预览/出片→带目标修改→按版本导出。工作流定义和制作技能用途不同，界面不得把选中的制作技能伪装成已运行的可编辑工作流。
 
 ## 目录职责
 
@@ -20,8 +71,7 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 |---|---|
 | `src/` | 前端应用，按业务模块组织（对照后端按领域分包），见下方「src 目录」 |
 | `public/` | 随构建发布的静态资源。`public/replica/` 为 iframe 过渡页，禁止继续在其中堆新功能 |
-| `docs/` | 文档站（GitHub Pages，`index.html` 为站点首页）与设计规格。`docs/design/` 设计规格（设计系统、工作流规格、知识库规格、导航图）；`docs/dev/` 开发文档（规范、进度、日志、协议、决策记录）；`docs/assets/`、`docs/media/` 站点素材 |
-| `design/` | 设计稿与参考素材（截图、logo 等），不是代码，不进构建 |
+| `docs/` | `docs/contracts/` 前后端接口契约、`docs/dev/` 开发文档（规范、进度、日志、协议、决策记录） |
 | `workflow-v0.1.1/` | 当前 Agent 创作管线、工具和模板 |
 | `.claude/` | 维护者的本地 Agent 配置，协作者勿改 |
 | `.github/` | PR / Issue 模板 |
@@ -31,8 +81,8 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 | 路径 | 职责 |
 |---|---|
 | `main.tsx`、`index.css` | 入口与全局样式（**token 的唯一事实来源是 `src/index.css`**） |
-| `app/` | 入口组装（`App.tsx`）与应用壳：侧栏导航、资源库抽屉 |
-| `features/<模块>/` | 业务模块：`chat` 对话、`workbench` 工作台、`scene-editor` 场景编辑器、`workflow` 工作流、`assets` 素材、`fx` 特效库、`reference` 参考片库、`project` 项目、`creation` 创作任务、`home` 首页、`settings` 设置、`harness` 引擎。模块根目录放页面组件，内部按 `components/`、`hooks/`、`model/`（纯逻辑与类型）、`services/`、`styles/` 分。子目录按职责命名，不按「从哪个页面拆出来」命名（例如工作台 hooks 分 `session/`、`submit/`、`stage/`、`modify-target/`、`review/`）；不是 hook 的普通函数放 `services/` 或 `model/`，样式统一放 `styles/` |
+| `app/` | 入口组装（`App.tsx`）与应用壳：侧栏导航、资源库浮层、返回创作位置、跨库资源整批投递（`pendingDelivery.ts`）、全站统一悬浮注释桥接（`GlobalTooltipBridge.tsx` / `globalTooltipModel.ts`）与全局通知（`AppToast.tsx`）；Ctrl K 检索的界面与纯逻辑在 `QuickSearch.tsx`、`quickSearchModel.ts`，项目封面与回退在 `ProjectThumb.tsx` |
+| `features/<模块>/` | 业务模块：`chat` 对话、`workbench` 工作台、`scene-editor` 场景编辑器、`workflow` 工作流、`bots` 项目委托、成员和本机创作配方、`assets` 素材、`fx` 特效库、`reference` 参考片库、`project` 项目、`creation` 创作任务、`home` 首页、`settings` 设置、`harness` 引擎。模块根目录放页面组件，内部按 `components/`、`hooks/`、`model/`（纯逻辑与类型）、`services/`、`styles/` 分。子目录按职责命名，不按「从哪个页面拆出来」命名（例如工作台 hooks 分 `session/`、`submit/`、`stage/`、`modify-target/`、`review/`）；不是 hook 的普通函数放 `services/` 或 `model/`，样式统一放 `styles/` |
 | `api/` | 后端接口客户端，一个文件对应后端一个模块；`contracts.ts` 是契约类型的统一入口，内容按领域拆在 `api/types/` |
 | `shared/` | 跨模块复用：`ui/`（shadcn）、`icons/`、`components/`、`navigation/`、`local-documents/`、`pick-mode/`、`lib/`、`vendor/` |
 | `demo/` | 占位演示数据，见 `CLAUDE.md`「动手前必读」第 1 条 |
@@ -45,24 +95,94 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 
 ## 核心链路与边界
 
-- **数据唯一入口**：视图不直接拼数据，一律经 `src/api/`（含 `studioApi`）；真实后端未接入前由演示适配器实现，UI 必须显式标注 Demo。细则见 [前后端协议](docs/dev/前后端协议.md)。
-- **范式层与通用层**：当前视频范式（场景/镜头等概念）是实现层，不是产品地基；通用层（项目、任务、产物、检查）不得反向依赖范式概念。既有约定以根目录 `CLAUDE.md` 与 `docs/页面职责合同.md`、`docs/UI实现规范.md` 为准。
+- **工作流拖拽画布**由 `features/workflow/WorkflowEditor.tsx`、`components/editor/{EditorCanvas,SignalEdge,ReworkEdge,EditorRunDrawer}.tsx` 与 `model/graphLayout.ts` 组成：全幅画布搭配四角/底部悬浮微岛与按需浮层，通过 `spatialLayout` 支持剧场汇流 / 剪辑多轨 / 经典分层空间编排，复用 `canvasFrame.ts` 避让悬浮安全区。
+- **工作流管理页**由 `features/workflow/Workflow.tsx` 提供项目定位、选中项摘要、工作流列表与新建入口。无图技能引用由 `WorkflowEditor.tsx` 分流到技能概览或步骤编辑器。步骤输入由 `model/sourceSkillInputs.ts` 按步骤身份隔离，`services/workflow/renderEvidence.ts` 负责制作输入比较、上游渲染定位与文件可读性校验。
+- **我的创作**由 `features/project/ProjectsHome.tsx` 承接默认「时光汇总」与按需「目录管理」双模式，`model/studioChronicle.ts` 负责本地自然日热力光场、24h 片场生物钟与画幅/阶段纯函数聚合，`components/StudioChronicleBoard.tsx` 渲染一体化聚合台并复用项目打开入口。`model/localTimePhase.ts` 解析设备本地时段，`model/windowScene.ts` 负责按本地时钟选景与单项偏好持久化。`components/WindowScenePicker.tsx` 提供整幅背景单选，`components/ChronicleAmbientBackdrop.tsx` 管理画布尺寸、主题和动画生命周期，`components/windowLight.ts` 绘制风动枝叶与透光斑，`components/scenery.ts` 绘制雨雪和灯晕。
+
+- **工作流管理页**由 `features/workflow/Workflow.tsx`（`WorkflowHome`）承接活体蓝图展台 + 配方匣检视台，`components/WorkflowBlueprintStage.tsx` 以纯 SVG 按真实结构渲染自由创作 / 技能步骤 / 分阶段三类蓝图与配方匣结构剪影；新建页预设卡仍复用 `WorkflowGraphPreview`。
+- **我的创作**由 `features/project/ProjectsHome.tsx` 承接默认「时光汇总」与按需「目录管理」双模式。`styles/projects-home.css` 按容器宽高安排概览和近期作品的分区，`ProjectsHome` 在目录结果区保存和恢复滚动位置。`model/studioChronicle.ts` 负责本地自然日热力光场、24h 片场生物钟与画幅/阶段纯函数聚合，`components/StudioChronicleBoard.tsx` 渲染一体化聚合台并复用项目打开入口。`model/localTimePhase.ts` 解析设备本地时段，`model/windowScene.ts` 负责按本地时钟选景与单项偏好持久化。`components/WindowScenePicker.tsx` 提供整幅背景单选，`components/ChronicleAmbientBackdrop.tsx` 管理画布尺寸、主题和动画生命周期，`components/windowLight.ts` 绘制风动枝叶与透光斑，`components/scenery.ts` 绘制雨雪和灯晕。
+- **新建项目**由 `app/App.tsx` 统一接收侧栏与项目页的请求。`features/project/components/NewProjectDialog.tsx` 负责名称输入、确认和重试，`hooks/useProjects.ts` 提供默认名、创建互斥和项目复用。`features/chat/hooks/sessions/useSessionCreate.ts` 负责准备首个对话，由 App 在进入工作台时激活。首页发送仍走独立的草稿交接流程。
+- 顶栏与设置的主题缩略图共用 `src/shared/components/fm/ThemePreview.tsx`，样片配色由 `src/styles/fm-components.css` 统一维护。
+- **异常与恢复提示**由 `src/shared/components/fm/` 提供。无内容可展示时使用 `EmptyState` 或 `ErrorState`，保留原视图时使用 `NoticeBanner`，跨页同步状态使用其悬浮布局。操作组复用 `StateActions`，状态图标由 `src/shared/lib/status.ts` 定义，主题样式归入 `src/styles/fm-components.css`。
+- **数据唯一入口**：视图不直接拼数据，一律经 `src/api/`（含 `studioApi`）；真实接口不可用时明确失败与恢复出口，不能自动改用演示；演示适配器使用处须显式标注。细则见 [前后端协议](docs/dev/前后端协议.md)。
+- **范式层与通用层**：当前视频范式（场景/镜头等概念）是实现层，不是产品地基；通用层（项目、任务、产物、检查）不得反向依赖范式概念。既有约定以根目录 `AGENTS.md` 与 `frontend/AGENTS.md` 为准。
 - **样式边界**：颜色/字体/间距/圆角只准引用 token；每页私有一套大 CSS 是已知待治理问题，迁移路线见开发进度 04 期。
 
 ## 事实来源速查
 
-- 产品/设计规格：`docs/design/`、`docs/页面职责合同.md`
+- 接口契约：[docs/contracts/](docs/contracts/README.md)
 - 开发流程与规范：[docs/dev/](docs/dev/README.md)
 - Agent 管线：`workflow-v0.1.1/README.md` 起读
 - 给 AI 的工作约定：`CLAUDE.md`
 
+### 工作台布局与时间线（2026-12-27）
+
+工作台的左右分隔条共用 `shared/components/PanelDivider.tsx`，负责指针捕获、键盘和弹性反馈。`shared/lib/panelWidths.ts` 集中定义展开下限与画布保留宽度。`app/NavigationDivider.tsx` 保存导航偏好，其他页面保留拖动折叠。`useWorkbenchSplit` 只按窗口与容器余量限制对话宽度，手动偏好仅在当前工作台生效。
+**右栏创作单（2026-12-27）**　`components/ConsoleChrome.tsx` 提供对话、创作单、版本、记录四个入口，以及版本与记录共享的页头和加载态。`components/console/WorkbenchConsole.tsx` 控制切换，查看创作单期间保持对话挂载。`components/console/CreatorSheet.tsx` 展示步骤、已登记成果、创作要求和引用，复用 `useProjectBrief`、版本面板和资源选择器。
+
+`SceneVersionPanel.tsx` 在列表项首次可见时通过 `posterUrl` 取当前项目对应版本的封面。封面不可用时保留版本操作。制作记录由 `console/RecordPanel.tsx` 按原有顺序展示，`console/BriefDrawer.tsx` 区分项目原文与可编辑的本机保留项。`console/console.css` 管理资料页和对话空态，`styles/open-workbench/topbar-tabs.css` 按页签组实际可用宽度调整图标和文字。
+
+`Workbench.tsx` 订阅本机文档同步并读取绑定与台账。`model/creatorSheet.ts` 核对项目和修订、选择当前步骤、过滤成果，`hooks/review/useWorkflowDecisions.ts` 只采用明确绑定的工作流。`features/workflow/Workflow.tsx` 的 `WorkflowLaunch` 可携带步骤定位信息，`SourceSkillWorkflowEditor.tsx` 再核对身份后展开详情。工作台与编辑器共用 `features/workflow/components/ArtifactPreview.tsx`。
+
+`features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定、片段边界与缺省帧率 `DEFAULT_TIMELINE_FPS`（30 fps，项目或清单未声明 fps 时兜底）。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`hooks/review/useSceneRefresh.ts` 在提交渲染成功后重读当前场景并刷新版本列表，避免后续提交沿用旧版本号触发冲突。`components/timeline/TimelineHead.tsx` 组合播放控制、轨道工具与选区操作。`components/Filmstrip.tsx` 与 `components/timeline/TimelineRows.tsx` 通过 `hooks/useFilmstripFrames.ts` 顺序抽取成片帧，片带按 `timelineDisplay.ts` 计算的时间格布局，对话中的 `MessageFilmstrip.tsx` 共用抽帧组件。`hooks/useAudioPeaks.ts` 从成片解码并缓存混音的峰值与均方根，`components/timeline/AudioWaveform.tsx` 只绘制当前可见区间。单独音轨的清单只提供片段信息。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用并计算标尺上意见标签的避让。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
+`features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定、片段边界与缺省帧率 `DEFAULT_TIMELINE_FPS`（30 fps，项目或清单未声明 fps 时兜底）。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`hooks/review/useSceneRefresh.ts` 在提交渲染成功后重读当前场景并刷新版本列表，避免后续提交沿用旧版本号触发冲突。`components/timeline/TimelineHead.tsx` 组合播放控制、轨道工具与选区操作。`components/Filmstrip.tsx` 与 `components/timeline/TimelineRows.tsx` 通过 `hooks/useFilmstripFrames.ts` 顺序抽取成片帧，片带按 `timelineDisplay.ts` 计算的时间格布局，对话中的 `MessageFilmstrip.tsx` 共用抽帧组件。`hooks/useAudioPeaks.ts` 从成片解码并缓存混音的峰值与均方根，`components/timeline/AudioWaveform.tsx` 只绘制当前可见区间。单独音轨的清单只提供片段信息。`TimelineRows.tsx` 按类别显示片段和折叠分布，其中 `SoundRibbon` 是固定周期的类型纹样，不读取素材文件或使用混音采样。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用并计算标尺上意见标签的避让。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
+
+`components/timeline/TimelineLocator.tsx` 展示播放头处的候选片段和时间输入，分别复用 `model/timelineGroups.ts` 与 `model/timeRange.ts`。定位回到 `WorkbenchTimeline` 的片段或选区状态。工具放在 `TimelineHead`，批注展开后才浮出输入框。选区和对话引用统一使用 `shared/lib/time.ts` 的 `formatSelectionRange`。实时预览使用 `model/nativeTimelineIdentity.ts` 核对上次出片能否用作缩略帧。
+
+新工程由 `components/MonitorStageEmpty.tsx` 展示画幅选择、起稿入口与真实制作进度。`model/briefFormat.ts` 负责画幅、尺寸和时长的换算，规格通过项目 PATCH 独立保存。`hooks/stage/useStageVisuals.ts` 过滤演示运行和非本项目产物，内容大纲与监看器共用同一批运行数据。已移除演示产物详情和旧链接入口。
+
+`useWorktreeState` 负责读取工作稿指纹，`hooks/stage/useProjectRender.ts` 负责出片、取消和重连。`api/sourceRender.ts` 按项目复用正在查询的请求，使用标签页存储保留请求身份。工作台顶栏按工作稿、当前查看版本与真实成片决定主操作，对话区回显轮次结果。
+
+`api/sourceRender.ts` 按项目发布当前请求的运行进度，顶栏、画面状态行和对话区共用这一份数据。`live-preview/preview-events.mjs` 在工程代码之外监听首次构建、热重载及断线。`hooks/stage/useLivePreview.ts` 核对消息来源并维护播放状态，`components/stage/LiveStage.tsx` 在画面挂载期间等待就绪。画面和时间线按 `model/liveFallback.ts` 的判断一起回到成片。
+
 ### 工作台本地审阅（2026-10-29）
 
-`features/workbench/services/workbenchReviewService.ts` 按项目保存本地原始需求、纠正、特别保留要求和意见快照；`features/workbench/hooks/useWorkbenchReview.ts` 管理用户标记与保存失败状态。`features/workbench/components/WorkbenchReviewDesk.tsx` 提供要求/意见/版本的按需面板，`WorkbenchPreviewCompare.tsx` 只比较现有真实文件。该链路不生成媒体，也不把用户标记当作检查运行。Remotion 原有参数编辑仍在工作台内按需打开。
+`features/workbench/services/workbenchReviewService.ts` 按项目保存本地原始需求、纠正与特别保留要求。`features/workbench/hooks/useWorkbenchReview.ts` 管理这几项与保存失败状态，项目菜单内的「创作要求」抽屉（`components/console/BriefDrawer.tsx`）读写它。旧的「看片意见」快照（`opinions`）自 2026-11-26（R6-G1）起不再写入，旧数据仍按原格式读入、不再增长。`WorkbenchPreviewCompare.tsx` 只比较现有真实文件。该链路不生成媒体，也不把用户标记当作检查运行。
 
 
 ### 工作台场景编辑器（2026-10-29）
 
 `src/features/scene-editor/` 负责本机场景文档、属性面板、双引擎预览与导出，替换旧 `EditableShot` 标题覆盖层。`SceneDocument` 的图层描述通过同一个 `SceneComposition` 驱动 Remotion Player 与浏览器渲染器；素材复用 assetService 的 IndexedDB。HTML 引擎仅执行 `public/editor-sources/` 中已绑定、带原始 SHA-256 的源快照，元素修改作为独立覆盖记录，保留原 GSAP 时间轴。
 
-`render.ts` 把真正生成的文件存入素材库，独立记录本机导出版本，再以 `origin: editor` 提供工作台预览；不制造工作流执行记录。HTML 支持工程包导出，尚不支持本机视频编码；这不是完整 Remotion Studio，也不导入任意 TSX 项目。详细验证及能力边界见 [场景编辑器验收记录](docs/ui-review/source-editor/README.md)。
+`render.ts` 把真正生成的文件存入素材库，独立记录本机导出版本，再以 `origin: editor` 提供工作台预览；不制造工作流执行记录。HTML 支持工程包导出，尚不支持本机视频编码；这不是完整 Remotion Studio，也不导入任意 TSX 项目。
+
+## 2026-11-26 结构变化
+
+- 删除工作台「项目空间」栏及其组件：`features/workbench/components/{ProjectRail,RailDeck,ProjectArtifacts,RailProgress}.tsx`、`model/materialDeck.ts`、`styles/workbench/project-files.css`。
+- 删除创作启动层：`features/creation/StartCreation.tsx`、`model/genomes.ts`、`styles/start.css`。
+- 新增：`features/scene-editor/LazySceneEditorWorkspace.tsx`（工作台按需加载编辑器）、`features/workbench/{components/StepBackDialog.tsx,model/stepBackVersion.ts}`、`features/workflow/hooks/editor/canvasFrame.ts`、`features/assets/components/{AssetImportStatus,AssetName}.tsx`、`features/chat/model/draft/draftSync.ts`、`features/workbench/services/correctionRecordGuard.ts`。
+- `src/fx-original/**` 不参与 lint（`.oxlintrc.json` 的 `ignorePatterns`），仍参与构建按需加载。
+- 第三轮新增：`shared/components/ErrorBoundary.tsx`（`main.tsx` 根节点与编辑器按需加载的错误兜底）、`features/chat/model/homeAutoSend.ts`（首页交接自动发送判定与闸门）、`features/workbench/model/{restoreFailure,monitorNotice}.ts`、`features/scene-editor/model/loadError.ts`。删除工作流 `autoRun` 入口（`fm-open-workflow-v1` 不再读取）。
+- 第四轮新增：`features/chat/model/{creationTurn,threadItems}.ts`（创作任务回合与线程条目）、`features/chat/services/creationTurnsStore.ts` 与 `hooks/thread/useCreationTurns.ts`（对话页与工作台共用的创作任务订阅）、`features/chat/components/RenderCard.tsx`（成片卡）、`features/workbench/model/liveFallback.ts`（实时 / 成片回退判定）。删除 `CreationProgress`、`ProcessDrawer`、`WorkbenchAiContent`：工作台左栏改用对话页同一套消息组件。
+- 第五轮收尾（R6-G1）：新增 `features/workbench/model/openingFrame.ts`（打开版本时的定位规则：首个有主体的帧 / 片长 40% 兜底 / 按播放回 0），`hooks/stage/useFirstContentFrame.ts` 改为按边缘占比判主体；顶栏「出片」成功后广播 `project-rendered`（`useProjectRender`），工作台据此回到跟随最新版本，监视器在实时 / 成片两种模式下从 0 自动播放。删除 `components/TaskDetailWorkspace.tsx` 与 `Workbench.tsx` 的 `canvasView` / `briefSection` / `_reviewTab` / 任务记录选择状态（画面区只有监视器），`useWorkbenchReview` 删 `record / resolve / reopen`，`useReviewContext` 删 `roundSummaries`；提交后重读场景现已收口为 `hooks/review/useSceneRefresh.ts`；样式删无引用的 `.wb-assistant-heading`、`.wb-console-session{,-label,-single}`。
+
+
+## 2026-11-27 前端体验升级结构
+
+- `app/AppToast.tsx` 统一通知生命周期（阅读时长、悬停/焦点暂停、关闭）；`app/pendingDelivery.ts` 负责跨库到指定会话草稿的整批去重与容量检查，界面不自动发送。
+- `app/LibraryDrawer.tsx` 复用共享 Popover 负责资源入口定位与键盘；`App.tsx` 保存返回创作的位置并处理跨库投递。
+- `app/QuickSearch.tsx` 渲染 Ctrl K 弹窗并管理键盘、输入法与焦点回收，排序、过滤、索引移动和时间格式放在可单测的 `app/quickSearchModel.ts`；检索范围只含项目与页面。
+- `features/settings/components/DesktopSettings.tsx` 借助 `shared/lib/desktopBridge.ts` 读取桌面状态，渲染各分区的桌面行。主进程管理系统凭据、磁盘扫描和启动参数，网页与旧壳按实际桥接能力显示。
+- `features/settings/model/notifications.ts` 按真实事件、焦点与权限分发通知。服务诊断在 `SettingsDiagnostics.tsx`，播放记忆由 `features/workbench/model/playbackPreferences.ts` 独立维护。
+- `features/settings/model/choiceKey.ts` 统一外观选项键盘交互；设置持久化明确返回成功/失败供壳层与设置窗呈现。
+
+- 本轮新增 `features/home/model/homeDraft.ts`（首页页内附件与文字/目录恢复）、`features/chat/hooks/thread/useShippableVersions.ts`（历史改稿的后续出片事实）、`features/creation/styles/delivery.css`（真实成片交付布局）。原跨模块类型与HTTP接口保持兼容。
+
+## 2026-11-28 外部技能项目绑定与原生画面
+
+- `api/projectWorkflowBindings.ts` 负责明确项目绑定接口和变更通知；`features/workflow/hooks/useProjectWorkflowBinding.ts` 给工作流编辑器与工作台提供同一份默认绑定状态。
+- `workflowProjectBinding.ts` 负责显式保存、同步、应用与失败后回读；`WorkflowProjectApplication.tsx` 展示待选项目、应用/替换/重试和去创作。`WorkflowDef.sourceSkillId/sourceSkillMeta` 保存完整来源身份，原preset映射仍可选。
+- `features/skills/model/skillChoice.ts` 将待发送技能按会话/首页项目持久化，读取错误与来源不可用独立呈现；选择器与后端默认绑定一致。
+- `features/workbench/model/restoredFrameCapture.ts` 核验成片草稿的跨刷新图像与像素目标；`api/sourceRender.ts` 的原生页面取帧前后复核源码指纹。`live-preview/harness/capture.ts` 不克隆原生iframe空壳，交由受控后台渲染真实帧。
+- Vite缓存按检出分离，避免共享node_modules的并行服务互相使预构建哈希失效。
+
+
+## 技能接入说明（2026-11-28）
+
+`api/skillIntegrations.ts`封装说明/修订/条件检查/项目技术检查；`workflow/components/import/SkillIntegrationPanel`编辑独立说明，`WorkflowSkillConnection`展示完整步骤及项目检索采用记录。`sourceIntegrationRevision`固定项目绑定语义，不能从图节点数推断skill完成度。
+
+### 来源技能步骤编辑器（2026-11-28）
+
+WorkflowEditor将固定接入说明的直接来源技能交给SourceSkillWorkflowEditor；sourceSkillDefinition负责存储投影，sourceSkillGraph负责画布布局，useSourceSkillWorkflow负责真实操作/恢复，sourceSkillRequests保留请求身份。普通预设图执行器保持独立，skill-step拒绝误入通用create执行。成果查看走skillWorkflow域API，不执行上游HTML。
+
+2026-11-29展示返修：`SourceStepCard`复用普通workflow节点表面，`sourceStepPresentation`仅生成可读显示标签/产物类型；原文本及步骤ID保持不变。`sourceSkillGraph`以邻近折行显示原顺序，详情和目录交互不进入制作请求链。

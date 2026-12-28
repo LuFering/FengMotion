@@ -1,41 +1,73 @@
+import { Button } from '@/shared/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { AgentReference } from '@/api/studioApi'
+import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
+import { uploadRefLabel } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
 
-/* ── 右栏：场景检查器（次级视图）────────────────────────────
-   场景是编辑对象，AI 只是它的一个动作。这里把「改哪一场、这一场是什么、
-   当前参数/约束/引用/执行状态」放在一处；默认右栏是对话。 */
-export function ReferenceChips({ references, onRemoveReference, onLocateReference,
-  onToggleReferenceRole, onClearReferences, onOpenResourcePicker }:
-  { references: AgentReference[]
+/* ── 输入框工具行的引用入口：只列参考素材与上下文引用 ───────────────────
+   R5 F3-2：修改目标只有一处 —— 目标胶囊（与提交同源）。这里**永远不再列出 role=target 的引用**，
+   否则会出现「目标胶囊 + 『目标 整片工程修改 ×』芯片」两个目标并存（排版审查 P0）。
+   R5 F4-1：「引用资源」「清空」已并进输入框内左下的「+」（LeiBoxComposer addMenu），
+   这里不再画自己的「+」；没有可列的引用时整条不渲染，不空占一行。 */
+interface ReferenceChipsProps {
+    references: AgentReference[]
     onRemoveReference: (id: string) => void; onLocateReference: (ref: AgentReference) => void
-    onToggleReferenceRole: (id: string) => void; onClearReferences: () => void
-    onOpenResourcePicker: () => void }) {
-  /* 三库引用单独标出来：它们决定 agent 会去读哪个文件、哪一段，
-     和「当前目标/上下文」这类画面位置引用不是一回事。 */
-  const libraryKinds = new Set(['asset', 'reference', 'technique'])
+    onToggleReferenceRole: (id: string) => void
+    /** 原地替换一条引用（上传文件改用途）；不传则不显示用途切换 */
+    onUpdateReference?: (ref: AgentReference) => void
+    /** 任务进行中只读，保留列表滚动 */
+    locked?: boolean
+}
+
+export function ReferenceChips(props: ReferenceChipsProps) {
+  const shown = props.references.filter((ref) => ref.role !== 'target')
+  if (shown.length === 0) return null
+  const hasAudio = shown.some(ref => ref.kind === 'upload' && (ref.purpose === 'audio' || ref.mimeType?.startsWith('audio/')))
   return (
-    <div className="fw-ref-chips">
-      <button className="fw-ref-clear fw-ref-add" type="button" onClick={onOpenResourcePicker} title="从素材库 / 参考片库 / 特效库选择"><UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />引用资源</button>
-      {/* 未引用时不铺「当前目标：整个项目」这类默认文字 —— 它只是在描述
-          输入框占位符已经说过的同一件事，空着反而更清楚。
-          「+ 引用资源」按钮保留：那是挂素材/参考片/特效的唯一入口。 */}
-      {references.length === 0
-        ? null
-        : references.map((ref) => (
-          <span key={ref.id} className="fw-ref-chip" data-role={ref.role}>
-            <button className="fw-ref-role" type="button" title={ref.kind === 'preview' && !ref.source.workflowId && ref.source.origin !== 'editor' ? '参考资料仅作为上下文' : '切换目标/上下文'} disabled={ref.kind === 'preview' && (ref.endTimeSeconds !== undefined || (!ref.source.workflowId && ref.source.origin !== 'editor'))}
-                    onClick={() => onToggleReferenceRole(ref.id)}>{ref.role === 'target' ? '目标' : '上下文'}</button>
-            <button className="fw-ref-label" type="button" title="定位到引用"
-                    onClick={() => {
-                      /* 三库资源没有「画面位置」可定位：点了只给一句说明，
-                         不要假装跳转成功。 */
-                      if (libraryKinds.has(ref.kind)) return
-                      onLocateReference(ref)
-                    }}>{ref.label}</button>
-            <button type="button" title="移除引用" onClick={() => onRemoveReference(ref.id)}>×</button>
-          </span>
-        ))}
-      {references.length > 0 && <button className="fw-ref-clear" type="button" onClick={onClearReferences}>清空</button>}
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" className="wb-reference-trigger" aria-label={`查看 ${shown.length} 项引用${hasAudio ? '，含音频' : ''}`}>
+          <UiIcon icon={SemIcons.attach} size="sm" />
+          <span>{shown.length} 项引用</span>
+          <UiIcon icon={SemIcons.chevronDown} size="xs" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="wb-reference-popover" side="top" align="start" collisionPadding={12} aria-label="本轮引用">
+        <div className="wb-reference-heading"><strong>本轮引用</strong><span>{shown.length} 项{hasAudio ? ' · 含音频' : ''}</span></div>
+        {props.locked && <p className="wb-reference-readonly" role="status">任务进行中，引用暂不可更改</p>}
+        <ReferenceChipList {...props} />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** 弹层里的实际引用清单；任务锁定时仍能阅读和滚动。 */
+export function ReferenceChipList({ references, onRemoveReference, onLocateReference,
+  onToggleReferenceRole, onUpdateReference, locked = false }: ReferenceChipsProps) {
+  /* 三库引用单独标出来：它们决定 agent 会去读哪个文件、哪一段，
+     和画面位置引用不是一回事。 */
+  const libraryKinds = new Set(['asset', 'reference', 'technique', 'upload'])
+  const shown = references.filter((ref) => ref.role !== 'target')
+  if (shown.length === 0) return null
+  return (
+    <div className="fw-ref-chips" role="region" aria-label="引用素材" tabIndex={0}>
+      {shown.map((ref) => (
+        <span key={ref.id} className="fw-ref-chip" data-role={ref.role}>
+          {!libraryKinds.has(ref.kind) && <Button variant="ghost" className="fw-ref-role" type="button" title="切换目标与上下文" disabled={locked}
+            onClick={() => onToggleReferenceRole(ref.id)}>上下文</Button>}
+          {libraryKinds.has(ref.kind)
+            ? <span className="fw-ref-label" title={ref.label}>{ref.kind === 'upload' ? ref.name ?? ref.label : ref.label}</span>
+            : <Button variant="ghost" className="fw-ref-label" type="button" title={ref.label} aria-label={`定位到引用：${ref.label}`} disabled={locked}
+                onClick={() => onLocateReference(ref)}>{ref.label}</Button>}
+          {ref.kind === 'upload' && onUpdateReference && (
+            <UploadPurposeSelect name={ref.name ?? ref.label} mimeType={ref.mimeType ?? (ref.purpose === 'audio' ? 'audio/mpeg' : undefined)}
+                                 purpose={ref.purpose} disabled={locked}
+                                 onChange={(p) => onUpdateReference({ ...ref, purpose: p, label: uploadRefLabel(ref.name ?? ref.fileId, p) })} />
+          )}
+          <Button variant="ghost" size="icon-xs" type="button" aria-label={`移除引用：${ref.label}`} title="移除引用" disabled={locked} onClick={() => onRemoveReference(ref.id)}><UiIcon icon={SemIcons.close} size="sm" /></Button>
+        </span>
+      ))}
     </div>
   )
 }

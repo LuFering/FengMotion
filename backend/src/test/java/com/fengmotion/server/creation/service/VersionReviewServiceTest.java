@@ -39,68 +39,42 @@ class VersionReviewServiceTest {
         service = new VersionReviewService(projects, scenes, new ProjectOperationLock(), documents, json);
     }
 
-    private void verification(String conclusion, String videoHash, long version) {
-        var result = json.createObjectNode().put("version", version).put("videoHash", videoHash)
-                .put("scope", "technical-integrity-v1").put("conclusion", conclusion);
-        var envelope = json.createObjectNode().put("state", "completed");
-        envelope.putObject("request").put("kind", "version_verify");
-        envelope.set("result", result);
-        long revision = documents.find("workbench-job", "verify-one").map(LocalStateStore.Document::revision).orElse(0L);
-        documents.put("workbench-job", "verify-one", "project", revision, envelope, false);
+    private void storeReview(String decision, String requestId) {
+        var request = new VersionReviewService.Request(requestId, 0L, decision,
+                "rejected".equals(decision) ? "需要修改" : null, hash,
+                "approved".equals(decision) ? "verify-one" : null);
+        var stored = new VersionReviewService.Decision("review-one", "project", 1, requestId, decision,
+                request.note(), hash, "source", request.verificationRequestId(), "local-review-api", Instant.now().toString());
+        var data = json.createObjectNode();
+        var record = data.putArray("records").addObject();
+        record.set("request", json.valueToTree(request));
+        record.set("decision", json.valueToTree(stored));
+        documents.put("version-review", "project:1", "project", 0, data, false);
     }
 
-    @Test void approvalRequiresMatchingVerificationAndHistoryIsAppendOnly() {
-        var request = new VersionReviewService.Request("review-one", 0L, "approved", "已人工观看", hash, "verify-one");
-        verification("failed", hash, 1);
-        assertEquals("review_verification_required", assertThrows(ApiException.class, () -> service.record("project", 1, request)).getCode());
+    @Test void readsStoredDecisionAndMarksChangedVideoStale() throws Exception {
         assertEquals("unreviewed", service.read("project", 1).state());
-        verification("passed", "0".repeat(64), 1);
-        assertThrows(ApiException.class, () -> service.record("project", 1, request));
-        verification("passed", hash, 2);
-        assertThrows(ApiException.class, () -> service.record("project", 1, request));
-        verification("passed", hash, 1);
-        var first = service.record("project", 1, request);
-        assertEquals(first, service.record("project", 1, request));
-        assertEquals("approved", service.read("project", 1).state());
-        assertEquals(1, service.read("project", 1).revision());
-        assertEquals("review_conflict", assertThrows(ApiException.class, () -> service.record("project", 1,
-                new VersionReviewService.Request("stale", 0L, "rejected", "遮挡", hash, null))).getCode());
-        service.record("project", 1, new VersionReviewService.Request("reject", 1L, "rejected", "遮挡", hash, null));
+        storeReview("rejected", "reject-one");
         var current = service.read("project", 1);
         assertEquals("rejected", current.state());
-        assertEquals(2, current.history().size());
-        assertEquals(first, current.history().getFirst());
-        assertTrue(documents.listNamespaces(java.util.Set.of("review", "workflow")).isEmpty());
-    }
-
-    @Test void changedVideoInvalidatesTheDecisionAndReplayCannotRewriteIt() throws Exception {
-        var request = new VersionReviewService.Request("reject", 0L, "rejected", "需要修改", hash, null);
-        var saved = service.record("project", 1, request);
+        assertEquals(1, current.revision());
+        assertEquals(1, current.history().size());
+        assertEquals("review-one", current.latest().reviewId());
         Files.writeString(root.resolve("video.mp4"), "changed-video");
         assertEquals("stale", service.read("project", 1).state());
-        assertEquals(saved, service.record("project", 1, request));
-        assertEquals("review_video_changed", assertThrows(ApiException.class, () -> service.record("project", 1,
-                new VersionReviewService.Request("new", 1L, "rejected", "再次修改", hash, null))).getCode());
-        assertEquals("review_idempotency_conflict", assertThrows(ApiException.class, () -> service.record("project", 1,
-                new VersionReviewService.Request("reject", 0L, "rejected", "替换历史", hash, null))).getCode());
     }
 
-    @Test void oldVersionAndAnotherProjectCannotReceiveANewReview() {
-        when(scenes.find("project")).thenReturn(Optional.of(new ProjectScene("project", 2, json.createObjectNode(), null, Instant.now())));
-        var request = new VersionReviewService.Request("old", 0L, "rejected", "old", hash, null);
-        assertEquals("scene_version_conflict", assertThrows(ApiException.class, () -> service.record("project", 1, request)).getCode());
+    @Test void unknownProjectOrVersionIsReportedAsNotFound() {
         assertEquals("not_found", assertThrows(ApiException.class, () -> service.read("other", 1)).getCode());
-        assertEquals("validation_error", assertThrows(ApiException.class, () -> service.record("project", 1,
-                new VersionReviewService.Request("empty", 0L, "rejected", " ", hash, null))).getCode());
+        assertEquals("not_found", assertThrows(ApiException.class, () -> service.read("project", 2)).getCode());
+        assertEquals("not_found", assertThrows(ApiException.class, () -> service.read("other", 2)).getCode());
     }
 
-    @Test void malformedStoredReviewIsNotReportedAsAnApprovalOrOverwritten() {
+    @Test void malformedStoredReviewIsNotReportedAsAnApproval() {
         var data = json.createObjectNode();
         data.putArray("records").addObject().putObject("decision").put("decision", "approved");
         documents.put("version-review", "project:1", "project", 0, data, false);
         assertEquals("review_record_invalid", assertThrows(ApiException.class, () -> service.read("project", 1)).getCode());
-        assertEquals("review_record_invalid", assertThrows(ApiException.class, () -> service.record("project", 1,
-                new VersionReviewService.Request("reject", 1L, "rejected", "reason", hash, null))).getCode());
-        assertEquals(1, documents.find("version-review", "project:1").orElseThrow().revision());
+        assertEquals(1, documents.find("version-review", "project:1").orElseThrow().data().path("records").size());
     }
 }

@@ -1,6 +1,10 @@
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { useEffect, useRef, useState } from 'react'
 import type { HtmlElementInfo, SceneDocument } from '@/features/scene-editor/model/types'
 import { resolveDocument } from '@/features/scene-editor/services/sceneEditorService'
+
+import { isSafeRelativeSceneFile } from '../model/sceneFile'
+
 export function HtmlScenePreview({
   document,
   time,
@@ -20,6 +24,8 @@ export function HtmlScenePreview({
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [resolved, setResolved] = useState(document)
+  const sourceFile = document.source?.file
+  const safeSource = isSafeRelativeSceneFile(sourceFile)
   useEffect(() => {
     let active = true
     void resolveDocument(document)
@@ -40,7 +46,11 @@ export function HtmlScenePreview({
   }, [])
   useEffect(() => {
     const receive = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || event.data?.channel !== 'feng-editor') return
+      if (
+        event.origin !== window.location.origin ||
+        event.source !== frame.current?.contentWindow ||
+        event.data?.channel !== 'feng-editor'
+      ) return
       if (event.data.type === 'ready') {
         onElements(event.data.elements)
         setReady(true)
@@ -61,22 +71,23 @@ export function HtmlScenePreview({
         patches: resolved.patches,
         selected,
       },
-      location.origin,
+      window.location.origin,
     )
   }, [document, time, selected, ready, resolved])
   const scale = Math.min(size.width / document.width, size.height / document.height) || 0
+  const displayError = error || (!safeSource ? '源场景路径无效，已阻止加载。' : '')
   return (
     <div className="se-html-host" ref={host}>
-      {error ? (
-        <div className="se-message" role="alert">
-          {error}
+      {displayError ? (
+        <div className="se-message">
+          <ErrorState title="场景预览加载失败" body={displayError} />
         </div>
       ) : (
         <>
           <iframe
             ref={frame}
             title={`源场景：${document.name}`}
-            src={`./${document.source!.file}`}
+            src={`./${sourceFile}`}
             sandbox="allow-scripts allow-same-origin"
             style={{
               width: document.width,
@@ -98,7 +109,7 @@ export function HtmlScenePreview({
               }
             }}
           />
-          {!ready && <div className="se-loading">正在加载真实源工程…</div>}
+          {!ready && <div className="se-loading" role="status">正在加载真实源工程…</div>}
         </>
       )}
     </div>

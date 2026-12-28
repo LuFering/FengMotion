@@ -33,7 +33,10 @@ export function SessionListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="cs-list" role="status" aria-label="正在加载会话">
       {Array.from({ length: rows }, (_, i) => (
-        <span key={i} className="cs-list-row" style={{ width: `${88 - i * 9}%` }} />
+        /* 外层 = 真实会话行（32px + 1px 下边距，实测 .cv3-session），内层才是色块 */
+        <span key={i} className="cs-list-item">
+          <span className="cs-list-row" style={{ width: `${88 - i * 9}%` }} />
+        </span>
       ))}
     </div>
   )

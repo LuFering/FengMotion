@@ -1,111 +1,326 @@
-/* 输入框样本：结构取自 composer-input.html */
-.hf-sample { width: min(640px, 92%); }
-/* ── 引擎接入后的外圈顺时针光 / 聊天框聚焦的逆时针光 ──
-   用可动画的 conic 起始角实现「光绕着走」，环体靠 mask-composite 抠成描边，
-   再叠 drop-shadow 做辉光；不旋转元素本身，避免圆角形状被转歪。 */
-@property --hf-spin {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes hf-spin-cw { to { --hf-spin: 360deg; } }
-@keyframes hf-spin-ccw { to { --hf-spin: -360deg; } }
+/* 首页输入框主体：工具栏、选项与发送入口 */
+.hf-sample { width: min(640px, 92%); container: home-composer / inline-size; }
 
 .hf-composer {
   position: relative;
   background: var(--hf-panel);
   border: 1px solid var(--hf-line);
   border-radius: 24px;
-  box-shadow: var(--hf-shadow);
-  transition: box-shadow .25s var(--eo, cubic-bezier(.23,1,.32,1)), border-color .25s var(--eo, cubic-bezier(.23,1,.32,1));
+  box-shadow: var(--hf-shadow), inset 0 1px 0 var(--hf-bevel);
+  cursor: text;
+  transition: box-shadow .24s var(--eo, cubic-bezier(.23,1,.32,1)),
+              border-color .24s var(--eo, cubic-bezier(.23,1,.32,1)),
+              background-color .22s ease;
+}
+.hf-composer::before {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--hf-acc) 55%, rgba(255, 255, 255, .75)) 50%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .24s ease;
+}
+.hf-composer:hover:not(:focus-within) {
+  border-color: var(--hf-line2);
 }
 .hf-composer:focus-within {
-  border-color: color-mix(in srgb, var(--brand, var(--hf-acc)) 45%, var(--hf-line2));
-  box-shadow: var(--hf-shadow-focus);
+  border-color: color-mix(in srgb, var(--hf-tx) 20%, var(--hf-line2));
+  box-shadow: var(--hf-shadow-focus),
+              0 0 0 4px color-mix(in srgb, var(--hf-tx) 4.5%, transparent),
+              inset 0 1px 0 var(--hf-bevel);
 }
-/* 拖放悬停：边框与底色转品牌色，提示「可以放这里」 */
-.hf-composer[data-drag] {
-  border-color: color-mix(in srgb, var(--brand, var(--hf-acc)) 65%, var(--hf-line2));
-  background: color-mix(in srgb, var(--brand, var(--hf-acc)) 7%, var(--hf-panel));
-}
-/* 用真实覆盖层而不是伪元素：composer 内部有 z-index 各异的子元素，
-   伪元素容易被盖住；覆盖层插在内容之上、发送按钮之下。 */
-.hf-dropmask {
-  position: absolute; inset: 0; z-index: 4; display: grid; place-items: center;
-  border-radius: inherit; pointer-events: none;
-  background: color-mix(in srgb, var(--brand, var(--hf-acc)) 9%, transparent);
-  color: var(--brand, var(--hf-acc));
-  font: 600 13px var(--hf-sans); letter-spacing: .02em;
+.hf-composer:focus-within::before {
+  opacity: .85;
 }
 
-/* 聚焦：外缘逆时针亮起当前引擎品牌色的光，比常态更亮 */
-.hf-composer::before {
-  content: ''; position: absolute; inset: -1.5px; border-radius: inherit;
-  padding: 1.5px; pointer-events: none; opacity: 0;
-  transition: opacity .22s var(--eo, cubic-bezier(.23,1,.32,1));
-  background: conic-gradient(from var(--hf-spin),
-    transparent 0deg, transparent 150deg,
-    color-mix(in srgb, var(--brand, var(--hf-acc)) 70%, transparent) 235deg,
-    var(--brand, var(--hf-acc)) 300deg,
-    #fff 330deg,
-    var(--brand, var(--hf-acc)) 348deg,
-    transparent 360deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--brand, var(--hf-acc)) 85%, transparent))
-          drop-shadow(0 0 14px color-mix(in srgb, var(--brand, var(--hf-acc)) 55%, transparent));
+/* 拖放悬停：边框与底色转品牌色，提示「可以放这里」 */
+.hf-composer[data-drag] {
+  border-color: color-mix(in srgb, var(--hf-acc) 65%, var(--hf-line2));
+  background: color-mix(in srgb, var(--hf-acc) 7%, var(--hf-panel-solid));
 }
-.hf-composer:focus-within::before { opacity: 1; animation: hf-spin-ccw 3.4s linear infinite; }
+.hf-dropmask {
+  position: absolute; inset: 5px; z-index: 4;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1.5px dashed color-mix(in srgb, var(--hf-acc) 58%, transparent);
+  border-radius: 19px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--hf-acc) 10%, var(--hf-panel-solid));
+  backdrop-filter: blur(5px);
+  color: var(--hf-acc);
+  font: 600 13px var(--hf-sans); letter-spacing: .02em;
+}
+.hf-dropmask svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+
 .hf-composer textarea {
   display: block;
   width: 100%;
-  min-height: 58px;
-  max-height: 172px;
-  padding: 16px 18px 4px;
+  min-height: 66px;
+  max-height: 200px;
+  padding: 18px 20px 10px;
   border: 0;
   outline: 0;
   resize: none;
   background: transparent;
   color: var(--hf-tx);
-  font: 15.5px/1.55 var(--hf-sans);
+  font: 15px/1.62 var(--hf-sans);
   overflow-y: auto;
 }
 .hf-composer textarea::placeholder { color: var(--hf-tx3); }
-.hf-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 12px; }
-.hf-ibtn {
-  display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto;
-  padding: 0; border: 1px solid transparent; border-radius: 50%;
-  background: transparent; color: var(--hf-tx2); cursor: pointer;
-  transition: background .18s, color .18s, transform .18s;
+
+/* 左侧操作和模型选择使用同一高度；项目名、技能名可独立省略。 */
+.hf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 12px;
+  --tool-ink: color-mix(in srgb, var(--hf-accent) 72%, var(--hf-tx));
+  --tool-tint: color-mix(in srgb, var(--hf-accent) 10%, var(--hf-panel-solid));
 }
-.hf-ibtn:hover { background: var(--hf-panel2); color: var(--hf-tx); }
-.hf-ibtn:active { transform: scale(.92); }
-.hf-ibtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.hf-modewrap { position: relative; }
-.hf-modechip {
-  display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px;
-  border: 1px solid transparent; border-radius: 999px; background: var(--hf-acc-tint);
-  color: var(--hf-acc); font: 650 13px var(--hf-sans); cursor: pointer;
-  transition: background .18s, border-color .18s;
+.hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker.fm-menubtn) {
+  height: 32px;
+  padding: 0 8px;
+  gap: 6px;
+  border: 1px solid var(--hf-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--hf-tx) 2%, var(--hf-panel-solid));
+  color: var(--hf-tx2);
+  font: 500 12.5px/1 var(--hf-sans);
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s, transform .15s;
 }
-.hf-modechip:hover { border-color: var(--hf-acc); }
-.hf-modechip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-linecap: round; }
-.hf-modechip .hf-mic { width: 15px; height: 15px; }
-.hf-modewrap[data-open] .hf-chev { transform: rotate(180deg); }
-.hf-menu {
-  position: absolute; left: 0; bottom: calc(100% + 9px); width: 190px; padding: 6px;
-  border: 1px solid var(--hf-line2); border-radius: 14px; background: var(--hf-panel);
-  box-shadow: 0 22px 55px rgba(0,0,0,.28); z-index: 50;
+.hf-toolbar .hf-ibtn[aria-expanded] { width: 32px; padding: 0; color: var(--hf-tx); }
+.hf-toolbar .hf-ibtn svg { width: 18px; height: 18px; transition: transform .2s var(--fm-ease); }
+.hf-ibtn[aria-expanded=true] svg { transform: rotate(45deg); }
+.hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: clamp(110px, 23cqi, 146px); }
+.hf-workdir-chip > span, .hf-toolbar .fm-skill-picker .fm-menubtn-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  line-height: 1.5;
 }
-.hf-menu button {
-  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 7px 10px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--hf-tx);
-  font: 13.5px var(--hf-sans); text-align: left; cursor: pointer;
+.hf-toolbar .fm-skill-picker .fm-skill-ic { width: 15px; height: 15px; opacity: 1; }
+.hf-toolbar :is(.hf-workdir-chip .hf-chev, .fm-menubtn-chev) {
+  width: 12px; height: 12px; opacity: .7;
+  transition: transform .16s var(--fm-ease);
 }
-.hf-menu button:hover { background: var(--hf-panel2); }
-.hf-menu .hf-ck { margin-left: auto; color: var(--hf-acc); opacity: 0; }
-.hf-menu button.is-sel .hf-ck { opacity: 1; }
-.hf-spacer { flex: 1; }
-.hf-count { min-width: 20px; color: var(--hf-tx3); font: 11.5px var(--hf-mono); text-align: right; }
+.hf-workdir-chip[aria-expanded=true] .hf-chev { transform: rotate(180deg); }
+.hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker.fm-menubtn):hover:not(:disabled) {
+  background: var(--hf-panel2); border-color: var(--hf-line2); color: var(--hf-tx);
+}
+.hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker.fm-menubtn):is([data-on], [aria-expanded=true]) {
+  color: var(--tool-ink);
+  background: var(--tool-tint);
+  border-color: color-mix(in srgb, var(--hf-accent) 30%, var(--hf-line));
+}
+.hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker):active { transform: scale(.96); }
+.hf-toolbar .fm-skill-picker-wrap { margin-left: 0; flex: 0 1 auto; }
+/* 右组取得剩余宽度，内部按实际空间决定保留哪些辅助信息。 */
+.hf-send-group {
+  container: home-send / inline-size;
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hf-toolbar:has(.fm-skill-error) { flex-wrap: wrap; row-gap: 9px; }
+.hf-toolbar:has(.fm-skill-error) .fm-skill-picker-wrap { max-width: 100%; }
+.hf-toolbar:has(.fm-skill-error) .hf-send-group { flex-basis: 184px; }
+.hf-count {
+  margin-right: 2px; color: var(--hf-tx3); font: 11px var(--hf-sans);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.hf-count:not([data-show]) { display: none; }
+
+.hf-action-hint { display: block; white-space: normal; overflow-wrap: anywhere; }
+
+/* 两个弹层和技能下拉共用 Radix 的键盘、焦点与视口避让。 */
+.fm-menu.hf-action-menu {
+  width: min(180px, 100vw - 24px);
+  padding: 6px;
+  border-radius: 13px;
+  font: 500 13px/1.5 var(--font-sans);
+}
+.fm-menu.hf-project-menu { width: min(252px, 100vw - 24px); }
+.hf-action-menu .fm-menu-group { display: flex; justify-content: space-between; padding: 5px 9px 7px; }
+.hf-action-menu :is([role=menuitem], [role=menuitemradio]) {
+  gap: 9px;
+  min-height: 36px;
+  padding: 7px 9px;
+  font-size: 13px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.hf-action-menu [role=menuitemradio] { padding-right: 32px; }
+.hf-action-menu [aria-checked=true] { color: var(--acc-fg, var(--acc)); background: var(--soft); }
+.hf-action-menu [data-highlighted] { background: var(--hover); }
+.hf-wd-list { max-height: min(240px, 35vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.hf-project-info { display: grid; min-width: 0; text-align: left; }
+.hf-project-info span { overflow-wrap: anywhere; }
+.hf-project-info small { font-size: 11px; color: var(--dim); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+
+@container home-send (max-width: 315px) {
+  .hf-count { display: none; }
+}
+
+/* 双栏桌面先收紧按钮，再省略装饰图标。只有窄到容不下两组控件时才分行。 */
+@container home-composer (max-width: 510px) {
+  .hf-toolbar { padding-inline: 9px; gap: 4px; }
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker.fm-menubtn) { gap: 4px; padding-inline: 5px; }
+}
+@container home-composer (360px <= width <= 444px) {
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: 94px; }
+  .hf-toolbar :is(.hf-workdir-chip .hf-chev, .fm-menubtn-chev) { display: none; }
+}
+@container home-composer (360px <= width <= 400px) {
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: 74px; }
+  .hf-toolbar :is(.hf-workdir-chip > svg, .fm-skill-picker .fm-skill-ic) { display: none; }
+}
+@container home-composer (width < 360px) {
+  .hf-toolbar { flex-wrap: wrap; row-gap: 9px; }
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { flex: 1 1 80px; min-width: 0; max-width: none; }
+  .hf-toolbar .fm-skill-picker { width: 100%; }
+  .hf-send-group { flex-basis: 100%; }
+}
+@container home-composer (width < 280px) {
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker.fm-menubtn) { padding-inline: 4px; }
+  .hf-toolbar :is(.hf-workdir-chip .hf-chev, .fm-menubtn-chev) { display: none; }
+}
+
+@container home-composer (max-width: 250px) {
+  .hf-toolbar :is(.hf-workdir-chip > svg, .fm-skill-picker .fm-skill-ic) { display: none; }
+}
+
+@container home-send (max-width: 225px) {
+  .hf-send-group .wc-model-trigger { gap: 5px; padding-inline: 6px; }
+  .hf-send-group .wc-model-effort { display: none; }
+}
+@container home-send (max-width: 180px) {
+  .hf-send-group .wc-model-trigger > svg { display: none; }
+}
+@container home-composer (width < 360px) {
+  .hf-send-group .wc-model-trigger { flex: 1; max-width: none; }
+  .hf-send-group .wc-model-trigger > svg { margin-left: auto; }
+}
+
+/* 发送与排队共用同一点击区域。准备期间箭头退出，外圈接续显示忙碌状态。 */
+.hf-send-wrap { display: flex; flex: none; }
+.hf-send {
+  position: relative;
+  width: 34px; height: 34px;
+  padding: 0; border: 0; border-radius: 50%;
+  background: var(--hf-accent);
+  color: var(--hf-send-fg);
+  cursor: pointer;
+  transition: background-color .18s, color .16s, transform .16s var(--fm-ease);
+}
+.hf-send svg { width: 20px; height: 20px; transition: transform .2s var(--fm-ease), opacity .14s; }
+.hf-send:hover:not(:disabled) { background: color-mix(in srgb, var(--hf-accent) 88%, var(--hf-tx)); }
+.hf-send:hover:not(:disabled) svg { transform: translateY(-2px); }
+.hf-send:active:not(:disabled) { transform: scale(.91); }
+.hf-send:disabled { opacity: 1; }
+.hf-send:disabled:not([data-busy]) {
+  background: color-mix(in srgb, var(--hf-tx) 7%, transparent);
+  color: color-mix(in srgb, var(--hf-tx) 38%, transparent);
+}
+.hf-send[data-busy] svg { transform: translateY(-7px); opacity: 0; }
+.hf-send[data-busy]::after {
+  content: ""; position: absolute; inset: 8px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
+  animation: hf-send-rotate .75s linear infinite;
+}
+@keyframes hf-send-rotate { to { transform: rotate(360deg); } }
+.hf-composer[data-starting] { border-color: color-mix(in srgb, var(--hf-accent) 52%, var(--hf-line)); }
+.hf-composer[data-starting] textarea { opacity: 1; }
+.hf-page[data-static] .hf-toolbar :is(button, svg) { transition: none; }
+.hf-page[data-static] .hf-send[data-busy]::after { animation: none; border-color: currentColor; border-style: dotted; }
+.hf-page[data-static] .hf-send svg { transform: none; }
+
+/* 空态灵感胶囊行：4 枚短标，有输入时淡出隐藏并保留占位防输入卡跳动 */
+.hf-starters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 12px;
+  opacity: 1;
+  transform: none;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.hf-starters[data-hidden] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+.hf-starter {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--hf-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hf-tx) 3.5%, transparent);
+  color: var(--hf-tx2);
+  font: 500 12px/1 var(--hf-sans);
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease;
+}
+.hf-starter:hover,
+.hf-starter[data-preview] {
+  border-color: var(--hf-line2);
+  background: color-mix(in srgb, var(--hf-tx) 7.5%, transparent);
+  color: var(--hf-tx);
+  transform: translateY(-1px);
+}
+.hf-starter:active { transform: translateY(0); }
+.hf-ph[data-preview] { color: var(--hf-tx2); }
+.hf-sample :is(.hf-starter, .hf-ibtn, .hf-workdir-chip, .hf-send):focus-visible {
+  outline: 2px solid var(--hf-acc);
+  outline-offset: 2px;
+}
+/* 底部快捷键提示：中线像素对齐与克制降噪 */
+.hf-sample-hint {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+  text-align: center;
+  font: 11.5px/1.4 var(--hf-sans);
+}
+.hf-hint-dot { opacity: .45; }
+.hf-sample-hint kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--hf-tx) 7%, transparent);
+  color: var(--hf-tx2);
+  font: 500 10.5px/1.35 var(--hf-sans);
+}
+.hf-sample-hint {
+  color: var(--hf-tx3);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+/* 仍只在聚焦或空输入时出现；出现时不再额外压透明度，tx3 本身已是弱化色 */
+.hf-sample-hint[data-empty],
+.hf-sample:focus-within .hf-sample-hint { opacity: 1; }
+
+@container home-composer (max-width: 432px) {
+  .hf-sample-hint .hf-hint-drop, .hf-sample-hint .hf-hint-dot:has(+ .hf-hint-drop) { display: none; }
+}

@@ -10,11 +10,15 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JAR="$REPO/backend/target/fengmotion-server-0.1.2.jar"
+# 取 target/ 里版本号最新的 JAR（不写死版本：升版本号后旧 JAR 还留在 target/，写死会一直跑旧代码）。
+# 需要指定时用 FENGMOTION_DEV_JAR 覆盖。
+JAR="${FENGMOTION_DEV_JAR:-$(ls "$REPO"/backend/target/fengmotion-server-*.jar 2>/dev/null | grep -v '\.original$' | sort -V | tail -n 1 || true)}"
 PORT="${FENGMOTION_DEV_PORT:-8090}"
 INSTALL="$HOME/.local/opt/fengmotion-desktop/app"
 
-if pgrep -f "$HOME/.local/opt/fengmotion-desktop/" >/dev/null 2>&1; then
+# 只认程序本身在安装目录里的进程（Electron 与随包 JRE）：开发版自己的参数里也带安装目录下的 ffmpeg 路径，
+# 不锚定开头会把开发版后端误判成桌面端。
+if pgrep -f "^$HOME/.local/opt/fengmotion-desktop/" >/dev/null 2>&1; then
   echo "dev-backend: 桌面端 FengMotion 正在运行，它和开发版共用同一份数据；先退出桌面端再启动开发版。" >&2
   exit 1
 fi
@@ -53,6 +57,7 @@ args=(
   "--fengmotion.live-preview.project-dir=$REPO/frontend/live-preview"
   "--fengmotion.workflow.dir=$REPO/frontend/workflow-v0.1.1"
   "--fengmotion.fx.assets-dir=$REPO/frontend/dist/capability-assets"
+  "--fengmotion.retrieval.capabilities-dir=${FENGMOTION_CAPABILITIES_DIR:-$REPO/../capabilities}"
 )
 [[ -x "$HOME/.local/bin/dsh" ]] && args+=("--fengmotion.harness.bin=$HOME/.local/bin/dsh")
 # 素材缩略图用桌面安装里那份 ffmpeg（系统未必装了）

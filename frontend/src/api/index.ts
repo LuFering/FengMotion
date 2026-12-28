@@ -29,13 +29,11 @@ import { createChatResource, type ChatResource } from './chat'
 import { createHarnessResource, type HarnessResource } from './harnesses'
 import { readDesktopRuntimeConfig } from '@/shared/lib/desktopBridge'
 import { createAssetsResource } from './assets'
-import { createRendersResource } from './renders'
-import { createChecksResource } from './checks'
-import { createWorkflowsResource } from './workflows'
 import { createLibraryResource } from './library'
 import { createWorkflowContextResource } from './workflowContext'
 import { createRetrievalResource } from './retrieval'
 import { createSkillPresetsResource } from './skillPresets'
+import { createCheckpointsResource, type CheckpointsResource } from './checkpoints'
 
 export interface StudioApiClient {
   readonly http: HttpClient
@@ -53,9 +51,6 @@ export interface StudioApiClient {
   /** 引擎探测（`/harnesses`、`/harnesses/{id}/models`）。后端尚未实现，调用方需处理 404/503。 */
   readonly harnesses: HarnessResource
   readonly assets: ReturnType<typeof createAssetsResource>
-  readonly renders: ReturnType<typeof createRendersResource>
-  readonly checks: ReturnType<typeof createChecksResource>
-  readonly workflows: ReturnType<typeof createWorkflowsResource>
   readonly library: ReturnType<typeof createLibraryResource>
   /** workflow-v0.1.1 创作上下文（项目目录里的 prompt.original.md 等） */
   readonly workflowContext: ReturnType<typeof createWorkflowContextResource>
@@ -63,6 +58,8 @@ export interface StudioApiClient {
   readonly retrieval: ReturnType<typeof createRetrievalResource>
   /** Skill 包导入、映射审阅与工作流预设（B1–B4） */
   readonly skillPresets: ReturnType<typeof createSkillPresetsResource>
+  /** 轮次级源码检查点（Checkpoint / Diff / Revert） */
+  readonly checkpoints: CheckpointsResource
   /** 改基址/超时等（设置页保存后调用）。返回新配置，供界面显示来源。 */
   patchConfig(patch: ApiConfigPatch): ApiConfig
   /** 七项能力的合并视图（服务端 + 本机），用于显示「能力来自哪里」。 */
@@ -106,13 +103,11 @@ export function createStudioApiClient(options: CreateApiClientOptions = {}): Stu
     chat: createChatResource(http),
     harnesses: createHarnessResource(http),
     assets: createAssetsResource(http),
-    renders: createRendersResource(http),
-    checks: createChecksResource(http),
-    workflows: createWorkflowsResource(http),
     library: createLibraryResource(http),
     workflowContext: createWorkflowContextResource(http),
     retrieval: createRetrievalResource(http),
     skillPresets: createSkillPresetsResource(http),
+    checkpoints: createCheckpointsResource(http),
 
     patchConfig(patch) {
       return http.patchConfig(patch)

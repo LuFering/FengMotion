@@ -19,6 +19,9 @@ public interface AssetRepository {
 
     Optional<Asset> findById(String id);
 
+    /** 一次读取已存在的记录，不加载引用列表。 */
+    List<Asset> findByIds(List<String> ids);
+
     /** 按内容哈希查同一文件本体；用于去重（不合并用户记录）。 */
     Optional<Asset> findByHash(String contentHash);
 

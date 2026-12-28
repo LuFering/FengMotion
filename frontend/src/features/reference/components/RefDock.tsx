@@ -60,7 +60,7 @@ export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRe
           }}
           disabled={!hasVideo}
           aria-label={hasVideo ? (playing ? '暂停' : '播放') : '暂无视频源'}
-          title={hasVideo ? `${playing ? '暂停' : '播放'}（空格）` : '这条参考片没有可播放的文件'}
+          title={hasVideo ? `${playing ? '暂停' : '播放'}（空格）· , / . 后退 / 前进 0.1 秒（Shift 1 秒）· [ / ] 跳到片段起点 / 终点` : '这条参考片没有可播放的文件'}
         >
           <Icon name={playing ? 'pause' : 'play'} />
         </button>
@@ -100,7 +100,8 @@ export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRe
         </div>
         <span className="rfc-tbar-sep" aria-hidden="true" />
         <span className="rfc-time">
-          {formatClock(Math.floor(pos))}<i>/</i>{formatClock(Math.round(total))}
+          {/* 暂停时按 0.1 秒显示，与片段起止、, / . 定位同精度（复核 6.1 秒不会读成 0:06）；播放中只走整秒，读数不跳 */}
+          {formatClock(playing ? Math.floor(pos) : Math.round(pos * 10) / 10)}<i>/</i>{formatClock(Math.round(total))}
         </span>
       </div>
 

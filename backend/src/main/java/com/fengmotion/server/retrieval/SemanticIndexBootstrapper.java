@@ -31,12 +31,21 @@ public class SemanticIndexBootstrapper {
     @Value("${fengmotion.retrieval.enabled:true}")
     private boolean enabled;
 
+    /** New helper skills become searchable without restarting the app or selecting them as the main workflow. */
+    @Async
+    @EventListener(com.fengmotion.server.skill.domain.SkillCatalogChanged.class)
+    public synchronized void skillsChanged() {
+        if(!enabled)return;
+        try {index.synchronizeKind("skill",corpus.collect().stream().filter(d->d.kind().equals("skill")).toList());}
+        catch(RuntimeException failed){log.warn("辅助技能索引更新失败：{}",failed.getMessage());}
+    }
+
     /**
      * 应用就绪后建索引。
      */
     @Async
     @EventListener(ApplicationReadyEvent.class)
-    public void buildOnStartup() {
+    public synchronized void buildOnStartup() {
         if (!enabled) {
             log.info("语义检索已关闭（fengmotion.retrieval.enabled=false）");
             return;
@@ -50,11 +59,13 @@ public class SemanticIndexBootstrapper {
         long startedAt = System.currentTimeMillis();
         try {
             var docs = corpus.collect();
+            index.synchronizeKind("skill",docs.stream().filter(d->d.kind().equals("skill")).toList());
+            index.synchronizeKind("capability",docs.stream().filter(d->d.kind().equals("capability")).toList());
             if (docs.isEmpty()) {
                 log.info("语义索引：没有可索引内容");
                 return;
             }
-            int written = index.upsert(docs);
+            int written = index.upsert(docs.stream().filter(d->!d.kind().equals("skill")&&!d.kind().equals("capability")).toList());
             log.info("语义索引就绪：{} 段待索引，本次写入 {} 段，耗时 {}ms",
                     docs.size(), written, System.currentTimeMillis() - startedAt);
         } catch (RuntimeException failed) {

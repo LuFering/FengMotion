@@ -31,9 +31,9 @@ export interface LiveSourceInfo {
 
 /** 组件链上的一层：从选中的页面元素往上，到画面根为止 */
 export interface LiveChainItem {
-  /** 标签名（div / span）或组件名（Chars / Hook） */
+  /** 标签名（div / span）、组件名（Chars / Hook）或画布命中对象 */
   name: string
-  kind: 'host' | 'component'
+  kind: 'host' | 'component' | 'hit-region'
   /** 这一层在源码里的位置，形如 src/Coffee.tsx:171:6；第三方组件没有 */
   src: string | null
   /** 这一层写死的简单属性（字符串、数字、布尔），用来显示「传进来的文字」等 */
@@ -42,14 +42,28 @@ export interface LiveChainItem {
   source?: LiveSourceInfo | null
 }
 
+export interface TrackSample {
+  audio?: import('../hooks/useAudioPeaks').AudioPeaksResult
+  order: number
+  image?: string
+  singleMedia?: 'audio' | 'image' | 'video'
+}
+
 /** 一个片段（Remotion Sequence）：起止已换算成整片的绝对帧 */
 export interface LiveSequence {
   id: string
+  /** JSX 调用处的位置，和媒体 URL 无关 */
+  src?: string
   parent: string | null
   name: string
   type: string
   from: number
   duration: number
+  mediaName?: string
+  sampleKey?: string
+  sample?: TrackSample
+  fmNativeTrack?: {id: string; name: string}
+  fmNativeKind?: 'shape' | 'text' | 'audio' | 'image' | 'video'
 }
 
 /** 点选后预览窗口报上来的元素信息 */
@@ -76,6 +90,10 @@ export interface LiveElementInfo {
   rect: LiveRect
   /** 选中框在预览窗口里的像素位置（工作台据此摆工具条） */
   box: { x: number; y: number; w: number; h: number }
+  /** 点击坐标实际绘制的元素，按浏览器命中顺序排列。实例只在当前帧和这次点选内有效。 */
+  overlap?: { token: number; index: number; items: { src: string; name: string; hitRegionId?: string }[] }
+  /** 非 DOM 渲染层（Canvas2D / WebGL / Pixi / p5 等）通过命中框注册表上报的对象信息 */
+  hitRegion?: { id: string; label: string; kind?: string; src?: string }
   /** 选中的是组件链上的第几层 */
   level: number
   /** 包住它的最近一个片段 */
@@ -91,6 +109,7 @@ export interface LiveLayerItem {
   name: string
   kind: 'text' | 'shape' | 'image' | 'video'
   ranges: [number, number][]
+  prominence?: number
   /** 元素里的文字（截断），用于搜索 */
   text?: string
   /** 铺满画面且画了东西：背景 */
@@ -105,18 +124,27 @@ export interface LiveCompositionMeta {
   durationInFrames: number
 }
 
+export type LiveShortcut = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'repeat'>
+
 /** 预览窗口 → 工作台 */
 export type LiveEvent =
+  | { fm: 'live'; type: 'proxy-interact' }
+  | { fm: 'live'; type: 'proxy-paused'; requestId: number }
+  | { fm: 'live'; type: 'frame-presented'; frame: number; requestId: number }
   | { fm: 'live'; type: 'ready'; composition: LiveCompositionMeta; frame: number }
   | { fm: 'live'; type: 'frame'; frame: number }
   | { fm: 'live'; type: 'playing'; playing: boolean }
+  | { fm: 'live'; type: 'frame-depth'; frame: number; requestId: number; depths: Record<string, number> }
+  | { fm: 'live'; type: 'track-samples'; samples: Record<string, TrackSample> }
   | { fm: 'live'; type: 'tracks'; sequences: LiveSequence[] }
   /** client 是 iframe 视口里的坐标（工作台加上 iframe 的位置再摆小窗） */
-  | { fm: 'live'; type: 'select'; element: LiveElementInfo; client: { x: number; y: number } }
-  | { fm: 'live'; type: 'region'; rect: LiveRect; frame: number; client: { x: number; y: number } }
+  | { fm: 'live'; type: 'select'; fromTimeline?: boolean; element: LiveElementInfo; client: { x: number; y: number } }
+  | { fm: 'live'; type: 'region'; rect: LiveRect; frame: number; client: { x: number; y: number }; box?: LiveElementInfo['box'] }
+  | ({ fm: 'live'; type: 'shortcut' } & LiveShortcut)
   | { fm: 'live'; type: 'deselect' }
   | { fm: 'live'; type: 'escape' }
   | { fm: 'live'; type: 'reloading' }
+  | { fm: 'live'; type: 'disconnected' }
   | { fm: 'live'; type: 'build-error'; message: string | null }
   | { fm: 'live'; type: 'runtime-error'; message: string }
   | { fm: 'live'; type: 'no-composition'; available: string[] }
@@ -126,15 +154,26 @@ export type LiveEvent =
   | { fm: 'live'; type: 'commit-result'; ok: boolean; code?: string; message?: string; edits: number; changed?: boolean }
   | { fm: 'live'; type: 'edits'; edits: number }
   /** 后台逐帧采集到的元素出现时间（每次源码刷新后重采）；step = 采样间隔帧数 */
-  | { fm: 'live'; type: 'layers'; items: LiveLayerItem[]; step: number; fps: number }
+  | { fm: 'live'; type: 'layers'; items: LiveLayerItem[]; step: number; fps: number; partial?: boolean }
+  /**
+   * 截帧结果（2026-11-26 新增，回应 capture 命令；旧外壳不发）。
+   * image 是 JPEG data URL（长边最多 1600）；width / height 是画面原尺寸（视频像素）；frame 是实际截到的帧。
+   */
+  | { fm: 'live'; type: 'capture-result'; requestId: string; ok: true; image: string; width: number; height: number; frame: number }
+  | { fm: 'live'; type: 'capture-result'; requestId: string; ok: false; message: string; frame: number; requiresSourceFrame?: boolean }
 
 /** 工作台 → 预览窗口 */
 export type LiveCommand =
   | { fm: 'live'; type: 'play' }
   | { fm: 'live'; type: 'pause' }
   | { fm: 'live'; type: 'toggle' }
-  | { fm: 'live'; type: 'seek'; frame: number }
+  | { fm: 'live'; type: 'loop'; span: { start: number; end: number } | null }
+  | { fm: 'live'; type: 'seek'; frame: number; requestId?: number }
+  | { fm: 'live'; type: 'proxy'; active: boolean; requestId: number }
+  | { fm: 'live'; type: 'preferences'; muted: boolean; repeat: boolean }
   | { fm: 'live'; type: 'clear-selection' }
+  | { fm: 'live'; type: 'frame-depth'; frame: number; requestId: number; sources: string[] }
+  | { fm: 'live'; type: 'select-overlap'; token: number; index: number }
   /** 在组件链里换一层选中（0 = 页面元素本身） */
   | { fm: 'live'; type: 'select-level'; level: number }
   /** 拖动中：直接改画面上那几个节点的样式，不写源码（level = 样式写在组件链的哪一层） */
@@ -145,6 +184,15 @@ export type LiveCommand =
   | { fm: 'live'; type: 'undo' }
   /** 从轨道选元素：跳到这一帧并选中源码位置为 src 的元素（组件调用处也行） */
   | { fm: 'live'; type: 'select-src'; src: string; frame: number }
+  /** 从轨道选中指定 Sequence 片段（反向定位高亮画面） */
+  | { fm: 'live'; type: 'select-seq'; seqId: string; frame: number }
+  /** 实时单轨独显（Solo）：只保留指定序列及其祖先/后代，null 恢复全部；不改工程源码 */
+  | { fm: 'live'; type: 'track-solo'; seqIds: string[] | null }
+  /**
+   * 截取一帧（2026-11-26 新增）：给了 frame 先暂停并跳到那一帧，否则截当前帧。
+   * 结果以 capture-result 回报；旧外壳不认识这条命令，工作台等不到回话按超时处理。
+   */
+  | { fm: 'live'; type: 'capture'; requestId: string; frame?: number }
 
 export function isLiveEvent(data: unknown): data is LiveEvent {
   return typeof data === 'object' && data !== null && (data as { fm?: unknown }).fm === 'live'

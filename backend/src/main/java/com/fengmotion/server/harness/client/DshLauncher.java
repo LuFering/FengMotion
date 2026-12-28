@@ -8,11 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.fengmotion.server.harness.config.HarnessProperties;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * 启动 {@code dsh} 子进程。
@@ -27,7 +27,6 @@ import lombok.RequiredArgsConstructor;
  * 难以排查的行为差异。</p>
  */
 @Component
-@RequiredArgsConstructor
 public class DshLauncher {
 
     private static final org.slf4j.Logger LOG =
@@ -35,6 +34,19 @@ public class DshLauncher {
 
     private final HarnessProperties properties;
     private final LocalApiUrl apiUrl;
+    private final String configuredFfmpeg;
+
+    public DshLauncher(HarnessProperties properties, LocalApiUrl apiUrl) {
+        this(properties, apiUrl, "");
+    }
+
+    @Autowired
+    public DshLauncher(HarnessProperties properties, LocalApiUrl apiUrl,
+                       @Value("${fengmotion.asset.ffmpeg:}") String configuredFfmpeg) {
+        this.properties = properties;
+        this.apiUrl = apiUrl;
+        this.configuredFfmpeg = configuredFfmpeg == null ? "" : configuredFfmpeg.strip();
+    }
 
     /**
      * 启动一个新的 SDK 子进程。
@@ -61,12 +73,13 @@ public class DshLauncher {
            从任何其他地方都看不出是路径没解析到、还是 dsh 没接受 patch 参数。 */
         LOG.info("stream plugin: resolved={} exists={}", plugin,
                 plugin != null && java.nio.file.Files.isRegularFile(plugin.resolve("index.js")));
+        Path overlay = null;
         if (plugin != null) {
-            Path overlay = writePluginOverlay(plugin);
+            overlay = resolvePluginOverlay(plugin);
             if (overlay != null) {
                 command.add("--patch");
                 command.add(overlay.toString());
-                LOG.info("stream plugin: overlay={} args={}", overlay, command);
+                LOG.info("stream plugin: overlay={} argCount={}", overlay, command.size());
             } else {
                 LOG.warn("stream plugin: overlay 写入失败，退回整段到达模式（无逐字效果）");
             }
@@ -79,39 +92,89 @@ public class DshLauncher {
 
         Map<String, String> environment = builder.environment();
         environment.remove("ELECTRON_RUN_AS_NODE");
+        // 清理 Electron/运行时可能注入的冲突 LD_LIBRARY_PATH，避免技能脚本调用 ffmpeg/python 时报系统动态库缺失
+        environment.remove("LD_LIBRARY_PATH");
         // 项目指引里的接口示例用这个变量拼地址，见 LocalApiUrl
         apiUrl.applyTo(environment);
+        applyBundledFfmpeg(environment);
 
         Process process = builder.start();
-        return new DshProcess(process);
+        try {
+            return new DshProcess(process, false);
+        } catch (IOException | RuntimeException failure) {
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
+            throw failure;
+        }
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<Path, Path> PLUGIN_OVERLAYS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
-     * 生成一个临时 patch 文件，把流式插件插入组合。
-     *
-     * <p>每次启动都重建：内容只有两行，重建成本远低于维护「文件是否过期」的判断。
-     * 写失败时返回 null 并继续启动——流式是增强能力，缺了它仍应能正常对话。</p>
+     * 解析并缓存一份可复用的流式插件 patch 文件（按规范化插件入口路径去重），
+     * 避免每次启动 DSH 都新建并删除临时文件；JVM 退出时由 {@code deleteOnExit()} 自动清理。
      *
      * @param pluginDir 插件目录（含 index.js）
-     * @return 临时 patch 路径；失败时 null
+     * @return 可复用的 patch 路径；失败时 null
      */
-    private Path writePluginOverlay(Path pluginDir) {
-        Path entry = pluginDir.resolve("index.js");
+    private Path resolvePluginOverlay(Path pluginDir) {
+        Path entry = pluginDir.resolve("index.js").toAbsolutePath().normalize();
         if (!java.nio.file.Files.isRegularFile(entry)) {
             return null;
         }
+        Path cached = PLUGIN_OVERLAYS.get(entry);
+        if (cached != null && java.nio.file.Files.isRegularFile(cached)) {
+            return cached;
+        }
+        return PLUGIN_OVERLAYS.compute(entry, (key, existing) -> {
+            if (existing != null && java.nio.file.Files.isRegularFile(existing)) {
+                return existing;
+            }
+            try {
+                Path overlay = java.nio.file.Files.createTempFile("fengmotion-stream-", ".patch.yml");
+                overlay.toFile().deleteOnExit();
+                String content = """
+                        - insert:
+                            - id: fengmotion-stream
+                              name: "%s"
+                        """.formatted(key);
+                java.nio.file.Files.writeString(overlay, content, java.nio.charset.StandardCharsets.UTF_8);
+                return overlay;
+            } catch (IOException failure) {
+                return null;
+            }
+        });
+    }
+
+    private static void deleteQuietly(Path path) {
+        if (path == null) return;
         try {
-            Path overlay = java.nio.file.Files.createTempFile("fengmotion-stream-", ".patch.yml");
-            overlay.toFile().deleteOnExit();
-            String content = """
-                    - insert:
-                        - id: fengmotion-stream
-                          name: "%s"
-                    """.formatted(entry.toAbsolutePath());
-            java.nio.file.Files.writeString(overlay, content, java.nio.charset.StandardCharsets.UTF_8);
-            return overlay;
-        } catch (IOException failure) {
-            return null;
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) { }
+    }
+
+    /**
+     * 若后端配置了随桌面端附带的 ffmpeg 可执行文件，将其父目录前置到子进程 PATH 并设置 FFMPEG，
+     * 避免技能脚本优先命中缺动态库的系统 ffmpeg。
+     */
+    private void applyBundledFfmpeg(Map<String, String> environment) {
+        if (configuredFfmpeg.isEmpty()) return;
+        try {
+            Path bin = Path.of(configuredFfmpeg);
+            if (!bin.isAbsolute() || !Files.isRegularFile(bin)) return;
+            Path dir = bin.toAbsolutePath().normalize().getParent();
+            if (dir == null || !Files.isDirectory(dir)) return;
+            environment.putIfAbsent("FFMPEG", bin.toAbsolutePath().normalize().toString());
+            String sep = java.io.File.pathSeparator;
+            String currentPath = environment.getOrDefault("PATH", "");
+            String prefix = dir.toString();
+            if (currentPath.isEmpty()) {
+                environment.put("PATH", prefix);
+            } else if (!currentPath.equals(prefix) && !currentPath.startsWith(prefix + sep)) {
+                environment.put("PATH", prefix + sep + currentPath);
+            }
+        } catch (RuntimeException ignored) {
+            // 配置路径非合法文件系统路径时不影响 dsh 启动
         }
     }
 
@@ -125,33 +188,30 @@ public class DshLauncher {
      */
     public String probeVersion() {
         List<String> command = List.of(properties.getBin(), "--version");
+        Path outputFile = null;
+        Process process = null;
         try {
-            Process process = new ProcessBuilder(command)
+            outputFile = Files.createTempFile("fm-dsh-probe-", ".log");
+            process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
+                    .redirectOutput(outputFile.toFile())
                     .start();
-            StringBuilder output = new StringBuilder();
-            try (var reader = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append('\n');
-                }
-            }
             if (!process.waitFor(properties.getProbeTimeoutMs(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
                 return null;
             }
             if (process.exitValue() != 0) {
                 return null;
             }
-            String text = output.toString().trim();
+            String text = com.fengmotion.server.common.ProcessOutput.read(outputFile, 65536).trim();
             return text.isEmpty() ? null : text;
-        } catch (IOException notFound) {
-            // 命令不存在：这是「引擎不可用」，不是服务出错，因此返回 null 交给上层表述。
+        } catch (IOException | com.fengmotion.server.common.ApiException unavailable) {
             return null;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return null;
+        } finally {
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
+            deleteQuietly(outputFile);
         }
     }
 

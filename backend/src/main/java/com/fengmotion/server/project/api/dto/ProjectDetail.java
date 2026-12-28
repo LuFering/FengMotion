@@ -34,8 +34,44 @@ public record ProjectDetail(
         String createdAt,
         String updatedAt,
         String etag,
-        Settings settings
+        Settings settings,
+        @JsonInclude(JsonInclude.Include.NON_NULL) WorkState workState
 ) {
+    /** 向后兼容旧调用方（不携带派生 workState）。 */
+    public ProjectDetail(
+            String id,
+            String name,
+            String tagline,
+            String stage,
+            String genomeId,
+            long durationMs,
+            Long targetDurationMs,
+            Counts counts,
+            String coverUrl,
+            String rootPath,
+            String createdAt,
+            String updatedAt,
+            String etag,
+            Settings settings
+    ) {
+        this(id, name, tagline, stage, genomeId, durationMs, targetDurationMs, counts, coverUrl, rootPath,
+                createdAt, updatedAt, etag, settings, null);
+    }
+
+    /**
+     * 基于数据库任务记录、当前成片版本与工作稿入口文件实时派生的项目运行状态。
+     * 与人工可改的 {@code stage} 解耦，用于侧栏「最近创作」与项目列表真实展示。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record WorkState(
+            String state,
+            boolean hasWorktree,
+            long latestRenderVersion,
+            String activeJobKind,
+            String activeJobPhase,
+            String lastTurnState,
+            String lastActivityAt
+    ) {}
     /**
      * 当前版本的场景与合成数量；审核、分镜规划和轨道数量尚未聚合，保持 0。
      *

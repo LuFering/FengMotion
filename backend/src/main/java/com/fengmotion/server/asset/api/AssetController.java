@@ -26,6 +26,8 @@ import com.fengmotion.server.asset.api.dto.AssetResponse;
 import com.fengmotion.server.asset.api.dto.UpdateAssetRequest;
 import com.fengmotion.server.asset.domain.Asset;
 import com.fengmotion.server.asset.domain.AssetStates;
+import com.fengmotion.server.asset.service.AssetLibraryService;
+import com.fengmotion.server.asset.store.AssetLibraryReader;
 import com.fengmotion.server.asset.service.AssetService;
 import com.fengmotion.server.asset.service.AssetStorage;
 import com.fengmotion.server.asset.store.AssetCounts;
@@ -47,6 +49,7 @@ import com.fengmotion.server.common.Pagination;
 @RequestMapping("/api/assets")
 public class AssetController {
 
+    private final AssetLibraryService library;
     private final AssetService assets;
     private final AssetStorage storage;
     private final AssetResponses responses;
@@ -54,13 +57,37 @@ public class AssetController {
     private final com.fengmotion.server.asset.service.AssetPathImportService pathImports;
 
     public AssetController(AssetService assets, AssetStorage storage, AssetResponses responses,
+                           AssetLibraryService library,
                            com.fengmotion.server.common.ProjectActivityGate operations,
                            com.fengmotion.server.asset.service.AssetPathImportService pathImports) {
+        this.library = library;
         this.assets = assets;
         this.storage = storage;
         this.responses = responses;
         this.operations=operations;
         this.pathImports=pathImports;
+    }
+
+    public record LibraryResponse(List<AssetResponse> items, int page, int total, int libraryTotal,
+                                  java.util.Map<String, Integer> mediaCounts) {}
+
+    /** 素材浏览以页定位，允许直接返回上次浏览位置。原游标接口保持不变。 */
+    @GetMapping(params = "view=library")
+    public LibraryResponse browse(@RequestParam(defaultValue = "all") String scope,
+                                  @RequestParam(defaultValue = "") String term,
+                                  @RequestParam(defaultValue = "all") String type,
+                                  @RequestParam(defaultValue = "recent") String order,
+                                  @RequestParam(defaultValue = "1") int page,
+                                  @RequestParam(defaultValue = "80") int limit) {
+        var data = library.browse(scope, term, type, order, page, limit);
+        var info = data.info();
+        return new LibraryResponse(responses.page(data.items(), data.references()), info.page(), info.total(),
+                info.libraryTotal(), info.mediaCounts());
+    }
+
+    @GetMapping("/organization")
+    public AssetLibraryReader.Organization organization() {
+        return library.organization();
     }
 
     /**
@@ -77,7 +104,7 @@ public class AssetController {
      * @param q               名称/标签子串
      * @param tag              单个标签
      * @param sort             recent / name / size / created
-     * @param include          {@code refs} 时才逐条查引用（默认不查，避免 N+1）
+     * @param include          {@code refs} 时才按页查引用（默认不查，避免 N+1）
      * @param cursor           游标
      * @param limit            每页数量
      * @return 分页结果
@@ -121,9 +148,7 @@ public class AssetController {
         boolean withRefs = "refs".equals(include);
         List<Asset> found = assets.search(query);
         int total = assets.count(query);
-        List<AssetResponse> items = found.stream()
-                .map(asset -> responses.of(asset, withRefs))
-                .toList();
+        List<AssetResponse> items = responses.page(found, withRefs ? library.references(found) : java.util.Map.of());
         String next = offset + found.size() < total
                 ? Pagination.encodeCursor(offset + found.size())
                 : null;
@@ -134,7 +159,8 @@ public class AssetController {
     @GetMapping("/facets")
     public FacetsResponse facets() {
         AssetCounts counts = assets.counts();
-        return new FacetsResponse(counts.total(), counts.mediaTypes(), counts.sourceTypes(),
+        return new FacetsResponse(counts.total(), counts.originalFiles(), counts.originalBytes(),
+                counts.mediaTypes(), counts.sourceTypes(),
                 counts.reviewStatus(), counts.availability(), counts.licenseStatus(),
                 counts.projects(), counts.unassigned());
     }
@@ -218,6 +244,17 @@ public class AssetController {
     public ResponseEntity<Void> delete(@PathVariable String assetId) {
         assets.delete(assetId);
         return ResponseEntity.noContent().build();
+    }
+
+    /** 只读查询。保留停用、处理中等状态，便于清单区分不可用与已删除。 */
+    @PostMapping("/batch-get")
+    public BatchGetResponse batchGet(@RequestBody BatchGetRequest request) {
+        var ids = request.ids();
+        if (ids == null || ids.isEmpty() || ids.size() > 200
+                || ids.stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请提供 1 到 200 个非空素材 ID");
+        }
+        return new BatchGetResponse(assets.lookup(ids).stream().map(asset -> responses.of(asset, false)).toList());
     }
 
     /** 批量删除：返回 207 与逐项结果。 */
@@ -346,6 +383,8 @@ public class AssetController {
      */
     public record FacetsResponse(
             int total,
+            int originalFiles,
+            long originalBytes,
             java.util.Map<String, Integer> mediaTypes,
             java.util.Map<String, Integer> sourceTypes,
             java.util.Map<String, Integer> reviewStatus,
@@ -354,6 +393,13 @@ public class AssetController {
             /* 归属项目 → 条数，只含有素材的项目；未归属单独计数。 */
             java.util.Map<String, Integer> projects,
             int unassigned) {
+    }
+
+    /** 按 ID 批量读取，不附带引用。 */
+    public record BatchGetRequest(List<String> ids) {
+    }
+
+    public record BatchGetResponse(List<AssetResponse> items) {
     }
 
     /** 批量删除请求。 */

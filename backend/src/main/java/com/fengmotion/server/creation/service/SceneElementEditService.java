@@ -64,7 +64,10 @@ public class SceneElementEditService {
                 new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
         ProjectScene current = scenes.find(projectId).filter(ProjectScene::present).orElseThrow(() ->
                 new ApiException(HttpStatus.CONFLICT, "scene_not_initialized", "项目还没有可编辑的当前场景"));
-        if(project.rootPath()!=null && Files.isSymbolicLink(Path.of(project.rootPath()).resolve("renders"))) {
+        if (project.rootPath() == null || project.rootPath().isBlank()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "project_directory_missing", "项目没有工程目录");
+        }
+        if (Files.isSymbolicLink(Path.of(project.rootPath()).resolve("renders"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,"render_path_invalid","渲染目录不能是符号链接");
         }
         if (current.version() != request.baseVersion()) {
@@ -180,7 +183,7 @@ public class SceneElementEditService {
                     request.prompt() == null || request.prompt().isBlank() ? summary : request.prompt(),
                     summary, artifactPath, ProjectSceneVersion.SOURCE_ELEMENT_EDIT, null)).orElseThrow(() ->
                     new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "项目在元素修改期间被更新了，本次结果未提交"));
-            recovery.commit();
+            recovery.commitAndDiscardBackup();
             return version;
             } catch(RuntimeException failure) {
                 if(SceneCommitVerifier.uncertain(failure)) recovery.retainPending();

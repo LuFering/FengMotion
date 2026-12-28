@@ -1,7 +1,11 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import type * as React from 'react'
-import { useEffect } from 'react'
+import { useLayoutEffect, useEffectEvent, useState } from 'react'
 import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/leibox/leiboxEngine'
 import { composerThemeCss, PILL_CSS } from '@/features/chat/components/leibox/leiboxStyles'
+import { createImeTracker } from '@/features/chat/model/imeEnter'
+import { loadSettings } from '@/features/settings/model/settings-model'
+import { applyComposerOverrides } from '@/features/chat/components/leibox/leiboxOverrides'
 import type { LeiBoxSubmitPayload } from '@/features/chat/components/LeiBoxComposer'
 
 export interface UseLeiBoxMountArgs {
@@ -10,11 +14,13 @@ export interface UseLeiBoxMountArgs {
   draftRef: React.RefObject<string | undefined>
   flushRef: React.RefObject<((text: string) => void) | undefined>
   hostRef: React.RefObject<HTMLDivElement | null>
-  hzRef: React.RefObject<{ harnesses: { id: string; name: string; iconUrl?: string; available?: boolean; models?: Array<{ id: string; name: string; reasoningEfforts?: string[] }> }[] | undefined; harness: string | undefined; onHarnessChange: ((id: string) => void) | undefined; modelsByHarness: Record<string, { id: string; label?: string }[]> | undefined; effectiveEffort: string; modelTrigger: 'pill' | 'square'; showContextRing: boolean }>
+  hzRef: React.RefObject<{ harnesses: { id: string; name: string; iconUrl?: string; available?: boolean; models?: Array<{ id: string; name: string; reasoningEfforts?: string[] }> }[] | undefined; harness: string | undefined; onHarnessChange: ((id: string) => void) | undefined; modelsByHarness: Record<string, { id: string; label?: string }[]> | undefined; effectiveEffort: string; modelTrigger: 'pill' | 'square'; showContextRing: boolean; harnessLoading: boolean }>
   instanceRef: React.RefObject<{ destroy?: () => void; update?: (options: Record<string, unknown>) => void } | null>
   latestTextRef: React.RefObject<string>
   modelCbRef: React.RefObject<((modelId: string) => void) | undefined>
   modelsRef: React.RefObject<{ id: string; label?: string }[] | undefined>
+  /** 占位词（随模式变化）；见 leiboxOverrides */
+  placeholderRef: React.RefObject<string | undefined>
   remountTick: number
   selectedRef: React.RefObject<string | undefined>
   setLocalEffort: React.Dispatch<React.SetStateAction<string>>
@@ -30,15 +36,46 @@ export interface UseLeiBoxMountArgs {
  * 挂载 LeiBox 官方输入框并适配到本页：传入引擎、模型与回调，压平演示舞台、同步主题与样式，
  * 定位上下文圆环，桥接内部输入框与草稿；remountTick 变化时整体重建。
  */
-export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef }: UseLeiBoxMountArgs) {
-  useEffect(() => {
+export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef }: UseLeiBoxMountArgs) {
+  const [failure, setFailure] = useState<{ tick: number; message: string } | null>(null)
+  // 清理时回调取最新版本，文本取本次挂载的 textarea，避免重挂载丢草稿。
+  const flushText = useEffectEvent((value: string) => flushRef.current?.(value))
+  // Suspense 隐藏面板时会暂时解绑 host ref。与布局同步清理和重挂，避免引擎恰在此时加载完后留下空输入框。
+  useLayoutEffect(() => {
     let disposed = false
+    let failed = false
+    let switchTimer: number | undefined
+    let frame = 0
+    let backup = 0
+    let deadline = 0
+    const clearAttempts = () => {
+      window.cancelAnimationFrame(frame)
+      window.clearInterval(backup)
+      window.clearTimeout(deadline)
+    }
     let themeObserver: MutationObserver | null = null
     let anchorObserver: ResizeObserver | null = null
     let anchorMutation: MutationObserver | null = null
+    /** 隐藏权限下拉、替换占位词（官方包无对应参数）；见 leiboxOverrides */
+    let overrideObserver: MutationObserver | null = null
     let anchorFrame = 0
+    /** 解绑 textarea 上的输入法守卫；flatten 成功后才有值 */
+    let detachIme: (() => void) | null = null
+    /** 本次挂载绑定到的 textarea：清理时用它而不是 textareaRef.current ——
+        重建路径（LeiBoxComposer 的 canStop 翻转）会先把 ref 置空再触发清理，读 ref 会漏掉最后一次草稿 flush。
+        挂载是异步的，只能在绑定那一刻记下，不能在 effect 开头取。 */
+    let boundTextarea: HTMLTextAreaElement | null = null
     const host = hostRef.current
     if (!host) return
+    const fail = (message: string) => {
+      if (disposed || failed || hostRef.current !== host) return
+      failed = true
+      clearAttempts()
+      host.style.visibility = ''
+      instanceRef.current?.destroy?.()
+      instanceRef.current = null
+      setFailure({ tick: remountTick, message })
+    }
 
     const positionContextRing = () => {
       cancelAnimationFrame(anchorFrame)
@@ -57,10 +94,10 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
     }
 
     void loadEngine().then(() => {
-      if (disposed || !hostRef.current) return
+      if (disposed || hostRef.current !== host) return
       const factory = window.__LeiBoxComposer
-      if (!factory) return
-      instanceRef.current = factory.mount(hostRef.current, {
+      if (!factory) { fail('输入框组件未就绪。'); return }
+      instanceRef.current = factory.mount(host, {
         /* 官方胶囊的模型清单直接读这里（bridge.api.getSettings 的 available_models），
            所以传真实目录它显示的就是真模型，不用另做一套控件。 */
         models: (modelsRef.current ?? []).map((m) => m.id),
@@ -104,9 +141,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
            DIV
              MAIN.original-deep-agent-stage   ← 600px 白底画布（整页舞台）
                DIV.original-composer-container ← 真正的输入框，132px
-         我们只要输入框本身。直接把外层舞台**移除**（不是隐藏、也不是改高度）：
-         把舞台上的主题变量与 data-* 搬到输入框容器上，再 replace 掉舞台。
-         这样宿主里只剩输入框，既没有白底也不残留 600px 占位。 */
+         保留 React 渲染的全部节点，只压平舞台样式，避免卸载时节点错位。 */
       const flatten = () => {
         const host = hostRef.current
         const surface = host?.querySelector('[data-motion-surface]') as HTMLElement | null
@@ -114,7 +149,8 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         if (!surface || !shadow) return false
         const stage = shadow.querySelector('.original-deep-agent-stage') as HTMLElement | null
         const composer = shadow.querySelector('.original-composer-container') as HTMLElement | null
-        if (!stage || !composer) return false
+        const textarea = shadow.querySelector<HTMLTextAreaElement>('textarea.composer-textarea')
+        if (!stage || !composer || !textarea) return false
 
         /* 1) 继承舞台上的主题变量（--theme-*）与语义属性，否则输入框会丢配色 */
         const stageStyle = stage.getAttribute('style') ?? ''
@@ -131,6 +167,11 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         /* 保留类名里与排版相关的部分（font-sans / text-text-base），
            去掉深色舞台专用的布局类 */
         composer.classList.add('font-sans', 'text-text-base')
+        composer.toggleAttribute('data-workbench', Boolean(host?.closest('.wb-compose-box')))
+        /* 引擎清单探测中：flatten 一拿到 composer 就挂骨架标记，赶在 restore() 让宿主可见之前，
+           否则按钮会先露出约 200ms 的占位 ✦（2026-11-24 慢路径实测）。之后的变化由 LeiBoxComposer 的 effect 同步。 */
+        composer.toggleAttribute('data-harness-loading', Boolean(hzRef.current.harnessLoading))
+        composer.toggleAttribute('data-show-context', hzRef.current.showContextRing)
 
         const resolveEffectiveTheme = (): 'dark' | 'light' | 'tactile' => {
           const docTheme = document.documentElement.getAttribute('data-theme')
@@ -145,12 +186,21 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
 
         const syncTheme = () => {
           const theme = resolveEffectiveTheme()
+          /* 全局 html.theme-switching 进不了 Shadow DOM：不在这里同步禁用过渡，
+             输入框会单独从上一主题的底色慢慢渐变（浅→深时先闪一下白），与外面不同帧 */
+          if (composer.dataset.theme && composer.dataset.theme !== theme) {
+            composer.dataset.themeSwitching = '1'
+            window.clearTimeout(switchTimer)
+            switchTimer = window.setTimeout(() => { delete composer.dataset.themeSwitching }, 320)
+          }
           composer.dataset.theme = theme
+          surface.dataset.theme = theme
+          surface.toggleAttribute('data-fm-reduce-motion', document.documentElement.dataset.motion === 'reduce')
           composer.classList.toggle('dark', theme === 'dark')
           const vars = theme === 'dark'
             ? { bg: '#121316', elevated: '#16171b', fg: '#ededed', secondary: '#9a9a9a', border: 'rgba(255,255,255,0.08)', hover: 'rgba(255,255,255,0.06)' }
             : theme === 'tactile'
-              ? { bg: '#eae6da', elevated: '#ddd8c9', fg: '#22231f', secondary: '#55534a', border: 'rgba(34,35,31,0.18)', hover: '#ded9cd' }
+              ? { bg: '#f3efe4', elevated: '#faf8f1', fg: '#22231f', secondary: '#55534a', border: 'rgba(34,35,31,0.18)', hover: '#e7e1d2' }
               : { bg: '#ffffff', elevated: '#ffffff', fg: '#1f2937', secondary: '#667085', border: '#e5e7eb', hover: '#f1f3f6' }
           for (const [name, value] of Object.entries({
             '--theme-bg': vars.bg,
@@ -163,13 +213,16 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
             composer.style.setProperty(name, value)
           }
         }
+        /* 初次挂载即冻结一切过渡：第三方官方表面默认带 bg-elevated-bg（白底）+ transition-all，
+           若未在注入主题样式前关闭过渡，抽屉展开或重挂载时会在深色/纸感下肉眼可见地从白底闪暗。 */
+        composer.dataset.themeSwitching = '1'
         syncTheme()
         themeObserver = new MutationObserver(syncTheme)
-        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] })
 
         /* 注入经过三种主题适配与高度/圆角精修的样式规则 */
         const themeStyle = document.createElement('style')
-        themeStyle.textContent = composerThemeCss(hzRef.current.showContextRing)
+        themeStyle.textContent = composerThemeCss()
         shadow.appendChild(themeStyle)
 
         /* 2) 把舞台压成「零外框」而不是从 DOM 里摘掉它。
@@ -228,31 +281,81 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         }
         positionContextRing()
 
-        /* ── 核心：绑定内部 Shadow DOM 原生 textarea，实现双向受控与草稿桥接 ── */
-        const textarea = shadow.querySelector('textarea.composer-textarea') as HTMLTextAreaElement | null
-        if (textarea) {
-          textareaRef.current = textarea
-          setTextareaReady(true)
-          if (draftRef.current && typeof draftRef.current === 'string') {
-            latestTextRef.current = draftRef.current
-            writeComposerText(textarea, draftRef.current)
-          }
-
-          const handleInput = () => {
-            const val = textarea.value
-            latestTextRef.current = val
-            /* 程序化同步（清空/回填草稿）产生的 input 不是用户操作：
-               不能推进输入轮次，否则「刚发送」标记会被自己清空动作作废，
-               迟来的 flush 又把已发文字写回草稿。 */
-            if (!isProgrammaticWrite()) userInputRef.current?.()
-            draftChangeRef.current?.(val)
-          }
-          const handleBlur = () => {
-            flushRef.current?.(textarea.value)
-          }
-          textarea.addEventListener('input', handleInput)
-          textarea.addEventListener('blur', handleBlur)
+        if (!overrideObserver) {
+          const applyOverrides = () => applyComposerOverrides(shadow, placeholderRef.current)
+          overrideObserver = new MutationObserver(applyOverrides)
+          overrideObserver.observe(shadow, { childList: true, subtree: true, characterData: true })
+          applyOverrides()
         }
+
+        /* ── 核心：绑定内部 Shadow DOM 原生 textarea，实现双向受控与草稿桥接 ── */
+        textareaRef.current = textarea
+        boundTextarea = textarea
+        setTextareaReady(true)
+        if (draftRef.current && typeof draftRef.current === 'string') {
+          latestTextRef.current = draftRef.current
+          writeComposerText(textarea, draftRef.current)
+        }
+
+        const handleInput = () => {
+          const val = textarea.value
+          latestTextRef.current = val
+          /* 程序化同步（清空/回填草稿）产生的 input 不是用户操作：
+             不能推进输入轮次，否则「刚发送」标记会被自己清空动作作废，
+             迟来的 flush 又把已发文字写回草稿。 */
+          if (!isProgrammaticWrite()) userInputRef.current?.()
+          draftChangeRef.current?.(val)
+        }
+        const handleBlur = () => {
+          flushRef.current?.(textarea.value)
+        }
+        textarea.addEventListener('input', handleInput)
+        textarea.addEventListener('blur', handleBlur)
+
+        /* 输入法守卫：官方组件只看 nativeEvent.isComposing，Safari / 部分中文输入法
+           在 compositionend 之后补发的 Enter（keyCode 229 或紧随其后）会被当成发送。
+           官方的 onKeyDown 挂在它自己的 React 根节点上（冒泡阶段），
+           这里在 textarea 本身截住这次 Enter、不让它冒泡上去 —— 不改官方打包文件。 */
+        const ime = createImeTracker()
+        const onCompStart = () => ime.start()
+        const onCompEnd = () => ime.end()
+        const onKeyDownGuard = (e: KeyboardEvent) => {
+          if (ime.isImeEnter(e)) {
+            e.stopPropagation()
+            /* 组字中不 preventDefault：会把输入法的选词确认一起取消。
+               组字已结束的余波 Enter 才拦默认行为，免得多插一个换行。 */
+            if (!e.isComposing && e.keyCode !== 229) e.preventDefault()
+            return
+          }
+          if (e.key !== 'Enter') return
+          if (loadSettings().sendKey !== 'mod-enter') return
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault()
+            e.stopPropagation()
+            const text = textarea.value
+            if (text.trim()) submitRef.current?.({ text })
+          } else if (!e.shiftKey && !e.altKey) {
+            /* mod-enter 模式下，单按 Enter 仅换行，不冒泡触发内置发送 */
+            e.stopPropagation()
+          }
+        }
+        textarea.addEventListener('compositionstart', onCompStart)
+        textarea.addEventListener('compositionend', onCompEnd)
+        textarea.addEventListener('keydown', onKeyDownGuard, true)
+        detachIme = () => {
+          textarea.removeEventListener('compositionstart', onCompStart)
+          textarea.removeEventListener('compositionend', onCompEnd)
+          textarea.removeEventListener('keydown', onKeyDownGuard, true)
+          textarea.removeEventListener('input', handleInput)
+          textarea.removeEventListener('blur', handleBlur)
+        }
+
+        // 强制在 visibility:hidden 且 themeSwitching=1 期间完成首帧样式提交，彻底阻断浅→深过渡闪烁。
+        void composer.offsetHeight
+        window.clearTimeout(switchTimer)
+        switchTimer = window.setTimeout(() => {
+          if (!disposed) delete composer.dataset.themeSwitching
+        }, 60)
 
         return true
       }
@@ -262,70 +365,52 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
          我们只替换掉它。若 flatten 失败而 host 仍停在 hidden，
          整个输入框就都不可见、不可点 —— 用户看到一块空白，键盘也无法聚焦
          （真机复现过：textarea 存在但 visibility:hidden，点击落到外层容器）。
-         所以这里用 try/finally 保证恢复，并允许多帧重试。 */
-      const host = hostRef.current
-      if (host) host.style.visibility = 'hidden'
+         挂载成功、失败和卸载都恢复可见性，限时重试。 */
+      host.style.visibility = 'hidden'
       let frames = 0
-      const restore = () => {
-        const h = hostRef.current
-        if (h) h.style.visibility = ''
-      }
+      let ready = false
       const attempt = () => {
-        frames += 1
-        let ok = false
-        try {
-          ok = flatten()
-        } catch {
-          ok = false
-        }
-        if (ok) {
-          restore()
-          return
-        }
-        /* 失败原因几乎都是「官方组件还没把 stage/composer 渲染出来」——
-           它是异步挂载的，rAF 一帧未必够。用 rAF 连试若干帧，
-           再退到定时重试，总共约 2 秒；仍不行才放弃并恢复可见
-           （宁可露出官方原样舞台，也不能让输入框永久不可见）。 */
-        if (frames < 12) {
-          requestAnimationFrame(attempt)
-        }
+        if (disposed || failed || ready || hostRef.current !== host) return
+        try { ready = flatten() } catch { fail('输入框未能初始化。'); return }
+        if (!ready) return
+        // 挂载成功后马上停止 rAF 与兜底重试，避免对同一输入框重复注册事件与 MutationObserver。
+        clearAttempts()
+        host.style.visibility = ''
       }
-      requestAnimationFrame(attempt)
-      /* 定时兜底：不依赖 rAF（后台标签页里 rAF 会被节流甚至暂停） */
-      const retryTimer = window.setInterval(() => {
-        if (flatten()) {
-          window.clearInterval(retryTimer)
-          restore()
-        }
-      }, 200)
-      window.setTimeout(() => {
-        window.clearInterval(retryTimer)
-        restore()
-      }, 2200)
-    }).catch((error: unknown) => {
-      /* 加载失败要说清楚：静默留一个空框会让人以为输入框坏了 */
-      if (hostRef.current) {
-        hostRef.current.textContent = `输入框加载失败：${error instanceof Error ? error.message : '未知错误'}`
+      const onFrame = () => {
+        attempt()
+        if (!ready && !failed && !disposed && ++frames < 12) frame = requestAnimationFrame(onFrame)
       }
-    })
+      frame = requestAnimationFrame(onFrame)
+      backup = window.setInterval(attempt, 200)
+      deadline = window.setTimeout(() => fail('输入框长时间未响应。'), 2500)
+    }).catch((error: unknown) => fail(errorMessage(error, '暂时无法加载输入框。')))
 
     return () => {
       disposed = true
+      clearAttempts()
+      window.clearTimeout(switchTimer)
+      host.style.visibility = ''
       themeObserver?.disconnect()
       anchorObserver?.disconnect()
       anchorMutation?.disconnect()
+      overrideObserver?.disconnect()
       cancelAnimationFrame(anchorFrame)
       window.removeEventListener('resize', positionContextRing)
       host.removeAttribute('data-context-anchored')
-      if (textareaRef.current) {
-        flushRef.current?.(textareaRef.current.value)
+      if (boundTextarea) {
+        flushText(boundTextarea.value)
       }
+      detachIme?.()
+      detachIme = null
       instanceRef.current?.destroy?.()
       instanceRef.current = null
       textareaRef.current = null
       setTextareaReady(false)
     }
     /* remountTick：停止能力变化时重建官方组件，才能切换发送/停止键。 */
-  }, [remountTick])
-  return {  }
+  }, [canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef,
+    modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady,
+    stopRef, submitRef, textareaRef, thinkCbRef, userInputRef])
+  return failure?.tick === remountTick ? failure.message : null
 }

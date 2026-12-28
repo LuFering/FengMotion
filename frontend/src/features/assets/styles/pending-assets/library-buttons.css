@@ -71,7 +71,7 @@
 .rfc-card-add:focus-visible { opacity: 1; transform: translateY(0); }
 /* 已加入：常驻显示并点亮 —— 和素材库同一句语义 */
 .rfc-card-add[data-added] {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   border-color: color-mix(in srgb, var(--acc) 55%, transparent);
 }
 .rfc-card[data-added] .rfc-card-thumb {
@@ -108,14 +108,17 @@
   transform: translateY(-3px);
   transition: opacity .18s var(--eo), transform .18s var(--eo), color .18s var(--eo);
 }
+/* 显隐要和 card-details.css 同一组条件（含整卡 :focus-within），否则键盘聚焦卡片时按钮已显示、
+   位移却还停在 -3px，比旁边的收藏星标高出一截 */
 .fxc:hover .fxc-add,
+.fxc:focus-within .fxc-add,
 .fxc-add[data-added],
 .fxc-add:focus-visible { opacity: 1; transform: translateY(0); }
 .fxc-add[data-added] {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   border-color: color-mix(in srgb, var(--acc) 55%, transparent);
 }
 .fxc[data-added] .fxc-media {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acc) 45%, transparent);
 }
-.fmp-save-warning{font-size:12px;line-height:1.7;margin:8px 18px;color:var(--warn)}.fmp-save-warning button{margin-left:10px;text-decoration:underline;text-underline-offset:3px}
+.fmp-save-warning { margin: 8px 18px; }

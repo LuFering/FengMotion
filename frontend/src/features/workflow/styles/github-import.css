@@ -10,9 +10,9 @@
   z-index: 70;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, var(--fm-titlebar-h, 40px)) 24px 24px;
   background: var(--scrim, rgba(5, 5, 8, 0.42));
-  animation: gi-fade 160ms var(--eo) both;
+  animation: gi-fade var(--fm-dur-micro) var(--fm-ease) both;
 }
 
 @keyframes gi-fade { from { opacity: 0; } }
@@ -30,7 +30,7 @@
   color: var(--tx);
   box-shadow: 0 26px 64px rgba(0, 0, 0, 0.36), 0 4px 16px rgba(0, 0, 0, 0.18);
   outline: none;
-  animation: gi-rise 200ms var(--eo) both;
+  animation: gi-rise var(--fm-dur-panel) var(--fm-ease) both;
 }
 
 html[data-theme='tactile'] .gi-dialog {
@@ -99,6 +99,15 @@ html[data-theme='tactile'] .gi-dialog {
 .gi-stepper li[data-state='done'] .gi-stepper-dot { border-color: transparent; background: var(--sel); color: var(--acc-tx); }
 .gi-stepper li[data-state='current'] { color: var(--tx); font-weight: 600; }
 .gi-stepper li[data-state='current'] .gi-stepper-dot { border-color: transparent; background: var(--acc); color: var(--acc-ink); }
+/* 可选的预设流程：比必经步骤更淡，前面标「可选」（第九轮 N-FE-C） */
+.gi-stepper li[data-optional] { opacity: .62; }
+.gi-stepper-opt { color: var(--tx3); font-size: 10.5px; font-style: normal; }
+/* 统计卡与下面的提示 / 生成预设之间留出间距，原来贴在一起 */
+.gi-facts + .gi-alert,
+.gi-facts + .gi-section { margin-top: 14px; }
+.gi-skill-copy p[data-expanded] { display: block; -webkit-line-clamp: unset; }
+.gi-more { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--acc); font-size: 11.5px; cursor: pointer; }
+.gi-more:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 3px; }
 
 /* ── 主体：左栏 + 当前一步 ── */
 .gi-body {
@@ -124,7 +133,7 @@ html[data-theme='tactile'] .gi-dialog {
 .gi-rail-pkg,
 .gi-rail-preset {
   border-radius: var(--r-ctl);
-  transition: background-color 150ms var(--eo), color 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-rail-new {
@@ -360,7 +369,7 @@ html[data-theme='tactile'] .gi-dialog {
 }
 
 .gi-disclosure:hover { color: var(--tx); }
-.gi-disclosure svg { transition: transform 150ms var(--eo); }
+.gi-disclosure svg { transition: transform var(--fm-dur-micro) var(--fm-ease); }
 .gi-disclosure svg.is-open { transform: rotate(90deg); }
 
 .gi-adv {
@@ -404,7 +413,7 @@ html[data-theme='tactile'] .gi-dialog {
   color: var(--tx);
   font-size: 12.5px;
   font-weight: 400;
-  transition: border-color 150ms var(--eo), background-color 150ms var(--eo);
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), background-color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-main :is(input:not([type='checkbox']), select) { height: 32px; padding: 0 10px; }
@@ -504,12 +513,14 @@ html[data-theme='tactile'] .gi-dialog {
 
 .gi-skill-main {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
 }
 
 .gi-skill-copy {
+  flex: 1 1 240px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -532,7 +543,8 @@ html[data-theme='tactile'] .gi-dialog {
 
 .gi-skill-actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
 }
@@ -548,7 +560,7 @@ html[data-theme='tactile'] .gi-dialog {
   color: var(--tx);
   font-size: 12px;
   font-weight: 550;
-  transition: background-color 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-chip:hover { background: color-mix(in srgb, var(--tx) 9%, transparent); }
@@ -567,7 +579,7 @@ html[data-theme='tactile'] .gi-dialog {
   font-size: 12.5px;
 }
 
-.gi-progress .gi-spin { color: var(--acc); }
+.gi-progress .gi-spin { color: var(--acc-fg, var(--acc)); }
 .gi-progress-stage { color: var(--tx); font-weight: 550; }
 .gi-progress-time { font-variant-numeric: tabular-nums; }
 .gi-progress > :last-child { margin-left: auto; }
@@ -590,7 +602,7 @@ html[data-theme='tactile'] .gi-dialog {
 }
 
 .gi-details summary::-webkit-details-marker { display: none; }
-.gi-details summary::before { content: '›'; width: 10px; color: var(--tx3); transition: transform 150ms var(--eo); }
+.gi-details summary::before { content: '›'; width: 10px; color: var(--tx3); transition: transform var(--fm-dur-micro) var(--fm-ease); }
 .gi-details[open] summary::before { transform: rotate(90deg); }
 .gi-details summary:hover { color: var(--tx); }
 .gi-details summary span { color: var(--tx3); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -687,7 +699,7 @@ html[data-theme='tactile'] .gi-dialog {
   border-radius: var(--r-ctl);
   color: var(--tx2);
   font-size: 12px;
-  transition: background-color 150ms var(--eo), color 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-review-nav button:hover { background: var(--hover); color: var(--tx); }
@@ -844,9 +856,11 @@ html[data-theme='tactile'] .gi-dialog {
 
 /* ── 窄窗口：左栏收到上面，进度只留数字 ── */
 @media (max-width: 860px) {
-  .gi-overlay { padding: 12px; }
-  .gi-top { grid-template-columns: auto 1fr auto; }
-  .gi-stepper { justify-self: center; }
+  .gi-overlay { padding: calc(var(--fm-titlebar-h, 40px) + 6px) 12px 12px; }
+  .gi-top { grid-template-columns: max-content minmax(0, 1fr) auto; gap: 8px; }
+  .gi-top h2 { white-space: nowrap; }
+  .gi-stepper { justify-self: center; min-width: 0; gap: 3px; }
+  .gi-stepper li + li::before { width: 8px; margin-right: 0; }
   .gi-stepper li:not([data-state='current']) { font-size: 0; gap: 0; }
   .gi-stepper li:not([data-state='current']) .gi-stepper-dot { font-size: 10.5px; }
   .gi-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
@@ -860,6 +874,16 @@ html[data-theme='tactile'] .gi-dialog {
   .gi-inputs li > .gi-check { grid-column: 1 / -1; }
 }
 
+@media (max-width: 540px) {
+  .gi-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .gi-top { grid-template-columns: minmax(0, 1fr) auto; height: 46px; padding-left: 14px; }
+  .gi-stepper { display: none; }
+  .gi-rail { max-height: min(156px, 26vh); padding: 12px; }
+  .gi-main-inner { padding: 16px 14px 24px; }
+  .gi-main, .gi-body { min-width: 0; }
+  .gi-body { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gi-overlay, .gi-dialog { animation: none; }
 }
@@ -867,3 +891,21 @@ html[data-theme='tactile'] .gi-dialog {
 /* 共享字段下拉在导入审阅里：类型列占满格子，处理方式固定宽度靠右 */
 .gi-inputs .gi-kind-menu { height: 30px; }
 .gi-commands .gi-decision-menu { flex: none; width: 150px; height: 30px; margin-left: auto; }
+
+/* 已导入包加载骨架：结构同真实包行，只是不可点 */
+.gi-rail-skel { pointer-events: none; }
+
+.gi-review-heading,.gi-review-actions,.gi-review-member,.gi-branches { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.gi-review-heading { justify-content:space-between; }
+.gi-architecture { display:grid; gap:14px; min-width:0; padding:16px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+.gi-architecture > button { justify-self:start; }
+.gi-review-badge,.gi-review-member,.gi-step-guide small { font-size:11px; color:var(--tx2); }
+.gi-review-badge[data-ready=true] { color:var(--ok); }
+.gi-step-guide { display:grid; gap:8px; padding:0 0 0 20px; list-style:decimal-leading-zero; }
+.gi-step-guide li { padding-left:8px; }
+.gi-step-guide small { display:block; overflow-wrap:anywhere; }
+.gi-review-member { display:inline-flex; margin-left:10px; }
+.gi-branches { padding:12px; border:1px solid var(--line); border-radius:8px; }
+.gi-branches legend { font-weight:550; }
+.gi-json-editor textarea { width:100%; min-height:200px; margin-bottom:8px; }
+.gi-architecture textarea { background:var(--panel); }

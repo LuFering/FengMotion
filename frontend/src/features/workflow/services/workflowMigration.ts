@@ -44,6 +44,7 @@ export function hasLegacyDrafts(wf: { legacyDrafts?: WorkflowLegacyDrafts } | nu
  * 3. 设置 schemaVersion = 2。
  */
 export function migrateWorkflowDefinition<T extends MigratableWorkflow>(wf: T): T {
+  if(!Array.isArray(wf.nodes)||!Array.isArray(wf.edges))return {...wf,nodes:Array.isArray(wf.nodes)?wf.nodes:[],edges:Array.isArray(wf.edges)?wf.edges:[],schemaVersion:WORKFLOW_SCHEMA_VERSION}
   const hasLegacyNodes = wf.nodes.some(
     (n) => n.type === 'lookdev' || n.type === 'filmplan' || n.type === 'finishing',
   )

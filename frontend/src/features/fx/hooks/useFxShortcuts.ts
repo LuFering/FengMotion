@@ -16,7 +16,9 @@ export function useFxShortcuts({ drawerOpen, filtersOpen, query, searchRef, setF
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
-      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+      if (el?.closest('[role="dialog"], [role="listbox"], [role="menu"]')) return
+      const typing = el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')
       if (e.key === '/' && !typing && !drawerOpen) {
         e.preventDefault()
         searchRef.current?.focus()
@@ -29,16 +31,15 @@ export function useFxShortcuts({ drawerOpen, filtersOpen, query, searchRef, setF
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [query, drawerOpen])
+  }, [query, drawerOpen, searchRef, setQuery])
 
   /** 筛选浮层：Esc 关闭 */
   useEffect(() => {
     if (!filtersOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFiltersOpen(false)
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) setFiltersOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filtersOpen])
-  return {  }
+  }, [filtersOpen, setFiltersOpen])
 }

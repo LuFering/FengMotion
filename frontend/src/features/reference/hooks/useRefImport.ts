@@ -1,3 +1,5 @@
+import { reportUploadBatch } from '@/features/assets/services/uploadProgress'
+import { toApiError } from '@/api/errors'
 import type * as React from 'react'
 import { uploadReferenceVideo, listReferenceVideos, listSegments, type LocalSegment, type ServerVideo } from '@/features/reference/services/referenceApiService'
 
@@ -25,13 +27,16 @@ export function useRefImport({ setImporting, setSegments, setVideos, showToast }
     try {
       /* 走参考片端点：后端会把文件存成素材再登记参考片，
          同一文件不在素材库与参考片库各存一份。 */
+      const report = reportUploadBatch(videos.length, 'reference')
       let imported = 0
       const failures: string[] = []
       for (let i = 0; i < videos.length; i += 1) {
         try {
           await uploadReferenceVideo(videos[i])
           imported += 1
+          report('done')
         } catch (error) {
+          report(toApiError(error).isAborted ? 'cancelled' : 'failed')
           failures.push(error instanceof Error ? error.message : '导入失败')
         }
         setImporting((p) => (p ? { ...p, done: p.done + 1 } : p))

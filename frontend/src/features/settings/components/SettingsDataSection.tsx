@@ -1,119 +1,229 @@
-import { useState } from 'react'
+import { DiskRows, StorageDirectories } from './DesktopSettings'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
+import { useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
-import { Row } from '@/features/settings/components/SettingsParts'
-import { formatBytes } from '@/features/assets/services/assetApiService'
-import { settingsBytes } from '@/features/settings/model/settingsOptions'
+import { Row, SettingsGroup } from '@/features/settings/components/SettingsParts'
+import { assetStats, formatBytes } from '@/features/assets/services/assetApiService'
+import { THEMES } from '@/features/settings/model/settingsOptions'
 import { Button } from '@/shared/ui/button'
-import { downloadBackup, clearModelPrefs, normalizeSettings, DEFAULT_SETTINGS, type Settings, type ThemeId } from '@/features/settings/model/settings-model'
-import { loadPrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
+import {
+  DEFAULT_SETTINGS,
+  downloadSettingsBundle,
+  normalizeSettings,
+  readSettingsBundle,
+  type Settings,
+} from '@/features/settings/model/settings-model'
+import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 
 export interface SettingsDataSectionProps {
-  backupInputRef: React.RefObject<HTMLInputElement | null>
-  confirmWipe: boolean
   notice: string
   onChange: (next: Settings) => void
-  onPickBackup: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>
-  onThemeChange: (theme: ThemeId) => void
-  onWipeLibrary: () => Promise<void>
-  setConfirmWipe: React.Dispatch<React.SetStateAction<boolean>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
-  setPrefs: React.Dispatch<React.SetStateAction<Record<string, ModelPrefs>>>
   settings: Settings
-  stats: { count: number; bytes: number } | null
 }
 
-/** 设置页的数据分区：本机占用，设置的导出与导入，清除对话偏好、清空浏览器旧素材索引和恢复默认设置。 */
-export function SettingsDataSection({ backupInputRef, confirmWipe, notice, onChange, onPickBackup, onThemeChange, onWipeLibrary, setConfirmWipe, setNotice, setPrefs, settings, stats }: SettingsDataSectionProps) {
-  /* 恢复默认改为页内确认，与「清空旧素材索引」一致（原先是浏览器原生 confirm） */
+type AssetStats = Awaited<ReturnType<typeof assetStats>>
+
+function storageHint(stats: AssetStats | null) {
+  if (!stats) return undefined
+  if (stats.files === null) return '当前服务未提供原文件大小'
+  return `原文件 ${stats.files} 个 · 共享文件只计一次，不含缩略图和缓存`
+}
+
+/** 数据与存储分区：真实本机占用、偏好导入/导出及恢复默认。 */
+export function SettingsDataSection({
+  notice,
+  onChange,
+  setNotice,
+  settings,
+}: SettingsDataSectionProps) {
+  const [attempt, setAttempt] = useState(0)
+  const [stats, setStats] = useState<AssetStats | null>(null)
+  const [statsFailed, setStatsFailed] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [preview, setPreview] = useState<{ name: string; data: Settings } | null>(null)
+  const [reading, setReading] = useState(false)
+  const [receipt, setReceipt] = useState<{ text: string; failed?: boolean } | null>(null)
+  const importInputRef = useRef<HTMLInputElement>(null)
+  const importBtnRef = useRef<HTMLButtonElement>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void assetStats(controller.signal).then((result) => {
+      if (!controller.signal.aborted) setStats(result)
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatsFailed(true)
+    })
+    return () => controller.abort()
+  }, [attempt])
+
+  useEffect(() => {
+    if (preview) previewRef.current?.focus()
+  }, [preview])
+
+  const onRetryStats = () => {
+    setStatsFailed(false)
+    setAttempt((n) => n + 1)
+  }
+
+  const onPickPresetFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setPreview(null)
+    setReading(true)
+    setReceipt(null)
+    try {
+      setPreview({ name: file.name, data: readSettingsBundle(await file.text()) })
+    } catch (error) {
+      setReceipt({ text: errorMessage(error, '无法读取偏好文件'), failed: true })
+    } finally {
+      setReading(false)
+    }
+  }
+
+  const cancelPreview = () => {
+    setPreview(null)
+    importBtnRef.current?.focus()
+  }
+
+  const confirmImport = () => {
+    if (!preview) return
+    const { data, name } = preview
+    setHarnessSelection({
+      harness: data.harness,
+      model: data.model,
+      reasoningEffort: data.reasoningEffort || undefined,
+    })
+    onChange(data)
+    setConfirmReset(false)
+    setNotice('')
+    setReceipt({ text: `已导入偏好 ${name}` })
+    cancelPreview()
+  }
+
   return (
     <section className="set-sec">
+      <StorageDirectories />
+      <SettingsGroup title="本机占用">
+        <DiskRows />
+        <Row label="素材库" hint={storageHint(stats)}>
+          {stats ? (
+            <span className="num" role="status">
+              {stats.count} 项{stats.bytes !== null && <> · {formatBytes(stats.bytes)}</>}
+            </span>
+          ) : statsFailed ? (
+            <span className="fm-hint set-stats-failed" data-tone="error" role="alert">
+              <UiIcon icon={SemIcons.error} size="sm" />
+              读取失败
+              <Button variant="ghost" size="sm" onClick={onRetryStats}>重试</Button>
+            </span>
+          ) : (
+            <span className="num">读取中…</span>
+          )}
+        </Row>
+      </SettingsGroup>
 
-      <div className="set-group">
-      <h4 className="set-subhead">本机占用</h4>
-      <Row label="素材">
-        <span className="num">{stats ? `${stats.count} 项 · ${formatBytes(stats.bytes)}` : '读取中…'}</span>
-      </Row>
-      <Row label="设置与偏好" hint="仅存本机，不上传">
-        <span className="num">JSON · 约 {settingsBytes()} KB</span>
-      </Row>
-
-      </div>
-      <div className="set-group">
-      <h4 className="set-subhead">备份与恢复</h4>
-      <Row label="导出设置" hint="不含素材文件">
-        <Button variant="outline" size="sm"
-                onClick={() => {
-                  const name = downloadBackup(settings)
-                  setNotice(`已导出 ${name}`)
-                }}>
-          导出…
-        </Button>
-      </Row>
-      <Row label="导入设置">
-        <Button variant="outline" size="sm" onClick={() => backupInputRef.current?.click()}>
-          导入…
-        </Button>
-        <input ref={backupInputRef} type="file" accept="application/json,.json" hidden
-               onChange={onPickBackup} />
-      </Row>
-
-      </div>
-      <div className="set-group">
-      <h4 className="set-subhead">清理</h4>
-      <Row label="清除对话偏好" hint="思考强度与上下文上限回到默认（标准 · 64）">
-        <Button variant="outline" size="sm"
-                onClick={() => {
-                  const had = clearModelPrefs()
-                  setPrefs(loadPrefs())
-                  setNotice(had ? '对话偏好已清除' : '本来就没有自定义偏好')
-                }}>
-          清除
-        </Button>
-      </Row>
-      <Row label="清空浏览器中的旧素材索引"
-           hint="仅清除旧版存在浏览器里的素材数据，不删除素材库里的文件。">
-        {!confirmWipe
-          ? <Button variant="destructive" size="sm" onClick={() => setConfirmWipe(true)}>清空…</Button>
-          : <Button variant="outline" size="sm" onClick={() => setConfirmWipe(false)}>取消</Button>}
-      </Row>
-      {confirmWipe && (
-        <div className="set-hint" role="alertdialog" aria-label="确认清空本地素材">
-          <p style={{ margin: '0 0 6px', color: 'var(--bad)' }}>
-            这一步会删除浏览器里的旧素材数据，<b>不影响素材库</b>：
-          </p>
-          <ul style={{ margin: '0 0 8px', paddingLeft: 18, lineHeight: 1.7 }}>
-            <li>浏览器 IndexedDB 里旧版存的素材文件会被删除，<b>不可撤销</b>；</li>
-            <li>素材库（应用管理的目录）里的文件<b>不会</b>被删除，素材页仍然可用；</li>
-            <li>如果还有旧素材没迁移，删掉后就再也迁移不过来了。</li>
-          </ul>
-          <Button variant="destructive" size="sm" onClick={onWipeLibrary}>
-            我明白，清空旧索引
+      <SettingsGroup title="偏好备份">
+        <Row label="导出偏好" hint="导出包含界面、对话与引擎偏好，不含密钥、项目或素材">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              try {
+                setReceipt({ text: `已导出 ${downloadSettingsBundle(settings)}` })
+              } catch {
+                setReceipt({ text: '导出失败，请重试。', failed: true })
+              }
+            }}
+          >
+            导出…
           </Button>
-        </div>
-      )}
-      <Row label="恢复默认设置" hint="壁纸与自定义图片也会清除">
-        {!confirmReset
-          ? <Button variant="outline" size="sm" onClick={() => setConfirmReset(true)}>恢复默认…</Button>
-          : <Button variant="outline" size="sm" onClick={() => setConfirmReset(false)}>取消</Button>}
-      </Row>
-      {confirmReset && (
-        <div className="set-hint set-confirm" role="alertdialog" aria-label="确认恢复默认设置">
-          <p>主题、启动页、壁纸（含自定义图片）、引擎与模型都会回到默认值；素材与项目不受影响。</p>
-          <Button variant="destructive" size="sm"
-                  onClick={() => {
-                    const next = normalizeSettings({ ...DEFAULT_SETTINGS })
-                    onChange(next)
-                    onThemeChange(next.theme)
-                    setConfirmReset(false)
-                    setNotice('设置已恢复默认')
-                  }}>
-            恢复默认设置
+        </Row>
+        <Row label="导入偏好" hint="先预览摘要，确认后再替换本机偏好">
+          <Button
+            ref={importBtnRef}
+            variant="outline"
+            size="sm"
+            disabled={reading}
+            onClick={() => importInputRef.current?.click()}
+          >
+            {reading ? '读取中…' : preview ? '重新选择…' : '导入…'}
           </Button>
-        </div>
+          <input ref={importInputRef} type="file" accept="application/json,.json" hidden onChange={onPickPresetFile} />
+        </Row>
+        {preview && (
+          <div
+            className="set-backup-preview"
+            ref={previewRef}
+            role="group"
+            aria-label="偏好导入预览"
+            tabIndex={-1}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                event.stopPropagation()
+                cancelPreview()
+              }
+            }}
+          >
+            <b><UiIcon icon={SemIcons.database} size="sm" />{preview.name}</b>
+            <dl>
+              <dt>主题</dt><dd>{THEMES.find((t) => t.id === preview.data.theme)?.label}</dd>
+              <dt>默认模型</dt><dd>{preview.data.model || '引擎默认'}</dd>
+            </dl>
+            <p>确认后将替换当前设备的全局偏好，项目与素材不受影响。</p>
+            <div className="set-backup-actions">
+              <Button variant="ghost" size="sm" onClick={cancelPreview}>取消</Button>
+              <Button size="sm" onClick={confirmImport}>确认导入</Button>
+            </div>
+          </div>
+        )}
+        {receipt && (
+          <NoticeBanner
+            tone={receipt.failed ? 'error' : 'info'}
+            title={receipt.text}
+            dismiss={{ label: '关闭提示', onClick: () => setReceipt(null) }}
+          />
+        )}
+      </SettingsGroup>
+
+      <SettingsGroup title="重置">
+        <Row label="恢复默认偏好" hint="重置主题、字号、输入方式与默认引擎，不影响项目与素材">
+          {!confirmReset
+            ? <Button variant="outline" size="sm" onClick={() => { setConfirmReset(true) }}>恢复默认…</Button>
+            : <Button variant="outline" size="sm" onClick={() => setConfirmReset(false)}>取消</Button>}
+        </Row>
+        {confirmReset && (
+          <div className="set-hint set-confirm" role="alertdialog" aria-label="确认恢复默认偏好">
+            <p>界面、对话与默认引擎设置将回到初始值，桌面目录、凭据、项目和素材不受影响。</p>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                const next = normalizeSettings({ ...DEFAULT_SETTINGS })
+                setHarnessSelection({ harness: next.harness, model: next.model, reasoningEffort: undefined })
+                onChange(next)
+                setConfirmReset(false)
+                setNotice('设置已恢复默认')
+              }}
+            >
+              确认恢复默认
+            </Button>
+          </div>
+        )}
+      </SettingsGroup>
+
+      {notice && (
+        <NoticeBanner
+          className="set-notice"
+          tone={/失败/.test(notice) ? 'error' : 'info'}
+          title={notice}
+          dismiss={{ label: '关闭提示', onClick: () => setNotice('') }}
+        />
       )}
-      </div>
-      {notice && <p className="set-notice">{notice}</p>}
     </section>
   )
 }

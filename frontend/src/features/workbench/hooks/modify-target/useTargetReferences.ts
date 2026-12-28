@@ -1,23 +1,76 @@
+import { removeDraftReferences } from '@/features/workbench/model/draftReferences'
 import type * as React from 'react'
-import type { SideTab, RailTab } from '@/features/workbench/model/workbenchConsole'
+import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
-import { ACTIVE_SCENES } from '@/demo/projectModel'
-import { scenePreviewOffset } from '@/features/workbench/model/workbenchSession'
 import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { formatTenths } from '@/shared/lib/time'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
 import { useCallback } from 'react'
-import type { WorkbenchArtifact } from '@/features/workbench/model/workbenchArtifacts'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { CapabilityResult, BackendCapabilityInfo } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { ProjectSummary } from '@/features/project/model/projects'
-import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
+import type { LiveCaptureResult } from '@/features/workbench/hooks/stage/useLivePreview'
+
+/** 清洗导出文件名片段，去除跨平台非法路径字符与控制字符。 */
+export function sanitizeFrameFilenameSegment(raw: string, fallback = 'frame'): string {
+  const withoutControl = Array.from(raw, (ch) => (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f ? '_' : ch)).join('')
+  const cleaned = withoutControl
+    .replace(/[<>:"/\\|?*]+/g, '_')
+    .replace(/\.{2,}/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 80)
+  return cleaned || fallback
+}
+
+export function buildFrameDownloadFilename(projectName: string, versionTag: string, timeSeconds: number): string {
+  const safeProject = sanitizeFrameFilenameSegment(projectName, 'frame')
+  const safeVersion = sanitizeFrameFilenameSegment(versionTag, 'v1')
+  const safeTime = sanitizeFrameFilenameSegment(formatMediaTime(Math.max(0, Number.isFinite(timeSeconds) ? timeSeconds : 0)).replace(/:/g, '-'), '00-00')
+  return `${safeProject}_${safeVersion}_${safeTime}.png`
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.download = filename
+  link.href = url
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+async function dataUrlToPngBlob(dataUrl: string): Promise<Blob | null> {
+  if (dataUrl.startsWith('data:image/png;')) {
+    const response = await fetch(dataUrl)
+    return await response.blob()
+  }
+  return await new Promise<Blob | null>((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth || img.width
+      canvas.height = img.naturalHeight || img.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx || !canvas.width || !canvas.height) {
+        resolve(null)
+        return
+      }
+      ctx.drawImage(img, 0, 0)
+      canvas.toBlob((blob) => resolve(blob), 'image/png')
+    }
+    img.onerror = () => resolve(null)
+    img.src = dataUrl
+  })
+}
 
 export interface UseTargetReferencesArgs {
-  /** 实时画面（运行工程源码）正在显示：引用当前帧改为引用时间和帧号 */
-  liveFrame: { seconds: number; frame: number; pause: () => void } | null
+  /** 实时画面（运行工程源码）正在显示：引用当前帧改为引用时间和帧号；传入 capture 时可保存当前帧 PNG */
+  liveFrame: { seconds: number; frame: number; pause: () => void; capture?: (atFrame?: number) => Promise<LiveCaptureResult> } | null
+  onLocateScene?: (sceneId: string) => void
   aiModifyTargetCapability: CapabilityResult
   backendCapability: BackendCapabilityInfo
   capturedPreview: React.RefObject<{ id: string; image: string } | null>
@@ -26,30 +79,23 @@ export interface UseTargetReferencesArgs {
   previewSource: (visual: StageVisual) => PreviewSource
   previewTime: number
   project: ProjectSummary
-  projectRecords: TaskRecord[]
   projectVersion: ProjectVersionInfo
   range: ReturnType<typeof useStageTimeRange>
   references: AgentReference[]
   referencesEdited: React.RefObject<boolean>
   regionStart: React.RefObject<{ sx: number; sy: number; mx: number; my: number; pointerId: number } | null>
   resumeFrameRef: React.RefObject<number>
-  selectedTaskRecordId: string | null
   sessionDraft: ReturnType<typeof useSessionDraft>
-  setCanvasView: React.Dispatch<React.SetStateAction<'monitor' | 'brief' | 'task'>>
   setComparison: React.Dispatch<React.SetStateAction<[StageVisual, StageVisual] | null>>
   setEditMode: React.Dispatch<React.SetStateAction<boolean>>
   setFocusChatKey: React.Dispatch<React.SetStateAction<number>>
-  setFrame: React.Dispatch<React.SetStateAction<number>>
   setLoopSpan: React.Dispatch<React.SetStateAction<boolean>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
-  setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
+  setPanelOpen: (open: boolean) => void
   setPreviewLocation: React.Dispatch<React.SetStateAction<{ visualId: string; timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null>>
-  setRailTab: React.Dispatch<React.SetStateAction<RailTab>>
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
   setRegionMode: React.Dispatch<React.SetStateAction<boolean>>
   setRegionRect: React.Dispatch<React.SetStateAction<{ x: number; y: number; w: number; h: number } | null>>
-  setReviewTab: React.Dispatch<React.SetStateAction<string | null>>
-  setSelectedArtifactId: React.Dispatch<React.SetStateAction<string | null>>
   setSelectedId: React.Dispatch<React.SetStateAction<string>>
   setSelectedVisual: (item: MonitorVisualItem | null) => void
   setSideTab: React.Dispatch<React.SetStateAction<SideTab>>
@@ -63,25 +109,17 @@ export interface UseTargetReferencesArgs {
  * 修改意见的引用管理：把当前画面、框选区域或产物加为引用并把目标固化进草稿，支持移除、清空、定位与目标/参考互换。
  * 另含右栏页签切换、聚焦意见输入框和保存当前帧。
  */
-export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setRailTab, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
+export function useTargetReferences({ onLocateScene, aiModifyTargetCapability, backendCapability, capturedPreview: capturedPreviewRef, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectVersion, range, references, referencesEdited: referencesEditedRef, regionStart: regionStartRef, sessionDraft, setComparison, setEditMode, setFocusChatKey, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
   /** 切换右栏页签时退出 Remotion 编辑态，避免「参数 → 场景」后监看器仍停在编辑预览。 */
   const selectSideTab = (next: SideTab) => {
-    setReviewTab(null)
     if (editMode && next !== 'edit') setEditMode(false)
     setSideTab(next)
-    if (next === 'brief') setCanvasView('brief')
-    else if (next === 'task') {
-      if (selectedTaskRecordId || projectRecords.length > 0) setCanvasView('task')
-      else setCanvasView('monitor')
-    } else {
-      setCanvasView('monitor')
-    }
   }
   const addContextReference = (ref: AgentReference) => {
     setReferences((old) => old.some((item) => item.id === ref.id) ? old : [...old, ref])
   }
   const removeReference = (id: string) => {
-    referencesEdited.current = true
+    referencesEditedRef.current = true
     const targetItem = references.find((item) => item.id === id)
     const isTarget = targetItem?.role === 'target'
     const isRangePreview = isTarget && targetItem?.kind === 'preview' && targetItem?.endTimeSeconds !== undefined
@@ -92,54 +130,46 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     const nextReferences = references.filter((item) => item.id !== id)
     setReferences(nextReferences)
     const hasRemainingTarget = nextReferences.some((item) => item.role === 'target')
-    if (!hasRemainingTarget) {
-      capturedPreview.current = null
+    if (isTarget && !hasRemainingTarget) {
+      capturedPreviewRef.current = null
       setPreviewLocation(null)
-      sessionDraft.updateDraft({ targetSnapshot: null })
     }
+    sessionDraft.updateDraft((draft) => ({
+      ...removeDraftReferences(draft, new Set([id])),
+      ...(isTarget && !hasRemainingTarget ? { targetSnapshot: null } : {}),
+    }))
   }
   const clearReferences = () => {
-    referencesEdited.current = true
-    range.reset()
-    setLoopSpan(false)
-    capturedPreview.current = null
-    setPreviewLocation(null)
-    setReferences([])
-    sessionDraft.updateDraft({ targetSnapshot: null })
+    referencesEditedRef.current = true
+    const ids = new Set(references.filter((item) => item.role !== 'target').map((item) => item.id))
+    setReferences((items) => items.filter((item) => !ids.has(item.id) || item.role === 'target'))
+    sessionDraft.updateDraft((draft) => removeDraftReferences(draft, ids))
   }
   const locateReference = (ref: AgentReference) => {
     if (ref.kind === 'preview') {
-      setComparison(null); setEditMode(false); setSelectedArtifactId(null)
+      setComparison(null); setEditMode(false)
       const visual = stage.visuals.find((v) => v.id === ref.source.visualId)
       if (!visual) { setNotice('这条意见对应的预览已不可用。'); return }
       setSelectedVisual(visual.id === stageLead?.id ? null : { id: `stage:${visual.id}`, name: visual.name, kind: 'testfilm', mediaType: visual.media, filePath: visual.file })
       setPreviewLocation({ visualId: visual.id, timeSeconds: ref.timeSeconds, bbox: ref.bbox })
       return
     }
-    if (ref.kind === 'artifact') { setSelectedArtifactId(ref.artifactId); setRailTab('artifacts'); return }
-    if (ref.kind === 'project') { setComparison(null); setEditMode(false); setSelectedArtifactId(null); setSelectedVisual(null); setRailTab('overview'); return }
-    /* 内容单元：监看器播的是渲染切片，定位不过去；把它在左栏那一页高亮出来。
-       真实画面接上之后，这里再换成按时间轴 seek。 */
-    if (ref.kind === 'scene') { setSelectedArtifactId(null); setRailTab('content'); return }
+    if (ref.kind === 'artifact') { setNotice('该旧产物没有可读取的项目文件。'); return }
+    if (ref.kind === 'project') { setComparison(null); setEditMode(false); setSelectedVisual(null); return }
+    if (ref.kind === 'scene') {
+      if (onLocateScene) onLocateScene(ref.sceneId)
+      else setNotice('该内容单元没有可定位的真实画面。')
+      return
+    }
     /* 三库资源没有「画面位置」可定位：素材在素材库、参考片在参考片库、
        技法在特效库。跳过去比什么都不做强，但要说清去了哪。 */
     if (ref.kind === 'asset') { setNotice('素材在「我的素材」里管理。'); return }
     if (ref.kind === 'reference') { setNotice('参考片段在「参考片库」里查看。'); return }
     if (ref.kind === 'technique') { setNotice('技法在「特效库」里查看。'); return }
-    const clip = ACTIVE_SCENES.find((item) => item.id === ref.shotId)
-    /* 没有可靠定位数据时不假装跳转成功：给一句提示，而不是点下去毫无反应。 */
-    if (!clip) { setNotice('该引用没有可定位的画面。'); return }
-    setSelectedId(ref.shotId)
-    setSelectedArtifactId(null)
-    setEditMode(false)
-    setRailTab('overview')
-    const targetFrame = ref.kind === 'frame' || ref.kind === 'region'
-      ? ref.frame
-      : ref.kind === 'range'
-        ? ref.startFrame
-        : clip.startFrame + scenePreviewOffset(clip.durationFrames)
-    resumeFrameRef.current = targetFrame
-    setFrame(targetFrame)
+    if (ref.kind === 'upload') { setNotice('上传的文件会随这次修改放进工程，没有画面位置可定位。'); return }
+    /* 旧版 shot/frame/range/region 引用指向演示镜头表，没有真实场景元数据可定位：
+       明确提示不可用，不静默改选中场景或写一个编造的帧号。 */
+    setNotice('该引用缺少真实场景元数据，无法定位画面。')
   }
   const toggleReferenceRole = (id: string) => {
     if (references.some((ref) => ref.id === id && ref.role === 'context')) range.reset()
@@ -155,14 +185,14 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
           : ref
       )
       if (!promoting && !updated.some((r) => r.role === 'target')) {
-        capturedPreview.current = null
+        capturedPreviewRef.current = null
         setPreviewLocation(null)
         sessionDraft.updateDraft({ targetSnapshot: null })
       }
       return updated
     })
   }
-  const focusFeedback = () => { setReviewTab(null); setSideTab('chat'); setPanelOpen(true); setFocusChatKey((k) => k + 1) }
+  const focusFeedback = () => { setSideTab('chat'); setPanelOpen(true); setFocusChatKey((k) => k + 1) }
   /**
    * 把当前画面（可带框选区域）挂成本轮的修改目标。
    *
@@ -179,9 +209,9 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       liveFrame.pause()
       const timeSeconds = liveFrame.seconds
       const id = `preview:${viewedPreview.id}:live:${liveFrame.frame}`
-      capturedPreview.current = null
+      capturedPreviewRef.current = null
       setPreviewLocation({ visualId: viewedPreview.id, timeSeconds })
-      const targetLabel = `${viewedPreview.name} · 实时画面 ${formatMediaTime(timeSeconds)}（第 ${liveFrame.frame} 帧）`
+      const targetLabel = `${viewedPreview.name} · 实时画面 ${formatTenths(timeSeconds)}（第 ${liveFrame.frame} 帧）`
       const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds, label: targetLabel }
       setTargetReference(targetRef)
       sessionDraft.updateDraft({
@@ -220,18 +250,18 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
         const context = canvas.getContext('2d')
         if (!context) throw new Error('无法创建画布')
         context.drawImage(media, 0, 0, canvas.width, canvas.height)
-        capturedPreview.current = { id, image: canvas.toDataURL('image/jpeg', 0.85) }
+        capturedPreviewRef.current = { id, image: canvas.toDataURL('image/jpeg', 0.85) }
       } catch {
-        capturedPreview.current = null
+        capturedPreviewRef.current = null
         setNotice('无法提取当前画面，请重新加载预览后重试。')
         return
       }
     }
-    regionStart.current = null
+    regionStartRef.current = null
     setRegionMode(false)
     setRegionRect(null)
     setPreviewLocation({ visualId: viewedPreview.id, timeSeconds, bbox: region })
-    const timeLabel = timeSeconds === undefined ? '' : ` · ${formatMediaTime(timeSeconds)}`
+    const timeLabel = timeSeconds === undefined ? '' : ` · ${formatTenths(timeSeconds)}`
     const targetLabel = `${viewedPreview.name}${timeLabel}${region ? ` · ${options.label ?? '框选区域'}` : ''}`
     const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds, bbox: region, label: targetLabel }
     setTargetReference(targetRef)
@@ -248,7 +278,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
         rangeSpan: null,
         bbox: region ? [region.x, region.y, region.w, region.h] : null,
         label: targetLabel,
-        previewImage: capturedPreview.current?.image ?? null, // 必须是合法的 data:image/jpeg
+        previewImage: capturedPreviewRef.current?.image ?? null, // 必须是合法的 data:image/jpeg
         references: [targetRef, ...references.filter(r => r.role !== 'target')],
         pinned: true,
         /* 意图继承顺序：旧快照的意图 → 用户刚在无目标状态下选的草稿级意图 → 默认修改。
@@ -267,13 +297,45 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
   }
   const referenceFrame = () => referencePreview()
   /** 提取当前真实画面帧保存为 PNG 下载，不混入任何 UI 覆盖层或选框 */
-  const saveCurrentFrame = useCallback(() => {
+  const saveCurrentFrame = useCallback(async () => {
+    if (liveFrame) {
+      if (!liveFrame.capture) {
+        setNotice('当前实时预览暂不支持导出单帧')
+        return
+      }
+      liveFrame.pause()
+      try {
+        const result = await liveFrame.capture(liveFrame.frame)
+        if (!result.ok) {
+          setNotice(`保存当前帧失败：${result.message}`)
+          return
+        }
+        const blob = await dataUrlToPngBlob(result.image)
+        if (!blob) {
+          setNotice('保存当前帧失败，无法生成 PNG 图片')
+          return
+        }
+        const filename = buildFrameDownloadFilename(project.name || '', `live-f${result.frame}`, liveFrame.seconds)
+        triggerBlobDownload(blob, filename)
+        setNotice(`已发起下载：${filename}`)
+      } catch (err) {
+        console.error('Failed to capture live frame', err)
+        setNotice('保存当前帧失败，请稍后重试')
+      }
+      return
+    }
     const media = previewMediaRef.current
     if (!media || !(media instanceof HTMLVideoElement || media instanceof HTMLImageElement)) {
       setNotice('当前没有可导出的画面')
       return
     }
     try {
+      if (media instanceof HTMLVideoElement) {
+        media.pause()
+      }
+      const currentSeconds = media instanceof HTMLVideoElement && Number.isFinite(media.currentTime)
+        ? media.currentTime
+        : previewTime
       const canvas = document.createElement('canvas')
       const width = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth
       const height = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight
@@ -284,31 +346,34 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       canvas.width = width
       canvas.height = height
       const ctx = canvas.getContext('2d')
-      if (!ctx) return
+      if (!ctx) {
+        setNotice('保存当前帧失败，无法创建画布上下文')
+        return
+      }
       ctx.drawImage(media, 0, 0, width, height)
 
-      const timeStr = formatMediaTime(previewTime).replace(/:/g, '-')
       const versionStr = viewedPreview ? `v${viewedPreview.revision}` : 'v1'
-      const filename = `${project.name}_${versionStr}_${timeStr}.png`
+      const filename = buildFrameDownloadFilename(project.name || '', versionStr, currentSeconds)
 
-      const link = document.createElement('a')
-      link.download = filename
-      link.href = canvas.toDataURL('image/png')
-      link.click()
-      setNotice(`已保存当前画面帧：${filename}`)
+      await new Promise<void>((resolve) => {
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            setNotice('保存当前帧失败，无法生成 PNG 图片')
+            resolve()
+            return
+          }
+          triggerBlobDownload(blob, filename)
+          setNotice(`已发起下载：${filename}`)
+          resolve()
+        }, 'image/png')
+      })
     } catch (err) {
       console.error('Failed to capture frame', err)
       setNotice('保存当前帧失败，受媒体加载或跨域策略限制')
     }
-  }, [previewMediaRef, previewTime, viewedPreview, project.name])
+  }, [liveFrame, previewMediaRef, previewTime, viewedPreview, project.name, setNotice])
   const referenceRegion = (bbox: { x: number; y: number; w: number; h: number }) => referencePreview(bbox)
   /** 画面元素小窗「交给 AI」：挂上元素区域与当前画面，意图固定为修改；返回目标名称，供调用方确认目标已挂上再提交 */
   const referenceElement = (bbox: { x: number; y: number; w: number; h: number }, label: string) => referencePreview(bbox, false, { label, intent: 'modify', quiet: true })
-  const referenceArtifact = (artifact: WorkbenchArtifact) => {
-    addContextReference({
-      id: `artifact:${artifact.id}:${artifact.version}`, role: 'context', kind: 'artifact',
-      artifactId: artifact.id, version: artifact.version, label: `${artifact.title} · ${artifact.version}`,
-    })
-  }
-  return { referenceRegion, referenceElement, focusFeedback, selectSideTab, removeReference, locateReference, toggleReferenceRole, clearReferences, referenceFrame, saveCurrentFrame, referenceArtifact, addContextReference }
+  return { referenceRegion, referenceElement, focusFeedback, selectSideTab, removeReference, locateReference, toggleReferenceRole, clearReferences, referenceFrame, saveCurrentFrame, addContextReference }
 }

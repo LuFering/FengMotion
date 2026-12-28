@@ -52,14 +52,14 @@ const freezeMin = Number(arg('--freeze-min', '1.0'));
 const freezeNoise = arg('--freeze-noise', '0.0015');
 const blackMin = Number(arg('--black-min', '0.2'));
 
-function detect(args, label) {
+function detect(args) {
   const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', video, ...args, '-f', 'null', '-'], { encoding: 'utf8' });
   if (r.error) return { ok: false, error: r.error.message, stderr: '' };
   return { ok: r.status === 0, error: r.status === 0 ? null : `ffmpeg exit ${r.status}`, stderr: r.stderr || '' };
 }
 
-const freezeRun = detect(['-vf', `freezedetect=n=${freezeNoise}:d=${freezeMin}`], 'freeze');
-const blackRun = detect(['-vf', `blackdetect=d=${blackMin}:pix_th=0.10`], 'black');
+const freezeRun = detect(['-vf', `freezedetect=n=${freezeNoise}:d=${freezeMin}`]);
+const blackRun = detect(['-vf', `blackdetect=d=${blackMin}:pix_th=0.10`]);
 
 function parseFreezes(stderr) {
   const starts = [...stderr.matchAll(/freeze_start:\s*([0-9.]+)/g)].map((m) => Number(m[1]));

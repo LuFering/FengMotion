@@ -49,6 +49,10 @@ class ProjectPosterControllerTest {
         var second = controller.get("project", 1);
         assertNotEquals(first.getHeaders().getETag(), second.getHeaders().getETag());
         assertEquals("poster-second", Files.readString(second.getBody().getFile().toPath()));
+        assertFalse(Files.exists(first.getBody().getFile().toPath()));
+        try (var cached = Files.list(root.resolve(".fengmotion/posters"))) {
+            assertEquals(1, cached.count());
+        }
         verify(thumbnails, times(2)).extractVideoThumbnail(any(), any());
         try (var deletion = operations.beginDeletion("project")) {
             assertEquals("project_deleting", assertThrows(ApiException.class, () -> controller.get("project", 1)).getCode());

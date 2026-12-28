@@ -1,4 +1,7 @@
-/* ── 2. 主工作区布局网格（左固定轨道头列 + 右侧时间画布） ── */
+/* ═══════════════════════════════════════════════════════════════
+   2–3. 主工作区、左控制台面板底板、三级标尺与播放头旗标
+   ═══════════════════════════════════════════════════════════════ */
+
 .wb-tl-workspace {
   position: relative;
   min-height: 0;
@@ -7,188 +10,364 @@
   flex-direction: column;
 }
 
-.wb-tl-workspace[data-disabled] {
-  opacity: 0.5;
+.wb-tl-workspace[data-disabled] { opacity: 0.52; }
+
+.wb-tl-scroller {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
-.wb-tl-grid {
-  display: grid;
-  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+.wb-tl-sticky-head {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  isolation: isolate;
+  background: var(--panel);
 }
 
-/* 左右分栏拖拽线 */
-.wb-tl-gutter-resize {
+.wb-tl-rows {
+  position: relative;
+  isolation: isolate;
+  padding: 0 0 var(--c-pad);
+}
+
+/* 固定轨头与内容区共用一条分界线。 */
+.wb-tl-sticky-head::before, .wb-tl-rows::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--wb-tl-gutter) - 9px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+/* 选区与播放头覆盖层：严格对齐右侧轨道槽，不穿透左侧轨头 */
+.wb-tl-rows-overlay {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 12;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
+  overflow: clip;
+  left: var(--wb-tl-gutter);
+  right: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* ── 3. 标尺行：秒 / 半秒 / 十分秒三级刻度 · 底边发丝 · 帧率小牌 ── */
+.wb-tl-ruler-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+  align-items: stretch;
+  flex: none;
+  height: var(--wb-tl-ruler-h);
+  border-bottom: 0;
   background: transparent;
 }
 
-.wb-tl-gutter-resize::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: var(--acc);
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.wb-tl-gutter-resize:hover::after,
-.wb-tl-gutter-resize:focus-visible::after {
-  opacity: 0.8;
-}
-
-/* ── 3. 标尺行（高 28px）：左侧“内容 参考 ⓘ”，右侧主次刻度标尺 ── */
-.wb-tl-ruler-row {
-  flex: none;
-  height: var(--wb-tl-ruler-h);
-  border-bottom: 1px solid var(--line);
-  background: var(--stage-bg);
-}
-
-.wb-tl-ruler-meta {
+.wb-tl-ruler-gutter {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 12px;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
+  min-width: 0;
+  padding: 0 10px 0 0;
+  border-right: 0;
+  background: transparent;
+}
+
+#pane-flow .wb-a2 .wb-tl-fps-label {
+  margin-left: 8px;
+  font: 500 11px/1 var(--p-mono);
   color: var(--tx2);
-  font-size: 11px;
 }
-
-.wb-tl-meta-title {
-  color: var(--tx2);
-  font-weight: 500;
-  font-size: 11px;
-  line-height: 1;
-}
-
-.wb-tl-ref-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 4.5px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--tx) 4%, transparent);
-  border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
-  color: var(--tx3);
-  font-size: 10.5px;
-  line-height: 1;
-  cursor: help;
-}
-
-.wb-tl-fps-label {
-  margin-left: auto;
-  color: var(--tx3);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
-  line-height: 1;
-}
+#pane-flow .wb-a2 .wb-tl-fps-label:empty { display: none; }
 
 .wb-tl-ruler {
   position: relative;
+  height: 100%;
   min-width: 0;
-  overflow: hidden;
-  background: var(--stage-bg);
+  overflow: visible;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--tx) 9%, transparent);
   cursor: pointer;
   touch-action: none;
 }
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler {
+  box-shadow: inset 0 -1.5px 0 rgba(34, 35, 31, .28);
+}
 
-/* 主刻度：长刻度线 8px + 顶部时码文字 */
+/* 入出点（选中片段或时间选区）：底边 2px 实线 + 两端 8px 竖角 */
+.wb-tl-ruler-span { display: none; }
+#pane-flow .wb-a2 .wb-tl-ruler-io {
+  position: absolute;
+  bottom: 0;
+  height: 8px;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(var(--p-io), var(--p-io)) left bottom / 100% 2px no-repeat;
+}
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-kind='span'] {
+  background: linear-gradient(var(--fm-playhead), var(--fm-playhead)) left bottom / 100% 2px no-repeat;
+}
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-in]::before,
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-out]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 1.5px;
+  height: 8px;
+  background: var(--p-io);
+}
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-in]::before { left: 0; }
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-out]::after { right: 0; }
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-kind='span']::before,
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-kind='span']::after { background: var(--fm-playhead); }
+
+/* 主序列剪辑点：标尺底边向下小楔，正对片带切缝 */
+#pane-flow .wb-a2 .wb-tl-ruler-cut {
+  position: absolute;
+  bottom: 0;
+  width: 7px;
+  height: 4px;
+  margin-left: -3.5px;
+  z-index: 3;
+  background: color-mix(in srgb, var(--tx3) 80%, transparent);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-cut { background: #22231f; }
+
+/* 主刻度：上排 mono 时码字，下排 10px 刻度线 */
 .wb-tl-tick {
   position: absolute;
   top: 0;
   bottom: 0;
-  padding-left: 5px;
-  padding-top: 3px;
+  display: flex;
+  align-items: flex-start;
+  padding: 7px 0 0 6px;
   color: var(--tx2);
-  font-size: 10.5px;
-  line-height: 1;
+  font: 400 11px/1 var(--p-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
 }
-
-/* 标尺零点主刻度：离左边界留出清晰空间 */
-.wb-tl-tick[data-first] {
-  padding-left: 8px;
-}
-
+.wb-tl-tick[data-first] { padding-left: 9px; }
+.wb-tl-tick[data-under] { color: transparent; }
 .wb-tl-tick::after {
   content: '';
   position: absolute;
   left: 0;
   bottom: 0;
   width: 1px;
-  height: 8px;
-  background: color-mix(in srgb, var(--tx) 26%, transparent);
+  height: 10px;
+  background: color-mix(in srgb, var(--tx) 40%, transparent);
 }
-
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #22231f; }
 .wb-tl-tick[data-last] {
   transform: translateX(-100%);
-  padding-left: 0;
-  padding-right: 4px;
+  padding: 7px 6px 0 0;
 }
+.wb-tl-tick[data-last]::after { left: auto; right: 0; }
 
-.wb-tl-tick[data-last]::after {
-  left: auto;
-  right: 0;
-}
-
-/* 次刻度：短线 4px（中点 6px） */
+/* 次刻度（十分秒 3px / 半秒 6px）与半秒小标 */
 .wb-tl-tick-minor {
   position: absolute;
   bottom: 0;
   width: 1px;
-  height: 4px;
-  background: color-mix(in srgb, var(--tx) 11%, transparent);
+  height: 3px;
+  background: color-mix(in srgb, var(--tx) 16%, transparent);
   pointer-events: none;
 }
-
 .wb-tl-tick-minor[data-mid] {
   height: 6px;
-  background: color-mix(in srgb, var(--tx) 18%, transparent);
+  background: color-mix(in srgb, var(--tx) 27%, transparent);
+}
+.wb-tl-tick-half {
+  position: absolute;
+  left: 4px;
+  bottom: calc(var(--wb-tl-ruler-h) - 16.5px);
+  font: 400 11px/1 var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--p-meta) 62%, transparent);
+  white-space: nowrap;
 }
 
-/* 播放头顶部实心倒三角微型标记 */
-.wb-tl-playhead-cap {
+/* 悬停垂线引导 */
+.wb-tl-hover-guide {
   position: absolute;
+  top: 0;
   bottom: 0;
-  z-index: 8;
-  width: 9px;
-  height: 8px;
-  transform: translateX(-50%);
-  background: var(--acc);
-  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);
+  z-index: 5;
+  width: 1px;
+  background: color-mix(in srgb, var(--tx2) 38%, transparent);
   pointer-events: none;
 }
 
-/* 贯穿全部轨道的内容区 1px 品牌蓝竖线 */
-.wb-tl-playhead {
+/* 播放头在可用时提供帧号，未知帧率回退到时码。 */
+#pane-flow .wb-a2 .wb-tl-playhead-flag {
+  position: absolute;
+  top: 4px;
+  z-index: 9;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border-radius: var(--p-r-mark);
+  background: var(--p-flag-bg);
+  color: var(--p-flag-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - .75px);
+  width: 1.5px;
+  height: calc(var(--wb-tl-ruler-h) - 22px);
+  background: var(--p-flag-bg);
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start'] {
+  transform: none;
+  border-bottom-left-radius: 0;
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start']::after { left: 0; }
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end'] {
+  transform: translateX(-100%);
+  border-bottom-right-radius: 0;
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end']::after { left: auto; right: 0; }
+
+#pane-flow .wb-a2 .wb-tl .wb-tl-playhead {
   position: absolute;
   z-index: 6;
   top: 0;
   bottom: 0;
-  width: 1px;
+  width: 1.5px;
   transform: translateX(-50%);
-  background: var(--acc);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4);
+  background: var(--fm-playhead);
+  border-radius: 1px;
+  box-shadow: none;
   pointer-events: none;
 }
+/* 0s 时播放头与泳道左缘重合：起点隐藏竖线，只留标尺旗标 */
+#pane-flow .wb-a2 :is(.wb-tl-rows-overlay, .wb-tl-mix-lane, .wb-tl-track) > .wb-tl-playhead[style*="left: 0%"] {
+  opacity: 0;
+}
 
-/* 轨道区标题旁的状态说明（实时模式「正在采集元素轨」）：次要文字，不抢轨道 */
+@media (prefers-reduced-motion: reduce) {
+  #pane-flow .wb-a2 .wb-tl .wb-tl-playhead,
+  #pane-flow .wb-a2 .wb-tl .wb-tl-playhead-flag {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* 讨论标记：挂在帧窗上沿的小吊牌，材质与题注带区分 */
+.wb-tl-discussion { position: absolute; inset: 0 0 var(--p-band) 0; z-index: 4; pointer-events: none; }
+.wb-tl-cue { position: absolute; top: 0; }
+.wb-tl-cue[data-range]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1.5px;
+  background: var(--fm-playhead);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.wb-tl-cue:is(:hover, :focus-within)::before { opacity: 1; background: var(--fm-playhead); }
+.wb-tl-cue button {
+  position: relative;
+  top: 0;
+  left: 0;
+  margin-left: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+  height: 18px;
+  min-width: 0;
+  padding: 0 6px 0 5px;
+  border: 0;
+  border-radius: 0 0 var(--p-r-mark) var(--p-r-mark);
+  background: var(--raised);
+  color: var(--tx);
+  box-shadow: 0 0 0 1px var(--p-ring), 0 1px 2px rgb(0 0 0 / .12);
+  font: 500 10.5px/18px var(--p-mono);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-cue button {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .10), 0 1px 3px rgb(0 0 0 / .4);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-cue button {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 1.5px 0 0 #22231f, inset -1.5px 0 0 #22231f, inset 0 -1.5px 0 #22231f;
+}
+.wb-tl-cue-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .5;
+  flex: none;
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-cue-dot { background: var(--acc-tx); opacity: 1; }
+.wb-tl-cue button:is(:hover, :focus-visible) {
+  background: var(--fm-nav-active-bg);
+  color: var(--fm-nav-active-fg);
+  box-shadow: none;
+}
+.wb-tl-cue button:is(:hover, :focus-visible) .wb-tl-cue-dot { background: currentColor; opacity: 1; }
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-cue button:is(:hover, :focus-visible) {
+  box-shadow: inset 1.5px 0 0 #22231f, inset -1.5px 0 0 #22231f, inset 0 -1.5px 0 #22231f;
+}
+
+.wb-tl-reply-guide {
+  position: absolute;
+  inset-block: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  border-inline: 1px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 13%, transparent);
+}
+.wb-a2:has(.wb-message-range:is(:hover, :focus-within)) .wb-tl-reply-guide,
+.wb-tl:has(.wb-tl-discussion [data-reply]:is(:hover, :focus-visible)) .wb-tl-reply-guide { opacity: 1; }
+.wb-a2:has(.wb-message-range:is(:hover, :focus-within)) .wb-tl-discussion [data-reply] {
+  background: var(--acc);
+  color: var(--acc-ink);
+}
+
+/* 轨道区状态说明 */
 .wb-tl-note {
   overflow: hidden;
   color: var(--tx3);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.wb-tl-ref-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border-radius: 4px;
+  cursor: help;
+}
+.wb-tl-ref-flag:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
+.wb-tl-ref-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--warn, #e0a64b);
 }

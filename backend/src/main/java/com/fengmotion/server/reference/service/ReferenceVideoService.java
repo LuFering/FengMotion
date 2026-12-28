@@ -173,9 +173,9 @@ public class ReferenceVideoService {
     public void deleteVideo(String id) {
         ReferenceVideo video = requireVideo(id);
         repository.deleteVideo(id);
-        // 解除对素材的引用：参考片没了，素材不该再被它「占用」。
+        // 仅解除当前参考片对素材的引用，不能清掉其他项目/工作流对同一素材的引用保护。
         if (video.assetId() != null) {
-            refs.clear(ResourceRefService.KIND_ASSET, video.assetId());
+            refs.remove(ResourceRefService.KIND_ASSET, video.assetId(), "reference", id);
         }
     }
 

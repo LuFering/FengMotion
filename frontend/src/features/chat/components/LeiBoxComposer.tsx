@@ -14,12 +14,17 @@
  * （见下方 fitStyle），让它以输入框的自然高度嵌进对话页。
  */
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { HARNESSES } from '@/features/harness/model/harnesses'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { resolveHarnessBrand } from '@/features/harness/model/harnesses'
 import '@/features/chat/styles/components/leibox-composer.css'
 import { type MountFn, writeComposerText } from '@/features/chat/components/leibox/leiboxEngine'
 import { useContextPopover } from '@/features/chat/components/leibox/useContextPopover'
 import { useLeiBoxMount } from '@/features/chat/components/leibox/useLeiBoxMount'
+import { applyComposerOverrides, composerShadowOf, setCustomAddButton, setCustomModelButton } from '@/features/chat/components/leibox/leiboxOverrides'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
+import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 
 declare global {
   interface Window {
@@ -103,6 +108,7 @@ export interface LeiBoxComposerProps {
    * 调用方给的节点（Bencho 的 ContextMeter），由它画在官方弹层的位置上。
    */
   contextPanel?: React.ReactNode
+  compacting?: boolean
   /**
    * 官方胶囊的模型清单。
    *
@@ -115,6 +121,17 @@ export interface LeiBoxComposerProps {
   selectedModel?: string
   /** 已接入的引擎清单（官方胶囊第一级抽屉） */
   harnesses?: Array<{ id: string; name: string; iconUrl?: string; available?: boolean; models?: Array<{ id: string; name: string; reasoningEfforts?: string[] }> }>
+  /**
+   * 引擎清单还在探测。为真时给 composer 挂 `data-harness-loading`，
+   * 模型按钮显示骨架，而不是引擎自带的占位 ✦；探测失败也会变回假，骨架不会一直转。
+   */
+  harnessLoading?: boolean
+  /**
+   * 当前引擎不可用时的状态词（取自 harness 的 AVAILABILITY_LABEL：未接入 / 配置有误 / 状态未知）。
+   * 有值时模型胶囊显示「引擎名 · 状态词」，不再只剩官方的「选择模型」占位；null / 不传 = 照旧。
+   * 可选字段，工作台等其他调用方不传则外观不变。
+   */
+  engineStatusLabel?: string | null
   /** 当前引擎 id */
   harness?: string
   /** 用户在抽屉里换了引擎 */
@@ -134,7 +151,35 @@ export interface LeiBoxComposerProps {
   onDraftChange?: (text: string) => void
   /** 即时刷写回调（切页、失焦、发送前强刷，避免防抖遗漏） */
   onFlush?: (text: string) => void
+  /**
+   * 占位词。官方包写死「尽管问...」且无挂载参数，由包装层在 Shadow DOM 里替换（leiboxOverrides）。
+   * 随发送模式变化：修改「描述要怎么改…」、只提问「问点什么…」（见 sendPlan.composerPlaceholderFor）。
+   */
+  placeholder?: string
+  /**
+   * 输入框内左下「+」的菜单项（R5 F4-1）。官方「+」只会点开本机文件选择（悬停文字「添加文件」），
+   * 包装层不读它选的附件；传了本项时，官方「+」在原位隐藏（保留占位），由本组件在同一位置画一个
+   * 带这些菜单项的「+」。不传 = 照旧显示官方「+」（对话页）。
+   */
+  addMenu?: ComposerAddMenuItem[]
+  /** 自定义「+」的无障碍名称与悬停文字；不传时沿用工作台原样（名称「引用与清空」、悬停「引用资源 / 清空引用」）。 */
+  addMenuLabel?: string
+  /** 共享 React 引擎/模型选择器：传入时接管官方模型触发钮槽位，不修改预打包产物。 */
+  modelPicker?: React.ReactNode
+  /** 外部显式请求聚焦；异步输入框就绪后处理一次，普通重渲染不抢焦点。 */
+  focusRequestKey?: number
 }
+
+/** 输入框「+」菜单的一项。 */
+export type ComposerAddMenuItem = {
+  id: string
+  label: string
+  hint?: string
+  icon?: IconSource
+  tone?: 'default' | 'danger'
+  separatorBefore?: boolean
+  disabled?: boolean
+} & ({ onSelect: () => void; opensContext?: never } | { opensContext: true; onSelect?: never })
 
 export function LeiBoxComposer({
   onSubmit,
@@ -142,9 +187,12 @@ export function LeiBoxComposer({
   contextUsage = null,
   contextUsageFallbackTokens = 0,
   contextPanel = null,
+  compacting = false,
   models,
   selectedModel,
   harnesses,
+  harnessLoading = false,
+  engineStatusLabel = null,
   harness,
   onHarnessChange,
   modelsByHarness,
@@ -160,57 +208,68 @@ export function LeiBoxComposer({
   canStop = false,
   stopping = false,
   onUserInput,
+  placeholder,
+  addMenu,
+  addMenuLabel,
+  modelPicker,
+  focusRequestKey = 0,
 }: LeiBoxComposerProps) {
+  const customAdd = Boolean(addMenu && addMenu.length > 0)
+  const customModel = Boolean(modelPicker)
   const hostRef = useRef<HTMLDivElement>(null)
   const instanceRef = useRef<ReturnType<MountFn> | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const handledFocusRequest = useRef(0)
   const latestTextRef = useRef<string>(draft ?? '')
   const draftRef = useRef(draft)
-  draftRef.current = draft
   const draftChangeRef = useRef(onDraftChange)
-  draftChangeRef.current = onDraftChange
   const flushRef = useRef(onFlush)
-  flushRef.current = onFlush
   /* 停止回调：挂载 effect 只跑一次，闭包会捕获旧的 onStop，
      所以和 flush/submit 一样用 ref 转发最新值。 */
   const stopRef = useRef(onStop)
   const userInputRef = useRef(onUserInput)
-  userInputRef.current = onUserInput
-  stopRef.current = onStop
   const canStopRef = useRef(canStop)
-  canStopRef.current = canStop
+  const placeholderRef = useRef(placeholder)
   const [localEffort, setLocalEffort] = useState('medium')
   /* 绑定完成时用一次 setState 触发重渲染，好让下面「每次渲染都校验」的
      草稿回填 effect 立刻有机会跑一次（官方组件异步挂载，光靠 draft 变化不够）。 */
-  const [, setTextareaReady] = useState(false)
+  const [textareaReady, setTextareaReady] = useState(false)
   /* 递增即触发官方组件重新挂载：用于「发送键 ⇄ 停止键」切换
      （官方没有暴露重新绑定回调的接口）。 */
   const [remountTick, setRemountTick] = useState(0)
+  const retryFocus = useRef(false)
+  const retryMount = () => {
+    retryFocus.current = true
+    setRemountTick(value => value + 1)
+  }
   const effectiveEffort = selectedEffort ?? localEffort
-  /* 面板是否展开。官方是 PreviewCard：hover 开、离开关，不是点击。 */
-  const [ctxOpen, setCtxOpen] = useState(false)
-  /* 关闭中：节点要留到形变收回去再卸，否则会「啪」地消失 */
-  const [ctxClosing, setCtxClosing] = useState(false)
-  const hoverTimer = useRef<number | null>(null)
-  /* 面板根节点：形变动效要量它的最终尺寸 */
-  const popRef = useRef<HTMLDivElement>(null)
-  /* 圆钮：展开时隐藏它，让卡片从它所在的位置长出来 */
-  const ringRef = useRef<HTMLButtonElement>(null)
   /* 回调放 ref：挂载只发生一次，不能因 props 变化重建组件 */
   const submitRef = useRef(onSubmit)
-  submitRef.current = onSubmit
   const modelsRef = useRef(models)
-  modelsRef.current = models
   const selectedRef = useRef(selectedModel)
-  selectedRef.current = selectedModel
-  const hzRef = useRef({ harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing })
-  hzRef.current = { harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing }
+  const hzRef = useRef({ harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading })
   const modelCbRef = useRef(onModelChange)
-  modelCbRef.current = onModelChange
   const thinkCbRef = useRef(onThinkingChange)
-  thinkCbRef.current = onThinkingChange
+  /* 「最新值」ref 在每次提交后同步，而不是在渲染期写（渲染期读写 ref 不纯，
+     并发渲染被丢弃时会留下没提交的值）。布局 effect 先于本组件所有普通 effect
+     与官方组件的事件回调执行，读到的仍是本次渲染的最新 props。故意不写依赖数组。 */
+  useLayoutEffect(() => {
+    draftRef.current = draft
+    draftChangeRef.current = onDraftChange
+    flushRef.current = onFlush
+    stopRef.current = onStop
+    userInputRef.current = onUserInput
+    canStopRef.current = canStop
+    placeholderRef.current = placeholder
+    submitRef.current = onSubmit
+    modelsRef.current = models
+    selectedRef.current = selectedModel
+    hzRef.current = { harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading }
+    modelCbRef.current = onModelChange
+    thinkCbRef.current = onThinkingChange
+  })
 
-  useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef })
+  const loadError = useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef })
 
   /**
    * 把外部草稿写回官方组件的 textarea。
@@ -239,7 +298,53 @@ export function LeiBoxComposer({
 
   useEffect(() => {
     instanceRef.current?.update?.({ busy: canStop ? busy : false, stopping })
-  }, [busy, stopping, canStop])
+  }, [busy, stopping, canStop, textareaReady])
+
+  /* 「+」与共享模型选择器定位：原位隐藏官方按钮，由 React 控件按实时坐标贴合。 */
+  const [addAnchor, setAddAnchor] = useState<{ left: number; top: number } | null>(null)
+  const [modelAnchor, setModelAnchor] = useState<{ left: number; top: number; right: number; width: number; height: number } | null>(null)
+  useEffect(() => {
+    const host = hostRef.current
+    const shadow = composerShadowOf(host)
+    if (!host || !shadow) return
+    let frame = 0
+    const place = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const nextAdd = setCustomAddButton(shadow, host, customAdd)
+        setAddAnchor((prev) => (prev?.left === nextAdd?.left && prev?.top === nextAdd?.top ? prev : nextAdd))
+        const nextModel = setCustomModelButton(shadow, host, customModel)
+        setModelAnchor((prev) => (
+          prev?.left === nextModel?.left
+          && prev?.top === nextModel?.top
+          && prev?.right === nextModel?.right
+          && prev?.width === nextModel?.width
+          && prev?.height === nextModel?.height
+            ? prev
+            : nextModel
+        ))
+      })
+    }
+    place()
+    if (!customAdd && !customModel) return () => cancelAnimationFrame(frame)
+    const ro = new ResizeObserver(place)
+    ro.observe(host)
+    const mo = new MutationObserver(place)
+    mo.observe(shadow, { childList: true, subtree: true })
+    window.addEventListener('resize', place)
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+      mo.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [customAdd, customModel, textareaReady, remountTick, harnesses, harness, selectedModel, modelTrigger])
+
+  /* 模式切换时立刻换占位词（挂载期的观察者只在 DOM 变化时补写） */
+  useEffect(() => {
+    const shadow = composerShadowOf(hostRef.current)
+    if (shadow) applyComposerOverrides(shadow, placeholder)
+  }, [placeholder, textareaReady])
 
   /**
    * 工程任务运行中（busy 为真但停不了）时，锁住整个输入框。
@@ -254,14 +359,16 @@ export function LeiBoxComposer({
     const host = hostRef.current
     if (host) {
       if (locked) {
-        host.title = '工程任务进行中，完成后可以继续输入'
+        // 压缩面板位于宿主内，宿主提示会盖住面板中的计时与操作。
+        if (compacting) host.removeAttribute('title')
+        else host.title = '工程任务进行中，完成后可以继续输入'
         host.setAttribute('data-locked-by-task', '')
       } else {
         host.removeAttribute('title')
         host.removeAttribute('data-locked-by-task')
       }
     }
-  }, [busy, canStop, remountTick])
+  }, [busy, canStop, compacting, remountTick, textareaReady])
 
   /**
    * onStop 从无到有（或反之）时，必须重新挂载官方组件才能切换「发送/停止」键：
@@ -273,8 +380,10 @@ export function LeiBoxComposer({
     if (prevCanStopRef.current === canStop) return
     prevCanStopRef.current = canStop
     /* 官方实例没有暴露「重新绑定回调」的入口，只能重建。
-       重建前把当前文本留住，重建后由草稿回填 effect 写回去。 */
-    const text = textareaRef.current?.value ?? draftRef.current ?? ''
+       重建前把当前文本留住，重建后由草稿回填 effect 写回去。
+       受控时以外部草稿为准：发送后草稿已清空，但 textarea 里的原话可能还没被回填 effect 清掉，
+       此时（回复流刚登记、canStop 翻转）若读 textarea，会把已发出的原话带进新实例并写回草稿。 */
+    const text = draftRef.current !== undefined ? draftRef.current : (textareaRef.current?.value ?? '')
     instanceRef.current?.destroy?.()
     instanceRef.current = null
     textareaRef.current = null
@@ -315,73 +424,237 @@ export function LeiBoxComposer({
     })
   }, [harnesses, harness, modelsByHarness, effectiveEffort, modelTrigger, showContextRing])
 
-  /* 上下文数据后到（一轮跑完才有），所以单独一个 effect 推给官方组件。
-     官方 update() 内部会整包合并并重渲染，圆圈与它自己的分档面板一起刷新。 */
+  /* 引擎清单探测中：给 composer 挂 data-harness-loading，模型按钮显示骨架。
+     composer 在官方组件的 shadow DOM 里、异步挂载，所以等 textarea 就绪
+     （此时 flatten 已完成）或重挂载后再同步；探测结束（含失败）即移除。 */
   useEffect(() => {
+    const surface = hostRef.current?.querySelector('[data-motion-surface]') as HTMLElement | null
+    const composer = surface?.shadowRoot?.querySelector('.original-composer-container') as HTMLElement | null
+    if (!composer) return
+    composer.toggleAttribute('data-harness-loading', Boolean(harnessLoading))
+    composer.toggleAttribute('data-show-context', Boolean(showContextRing))
+  }, [harnessLoading, showContextRing, textareaReady, remountTick])
+
+  /* 引擎不可用：模型胶囊的文字由官方词条「选择模型」写死（composer.selectModel，挂载参数改不了），
+     所以在 composer 上挂 data-engine-status 与一个字符串变量，由 leiboxStyles 把胶囊文字换成状态词。
+     时机与上面的骨架标记相同：等 textarea 就绪或重挂载后再同步。 */
+  useEffect(() => {
+    const surface = hostRef.current?.querySelector('[data-motion-surface]') as HTMLElement | null
+    const composer = surface?.shadowRoot?.querySelector('.original-composer-container') as HTMLElement | null
+    if (!composer) return
+    if (engineStatusLabel) {
+      composer.setAttribute('data-engine-status', '')
+      composer.style.setProperty('--lbx-engine-status', JSON.stringify(engineStatusLabel))
+    } else {
+      composer.removeAttribute('data-engine-status')
+      composer.style.removeProperty('--lbx-engine-status')
+    }
+  }, [engineStatusLabel, textareaReady, remountTick])
+
+  /* 上下文数据后到（一轮跑完或回查线程日志才有），所以单独一个 effect 推给官方组件。
+     只要有 contextPanel（哪怕模型未上报 contextWindow 或老会话尚无读数），就给官方组件一个占位快照以锚定 32×32 槽位。 */
+  useEffect(() => {
+    const tokens = contextUsageFallbackTokens ?? 0
+    const anchorUsage: ContextUsageSnapshot | null = contextUsage
+      ?? (contextPanel
+        ? { context_window: Math.max(tokens, 1000), blocks: [], projected_request_tokens: tokens }
+        : null)
     instanceRef.current?.update?.({
-      contextUsage: contextUsage ?? null,
-      contextUsageFallbackTokens: contextUsageFallbackTokens ?? 0,
+      contextUsage: anchorUsage,
+      contextUsageFallbackTokens: tokens,
     })
-  }, [contextUsage, contextUsageFallbackTokens])
+  }, [contextUsage, contextUsageFallbackTokens, contextPanel, textareaReady])
 
-  /* ── 悬停开合：官方 PreviewCard 的 delay 120 / closeDelay 150 ──────
-     不是点击切换。点击在官方那里被 trigger-press 显式取消了。 */
-  const { openCtx, closeCtx } = useContextPopover({ ctxClosing, ctxOpen, hoverTimer, popRef, ringRef, setCtxClosing, setCtxOpen })
+  useEffect(() => {
+    if (!textareaReady || busy) return
+    const request = focusRequestKey > 0 && handledFocusRequest.current !== focusRequestKey
+    if (!request && !retryFocus.current) return
+    const initialFocus = document.activeElement
+    const expires = performance.now() + 800
+    let frame = 0
+    const focus = () => {
+      const field = textareaRef.current
+      if (!field) return
+      // 官方组件刚同步完草稿时会暂时隐藏正文一帧。只在可见后聚焦，用户已移走焦点时放弃。
+      if (getComputedStyle(field).visibility !== 'visible' && performance.now() < expires) {
+        frame = requestAnimationFrame(focus)
+        return
+      }
+      retryFocus.current = false
+      if (request) handledFocusRequest.current = focusRequestKey
+      if (document.activeElement === document.body || (request && initialFocus === document.activeElement)) {
+        field.focus({ preventScroll: true })
+      }
+    }
+    frame = requestAnimationFrame(focus)
+    return () => cancelAnimationFrame(frame)
+  }, [textareaReady, busy, focusRequestKey])
 
-  /* 圆环的进度比例；没有数据就不画圆钮（与官方「无数据不显示」一致） */
+  const openAfterMenu = useRef(false)
+  const { ctxOpen, ringRef, popRef, panelId, pinCtx, openCtx, closeCtx, toggleCtx, dismissCtx, cancelTimer } =
+    useContextPopover(Boolean(contextPanel && textareaReady && !loadError))
+
+  /* 圆环的进度比例与展示文案：
+     1) 有窗口上限 + 实测 token → 精确百分比（如 42）与真实弧长；
+     2) 无窗口上限 + 实测 token（如自定义代理模型）→ 紧凑 token 简写（如 325K），不伪造百分比；
+     3) 老会话尚无读数 → 显示「—」，点开仍可直接压缩。 */
+  const tokens = contextUsageFallbackTokens ?? 0
   const ratio =
-    contextUsage && contextUsage.context_window > 0
-      ? Math.min(1, (contextUsageFallbackTokens ?? 0) / contextUsage.context_window)
+    contextUsage && contextUsage.context_window > 0 && tokens > 0
+      ? Math.min(1, tokens / contextUsage.context_window)
       : null
+  const ringText = ratio !== null
+    ? String(Math.round(ratio * 100))
+    : tokens > 0
+      ? (tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens))
+      : '—'
+  const canOpenCompact = addMenu?.some(item => item.opensContext)
+  const closeContextPanel = () => {
+    dismissCtx()
+    ringRef.current?.focus({ preventScroll: true })
+  }
+  const ringArcRatio = ratio ?? 0
+  const ringAriaLabel = ratio !== null
+    ? `上下文占用 ${Math.round(ratio * 100)}%`
+    : tokens > 0
+      ? `已用上下文 ${ringText}`
+      : '查看上下文与压缩'
 
   return (
     /* 圆钮必须放在 .lbx-host **内部** —— 那个容器是 position:relative，
        放外面的话 offsetParent 会一路找到 .cv3-seat，right 的参照系就错了
        （实测偏了 182px，正好压在模型胶囊上）。 */
-    <div ref={hostRef} className="lbx-host" data-ready={undefined}
-      style={{ '--lbx-engine-color': HARNESSES.find((h) => h.id === (harness === 'dsh-sdk' ? 'deepseek' : harness))?.color ?? 'var(--fg)' } as CSSProperties}>
-      {/* 自己画的上下文圆钮：盖在官方圆钮被隐藏的那个位置上。
-          官方那枚点开是「预计下一次请求 N%」的小卡，换成本组件的点阵面板。 */}
-      {ratio !== null && contextPanel ? (
-        <div className="lbx-ctxwrap" onMouseEnter={openCtx} onMouseLeave={closeCtx}>
+    <div ref={hostRef} className="lbx-host" data-mounting={!textareaReady && !loadError || undefined}
+      style={{ '--lbx-engine-color': resolveHarnessBrand(harness).color } as CSSProperties}>
+      {loadError && <div className="lbx-load-error" role="alert">
+        <UiIcon icon={SemIcons.warning} size="sm" />
+        <span>{loadError}</span>
+        <Button type="button" variant="outline" size="sm" onClick={retryMount} aria-label="重新加载输入框">重新加载</Button>
+      </div>}
+      {/* 自己画的上下文圆钮：盖在官方圆钮被隐藏的那个位置上。 */}
+      {contextPanel ? (
+        <div className="lbx-ctxwrap" onMouseEnter={openCtx} onMouseLeave={closeCtx}
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) dismissCtx()
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || !ctxOpen || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.stopPropagation()
+            closeContextPanel()
+          }}>
           <button
             ref={ringRef}
             type="button"
             className="lbx-ctxring"
-            aria-label={`上下文占用 ${Math.round(ratio * 100)}%`}
-            title="上下文占用"
-            /* 悬停即开（由外层 onMouseEnter 负责），点击不切换 ——
-               官方的 PreviewCard 也是 hover 触发，并显式取消 trigger-press。 */
-            onFocus={openCtx}
+            aria-description={canOpenCompact ? '查看用量与压缩选项' : '查看用量明细'}
+            aria-label={compacting ? '正在压缩上下文' : ringAriaLabel}
+            aria-busy={compacting}
+            aria-haspopup="dialog"
+            aria-expanded={ctxOpen}
+            aria-controls={ctxOpen ? panelId : undefined}
+            onClick={toggleCtx}
           >
-            <svg viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="13" fill="none" strokeWidth="4" className="lbx-ctxring-trail" />
-              <circle
-                cx="16"
-                cy="16"
-                r="13"
-                fill="none"
-                strokeWidth="4"
-                strokeLinecap="round"
-                className="lbx-ctxring-path"
-                strokeDasharray={`${2 * Math.PI * 13}`}
-                strokeDashoffset={`${2 * Math.PI * 13 * (1 - ratio)}`}
-                transform="rotate(-90 16 16)"
-              />
+            <svg className="lbx-ctx-gauge" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="none" strokeWidth="3" className="lbx-ctxring-trail" />
+              {ringArcRatio > 0 || compacting ? (
+                <circle
+                  cx="16"
+                  cy="16"
+                  r="13"
+                  fill="none"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  className="lbx-ctxring-path"
+                  strokeDasharray={`${2 * Math.PI * 13}`}
+                  strokeDashoffset={`${2 * Math.PI * 13 * (compacting ? 0.72 : 1 - ringArcRatio)}`}
+                  transform="rotate(-90 16 16)"
+                />
+              ) : null}
             </svg>
+            <span className="lbx-ctx-value" aria-hidden="true">
+              {canOpenCompact && <UiIcon icon={SemIcons.compactContext} size="sm" strokeWidth={2} />}
+              {!compacting && (!canOpenCompact || (ratio !== null && ringText.length <= 2)) && <span>{ringText}</span>}
+            </span>
           </button>
-          {(ctxOpen || ctxClosing) && (
+          {ctxOpen && (
             <div
               ref={popRef}
               className="lbx-ctxpop"
               role="dialog"
+              tabIndex={-1}
               aria-label="上下文组成"
-              onMouseEnter={openCtx}
-              onMouseLeave={closeCtx}
+              id={panelId}
+              onPointerDown={pinCtx}
+              onFocus={pinCtx}
+              onMouseEnter={cancelTimer}
             >
               {contextPanel}
+              <HintTooltip label="收起用量面板" kbd="Esc" side="top">
+                <Button type="button" variant="ghost" size="icon-xs" className="lbx-ctx-close"
+                  aria-label="收起用量面板" onClick={closeContextPanel}>
+                  <UiIcon icon={SemIcons.close} size="sm" />
+                </Button>
+              </HintTooltip>
             </div>
           )}
+        </div>
+      ) : null}
+      {/* 自己的「+」：盖在官方「+」原位（官方那枚已隐藏但保留占位） */}
+      {!loadError && customAdd && addAnchor ? (
+        <div className="lbx-addwrap" style={{ left: addAnchor.left, top: addAnchor.top }}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="lbx-addbtn" aria-label={addMenuLabel ?? '引用与清空'} title={addMenuLabel ?? '引用资源 / 清空引用'}>
+                <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" sideOffset={8} className="lbx-addmenu"
+              onCloseAutoFocus={event => {
+                if (!openAfterMenu.current) return
+                openAfterMenu.current = false
+                if (!ringRef.current) return
+                event.preventDefault()
+                pinCtx()
+                ringRef.current.focus({ preventScroll: true })
+              }}>
+              {addMenu!.map((item, idx) => (
+                <div key={item.id} className="lbx-addgroup">
+                  {item.separatorBefore && idx > 0 && <DropdownMenuSeparator className="lbx-addsep" />}
+                  <DropdownMenuItem
+                    disabled={item.disabled}
+                    onSelect={() => {
+                      if (item.opensContext) openAfterMenu.current = true
+                      else item.onSelect()
+                    }}
+                    className="lbx-additem"
+                    data-tone={item.tone === 'danger' ? 'danger' : undefined}
+                  >
+                    {item.icon ? (
+                      <span className="lbx-additem-ico" aria-hidden="true">
+                        <UiIcon icon={item.icon} size="sm" />
+                      </span>
+                    ) : null}
+                    <span className="lbx-additem-copy">
+                      <span className="lbx-additem-label">{item.label}</span>
+                      {item.hint ? <span className="lbx-additem-hint">{item.hint}</span> : null}
+                    </span>
+                  </DropdownMenuItem>
+                </div>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : null}
+      {/* 共享 React 引擎/模型选择器：盖在官方模型按钮槽位上（不改预打包产物） */}
+      {!loadError && customModel && modelAnchor ? (
+        <div
+          className={`lbx-modelwrap lbx-modelwrap--${modelTrigger}`}
+          style={modelTrigger === 'square'
+            ? { left: modelAnchor.left, top: modelAnchor.top, width: modelAnchor.width, height: modelAnchor.height }
+            : { right: modelAnchor.right, top: modelAnchor.top, height: modelAnchor.height }}
+        >
+          {modelPicker}
         </div>
       ) : null}
     </div>

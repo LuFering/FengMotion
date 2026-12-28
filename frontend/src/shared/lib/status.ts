@@ -1,4 +1,5 @@
-import type { UnitStatus } from '@/demo/productionData'
+/** 制作单元状态：通用层自己定义，演示数据（demo/）反向引用这里，不再让 shared 依赖 demo */
+export type UnitStatus = 'done' | 'running' | 'waiting' | 'failed' | 'idle' | 'untracked'
 
 /**
  * 状态呈现的唯一来源（工作台语言）。
@@ -75,3 +76,7 @@ export function fmtDay(iso: string) {
   if (sameDay(d, yesterday)) return '昨天'
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
+
+/** 空态、异常条和紧凑提示共用的 SemIcons 键。 */
+export const NOTICE_ICONS = { info: 'info', warn: 'warning', error: 'error' } as const
+export type NoticeTone = keyof typeof NOTICE_ICONS

@@ -10,8 +10,26 @@ import com.fengmotion.server.chat.domain.ChatMessage;
 
 final class ChatSseWriter {
     static final int MAX_ARGUMENT_CHARS = 4000;
+    /** 提问卡（AskUserQuestion / requestUserInput）结构化 JSON 参数保留上限，与 CreationProgressStore 对齐。 */
+    static final int MAX_QUESTION_ARGUMENT_CHARS = 32_768;
     private final ObjectMapper json;
     private final Supplier<Runnable> flush;
+
+    static boolean isQuestionTool(String name) {
+        if (name == null || name.isBlank()) return false;
+        String norm = name.toLowerCase(java.util.Locale.ROOT).replace("_", "").replace("-", "");
+        return "askuserquestion".equals(norm) || "requestuserinput".equals(norm);
+    }
+
+    static String formatArguments(String toolName, String arguments) {
+        if (arguments == null) return "";
+        if (isQuestionTool(toolName)) {
+            return arguments.length() <= MAX_QUESTION_ARGUMENT_CHARS
+                    ? arguments
+                    : arguments.substring(0, MAX_QUESTION_ARGUMENT_CHARS);
+        }
+        return truncate(arguments, MAX_ARGUMENT_CHARS);
+    }
 
     ChatSseWriter(ObjectMapper json, Supplier<Runnable> flush) {
         this.json = json;
@@ -37,7 +55,7 @@ final class ChatSseWriter {
             data.put("callId", callId);
         }
         if (arguments != null && !arguments.isBlank()) {
-            data.put("arguments", truncate(arguments, MAX_ARGUMENT_CHARS));
+            data.put("arguments", formatArguments(toolName, arguments));
         }
         if (isError) {
             data.put("isError", true);
@@ -108,6 +126,15 @@ final class ChatSseWriter {
         }
         if (message.deliverables() != null) {
             body.set("deliverables", message.deliverables());
+        }
+        // 诊断随 completed 一起下发：和历史接口同一个字段名，两个时刻看到的一致。
+        if (message.diagnostics() != null) {
+            body.set("diagnostics", message.diagnostics());
+        }
+        // 出片结论：创作任务保存的回复落库时就带着；对话流的结论在 completed 之后才补写，
+        // 那时由 render 帧下发，重读历史时同一字段名读回。
+        if (message.render() != null) {
+            body.set("render", message.render());
         }
         body.put("createdAt", message.createdAt().toString());
         writeFrame(out, "completed", data);

@@ -8,6 +8,8 @@ export interface DraftAttachment {
   refStart?: number
   refEnd?: number
   refWants?: string
+  /** 参考片「不要借鉴」的内容：资源库选段时填写，随引用一起交给 agent。 */
+  refAvoid?: string
   fxId?: string
   fxVersion?: string
   uploadId?: string
@@ -48,6 +50,23 @@ export interface TargetSnapshot {
   scope: 'project' | 'scene' | 'selection'
   /** 时间段选区 */
   rangeSpan?: { start: number; end: number } | null
+  /** 从实时轨道引用的时间范围只属于选中时的工作稿。 */
+  liveRangeHash?: string
+  /** 多条批注共用一份版本和工程指纹。主引用仍用于定位最后一处。 */
+  timelineNotes?: {
+    sourceHash: string
+    entries: NonNullable<TargetSnapshot['references']>
+    /** 仅首条批注需要记住原输入框前缀，追加时再编号。 */
+    prefix?: string
+  }
+  /** 参考帧只属于本草稿，按目标 id 取用，不能写入消息引用或 scope。 */
+  noteImages?: Record<string, string>
+  /** 批注草稿只存定位信息。源码内容在用户确认发送时重新读取。 */
+  annotation?: { label: string; source?: {
+    projectId: string; baseVersion: number; sourceHash: string; src: string; fileHash: string; description: string
+  } }
+  /** 精确元素只保留定位和指纹，发送前再解析 JSX。 */
+  sourceNotes?: { entries: Array<NonNullable<NonNullable<TargetSnapshot['annotation']>['source']>>; prefix?: string }
   /** 画面标注选框 */
   bbox?: [number, number, number, number] | null
   label?: string

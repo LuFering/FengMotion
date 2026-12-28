@@ -14,6 +14,9 @@ import com.fengmotion.server.project.domain.ProjectSceneVersion;
  * 没有「无条件覆盖」的口子 —— 那是并发下静默丢改动的入口。</p>
  */
 public interface ProjectSceneRepository {
+    /** 工作稿已写回，保留更高阶段。 */
+    void recordDraft(String projectId);
+
 
     /**
      * 读取项目当前场景。
@@ -24,6 +27,15 @@ public interface ProjectSceneRepository {
     Optional<ProjectScene> find(String projectId);
 
     java.util.Map<String, JsonNode> findCurrentFilms(List<String> projectIds);
+
+    /** 批量读取项目当前成片摘要（版本号、film JSON 与更新时间），用于派生项目真实状态。 */
+    default java.util.Map<String, ProjectScene> findCurrentSummaries(List<String> projectIds) {
+        if (projectIds.isEmpty()) return java.util.Map.of();
+        var films = findCurrentFilms(projectIds);
+        java.util.Map<String, ProjectScene> out = new java.util.HashMap<>();
+        films.forEach((pid, film) -> out.put(pid, new ProjectScene(pid, film == null ? 0 : 1, film, null, null)));
+        return java.util.Map.copyOf(out);
+    }
 
     /**
      * 条件写入新场景。

@@ -253,106 +253,123 @@ test('running with the untouched scaffold is rejected before any side effect', a
   assert.equal(workflowGraphProblems(wf.nodes, wf.edges).some((p) => /骨架/.test(p.message)), false, '在骨架上填写过就可以运行')
 })
 
-test('F4 running workflow with skillPresetId calls applyPresetToProject before agent creation and stops on failure', async () => {
+test('source-bound preset verifies identity and passes skill without reapplying project files', async () => {
   const { installStudioHttpApi, createStudioApiClient, resetStudioHttpApi } = await server.ssrLoadModule('/src/api/index.ts')
   const { startDemoRun } = await server.ssrLoadModule('/src/features/workflow/services/workflowService.ts')
-  values.set('fm-workflows-v2', '[]')
-  const wf = service.createFromSkillPreset(samplePreset('active'), '落地验证')
+  const wf = service.createFromSkillPreset(samplePreset('active'), '明确绑定后制作')
   wf.projectId = 'prj_apply'
-  wf.nodes.find((n) => n.type === 'prompt').params.text = '给晨光咖啡做 Logo 动画'
-
-  const callOrder = []
+  wf.sourceSkillId = 'source-skill'
+  wf.nodes.find(n => n.type === 'prompt').params.text = '给咖啡做个广告'
+  const posts = []
+  let binding = { workflowId: wf.id, skillId: wf.sourceSkillId, available: true }
   const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
-  client.http.get = async (path) => {
+  client.http.get = async path => {
+    if (path === '/harnesses') return { items: [{ id: 'dsh-sdk', kind: 'sdk', status: 'available', capabilities: {} }] }
+    if (path === '/harnesses/dsh-sdk/models') return { items: [{ id: 'local-test', isDefault: true }] }
+    if (path.endsWith('/workflow-binding')) return binding
+    if (path.endsWith('/skills')) return [{ id: wf.sourceSkillId, enabled: true }]
     if (path.endsWith('/workflow')) return { initialized: true }
-    if (path.includes('/creation-jobs/')) return { projectId: 'prj_apply', requestId: 'r', state: 'rendered', result: { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'ok', agentMs: 1, durationInFrames: 30, width: 1920, height: 1080, fps: 30 } }
     return []
   }
   client.http.put = async (_path, body) => ({ revision: 1, data: body.data })
   client.http.post = async (path, body) => {
-    callOrder.push([path, body])
-    if (path.endsWith('/workflow/preset')) {
-      return {
-        presetId: body.presetId,
-        previousPresetId: null,
-        guide: 'written',
-        guideBackup: null,
-        componentsCopied: 1,
-        drafts: [{ name: 'lookdev-brief', action: 'written', reason: '模板原样，已写入预设' }],
-        warnings: [],
-      }
-    }
-    if (path.endsWith('/creation-jobs')) {
-      return { projectId: 'prj_apply', requestId: body.requestId, sessionId: null, userMessageId: null, state: 'rendered', phase: 'completed', result: { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'done', agentMs: 10, durationInFrames: 30, width: 1920, height: 1080, fps: 30 }, error: null, createdAt: new Date().toISOString() }
-    }
+    posts.push([path, body])
+    if (path.endsWith('/workflow/preset')) throw new Error('运行不得重新应用预设')
+    if (path.endsWith('/creation-jobs')) return { projectId: wf.projectId, requestId: body.requestId, sessionId: null, userMessageId: null,
+      state: 'rendered', phase: 'completed', result: { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'done', agentMs: 10, durationInFrames: 30, width: 1920, height: 1080, fps: 30 }, error: null, createdAt: new Date().toISOString() }
     return {}
   }
   installStudioHttpApi(client)
   try {
-    const run1 = await startDemoRun(wf, { projectId: 'prj_apply', onEvent() {}, onNodeStatus() {} }).done
-    assert.equal(run1.status, 'awaiting_info') // waiting for review approval
-    const presetIdx = callOrder.findIndex(([p]) => p === '/projects/prj_apply/workflow/preset')
-    const jobIdx = callOrder.findIndex(([p]) => p === '/projects/prj_apply/creation-jobs')
-    assert.ok(presetIdx >= 0 && jobIdx > presetIdx)
-
-    // Fail applyPresetToProject -> must fail before calling creation-jobs
-    const calls2 = []
-    client.http.post = async (path) => {
-      calls2.push(path)
-      if (path.endsWith('/workflow/preset')) throw new Error('预设落地失败')
-      return {}
-    }
-    const run2 = await startDemoRun(wf, { projectId: 'prj_apply', onEvent() {}, onNodeStatus() {} }).done
-    assert.equal(run2.status, 'failed')
-    assert.equal(calls2.includes('/projects/prj_apply/creation-jobs'), false)
-  } finally {
-    resetStudioHttpApi()
-  }
+    const run = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done
+    assert.equal(run.status, 'awaiting_info', run.events.map(e => e.message).join(' / '))
+    assert.equal(posts.some(([path]) => path.endsWith('/workflow/preset')), false)
+    assert.equal(posts.find(([path]) => path.endsWith('/creation-jobs'))[1].skill, wf.sourceSkillId)
+    assert.equal(posts.find(([path]) => path.endsWith('/creation-jobs'))[1].model, 'local-test')
+    posts.length = 0
+    binding = null
+    const blocked = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done
+    assert.equal(blocked.status, 'failed')
+    assert.equal(posts.some(([path]) => path.endsWith('/creation-jobs')), false)
+  } finally { resetStudioHttpApi() }
 })
 
-test('archived preset: run warns and continues, and tells whether the project already has the guide', async () => {
+test('legacy preset without source binding cannot silently run without its intended skill', async () => {
   const { installStudioHttpApi, createStudioApiClient, resetStudioHttpApi } = await server.ssrLoadModule('/src/api/index.ts')
   const { startDemoRun } = await server.ssrLoadModule('/src/features/workflow/services/workflowService.ts')
-  const { ApiError } = await server.ssrLoadModule('/src/api/errors.ts')
-  values.set('fm-workflows-v2', '[]')
-  const wf = service.createFromSkillPreset(samplePreset('active'), '归档后运行')
-  wf.projectId = 'prj_archived'
-  wf.nodes.find((n) => n.type === 'prompt').params.text = '给晨光咖啡做 Logo 动画'
+  const wf = service.createFromSkillPreset(samplePreset('active'), '旧预设需确认绑定')
+  wf.projectId = 'legacy-project'
+  wf.nodes.find(n => n.type === 'prompt').params.text = '给咖啡做个广告'
+  const posts = []
+  const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
+  client.http.get = async () => null
+  client.http.put = async (_path, body) => ({ revision: 1, data: body.data })
+  client.http.post = async path => { posts.push(path); return {} }
+  installStudioHttpApi(client)
+  try {
+    const result = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done
+    assert.equal(result.status, 'failed')
+    assert.match(result.events.map(e => e.message).join(' / '), /应用/)
+    assert.equal(posts.length, 0)
+  } finally { resetStudioHttpApi() }
+})
 
-  const notActive = () => new ApiError({ code: 'conflict', message: '只有启用中的视频类型可以用到项目上', httpStatus: 409, details: { rawCode: 'preset_not_active' } })
-  const rendered = { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'ok', agentMs: 1, durationInFrames: 30, width: 1920, height: 1080, fps: 30 }
-  const runWith = async (record) => {
-    const posts = []
-    const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
-    client.http.get = async (path) => {
-      if (path.endsWith('/workflow/preset')) return { record }
-      if (path.endsWith('/workflow')) return { initialized: true }
-      if (path.includes('/creation-jobs/')) return { projectId: 'prj_archived', requestId: 'r', state: 'rendered', result: rendered }
-      return []
-    }
-    client.http.put = async (_path, body) => ({ revision: 1, data: body.data })
-    client.http.post = async (path, body) => {
-      posts.push(path)
-      if (path.endsWith('/workflow/preset')) throw notActive()
-      if (path.endsWith('/creation-jobs')) return { projectId: 'prj_archived', requestId: body.requestId, sessionId: null, userMessageId: null, state: 'rendered', phase: 'completed', result: rendered, error: null, createdAt: new Date().toISOString() }
-      return {}
-    }
-    installStudioHttpApi(client)
-    try {
-      const events = []
-      const run = await startDemoRun(wf, { projectId: 'prj_archived', onEvent: (e) => events.push(e.message), onNodeStatus() {} }).done
-      return { run, events, posts }
-    } finally {
-      resetStudioHttpApi()
-    }
+test('different skills with different stepMapping shapes produce visibly different graphs (P 轮：三套导入工作流曾经画出一模一样的节点)', () => {
+  const makePreset = (id, stepMapping, requiredInputs = []) => {
+    const preset = samplePreset('active')
+    preset.id = id
+    preset.mapping = { ...preset.mapping, requiredInputs, stepMapping }
+    return preset
   }
 
-  const applied = await runWith({ presetId: 'preset_logo_1', name: 'Logo 动画' })
-  assert.equal(applied.run.status, 'awaiting_info', '归档不应让运行失败，停在等待审片')
-  assert.ok(applied.posts.includes('/projects/prj_archived/creation-jobs'), '要继续制作')
-  assert.ok(applied.events.some((m) => /已归档.*沿用项目里已有的 Skill 指引/.test(m)), applied.events.join(' / '))
+  // music-mv：有素材步骤，也有技法步骤 → 应该同时画出 refs 和 capability 节点
+  const music = makePreset('preset_music', [
+    { step: '分析上传的音乐节拍', node: 'refs', action: 'collect-input' },
+    { step: '选择已有的卡点转场技法', node: 'capability', action: 'select-technique' },
+    { step: '按节拍合成画面', node: 'create', action: 'compose' },
+  ], [{ kind: 'asset', label: '背景音乐', required: true }])
 
-  const never = await runWith(null)
-  assert.ok(never.posts.includes('/projects/prj_archived/creation-jobs'))
-  assert.ok(never.events.some((m) => /已归档.*本次运行没有 Skill 指引/.test(m)), never.events.join(' / '))
+  // wallstreet-explainer：只有素材步骤，没有技法步骤 → 不应该画出 capability 节点
+  const explainer = makePreset('preset_explainer', [
+    { step: '核对数据来源表格', node: 'refs', action: 'collect-input' },
+    { step: '渲染解读动画', node: 'create', action: 'render' },
+  ], [{ kind: 'text', label: '数据表格', required: true }])
+
+  // guizang-product-video-skill：没有素材步骤也没有技法步骤 → 都不画，只剩固定四节点
+  const bare = makePreset('preset_bare', [
+    { step: '明确产品卖点', node: 'prompt', action: 'define-intent' },
+    { step: '制作产品展示画面', node: 'create', action: 'compose' },
+  ])
+
+  const musicGraph = bindingMod.buildGraphFromSkillPreset(music)
+  const explainerGraph = bindingMod.buildGraphFromSkillPreset(explainer)
+  const bareGraph = bindingMod.buildGraphFromSkillPreset(bare)
+
+  const typesOf = (g) => g.nodes.map((n) => n.type).sort()
+  assert.deepEqual(typesOf(musicGraph), ['capability', 'create', 'delivery', 'prompt', 'refs', 'review'])
+  assert.deepEqual(typesOf(explainerGraph), ['create', 'delivery', 'prompt', 'refs', 'review'])
+  assert.deepEqual(typesOf(bareGraph), ['create', 'delivery', 'prompt', 'review'])
+
+  // 三套图的节点类型集合必须两两不同：这正是之前缺失的行为（三者曾完全一样）
+  assert.notDeepEqual(typesOf(musicGraph), typesOf(explainerGraph))
+  assert.notDeepEqual(typesOf(explainerGraph), typesOf(bareGraph))
+  assert.notDeepEqual(typesOf(musicGraph), typesOf(bareGraph))
+
+  // 节点卡上要能看到真实步骤文本（mappedSteps），不是空壳
+  assert.deepEqual(
+    musicGraph.nodes.find((n) => n.type === 'capability').params.mappedSteps,
+    ['选择已有的卡点转场技法'],
+  )
+  assert.deepEqual(
+    musicGraph.nodes.find((n) => n.type === 'create').params.mappedSteps,
+    ['按节拍合成画面'],
+  )
+  assert.deepEqual(
+    explainerGraph.nodes.find((n) => n.type === 'refs').params.mappedSteps,
+    ['核对数据来源表格'],
+  )
+
+  // capability 节点存在时必须真的接进了画布（有连线进 create），不是孤立摆件
+  const capEdge = musicGraph.edges.find((e) => e.source === 'n-capability' && e.target === 'n-create')
+  assert.ok(capEdge, 'capability 节点必须连到制作节点，否则画了也没用')
 })

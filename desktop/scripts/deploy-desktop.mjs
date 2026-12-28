@@ -14,7 +14,7 @@
  * Chromium 已加载的 JS 不会热替换，旧窗口会一直用旧代码。
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, statSync, readFileSync } from 'node:fs'
+import { existsSync, statSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
@@ -68,13 +68,16 @@ if (doDist) {
 }
 
 if (doShell) {
-  // 壳代码是两个小文件，直接覆盖
-  for (const file of ['main.cjs', 'preload.cjs']) {
-    const src = path.join(SHELL_SRC, file)
-    if (!existsSync(src)) fail(`缺少壳产物：${src}\n请先运行 node scripts/build-electron.mjs`)
-    execFileSync('cp', ['-a', src, path.join(APP_DIR, file)])
+  // 同步 electron/build/ 下全部编译出的壳产物（main.cjs、preload.cjs、backend.cjs、updater.cjs 等），避免遗漏依赖模块
+  if (!existsSync(SHELL_SRC)) fail(`缺少壳构建目录：${SHELL_SRC}\n请先运行 node scripts/build-electron.mjs`)
+  const shellFiles = readdirSync(SHELL_SRC).filter((name) => name.endsWith('.cjs') || name.endsWith('.js'))
+  if (!shellFiles.includes('main.cjs') || !shellFiles.includes('preload.cjs')) {
+    fail(`壳产物不完整（缺少 main.cjs 或 preload.cjs）：${SHELL_SRC}\n请先运行 node scripts/build-electron.mjs`)
   }
-  console.log('  ✓ 壳代码 → app/main.cjs, app/preload.cjs')
+  for (const file of shellFiles) {
+    execFileSync('cp', ['-a', path.join(SHELL_SRC, file), path.join(APP_DIR, file)])
+  }
+  console.log(`  ✓ 壳代码 → ${shellFiles.map((f) => `app/${f}`).join(', ')}`)
 }
 
 // 图标只在内容变化时才同步（避免每次部署都动图标缓存）

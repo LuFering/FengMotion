@@ -4,16 +4,15 @@ import { OUTBOX_KEY } from '@/features/fx/model/fxLibraryStore'
 import type { FxTechnique } from '@/features/fx/model/fxTechniques'
 
 export interface UseFxRecipeActionsArgs {
-  copyTimer: React.RefObject<number | null>
   current: FxTechnique | null
-  setCopied: React.Dispatch<React.SetStateAction<'idle' | 'ok' | 'fail'>>
+  setCopied: (status: 'ok' | 'fail') => void
   setWorkflowFor: React.Dispatch<React.SetStateAction<FxTechnique | null>>
   showToast: (msg: string) => void
   workflowFor: FxTechnique | null
 }
 
 /** 技法详情里的操作：复制做法说明，以及把「用到某个项目」记入本地意向清单（尚未接入执行）。 */
-export function useFxRecipeActions({ copyTimer, current, setCopied, setWorkflowFor, showToast, workflowFor }: UseFxRecipeActionsArgs) {
+export function useFxRecipeActions({ current, setCopied, setWorkflowFor, showToast, workflowFor }: UseFxRecipeActionsArgs) {
   async function copyRecipe() {
     if (!current) return
     try {
@@ -22,8 +21,6 @@ export function useFxRecipeActions({ copyTimer, current, setCopied, setWorkflowF
     } catch {
       setCopied('fail')
     }
-    if (copyTimer.current) window.clearTimeout(copyTimer.current)
-    copyTimer.current = window.setTimeout(() => setCopied('idle'), 1800)
   }
 
   function recordWorkflowIntent(projectId: string, projectName: string) {

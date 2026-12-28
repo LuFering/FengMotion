@@ -31,6 +31,12 @@ public class ResourceRefService {
         return refs.findByResource(resourceKind, resourceId);
     }
 
+    public java.util.Map<String, List<RefRow>> forAssets(List<String> ids) {
+        if (ids.isEmpty()) return java.util.Map.of();
+        return refs.findByResources(KIND_ASSET, ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(RefRow::getResourceId));
+    }
+
     /** 某个资源是否被引用（删除前的判定入口）。 */
     public boolean hasRefs(String resourceKind, String resourceId) {
         return refs.countByResource(resourceKind, resourceId) > 0;
@@ -47,6 +53,11 @@ public class ResourceRefService {
         row.setRefLabel(refLabel);
         row.setCreatedAt(createdAt);
         refs.insert(row);
+    }
+
+    /** 移除指定引用方的单条引用记录，不影响其他项目/工作流对同一资源的引用保护。 */
+    public void remove(String resourceKind, String resourceId, String refKind, String refId) {
+        refs.deleteByRef(resourceKind, resourceId, refKind, refId);
     }
 
     /** 资源被删除后清理其引用记录。 */

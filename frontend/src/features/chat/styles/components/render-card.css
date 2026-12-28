@@ -1,0 +1,209 @@
+/* 成片卡：一层 .5px 细线、radius-lg，与文件改动 / 交付卡同一档；不加渐变、发光与阴影。 */
+.rc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 520px;
+  border: .5px solid var(--line);
+  border-radius: var(--radius-lg, 10px);
+  overflow: hidden;
+}
+.rc-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  object-fit: contain;
+}
+.rc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--tx2);
+}
+.rc-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rc[data-kind="failed"] .rc-meta { color: var(--bad); }
+.rc[data-kind="failed"][data-failure="stopped"] .rc-meta { color: var(--dim, var(--tx3)); }
+
+/* 非视频状态（已改工作稿 / 已停止 / 失败）：对照 T3 Code 去掉大底框与双行留白，收成与「本轮改动」同档的单行内联状态。 */
+.rc.rc-inline {
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.rc.rc-inline .rc-foot {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 2px 0;
+  gap: 4px 10px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dim, var(--tx2));
+}
+.rc.rc-inline .rc-meta { flex: 0 1 auto; font-weight: 400; }
+.rc.rc-inline .rc-inline-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rc.rc-inline .rc-inline-btn {
+  height: auto;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--acc-tx, var(--acc));
+}
+.rc.rc-inline .rc-inline-btn:hover {
+  background: color-mix(in srgb, var(--acc) 8%, transparent);
+  color: var(--acc-tx, var(--acc));
+}
+/* 运行中的创作回合：头部状态行与「停止」同一行 */
+.cv3-turn-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cv3-turn-run > .cv3-live-status { flex: 1 1 auto; min-width: 0; margin: 0; }
+
+.rc.rc-compact {
+  position: relative;
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 3px 3px 3px 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--tx2);
+}
+.rc-thumb {
+  flex: none;
+  width: clamp(40px, 18%, 56px);
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  background: #000;
+  object-fit: cover;
+  pointer-events: none;
+}
+.rc-compact .rc-meta { display: block; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.rc-compact .rc-actions { position: absolute; right: 0; flex-wrap: nowrap; gap: 2px; background: var(--panel); opacity: 0; transition: opacity 150ms ease; pointer-events: none; }
+.rc-compact .rc-actions > button { padding-inline: 4px; font-size: 12px; }
+.rc-compact .rc-play { color: var(--acc-tx, var(--acc)); }
+
+/* 运行中回合的过程区：Agent 最近一次自检的画面 + 一行说明；与成片卡同一档细线，不加阴影与渐变底。 */
+.rc-run { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 420px; }
+.rc-run-frame { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-run-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: inset 0 0 0 .5px var(--line);
+}
+/* 说明压在图左下角，不单独占一行 */
+.rc-run-frame > .rc-run-caption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .55);
+  color: #e8e9ee;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-run[data-variant="compact"] .rc-run-frame > .rc-run-caption { position: static; max-width: none; padding: 0; background: none; color: var(--tx3); }
+.rc-run-image > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
+  user-select: none;
+}
+/* 新帧加载完成后淡入盖住旧帧 */
+.rc-run-image > img[data-incoming] { opacity: 0; transition: opacity .45s ease; }
+.rc-run-image > img[data-incoming][data-visible] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .rc-run-image > img[data-incoming] { transition-duration: .01s; } }
+.rc-run-caption, .rc-run-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--tx3);
+  font-variant-numeric: tabular-nums;
+}
+/* 工作台对话：小缩略图与说明同一行 */
+.rc-run[data-variant="compact"] .rc-run-frame { flex-direction: row; align-items: center; gap: 8px; }
+.rc-run-image[data-compact] { flex: none; width: 96px; border-radius: 6px; }
+
+/* 需求核对行（契约 §14）：成片卡底部一行小字，可展开逐项清单；状态点颜色由 .fm-dot[data-s] 决定。 */
+.rc-stack { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 520px; }
+.rc-checks { min-width: 0; font-size: 11px; line-height: 16px; color: var(--tx2); }
+.rc > .rc-checks { border-top: .5px solid var(--line); padding: 2px 6px 4px 12px; }
+.rc-checks[data-variant="compact"] { padding: 0 6px 0 4px; }
+.rc-checks-line { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
+.rc-checks-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.rc-checks[data-s="failed"] .rc-checks-text { color: var(--bad); }
+.rc-checks-list { display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px; padding: 0; list-style: none; }
+.rc-checks-list > li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
+.rc-checks-list > li > .fm-dot { align-self: center; }
+.rc-checks-state { flex: none; color: var(--tx3); }
+.rc-checks-list > li[data-s="missing"] .rc-checks-state { color: var(--bad); }
+.rc-checks-label { min-width: 0; color: var(--tx); overflow-wrap: anywhere; }
+.rc-checks-detail { min-width: 0; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.rc-checks-note { color: var(--tx3); padding-left: 11px; }
+/* RC11：通过率低时的醒目提示 + 直接列出的未满足项（白话原因） */
+.rc-checks[data-warn="true"] { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.rc-checks-warn { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--tx2); }
+.rc-checks-warn b { color: var(--bad); font-weight: 600; }
+.rc-checks-missing { margin: 0 0 4px; padding: 0 0 0 11px; list-style: none; display: flex; flex-direction: column; gap: 2px; color: var(--tx); }
+.rc-checks-missing > li { min-width: 0; overflow-wrap: anywhere; }
+.rc-checks-missing > li::before { content: '· '; color: var(--bad); }
+.rc-download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.rc-download-note { flex-basis: 100%; color: var(--dim); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+
+
+/* 完整对话中的视频成片卡（data-kind="rendered"）：保留媒体卡片表面；文本态 .rc-inline 不套大底框。 */
+.cv3 .rc[data-kind='rendered']:not(.rc-compact) { max-width: 640px; background: var(--hole); border: 1px solid var(--line); }
+.cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-foot { padding: 10px 12px; gap: 10px; color: var(--fg); font-size: 13px; line-height: 1.5; }
+.cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-meta { font-weight: 500; }
+.cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-foot > .rc-actions { margin-left: auto; }
+.cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-download > button { min-height: 30px; padding: 0 12px; background: var(--acc-d, var(--acc)); color: var(--on-accent); }
+.cv3 .rc > .rc-checks { padding: 6px 14px 10px; }
+
+.rc-compact .rc-title { font-size: 12.5px; font-weight: 600; color: var(--tx); }
+.rc-compact .rc-length { margin-left: 8px; color: var(--tx3); }
+.rc-latest { flex: none; padding-right: 4px; font-size: 11.5px; font-weight: 600; color: var(--acc-tx, var(--acc)); white-space: nowrap; }
+.rc-compact:hover .rc-actions,
+.rc-compact:focus-within .rc-actions { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .rc.rc-compact { flex-wrap: wrap; }
+  .rc-compact .rc-actions { position: static; opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc-compact .rc-actions { transition: none; }
+}

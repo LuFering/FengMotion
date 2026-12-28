@@ -59,7 +59,7 @@ class SourceRenderJobsTest {
             Files.createDirectories(output.getParent());
             Files.writeString(output, "rendered video");
             return new ProjectFilmRenderer.Result(output, 60, 960, 540, 30);
-        }).when(renderer).render(any(), any(), any());
+        }).when(renderer).renderWithProgress(any(), any(), any(), any());
     }
 
     @AfterEach void close() { jobs.close(); }
@@ -108,7 +108,7 @@ class SourceRenderJobsTest {
             entered.countDown();
             Thread.sleep(10_000);
             throw new AssertionError("worker was not interrupted");
-        }).when(renderer).render(any(), any(), any());
+        }).when(renderer).renderWithProgress(any(), any(), any(), any());
         submitProject("worker-one");
         submitProject("worker-two");
         assertTrue(entered.await(3, TimeUnit.SECONDS));
@@ -121,13 +121,19 @@ class SourceRenderJobsTest {
         Files.move(root, temporary.resolve("moved-project"));
         assertEquals("rendered", completed.state());
         assertEquals(completed.result(), jobs.submit("project", request).result());
-        verify(renderer, times(1)).render(any(), any(), any());
+        verify(renderer, times(1)).renderWithProgress(any(), any(), any(), any());
     }
 
     @Test void cancellingQueuedJobIsImmediateAndAllowsAnotherRequestForTheProject() throws Exception {
         occupyWorkers();
-        var queued = submitProject("queued-project");
+        var preempted = new CountDownLatch(1);
+        SourceRenderRequest queued;
+        try (var background = operations.participateBackground("queued-project", preempted::countDown)) {
+            queued = submitProject("queued-project");
+            assertEquals(0, preempted.getCount(), "排队出片也有优先权");
+        }
         assertEquals("accepted", jobs.get("queued-project", queued.requestId()).state());
+        assertThrows(ApiException.class, () -> operations.participateBackground("queued-project", () -> {}));
         assertEquals("project_busy", assertThrows(ApiException.class, () -> operations.beginDeletion("queued-project")).getCode());
         assertEquals("cancelled", jobs.cancel("queued-project", queued.requestId()).state());
         try (var deletion = operations.beginDeletion("queued-project")) { assertNotNull(deletion); }
@@ -135,7 +141,7 @@ class SourceRenderJobsTest {
         var replacement = new SourceRenderRequest("replacement", 0L, queued.sourceHash(), "重新出片");
         assertEquals("accepted", jobs.submit("queued-project", replacement).state());
         assertFalse(operations.isBusy("queued-project"));
-        verify(renderer, times(2)).render(any(), any(), any());
+        verify(renderer, times(2)).renderWithProgress(any(), any(), any(), any());
     }
 
     @Test void cancellingQueuedJobFreesQueueCapacity() throws Exception {
@@ -144,7 +150,7 @@ class SourceRenderJobsTest {
         jobs.cancel("queued-0", "queued-0");
         var next = submitProject("next-project");
         assertEquals("accepted", jobs.get("next-project", next.requestId()).state());
-        verify(renderer, times(2)).render(any(), any(), any());
+        verify(renderer, times(2)).renderWithProgress(any(), any(), any(), any());
     }
 
     @Test void shutdownFinishesQueuedAndRunningJobsWithoutRequiringARestart() throws Exception {
@@ -156,7 +162,7 @@ class SourceRenderJobsTest {
         assertEquals("interrupted", await("worker-two", "worker-two").state());
         assertFalse(operations.isBusy("worker-one"));
         assertFalse(operations.isBusy("worker-two"));
-        verify(renderer, times(2)).render(any(), any(), any());
+        verify(renderer, times(2)).renderWithProgress(any(), any(), any(), any());
     }
 
     @Test void cancellationStillPreventsCommitWhenRendererConsumesTheInterrupt() throws Exception {
@@ -169,7 +175,7 @@ class SourceRenderJobsTest {
             Files.createDirectories(output.getParent());
             Files.writeString(output, "late render result");
             return new ProjectFilmRenderer.Result(output, 60, 960, 540, 30);
-        }).when(renderer).render(any(), any(), any());
+        }).when(renderer).renderWithProgress(any(), any(), any(), any());
         var request = request("consumed-interrupt");
         jobs.submit("project", request);
         assertTrue(entered.await(3, TimeUnit.SECONDS));
@@ -191,7 +197,7 @@ class SourceRenderJobsTest {
         assertEquals(completed.result(), jobs.submit("project", request).result());
         assertTrue(worktrees.read("project").dirty());
         assertEquals(1, scenes.listVersions("project").size());
-        verify(renderer, times(1)).render(any(), any(), any());
+        verify(renderer, times(1)).renderWithProgress(any(), any(), any(), any());
         assertEquals("task_idempotency_conflict", assertThrows(ApiException.class, () -> jobs.submit("project",
                 new SourceRenderRequest("one", request.baseVersion(), request.sourceHash(), "其他请求"))).getCode());
     }
@@ -229,7 +235,7 @@ class SourceRenderJobsTest {
             Files.createDirectories(output.getParent());
             Files.writeString(output, "snapshot video");
             return new ProjectFilmRenderer.Result(output, 60, 960, 540, 30);
-        }).when(renderer).render(any(), any(), any());
+        }).when(renderer).renderWithProgress(any(), any(), any(), any());
         try {
             jobs.submit("project", request);
             assertTrue(entered.await(3, TimeUnit.SECONDS));
@@ -253,7 +259,7 @@ class SourceRenderJobsTest {
         documents.put(saved.namespace(), saved.id(), saved.projectId(), saved.revision(), interrupted, false);
         jobs = new SourceRenderJobs(documents, scenes, worktrees, filmRenders, operations, json);
         assertEquals(original.result(), jobs.get("project", "receipt").result());
-        verify(renderer, times(1)).render(any(), any(), any());
+        verify(renderer, times(1)).renderWithProgress(any(), any(), any(), any());
     }
 
     @Test void renderFailureCleansPartialArtifactsAndKeepsWorktreeAndVersion() throws Exception {
@@ -263,7 +269,7 @@ class SourceRenderJobsTest {
             Files.createDirectories(output.getParent());
             Files.writeString(output, "partial");
             throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "render_failed", "编译失败");
-        }).when(renderer).render(any(), any(), any());
+        }).when(renderer).renderWithProgress(any(), any(), any(), any());
         jobs.submit("project", request);
         assertEquals("failed", await("failed").state());
         assertEquals(0, worktrees.read("project").version());
@@ -291,18 +297,21 @@ class SourceRenderJobsTest {
         var request = request("cancel-render");
         var entered = new CountDownLatch(1);
         doAnswer(invocation -> {
+            invocation.<java.util.function.IntConsumer>getArgument(3).accept(63);
             entered.countDown();
             Thread.sleep(10_000);
             throw new AssertionError("cancel did not interrupt renderer");
-        }).when(renderer).render(any(), any(), any());
+        }).when(renderer).renderWithProgress(any(), any(), any(), any());
         jobs.submit("project", request);
         assertTrue(entered.await(3, TimeUnit.SECONDS));
+        assertEquals(63, jobs.get("project", request.requestId()).progressPercent());
         jobs.cancel("project", request.requestId());
         assertEquals("cancelled", await(request.requestId()).state());
+        assertNull(jobs.get("project", request.requestId()).progressPercent());
         assertEquals(0, worktrees.read("project").version());
         assertEquals(request.sourceHash(), ProjectSourceFingerprint.compute(root));
         assertEquals("cancelled", jobs.submit("project", request).state());
-        verify(renderer, times(1)).render(any(), any(), any());
+        verify(renderer, times(1)).renderWithProgress(any(), any(), any(), any());
     }
 
     @Test void abandonedUncommittedRequestBecomesInterruptedInsteadOfRenderingAgain() throws Exception {

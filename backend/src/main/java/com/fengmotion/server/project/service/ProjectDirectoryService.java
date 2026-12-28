@@ -22,6 +22,23 @@ public class ProjectDirectoryService {
     private String workflowDir = "";
 
     /**
+     * 渲染运行时目录（含 render-project.mjs、project-starter.mjs）。
+     *
+     * <p>写进指引，让 Agent 能直接执行起步骨架与静图自检命令；
+     * 没有这条路径时，实测 Agent 会自己用 esbuild/webpack/Playwright 搭截帧工具，反复失败。</p>
+     */
+    @Value("${fengmotion.remotion.project-dir:}")
+    private String remotionDir = "";
+
+    /** 共享渲染依赖目录；静图命令通过 FENGMOTION_NODE_MODULES 传给脚本。 */
+    @Value("${fengmotion.remotion.node-modules:}")
+    private String nodeModules = "";
+
+    /** node 可执行文件。 */
+    @Value("${fengmotion.remotion.node:node}")
+    private String nodeBinary = "node";
+
+    /**
      * 项目目录里的身份标记文件。
      *
      * <p><strong>为什么需要它</strong>：删除项目要删掉整个目录，而目录路径来自
@@ -158,7 +175,16 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v7 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v36 -->";
+
+    /**
+     * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
+     *
+     * <p>原生技能（如 music-mv）有自己完整的制作流程、范例与脚本；Remotion 起步、组件库、截帧自检、
+     * 资源库接口这些平台通用写法对它只是噪声，还会和技能自身的画法抢注意力。带这个标记的项目只拿精简版指引，
+     * 且一旦切换就保持，避免启动期升级又改回通用版。</p>
+     */
+    static final String NATIVE_PROFILE_MARKER = "<!-- fengmotion:agent-guide-profile:native -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -170,7 +196,7 @@ public class ProjectDirectoryService {
             java.util.regex.Pattern.compile("<!--\\s*fengmotion:agent-guide:v\\d+\\s*-->");
 
     private void writeAgentGuide(Path projectDir) {
-        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), workflowDir));
+        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), runtime(), false));
     }
 
     /**
@@ -187,143 +213,272 @@ public class ProjectDirectoryService {
     }
 
     /**
+     * 指引里要填入的运行时路径。
+     *
+     * <p>Agent 的工作目录是项目（工作稿）目录，相对路径找不到后端的脚本；
+     * 这里把安装/开发态的真实路径写进指引，命令就能直接复制执行。</p>
+     */
+    record GuideRuntime(String workflowDir, String remotionDir, String nodeModules, String nodeBinary) { }
+
+    private GuideRuntime runtime() {
+        return new GuideRuntime(workflowDir, remotionDir, nodeModules, nodeBinary);
+    }
+
+    /** 单引号转义，路径里有空格、中文或引号时命令照样可执行。 */
+    static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\"'\"'") + "'";
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String node(GuideRuntime runtime) {
+        return blank(runtime.nodeBinary()) ? "node" : shellQuote(runtime.nodeBinary());
+    }
+
+    private static String script(GuideRuntime runtime, String name) {
+        return shellQuote(Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve(name).toString());
+    }
+
+    /** 起步骨架命令；运行时没配置时给一句人话，而不是一条跑不通的命令。 */
+    static String starterCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，起步脚本本轮不可用：按下面的约定手写这几个文件即可）";
+        }
+        return node(runtime) + " " + script(runtime, "project-starter.mjs")
+                + " --project . --width 1920 --height 1080 --fps 30 --seconds 5";
+    }
+
+    /**
+     * 动效组件包源码目录（含每个组件的参数注释），写进指引让 Agent 直接查看参数。
+     * 版本目录与起步骨架写入的 kit 版本一致（remotion/kit/resolve.mjs 的 LATEST_KIT_VERSION）。
+     */
+    static String kitSourceDir(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，组件源码路径本轮不可用：按上表示例使用）";
+        }
+        return Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve("kit").resolve("v2").toString();
+    }
+
+    /** 原生页面接入工具，只复制本轮原生源码并生成 NativeFilm 包装组件。 */
+    static String nativeAdapterCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，原生接入工具本轮不可用：先核对运行时，不要伪造成片）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
+                + " --project . --source <原生页面目录> --name <主题> --html index.html --profile <music-mv|wallstreet-seek|guizang> --audio uploads/master.wav";
+    }
+
+    /** 原生技能项目用的接入命令：优先用技能接入说明给出的驱动文件，而不是按仓库名选 profile。 */
+    static String nativeDriverAdapterCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，原生接入工具本轮不可用：先核对运行时，不要伪造成片）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
+                + " --project . --source <原生页面目录> --name <主题> --html index.html --driver-file .fengmotion/integrations/<技能>.driver.json --audio uploads/<音频>";
+    }
+
+    /** 渲染几帧静图自检的命令。 */
+    static String stillsCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时，本轮无法自检静图：如实说明，不要自己搭打包或截图工具）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "render-project.mjs")
+                + " --project . --stills 0,75,149 --out-dir qa/passes/01";
+    }
+
+    /**
+     * 渲染方向样张的命令：与自检同一个截帧入口，只是入口换成 sketches/01 下的独立 Composition、
+     * 输出也落在 sketches/01。sketches/ 不在源码条目里，不进指纹、不写回、不登记版本。
+     */
+    static String sketchesCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时，本轮做不了样张：只发提问表单）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "render-project.mjs")
+                + " --project . --entry sketches/01/index.tsx --composition Sketches --stills 0,1,2 --out-dir sketches/01";
+    }
+
+    /**
      * 生成当前的 agent 指引正文。
      *
      * @param projectId 项目 ID（可能是占位符）
+     * @param runtime   要填入的运行时路径
      * @return 指引全文
      */
-    private static String agentGuide(String projectId, String workflowDir) {
+    private static String agentGuide(String projectId, GuideRuntime runtime, boolean nativeSkill) {
+        return nativeSkill ? nativeSkillGuide(runtime) : remotionGuide(projectId, runtime);
+    }
+
+    /** 统一的方向提问示例：不替用户预设画风，推荐项交给内容本身。 */
+    private static final String QUESTION_FORM_EXAMPLE = """
+            ```
+            <question-form id="direction" title="先定个方向">
+            {"questions":[
+              {"id":"style","label":"想要哪种感觉？","type":"radio","options":["按内容由你来挑（推荐）","我有想要的风格（写在下面）"]},
+              {"id":"format","label":"发在哪里？","type":"radio","options":["横屏 16:9（推荐）","抖音/视频号竖屏 9:16"]},
+              {"id":"note","label":"还有什么要补充的？（选填）","type":"textarea","placeholder":"比如必须出现的画面或避雷项"}
+            ]}
+            </question-form>
+            ```
+            """;
+
+    /**
+     * 原生网页技能项目的精简指引：只写平台事实（创作依据、提问方式、交流方式、最终桥接与回复口径），
+     * 画风、构图、步骤与自检全部交给技能自己的 SKILL.md、范例与脚本。
+     */
+    private static String nativeSkillGuide(GuideRuntime runtime) {
+        return GENERATED_MARKER + NATIVE_PROFILE_MARKER + """
+                # 这个项目怎么创作
+
+                这是一个用原生网页技能（HTML / Canvas / WebGL / GSAP）制作的 FengMotion 项目。**制作方法、画风、范例与自检以所选技能为准**，本文件只交代平台事实。
+
+                ## 创作依据
+
+                - `prompt.original.md`：用户原始需求（逐字保存，不要改写）。
+                - `corrections.md`：后续纠正（较新的优先）；`decisions.md`：关键决定；`resources-in-use.md`：本轮指定资源的路径、用途与音频节拍/字幕信息（**不要自行更改用途**）。
+
+                ## 技能优先
+
+                - 完整读取 `.fengmotion/skills/<目录>/SKILL.md`，再按它的指引读同目录的范例、参考与脚本；按技能原文的步骤顺序与用户自然对话推进；只在确实缺少必要信息或需要用户选方向时提问，不要为走流程而停下等确认。
+                - 技能写的「工具目录」是它自己的目录，「输出目录 / 工作区」是本项目根目录；笔记与产物直接落在项目根目录，下一轮还能读到。
+
+                - 超过 60 秒的 MV 或长片，首轮合并确认两个问题：是否需要同步歌词或字幕上屏，先做 30 秒样片还是直接做全片。只问用户尚未说明的部分，尊重已给答案和明确授权。
+                - 语义检索命中仅供参考。未指定画风时，不要把高分风格视为用户指定，尊重用户排除的候选和自定视觉方向。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Pixi/p5 等）自由选用。高频改字元素建议独立 DOM/SVG；非 DOM 主体可按需写 `el.__fmHitRegions` 或 `registerHitRegions` 供点击选中，多镜长片可配 `defineFilmManifest` / `film.shots.json` 加速多轨与增量预览。
+                - 多幕长片开工 2–3 分钟内将第一幕最小可运行版本接入技能正式入口，每幕完成后立即更新。
+
+                ## 提问方式
+
+                需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
+
+                %s
+                %s
+                ## 运行环境
+
+                - Python 与原生页面依赖（含 puppeteer-core）已通过 `FENGMOTION_SKILL_PYTHON`、`FENGMOTION_SKILL_NODE_MODULES`（已加入 `NODE_PATH`）预装，不要执行 `npm install` 或在项目里建 `node_modules`。
+
+                ## 成片与工作台预览
+
+                - 技能按自己的流程渲染、配好音交付的成片（例如 `mv-r1.mp4`）就是成果；用户可在工作台把它直接登记为版本，平台不会再重渲一遍。
+                - 可选：想让工作台实时预览、拖动时间轴看整片网页时，再把原生页面接进平台（技能接入说明里给出本技能的驱动文件）：
+
+                ```bash
+                %s
+                ```
+
+                  它生成 `src/native/<主题>/NativeScene.tsx`（`<NativeFilm src="native/<主题>/index.html" ... />` 包装，HTML 内音频静音、母带用 `<Audio src={staticFile('uploads/<音频>')} />` 挂在根 Composition）；再写 `src/index.tsx` 注册渲染它的 Composition，并让 `film.config.json` 的 `entry` / `compositionId` 与之一致。页面有可独立控制的叠层/分段时默认导出 `window.fengmotionTimeline` 供工作台展示真实分段轨道（没有可独立分段时可省略，用默认整片轨），标准结构为 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`；iframe 只开 `allow-scripts`。
+
+                ## 真实多轨与改稿
+
+                - 新制作默认把页面里可独立控制的叠层/分段（场景画面、主体/角色、前景、字幕文字、图形卡片、音视频素材）真实声明进 `window.fengmotionTimeline`：`schemaVersion: 1`、`timeUnit: 'seconds'`、`durationSeconds` 与 Composition 总时长一致；每条 track 用唯一稳定 `id` 与可辨 `name`，clips 用唯一稳定 `id`、可辨 `name`、`kind: 'shape'|'text'|'audio'|'image'|'video'` 与真实 `start`/`duration`，同轨按时间不重叠且不越界，最多 60 轨/400 片段。
+                - 只声明真实存在的层，不要求也不写空轨、空 clips 或假轨；单层或无需分段时可省略元数据由默认整片轨呈现；母带混音不拆假音轨。遵循现有 schema，不改渲染脚本。
+                - 旧工程默认保持现状，只有用户主动要求多轨化时才补声明；只重构分组与命名，保持原画面内容、总时长与帧时序不变。
+                - 目标改稿只改指定时间段/区域/片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动。
+
+                ## 出片与回复
+
+                - 不要自己调用平台渲染接口或登记版本；技能自身的出图、试片、渲染成片与自检脚本照常按 `SKILL.md` 执行。
+                - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
+                """.formatted(QUESTION_FORM_EXAMPLE, com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                nativeDriverAdapterCommand(runtime));
+    }
+
+    private static String remotionGuide(String projectId, GuideRuntime runtime) {
         return GENERATED_MARKER + """
                 # 这个项目怎么创作
 
-                你在一个 FengMotion 项目目录里工作。这个项目按 **workflow-v0.1.1 的 Prompt-first**
-                路径创作：先读用户原文，决定画面，再写 Remotion 代码，渲染出来看片、修改。
+                你在一个 FengMotion 项目目录里工作。采用 Prompt-first 路径：**先想清画面，再写代码，渲染验证后修改**。不要把整部片退化成纯文字「场景 JSON」或字幕卡。
 
-                **不要先把整部片写成一份「场景 JSON」。** 那种做法只能表达文字、颜色和时长，
-                画面里没有可看的东西；去掉字幕就什么都看不懂 —— 这不是这个项目要的片子。
+                ## 创作依据
 
-                ## 创作依据（先读这些）
+                - `prompt.original.md`：用户原始需求（逐字保存，不要改写）。
+                - `corrections.md`：后续纠正（较新的优先）；`decisions.md`：关键决定；`resources-in-use.md`：本轮指定资源的路径、用途与音频节拍/字幕信息（**不要自行更改用途**）。
 
-                - `prompt.original.md`：用户原始需求，**逐字保存，不要改写**。这是创作依据。
-                - `corrections.md`：用户后续纠正，较新的优先。
-                - `decisions.md`：已确认或已推翻的关键决定。
-                - `references/`：用户提供的参考与素材。
-                - `qa/passes/`：每轮渲染与观察记录。
+                ## 对齐方向与提问
 
-                原文与摘要冲突时以原文为准。看不懂需求就先问，不要自己编一个。
+                - 超过 60 秒的 MV 或长片，首轮合并确认两个问题：是否需要同步歌词或字幕上屏，先做 30 秒样片还是直接做全片。只问用户尚未说明的部分，尊重已给答案和明确授权。
+                - 语义检索命中仅供参考。未指定画风时，不要把高分风格视为用户指定，尊重用户排除的候选和自定视觉方向。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Three.js/PixiJS/p5/GSAP/实拍素材等）按题材与审美自由选用或混用，不限制具体框架。
+                - 标题、歌词、字幕、UI 卡片等高频直接改字/字号/配色的前景元素，建议独立为 DOM/SVG 层以获得所见即所得的点改体验；非 DOM 绘制层（Canvas2D/WebGL/Pixi/p5 等）若有明确局部交互修改价值的主体，可按需通过 `@fengmotion/kit` 的 `registerHitRegions` / `createHitCollector`（或 `el.__fmHitRegions`）上报当前帧 2D 包围盒与源码位置，工作台即可直接穿透画布点选物体（未上报时仍可用框选区域改稿）。
+                - 多镜头或长片可按需用 `@fengmotion/kit` 的 `defineFilmManifest` / `useFilmManifest`（或在项目根提供 `film.shots.json`）声明镜头起止帧、轨道归属与 `contentKey`/`files`，便于多轨秒出与按镜头增量代理缓存。
+
+                - 需求明确或用户说「直接做 / 你看着办」时直接制作；当画幅、时长、画风等关键决定缺失且会显著改变成片方向时，先简短沟通再动手。
+                - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
 
                 %s
-                ## 后端接口地址
+                - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
+                - 长片或高视觉要求的叙事片，方向确认后可先精做 1–2 张代表整片水准的英雄帧（Lookdev，写进 `sketches/01/` 并用 `view_image` 反复打磨光影、质感与画风），等用户看图满意后再沿同一视觉底座铺开全片，避免单轮一口气盲铺整片。
 
-                下面所有接口都用环境变量 `FENGMOTION_API_URL` 拼地址（形如 `http://127.0.0.1:<端口>/api`）。
-                FengMotion 每次启动端口可能不同，**不要自己猜端口，也不要写死 8080** ——
-                那可能是别的进程，请求会卡住或拿到别处的数据。
-                变量为空说明这次不是由 FengMotion 启动的，接口不可用，如实说明，不要换端口重试。
+                ## 技能与原生页面优先原则
 
-                ## 创作方式（方法，不是必过门槛）
+                - 指令里有可用技能时，完整读取 `.fengmotion/skills/<目录>/SKILL.md` 及同目录 `references/`、`scripts/`、`templates/`，**按技能原文自身的步骤顺序与用户自然对话推进**（只在确实缺少必要信息或需要用户选方向时提问，不要为走流程而停下等确认）。
+                - **原生 HTML / Canvas / WebGL / GSAP 技能**：保留原生页面、镜头与自带脚本（如 `render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`），不要强制改写为 Remotion。最终接入平台预览与出片时使用：
 
-                下面这些是 workflow-v0.1.1 Prompt-first 的推荐做法，**按项目需要采用，不是每个需求都要走完的流程**。
-                用户明确要求的表达形式、风格或结构，优先于这里的建议。
-
-                - **先想清画面再写代码**：这条片的视觉命题、关键画面、光与镜头是什么？
-                  需要时记进 `lookdev-brief.md`。一句话的简单需求，可能几行代码就够了，不必为此写一份完整 brief。
-                - **能算的先算**：构图、字号、安全区、时长、缓动这些能写成规则的就别靠反复渲染试。
-                  `workflow-v0.1.1/prompt-first/templates/visual-encoding.ts` 是骨架，按需复制，不必强行套用。
-                - **渲染用来验证算不出来的东西**：材质、光、合成、文字实际落位。
-                  不必大批量抽帧；想验证什么，就先说清假设再看对应的帧。
-                - **看片后再改**：需要留痕时把这一轮的渲染与观察记进 `qa/passes/NN/`。
-
-                ## 工作流工具（真实路径，可直接执行）
-
-                workflow-v0.1.1 的校验工具装在下面这个绝对路径下（不是项目目录里，用相对路径找不到）：
-
-                ```
+                ```bash
                 %s
                 ```
 
-                常用的几个（用 `node` 执行，参数一般是项目目录）：
+                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装；有可独立控制的叠层/分段时默认导出 `window.fengmotionTimeline`（结构 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`；真实层约束见「真实多轨与改稿」），没有可独立分段时可省略；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
 
-                - `prompt-first/tools/validate-shot-plan.mjs` —— 检查镜头计划是否可执行（Prompt-first 的主校验）
-                - `prompt-first/tools/validate-animatic-review.mjs` —— 检查动画预览与审阅记录是否成对
-                - `gates/tools/validate-gates.mjs` —— 各层 gate 的总校验
-                - `intent/tools/validate-intent.mjs`、`execution/tools/validate-execution.mjs` —— 意图与执行层
+                %s
+                ## 工程结构与组件（Remotion 路径）
 
-                **它们是判断工具，不是必过门槛**：Prompt-first 不要求每部片都逐层填完这些文件。
-                简单需求几步代码就够了，为了「走完流程」去补一堆用不上的文档是浪费时间。
-                但**只要你写了 `film-plan.md` 这类结构化文件，就该跑对应校验**，
-                别把一份自己都没验过的计划当依据。
-
-                ## 语义检索（创作前必做一次）
-
-                三库（素材/参考片/特效）与外部能力库（风格 51 个、镜头卡 136 张、Remotion 组件）
-                已经统一建好语义索引。**用自然语言查，不要靠猜**：
+                - 依赖（`remotion` / `react` / `@fengmotion/kit` / `three` / `simplex-noise` / `roughjs` / `gsap`）由共享运行时提供，**不要**执行 `npm install` 或在项目里建 `node_modules`。需要光影泛光、湿街倒影、景深粒子或手绘笔触时，可直接用 `<canvas>`（Canvas 2D / `three` WebGL 着色器，初始化 `WebGLRenderer` 时开启 `preserveDrawingBuffer: true`）、`roughjs`、`simplex-noise` 与 SVG 组合绘制，不必局限于纯 SVG。
+                - **组件与视觉工具按需选用**：`@fengmotion/kit` 提供数据/排版/转场组件（`CountUp`、`BarChart`、`LineChart`、`TextReveal`、`StaggerIn`、`FeatureCard`、`LogoReveal`、`SceneSequence`、`SafeArea`、`CenterGrid`）、2D 光学后处理（`<FilmPostCanvas>`）、80s 赛璐璐动画引擎（`cel80`，工艺详见 kit 目录 `CEL80.md`）与真 3D 电影原语（`createCinema3DEngine`、`createCinema3DPost`，工艺详见 kit 目录 `CINEMA3D.md`），源码只读参考：`%s`；需要风格配方或镜头技法时可通过 `library.mjs` 按需检索 `lemo:*` 等能力库。
+                - 新建 Remotion 项目尚无 `src/` 时先跑起步命令：
 
                 ```bash
-                curl -sG "$FENGMOTION_API_URL/retrieval/search" \\
-                  --data-urlencode "q=镜头快速推近背景被拉开的眩晕感" --data-urlencode "limit=8"
+                %s
                 ```
 
-                - 中文查询必须用 `--data-urlencode` 传：直接拼进网址，后端会拒绝这个请求。
-                - `q` 写你想要的**视觉感受**，不是库里的术语。说「老电影那种颗粒感」比说「film grain」更容易命中。
-                - `kinds` 可选：`technique`（特效）、`capability`（风格/镜头卡/组件）、`asset`、`reference`。
-                - 返回 `score` 是相似度（0–1，越大越像），`text` 是命中的原文片段，`id` 是资源标识。
+                  写完真实画面后删掉 `src/Scene.tsx` 首行的 `fengmotion:starter-placeholder`，确保 `film.config.json` 与 `src/index.tsx` 注册的 `compositionId` 和尺寸/帧率一致。
 
-                **什么时候查**：定视觉方向（lookdev）、排镜头计划（film-plan）、需要具体动效写法时。
-                每轮至少查一次；没有匹配就写一句「已检索，无匹配」再自己设计 ——
-                不查就自己编视觉，是画面平庸的直接原因。
+                - 多镜头或长片开工 2–3 分钟内，先将第一幕最小可编译版本接入 `src/Scene.tsx` 并确保正式入口引用它。每完成一幕立即增量接入，用正式入口截帧自检，避免长期只在 qa/ 或独立测试入口制作。
 
-                ## 三个资源库（素材 / 参考片 / 特效）
+                ## 真实多轨与改稿
 
-                应用里有三个库，它们**不在项目目录里**，要靠下面的接口取：
+                - 新制作默认把可独立控制的叠层（背景、主体/角色、前景、图形/卡片、字幕/文字、图片/视频/音频素材）拆成真实、命名且稳定的轨道：用同级真实的 `<Sequence name="背景" from={…} durationInFrames={…}>` 等包住各自组件，`name` 写稳定可辨的语义名，`from`/`durationInFrames` 对齐真实帧段；不要把无关层全塞进一个大 Sequence。
+                - 只保留真实存在的层：不要求也不生成空轨、空 Sequence 或假轨；单层或整片简单画面保留一条真实轨道即可；母带混音不拆假音轨；遵循现有采集上限（最多 60 轨/400 片段），不要手写伪造轨道清单代替真实 Sequence。
+                - 旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分重构，且只调整 Sequence 分组与命名，保持原画面内容、总时长、帧时序、叠放顺序与动画不变，不重新卡点。
+                - 目标改稿只改指定时间段/区域/JSX 片段，其他轨道、叠层、音频、字幕、样式与时间轴保持不动。
+
+                ## 截帧自检与质量底线
+
+                - 交付前至少截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切；叙事与角色镜头还应抽查核心动作段的短间隔连续帧（如 0.2s–0.4s 动作条），确认角色动作、视差位移与镜头衔接真实在演而非静态幻灯片：
 
                 ```bash
-                curl -s "$FENGMOTION_API_URL/assets?limit=20"                    # 素材库
-                curl -s "$FENGMOTION_API_URL/reference-videos?limit=20"          # 参考片库
-                curl -s "$FENGMOTION_API_URL/fx-techniques?limit=100"            # 特效库
+                %s
                 ```
 
-                **什么时候该去查**：用户说「找个合适的素材」「用手法像某某的片」「加个转场特效」
-                这类没点名具体条目的要求时，**先调上面接口看库里有什么**，再决定用哪个；
-                不要凭空编一个素材名或假装用了某条参考片。
+                - 以上流程和校验工具（位于 `%s`，含 `validate-shot-plan.mjs`）是**按需采用的方法，不是必过门槛**，不必为简单需求强写整套 brief；**用户明确要求优先于流程建议**。
 
-                **用户已经点名给资源时**，本轮的项目目录里有一份 `resources-in-use.md`，
-                里面写了每个资源的绝对文件路径、用途（放进画面 / 仅参考 / 音频 / 资料）与
-                参考片的具体时间区间。**按那份文件用，不要自行更改用途**：
-                「仅参考」的不要去改画面，「用作画面」的必须真的出现在成片里。
+                ## 能力检索与三个资源库
 
-                素材与参考片是真实文件，用 `staticFile()` 引用前要先复制进项目的 `public/`
-                （参考片按需抽帧观察，但成片里不得出现它的画面）。
-                特效是「技法说明 + 做法步骤」，照着它写代码，不是一段可直接调用的组件。
+                - 当前项目 ID 是 `%s`；环境变量 `FENGMOTION_API_URL` 指向当前本机后端（**不要自己猜端口，也不要写死 8080**）。
+                - 优先通过 `node .fengmotion/tools/library.mjs search --query "视觉感受"` 与 `read --kind capability --id "ID"` 检索组件、动画、风格库与技能源码（或 `curl -sG "$FENGMOTION_API_URL/retrieval/search" --data-urlencode "q=镜头感" --data-urlencode "limit=8"`，中文查询必须用 `--data-urlencode`）。
+                - 三个资源库接口：
+                  - `curl -s "$FENGMOTION_API_URL/assets?limit=20"`（素材库）
+                  - `curl -s "$FENGMOTION_API_URL/reference-videos?limit=20"`（参考片库）
+                  - `curl -s "$FENGMOTION_API_URL/fx-techniques?limit=100"`（特效库）
+                - 音频节拍与 `public/captions/*.json`（`startMs`/`endMs` 为毫秒）以系统测量结果为准，不要编造。
 
-                ## 出片（当前能力的真实边界，别当成全能）
+                ## 出片与回复
 
-                现在后端只有一个渲染接口，它接受的是**场景 props**：
-
-                ```bash
-                curl -s -X POST "$FENGMOTION_API_URL/projects/%s/renders" \\
-                  -H 'Content-Type: application/json' \\
-                  -d @film.json
-                ```
-
-                `film.json` 形如 `{width, height, fps, backgroundColor, color, scenes:[{id, text, subtitle, color, backgroundColor, backgroundImage, durationSeconds, textAnimation, transition}]}`。
-
-                **这条路径的局限要说清**：它只经共享的 `Film` 组件按字段装配画面，
-                能表达背景图、文字动画和转场，但表达不了复杂的运镜、光、材质与合成。
-                拿它做氛围短片会得到一张张「会动的字幕卡」。
-                所以：**它是验证与兜底手段，不是创作方式**。真正的画面要靠你在本目录里
-                写 Remotion 源码。写完把 `film.config.json` 的 `entry` 指到入口，
-                由后端渲染你的工程（你不需要自己调渲染接口）。
-
-                产物落在本项目 `renders/`，用户能在工作台「产物」页看到并播放。
-
-                ## 注意
-
-                - 一次渲染通常 10~60 秒，不要设太短的超时。
-                - 不要伪造渲染结果：没出片就说没出片，不要编一个路径。
-                - 如果只能用上面那条场景 props 路径，就明确告诉用户「这一版是文字卡，画面还没做」，
-                  不要把它描述成完成的创作。
-                """.formatted(com.fengmotion.server.harness.client.DshNarration.guideSection(),
-                effectiveWorkflowDir(workflowDir), projectId);
+                - 真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检（默认输出轻量 JPEG、长边不超过 960px，避免多图导致上下文 413；仅确需无损对比时加 `--stills-format png`）后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
+                - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
+                """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                kitSourceDir(runtime), starterCommand(runtime), stillsCommand(runtime),
+                effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }
 
     /**
@@ -393,10 +548,18 @@ public class ProjectDirectoryService {
      * @return 升级结果
      */
     public GuideUpgrade upgradeAgentGuide(Path projectDir, String projectId) {
+        return upgradeAgentGuide(projectDir, projectId, false);
+    }
+
+    /**
+     * 同 {@link #upgradeAgentGuide(Path, String)}，{@code nativeSkill=true} 时（本轮已确认是原生网页技能）切到精简版指引。
+     * 没显式指定时按项目目录里的原生技能接入记录、已有原生页面或已写入的原生标记判断，保证切换后保持不变。
+     */
+    public GuideUpgrade upgradeAgentGuide(Path projectDir, String projectId, boolean nativeSkill) {
         Path guide = projectDir.resolve("AGENTS.md");
         if (!Files.isRegularFile(guide)) {
             // 没有指引：补一份。旧项目也该拿到正确的创作依据。
-            writeAgentGuide(projectDir, projectId);
+            writeAgentGuide(projectDir, projectId, nativeSkill || isNativeSkillProject(projectDir));
             return GuideUpgrade.WRITTEN;
         }
         String text;
@@ -409,11 +572,12 @@ public class ProjectDirectoryService {
            否则每次升版本（v2 → v3）旧文件都对不上，全被当成「用户改过」跳过，
            已有项目永远拿不到新指引。实测：25 个项目全部被跳过。 */
         if (FRAMEWORK_MARKER.matcher(text).lookingAt()) {
+            boolean nativeGuide = nativeSkill || text.contains(NATIVE_PROFILE_MARKER) || isNativeSkillProject(projectDir);
             // 已是当前版本：只在确实需要时重写，避免无谓改动文件时间
-            if (text.equals(agentGuide(projectId, workflowDir))) {
+            if (text.equals(agentGuide(projectId, runtime(), nativeGuide))) {
                 return GuideUpgrade.CURRENT;
             }
-            writeAgentGuide(projectDir, projectId);
+            writeAgentGuide(projectDir, projectId, nativeGuide);
             return GuideUpgrade.UPDATED;
         }
         /* 没有标记：可能是用户改过的。不覆盖，如实报告，让用户自己决定。 */
@@ -426,8 +590,31 @@ public class ProjectDirectoryService {
      * @param projectDir 项目目录
      * @param projectId  项目 ID
      */
-    private void writeAgentGuide(Path projectDir, String projectId) {
-        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectId, workflowDir));
+    private void writeAgentGuide(Path projectDir, String projectId, boolean nativeSkill) {
+        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectId, runtime(), nativeSkill));
+    }
+
+    /**
+     * 项目是否用原生网页技能制作：已有 {@code mv/index.html}，或 {@code .fengmotion/integrations/} 下有
+     * {@code execution=native-page} 的接入记录。
+     */
+    public static boolean isNativeSkillProject(Path root) {
+        if (root == null) return false;
+        if (Files.isRegularFile(root.resolve("mv/index.html"))) return true;
+        Path integrationsDir = root.resolve(".fengmotion/integrations");
+        if (!Files.isDirectory(integrationsDir)) return false;
+        try (var stream = Files.list(integrationsDir)) {
+            return stream.filter(p -> p.getFileName().toString().endsWith(".json") && Files.isRegularFile(p))
+                    .anyMatch(p -> {
+                        try {
+                            return Files.readString(p).contains("\"native-page\"");
+                        } catch (IOException ignored) {
+                            return false;
+                        }
+                    });
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     /** 指引升级结果。 */

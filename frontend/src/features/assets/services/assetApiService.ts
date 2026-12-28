@@ -11,8 +11,11 @@
  * 与旧 `assetService.ts`（IndexedDB）的关系：两者接口形状刻意保持一致（`listAssets` 等），
  * 迁移完成前可以并存；迁移后 IndexedDB 只读保留，不再写入。
  */
-import { studioHttpApi } from '@/api'
-import type { Asset as ServerAsset, AssetUpdateRequest } from '@/api/contracts'
+import { ApiError, isApiError, studioHttpApi } from '@/api'
+import { toApiError } from '@/api/errors'
+import { reportUploadBatch } from './uploadProgress'
+import { legacyPage, LIBRARY_PAGE_SIZE, type LibraryPage } from '../model/assetPaging'
+import type { Asset as ServerAsset, AssetUpdateRequest, AssetLibraryQuery, Page } from '@/api/contracts'
 import type {
   AssetRefKind,
   AvailabilityStatus,
@@ -171,26 +174,78 @@ export function assetThumbUrl(assetId: string): string {
   return studioHttpApi().assets.thumbnailUrl(assetId)
 }
 
-/** 列出全部素材（分页取完，附带引用关系）。 */
-export async function listAssets(): Promise<MyAsset[]> {
+/** 只解析清单中的素材。只有缺少批量端点的旧服务才逐条查，网络错误不能伪装成已删除。 */
+export async function pendingLibraryAssets(ids: string[], signal: AbortSignal): Promise<MyAsset[]> {
+  const unique = [...new Set(ids)]
+  if (!unique.length) return []
+  signal.throwIfAborted()
   const api = studioHttpApi().assets
-  const all: MyAsset[] = []
-  let cursor: string | null | undefined
-  // 逐页取完：素材库可能上百条，只取第一页会让界面少显示且没有任何提示；
-  // 带上 include: 'refs' 让左栏项目计数、未引用筛选与卡片引用徽标拿到真实引用。
-  for (let guard = 0; guard < 100; guard += 1) {
-    const page = await api.list({ cursor: cursor ?? undefined, limit: 200, include: 'refs' })
-    for (const item of page.items) all.push(toMyAsset(item))
-    cursor = page.nextCursor
-    if (!cursor) break
+  let records: ServerAsset[]
+  try {
+    records = await api.batchGet(unique, { signal })
+  } catch (error) {
+    if (!isApiError(error) || (error.httpStatus !== 404 && error.httpStatus !== 405)) throw error
+    records = []
+    for (const id of unique) {
+      signal.throwIfAborted()
+      try {
+        const record = await api.get(id, { signal })
+        if (record?.id !== id) throw ApiError.malformed(200)
+        records.push(record)
+      } catch (failure) {
+        if (!isApiError(failure) || failure.httpStatus !== 404) throw failure
+      }
+    }
   }
-  if (cursor) throw new Error('素材数量超出当前加载上限，无法显示完整素材库')
-  return all
+  const expected = new Set(unique)
+  return records.map(record => {
+    if (!record || !expected.delete(record.id) || !record.name
+      || !['pending', 'processing', 'ready', 'failed'].includes(record.processingStatus)
+      || !['enabled', 'disabled', 'deprecated'].includes(record.availability)) {
+      throw ApiError.malformed(200)
+    }
+    return toMyAsset(record)
+  })
+}
+
+/** 首屏只取一页。旧服务忽略 view，沿首个游标继续，筛选时复用该次成功读取的结果。 */
+export async function readLibraryPage(query: AssetLibraryQuery, signal: AbortSignal): Promise<LibraryPage> {
+  const page = await studioHttpApi().assets.browse(query, LIBRARY_PAGE_SIZE, signal)
+  signal.throwIfAborted()
+  if (!('libraryTotal' in page)) return legacyPage(await readAllPages(page, signal), query)
+  if (new Set(page.items.map(item => item.id)).size !== page.items.length || page.items.some(item => !item.id)) {
+    throw new Error('素材列表有重复或无效的记录，请重试')
+  }
+  return { ...page, items: page.items.map(toMyAsset) }
+}
+
+/** 仅供需要完整集合的旧调用方使用。终止条件由服务游标决定，卡住的游标或没有进展的页视为错误。 */
+async function readAllPages(first: Page<ServerAsset>, signal?: AbortSignal): Promise<MyAsset[]> {
+  const api = studioHttpApi().assets
+  const byId = new Map<string, MyAsset>()
+  const cursors = new Set<string>()
+  let page = first
+  while (true) {
+    signal?.throwIfAborted()
+    const previous = byId.size
+    for (const item of page.items) byId.set(item.id, toMyAsset(item))
+    const cursor = page.nextCursor
+    if (!cursor) break
+    if (cursors.has(cursor) || byId.size === previous) throw new Error('素材分页没有前进，请重试')
+    cursors.add(cursor)
+    page = await api.list({ cursor, limit: 200, include: 'refs' }, { signal })
+  }
+  return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+}
+
+export async function listAssets(signal?: AbortSignal): Promise<MyAsset[]> {
+  const first = await studioHttpApi().assets.list({ limit: 200, include: 'refs' }, { signal })
+  return readAllPages(first, signal)
 }
 
 /** 文件夹列表。 */
-export async function listFolders(): Promise<FolderRow[]> {
-  const folders = await studioHttpApi().assets.folders.listFolders()
+export async function listFolders(signal?: AbortSignal): Promise<FolderRow[]> {
+  const folders = await studioHttpApi().assets.folders.listFolders({ signal })
   return folders.map((folder) => ({
     id: folder.id,
     name: folder.name,
@@ -229,6 +284,37 @@ export async function updateAsset(id: string, patch: Partial<MyAsset>): Promise<
   // 乐观锁必须带当前 etag：不带就会用旧状态覆盖别处的修改。
   const current = await api.get(id)
   const updated = await api.update(id, body as AssetUpdateRequest, current.etag)
+  return updated ? toMyAsset(updated) : null
+}
+
+/** 收藏标记在 tags 里的字面量（与视图层 `MyAsset.tags` 约定一致）。 */
+export const FAVORITE_TAG = '★'
+
+/**
+ * 在一组标签上做收藏的增量变化（纯函数）：只增删 `★`，其余标签原样保留。
+ *
+ * <p>导出供回归测试：无论传入什么，输出与输入的差异必须只有「多一个 ★」或「少一个 ★」。</p>
+ */
+export function applyFavoriteDelta(tags: readonly string[], favorited: boolean): string[] {
+  const others = tags.filter((t) => t !== FAVORITE_TAG)
+  return favorited ? [...others, FAVORITE_TAG] : others
+}
+
+/**
+ * 切换收藏（#11）：**先读新鲜记录，再在其 tags 上做增量**，然后带它的 etag 提交。
+ *
+ * <p>不能拿本地快照的 `tags` 整体覆盖：另一个窗口刚加的标签会被这次 PUT 抹掉。
+ * 服务端 `tags` 字段是整体替换语义，所以「增量」只能在客户端算 —— 基于刚 GET 到的最新值
+ * 只增 / 删一个 `★`，再带上它的 etag；若在这中间又有人改了，etag 不匹配会被拒绝，而不是静默覆盖。</p>
+ *
+ * @param prefer 显式指定目标状态；不传则按服务端当前值取反。
+ */
+export async function toggleAssetFavorite(id: string, prefer?: boolean): Promise<MyAsset | null> {
+  const api = studioHttpApi().assets
+  const fresh = await api.get(id)
+  const favorited = prefer ?? !fresh.tags.includes(FAVORITE_TAG)
+  const tags = applyFavoriteDelta(fresh.tags, favorited)
+  const updated = await api.update(id, { tags } as AssetUpdateRequest, fresh.etag)
   return updated ? toMyAsset(updated) : null
 }
 
@@ -319,6 +405,7 @@ export async function importFiles(
   const api = studioHttpApi().assets
   const created: MyAsset[] = []
   const failed: ImportFailure[] = []
+  const report = options.keepSeparateRecord ? null : reportUploadBatch(files.length, 'assets', options.projectId)
   for (let index = 0; index < files.length; index += 1) {
     const file = files[index]
     onEvent({ phase: 'reading', name: file.name, index })
@@ -336,9 +423,11 @@ export async function importFiles(
             return api.get(result.assetId)
           })()
       created.push(toMyAsset(asset))
+      report?.('done')
       onEvent({ phase: 'done', name: file.name, index })
     } catch (error) {
       const message = error instanceof Error ? error.message : '导入失败'
+      report?.(toApiError(error).isAborted ? 'cancelled' : 'failed')
       failed.push({ name: file.name, error: message })
       onEvent({ phase: 'error', name: file.name, index, error: message })
     }
@@ -382,14 +471,10 @@ export async function getThumbURL(id: string): Promise<string | null> {
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '—'
   if (n < 1024) return `${n} B`
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let value = n / 1024
-  let unitIndex = 0
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024
-    unitIndex += 1
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unitIndex]}`
+  // 对齐原型 fmtBytes：KB 10 以下保留一位小数；MB 始终一位小数（18.4 MB / 32.5 MB）；GB 两位
+  if (n < 1048576) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`
+  return `${(n / 1073741824).toFixed(2)} GB`
 }
 
 export function formatDur(sec?: number): string {
@@ -411,24 +496,17 @@ export async function captureBuiltinPoster(): Promise<string | null> {
   return null
 }
 
-/**
- * 素材库统计：总条数与总字节。
- *
- * 直接从服务端 facets 取总数，而不是把全部分页拉一遍再加起来 ——
- * 设置页只需要一个数字，拉全量在素材多时会明显变慢。
- */
-export async function assetStats(): Promise<{ count: number; bytes: number }> {
-  const api = studioHttpApi().assets
-  // 总条数用 facets 的全量计数（不受筛选影响）。
-  const facets = await api.facets()
-  // 字节数需要逐条累加，但只为这一项排序无关，仍分页取完；素材多是几十到几百条量级。
-  let bytes = 0
-  let cursor: string | null | undefined
-  for (let guard = 0; guard < 100; guard += 1) {
-    const page = await api.list({ cursor: cursor ?? undefined, limit: 200 })
-    for (const item of page.items) bytes += item.sizeBytes ?? 0
-    cursor = page.nextCursor
-    if (!cursor) break
+/** 只有服务端知道哪些素材共用一个存储路径，不能用列表中的 sizeBytes 推算。 */
+export async function assetStats(signal?: AbortSignal) {
+  const { total, originalFiles, originalBytes } = await studioHttpApi().assets.facets({ signal })
+  const valid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  if (!valid(total)) throw new Error('素材数量无效')
+  if (originalFiles === undefined && originalBytes === undefined) {
+    return { count: total, files: null, bytes: null }
   }
-  return { count: facets.total, bytes }
+  if (!valid(originalFiles) || !valid(originalBytes) || originalFiles > total
+    || (originalFiles === 0 && (total > 0 || originalBytes !== 0))) {
+    throw new Error('素材原文件统计无效')
+  }
+  return { count: total, files: originalFiles, bytes: originalBytes }
 }

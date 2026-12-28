@@ -158,4 +158,27 @@ class SourceEditSessionTest {
             assertEquals("source_recovery_required", assertThrows(ApiException.class, () -> SourceWriteGuard.acquire(root)).getCode());
         }
     }
+
+    @Test void directBaselineUsesIsolatedObjectStoreForLargeMediaAndRollsBackCleanly() throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.createDirectories(root.resolve("public/uploads"));
+        Files.writeString(root.resolve("src/index.tsx"), "export const v = 1;");
+        byte[] media = new byte[1_200_000];
+        for (int i = 0; i < media.length; i++) media[i] = (byte) ((i * 17) & 0xff);
+        Path song = root.resolve("public/uploads/song.bin");
+        Files.write(song, media);
+        var snapshots = new ProjectSourceSnapshots();
+        String originalHash = ProjectWorktreeService.fingerprint(root);
+
+        // 模拟直接工作模式下中途覆写大媒体文件且异常未提交，close() 须完整回滚且不得污染对象池
+        try (var edit = SourceEditSession.openDirect(snapshots, root, originalHash)) {
+            Path objectsDir = root.resolve(".fengmotion/source-snapshots/.objects");
+            assertTrue(Files.isDirectory(objectsDir), "超过 1MB 的媒体文件应归档进独立只读对象池");
+            Files.writeString(song, "corrupted-in-place");
+            Files.writeString(root.resolve("src/index.tsx"), "export const v = 2;");
+        }
+        assertEquals(originalHash, ProjectWorktreeService.fingerprint(root), "未提交退出应完整回滚大媒体与源码");
+        assertArrayEquals(media, Files.readAllBytes(song));
+        assertEquals("export const v = 1;", Files.readString(root.resolve("src/index.tsx")));
+    }
 }

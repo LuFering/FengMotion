@@ -79,7 +79,7 @@
   margin: 0 auto 16px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--acc) 14%, transparent);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 .rfc-empty-icon .ui-icon { width: 22px; height: 22px; }
 .rfc-empty-title {
@@ -116,3 +116,25 @@
   font-size: 11px;
   color: var(--tx3);
 }
+
+/* ── 首次加载骨架 ─────────────────────────────────────────
+   按主界面画：舞台（.rfc-stage 黑底）+ 左上片名区 + 底部坞（走带 / 片段条 / 片单），加载完不跳。
+   原先的 .rfc-empty-spinner 从未定义样式（2026-11-24 查），等待期实际只有两行字。
+   舞台固定黑底、不随主题，所以骨架块用白色半透明而不是 --hole；扫光沿用全局 fmShimmer。 */
+.rfc-skel-b { display: block; position: relative; overflow: hidden; border-radius: 6px; background: rgba(255, 255, 255, 0.07); }
+.rfc-skel-b::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.07) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: fmShimmer 1.4s var(--fm-ease) infinite;
+}
+.rfc-skel-head { position: absolute; top: 0; left: 0; padding: 24px 28px; width: min(600px, 70%); display: flex; flex-direction: column; gap: 10px; }
+.rfc-skel-eyebrow { width: 90px; height: 11px; }
+.rfc-skel-title { width: 62%; height: 27px; }
+.rfc-skel-desc { width: 88%; height: 13px; }
+.rfc-skel-play { width: 47px; height: 47px; border-radius: 50%; flex: none; }
+.rfc-skel-time { width: 96px; height: 13px; }
+/* 片段条在 polish.css 里是时间轴（30px 轨道 + 片段绝对定位），骨架片段照此定位，left/width 由组件给 */
+.rfc-segbar .rfc-skel-seg { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; }
+.rfc-skel-film { flex: none; width: 168px; aspect-ratio: 16 / 9; border-radius: var(--r-card, 8px); }
+@media (prefers-reduced-motion: reduce) { .rfc-skel-b::after { animation: none; } }

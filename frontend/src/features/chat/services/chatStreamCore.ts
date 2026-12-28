@@ -239,7 +239,7 @@ export class ChatStreamCore {
         ? { status: 'stopped', remote: true }
         : { status: 'not_running', remote: true }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = (error instanceof Error ? error.message : String(error ?? '')).trim() || '未能确认停止，请重试。'
       outcome = { status: 'failed', remote: false, error: message }
     }
 

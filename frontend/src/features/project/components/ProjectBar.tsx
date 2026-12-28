@@ -6,13 +6,21 @@
  * 现在项目条只保留：回我的创作 / 当前项目名与阶段 / 子视图切换 / Agent 状态 / 进工作台。
  */
 import { PROJECT_SUBVIEWS, STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
-import { useHarnesses, availabilityOf } from '@/features/harness/hooks/useHarnesses'
+import { useHarnesses, availabilityOf, AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
+import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
+/** 历史雪碧图名 → 统一 UiIcon */
 function Icon({ name, className = 'ui-icon' }: { name: string; className?: string }) {
+  const resolved = resolveSpriteIcon(name)
   return (
-    <svg className={className} aria-hidden="true">
-      <use href={`./assets/paba-icons.svg#${name}`} />
-    </svg>
+    <UiIcon
+      icon={resolved.icon}
+      size="sm"
+      fill={resolved.filled ? 'currentColor' : undefined}
+      className={className}
+    />
   )
 }
 
@@ -23,19 +31,20 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
   onBack: () => void
   onOpenWorkbench: () => void
 }) {
-  /* 与工作台同一判据：/api/capabilities 的 agent 项。 */
+  /* 按当前选中引擎的真实探测显示状态，不再硬编码 deepseek。 */
   const probe = useHarnesses()
-  const agentState = availabilityOf(probe, 'deepseek').state
+  const selection = useHarnessSelection()
+  const agentState = availabilityOf(probe, selection.harness).state
   const agentReady = agentState === 'available'
-  const agentLabel = agentState === 'checking' ? '检测中' : agentState === 'misconfigured' ? '配置有误' : agentState === 'unknown' ? '状态未知' : '未连接'
+  const agentLabel = AVAILABILITY_LABEL[agentState]
 
   return (
     <div className="pj-bar">
-      <button className="pj-bar-back" type="button" onClick={onBack} title="回我的创作">
-        <Icon name="folder-open" />全部项目
-      </button>
+      <Button variant="ghost" className="pj-bar-back" type="button" onClick={onBack} title="回我的创作">
+        <Icon name="arrow-left" />我的创作
+      </Button>
       <span className="pj-bar-name" title={p.name}>{p.name}</span>
-      <span className="pj-stage" data-s={p.stage}>{STAGE_LABEL[p.stage]}</span>
+      {view !== 'render' && <span className="pj-stage" data-s={p.stage}>{STAGE_LABEL[p.stage]}</span>}
       <span className="spacer" />
       <nav className="pj-tabs" aria-label="项目子视图">
         {PROJECT_SUBVIEWS.map((v) => (
@@ -46,12 +55,12 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
         ))}
       </nav>
       {/* Agent 状态读真实探测。原先固定「离线」，在 DSH 已接入后会误导用户。 */}
-      <span className="chip" title={agentReady ? 'Agent 已连接' : `Agent ${agentLabel}`}>
-        <span className={agentReady ? 'dot on' : 'dot off'} />{agentReady ? '已连接' : agentLabel}
-      </span>
-      <button className="mini" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
-        <Icon name="clapperboard" />进工作台
-      </button>
+      {view !== 'render' && <span className="chip" title={agentReady ? 'Agent 已接入' : `Agent ${agentLabel}`}>
+        <span className={agentReady ? 'dot ok' : 'dot off'} />{agentReady ? '已接入' : agentLabel}
+      </span>}
+      <Button variant="outline" className="mini" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
+        <Icon name="clapperboard" />返回工作台
+      </Button>
     </div>
   )
 }

@@ -9,12 +9,12 @@ import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
  */
 export function AssistantTurnContent({ text, tools = [], reasoning = [], renderText, renderTools, renderReasoning, hideProcess = false }: {
   text: string
-  /** 一轮结束后收起执行过程：只留交付正文（最后一段工具调用之后的正文）。正文块的 key 不变，正在逐字输出的段落不会被重建 */
+  /** 一轮结束后收起执行过程：只留交付正文（最后一段工具调用之后的正文）。正文块的 key 不变，正在按行放出的段落不会被重建 */
   hideProcess?: boolean
   tools?: ChatMessageToolCall[]
   reasoning?: ChatReasoningSegment[]
-  renderText: (text: string) => ReactNode
-  renderTools: (tools: ChatMessageToolCall[]) => ReactNode
+  renderText: (text: string, last: boolean) => ReactNode
+  renderTools: (tools: ChatMessageToolCall[], last: boolean) => ReactNode
   /** `last`：这是整轮里最后一块，流式时它就是「正在思考」的那一段 */
   renderReasoning?: (text: string, last: boolean) => ReactNode
 }) {
@@ -28,9 +28,9 @@ export function AssistantTurnContent({ text, tools = [], reasoning = [], renderT
   /* 同一正文位置上可能有好几组「工具 / 思考」交替出现，key 只用位置会重复 */
   return <>{blocks.map((block, index) => block.kind === 'text' && !textShown(index) ? null : (
     <Fragment key={`${block.kind}-${block.offset}-${index}`}>
-      {block.kind === 'tools' ? (hideProcess ? null : renderTools(block.calls))
+      {block.kind === 'tools' ? (hideProcess ? null : renderTools(block.calls, index === blocks.length - 1))
         : block.kind === 'reasoning' ? (hideProcess ? null : renderReasoning?.(block.text, index === blocks.length - 1) ?? null)
-          : renderText(block.text)}
+          : renderText(block.text, index === blocks.length - 1)}
     </Fragment>
   ))}</>
 }

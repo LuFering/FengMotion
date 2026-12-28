@@ -1,6 +1,7 @@
 import type * as React from 'react'
-import { HARNESSES, prefsKey, DEFAULT_PREFS, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
-import { useHarnesses, availabilityOf, modelsOf, matchHarness } from '@/features/harness/hooks/useHarnesses'
+import { prefsKey, DEFAULT_PREFS, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
+import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
+import { toComposerHarnesses, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { useMemo } from 'react'
 import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import type { ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
@@ -19,13 +20,22 @@ export interface UseComposerModelArgs {
   setPrefs: React.Dispatch<React.SetStateAction<Record<string, ModelPrefs>>>
   thinking: string | null
   toolsTokens: number | null
+  onCompact?: () => void
+  compacting?: boolean
+  canCompact?: boolean
+  sessionUsage?: { hasSession: boolean; promptTokens?: number | null; cacheReadTokens?: number | null; contextWindow?: number | null } | null
 }
 
 /** 对话输入区的引擎与模型派生值：可选引擎和模型清单、实际生效的模型，以及上下文占用的快照、分档与是否显示。 */
-export function useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens }: UseComposerModelArgs) {
-  /* ── 输入区派生值 ── */
-  const harness = HARNESSES.find((h) => h.id === harnessId) ?? HARNESSES[0]
-  const prefKey = prefsKey(harnessId, model)
+export function useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens, onCompact, compacting = false, canCompact = false, sessionUsage = null }: UseComposerModelArgs) {
+  /* ── 输入区派生值（统一解析，支持 opencode / 未知品牌，显式失效模型不静默替换） ── */
+  const { probe, resolved } = useResolvedEngineSelection({
+    harness: harnessId,
+    model: model || undefined,
+    reasoningEffort: thinking ?? undefined,
+  })
+  const harness = resolved.brand
+  const prefKey = prefsKey(resolved.harnessId, model)
   const currentPrefs: ModelPrefs = prefs[prefKey] ?? DEFAULT_PREFS
   void currentPrefs
   const setPref = (patch: Partial<ModelPrefs>) => {
@@ -36,53 +46,20 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
     })
   }
   void setPref
-  /* 未接入的引擎不许发送（与首页同口径），附件/草稿至少有一个才算有内容。
-     服务端会话同样可发：消息会真的保存（POST /chat-sessions/{id}/messages），
-     只是回复要等 Agent 接入 —— 这一点由发送后的说明点明，不用禁用输入来表达。 */
-  /**
-   * 引擎可用性按**真实探测**判定（`/api/capabilities` 的 agent 项 + `/api/harnesses`），
-   * 不用本地 harness.ready（那是演示数据）。
-   *
-   * 注意这里与服务端会话的差异：服务端会话发消息只要求「消息能保存」，
-   * 后端 `POST /messages` 已实现（后端清单 §1.6 标 ✅），所以**不因引擎未接入而禁发**；
-   * 本地草稿会话的回复要靠 Agent，未接入时发送没有意义，因此禁用。
-   */
-  const probe = useHarnesses()
-  const harnessState = availabilityOf(probe, harness.id)
-  void harnessState
-  const stateOf = (id: string) => availabilityOf(probe, id)
-  void stateOf
-  /**
-   * 模型列表以**后端目录**为准（`/api/harnesses/{id}/models`）。
-   * 本地 `harness.models` 是产品侧写的名字，与 DSH 实际路由的模型不一致。
-   */
-  const modelsOfHarness = (id: string) => modelsOf(probe, id)
+  const harnessState = resolved.availability
+  const engineStatus = harnessState.state === 'available' || harnessState.state === 'checking'
+    ? null
+    : { state: harnessState.state, label: AVAILABILITY_LABEL[harnessState.state], name: harness.name, note: harnessState.note }
+  const selectedHarness = resolved.descriptor ?? undefined
 
+  const composerHarnesses = useMemo(() => toComposerHarnesses(probe), [probe])
+  const backendModels = resolved.catalog.models
+  const effectiveModel = resolved.modelId ?? ''
+  const effectiveEffort = resolved.effectiveEffort ?? null
   /**
-   * 当前选中的模型可能不在后端目录里（本地默认值 `deepseek-chat` 在 DSH 路由中并不存在）。
-   *
-   * 用**派生值**而不是 effect 里 setState：effect 里改状态会触发级联渲染
-   * （react 规则 set-state-in-effect），而且派生更符合 React 的数据流方向。
+   * 真正写进请求的模型（J1-6 实测）：只在后端目录里确有此模型时才带，失效模型绝不静默替换。
    */
-  const selectedHarness = matchHarness(probe.harnesses, harnessId)
-
-  const composerHarnesses = useMemo(() => probe.harnesses.map((h) => ({
-    id: h.id,
-    name: HARNESSES.find((item) => item.id === (h.id === 'dsh-sdk' ? 'deepseek' : h.id))?.name ?? h.name,
-    iconUrl: HARNESSES.find((item) => item.id === (h.id === 'dsh-sdk' ? 'deepseek' : h.id))?.icon ?? './assets/brand/deepseek.svg',
-    available: h.status === 'available',
-    models: (probe.modelsByHarness[h.id] ?? []).map((m) => ({ id: m.id, name: m.label || m.id, reasoningEfforts: m.reasoningEfforts })),
-  })), [probe.harnesses, probe.modelsByHarness, probe.access])
-  const backendModels = modelsOfHarness(selectedHarness?.id ?? harnessId).models
-  const effectiveModel =
-    backendModels.length === 0 || backendModels.some((m) => m.id === model)
-      ? model
-      : (backendModels.find((m) => m.default) ?? backendModels[0]).id
-  /**
-   * 五档强度始终可选，后端负责映射到模型真正支持的档位（不支持就逐级降级）。
-   * 所以这里不做「模型是否支持该档」的拦截 —— 那会让用户以为选不了。
-   */
-  const effectiveEffort = thinking
+  const requestModel = backendModels.some((m) => m.id === effectiveModel) ? effectiveModel : undefined
   /**
    * 当前模型的上下文窗口（分母），来自后端模型目录。
    *
@@ -103,22 +80,18 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
    * 流式状态只在刚发完这一轮时存在，单独用会让圆圈一刷新就归零。
    */
   const lastUsageMsg = [...messages].reverse().find((m) => m.role === 'ai' && m.usage)?.usage
-  const composerPromptTokens = lastUsageMsg?.promptTokens ?? contextUsed ?? null
+  /* 优先级：本轮/压缩刚拿到的实时水位 > 后端回查原生线程最新水位 > 消息落库水位 */
+  const composerPromptTokens = contextUsed ?? sessionUsage?.promptTokens ?? lastUsageMsg?.promptTokens ?? null
   const composerWindow =
-    lastUsageMsg?.contextWindow ?? contextWindow ?? modelContextWindow ?? 0
+    contextWindow ?? sessionUsage?.contextWindow ?? lastUsageMsg?.contextWindow ?? modelContextWindow ?? 0
   const composerBreakdown = lastUsageMsg?.breakdown ?? breakdown ?? null
+  const cacheReadTokens = sessionUsage?.cacheReadTokens ?? lastUsageMsg?.cacheReadTokens ?? 0
+  const hasConversationContext = messages.some((m) => m.role === 'ai') || Boolean(sessionUsage?.hasSession)
   /*
-   * 上下文构成分档 —— 消息区那张卡片（.cv3-ctxmeter）的数据源。
-   *
-   * 原先它挂在输入框圆环上：圆环点开才看得到；现在圆环撤掉，
-   * 卡片直接贴在每轮回复末尾，和 token 用量同一档辅助信息。
-   *
-   * 原版语义：k 是千 token，窗口也是千 token，一个点 = 1K。
-   * resultsTokens（bash 回显等工具输出）并进 Tools —— 两者都是工具开销，
-   * 且组件的 React key 与配色都要求 id 唯一。
-   *
-   * 没有真实数据（一次对话都没开始）时不渲染：画一个 0% 的空卡
-   * 比不画更容易让人以为读数坏了。
+   * 上下文构成分档：
+   * - DSH 给了 5 档 breakdown 时原样展示 5 档；
+   * - Codex / Claude 原生引擎只报实测 promptTokens（及可选 cacheReadTokens）时，按实测值拆成「缓存上下文 / 当前输入」；
+   * - 即使模型未提供 contextWindow（例如自定义代理模型返回 null），也照常展示实测 token 数与压缩按钮，不隐藏圆环。
    */
   const messageMeterKinds: Kind[] = composerBreakdown
     ? [
@@ -128,19 +101,19 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
         { id: 'chat', name: '对话', k: composerBreakdown.chatTokens / 1000 },
         { id: 'mem', name: '记忆', k: composerBreakdown.memoryTokens / 1000 },
       ]
-    : []
+    : composerPromptTokens !== null && composerPromptTokens > 0
+      ? (cacheReadTokens > 0 && cacheReadTokens < composerPromptTokens
+          ? [
+              { id: 'files', name: '缓存上下文', k: cacheReadTokens / 1000 },
+              { id: 'chat', name: '当前输入', k: (composerPromptTokens - cacheReadTokens) / 1000 },
+            ]
+          : [{ id: 'chat', name: '当前上下文', k: composerPromptTokens / 1000 }])
+      : []
 
-  /* ⚠️ 必须等到**真的有实测 token 数**才给快照。
-     只看窗口大小是不够的：窗口来自模型目录，任何状态下都有值，
-     于是「一次对话都没开始」也会传出一个 projected_request_tokens: 0 的快照，
-     官方圆圈据此画出 1%、并弹出「预计下一次请求 8k / 1M」的空面板 ——
-     那正是用户看到的空状态 bug。没有数据就什么都不传，官方自己不渲染。 */
   const composerContextUsage: ContextUsageSnapshot | null =
     composerWindow > 0 && composerPromptTokens !== null && composerPromptTokens > 0
       ? {
           context_window: composerWindow,
-          /* 官方自己会排序、算「其他/未归类」，渲染成列表，
-             所以我们只按它的 kind/source/name/tokens 约定给原始分档。 */
           blocks: composerBreakdown
             ? [
                 { kind: 'system', source: 'prompt', name: '系统提示', tokens: composerBreakdown.systemTokens },
@@ -154,13 +127,24 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
         }
       : null
 
-  /* 圆环点开的内容：Bencho 的 ContextMeter（点阵 + 分段条）。 */
+  /* 圆环点开的内容：只要有实测 token 或会话已有历史 AI 回复，就提供进度条与真实压缩按钮。 */
+  const hasRealTokens = messageMeterKinds.length > 0 && composerPromptTokens !== null && composerPromptTokens > 0
+  const effectiveWindowK = composerWindow > 0
+    ? Math.round(composerWindow / 1000)
+    : hasRealTokens
+      ? Math.max(1, Math.ceil(composerPromptTokens / 1000))
+      : 100
   const composerMeterPanel =
-    messageMeterKinds.length > 0 && composerWindow > 0 ? (
+    hasRealTokens || (hasConversationContext && Boolean(onCompact)) ? (
       <ContextMeter
-        kinds={messageMeterKinds}
-        windowK={Math.round(composerWindow / 1000)}
+        kinds={hasRealTokens ? messageMeterKinds : []}
+        windowK={effectiveWindowK}
+        windowKnown={composerWindow > 0}
+        hasData={hasRealTokens}
         style="Bar"
+        onCompact={onCompact}
+        compacting={compacting}
+        canCompact={canCompact}
       />
     ) : null
 
@@ -180,5 +164,9 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
     window: composerWindow,
     promptTokens: messagePromptTokens,
   })
-  return { backendModels, effectiveEffort, effectiveModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
+  /** 引擎清单还在探测：输入框模型按钮据此显示骨架，而不是引擎自带的占位 ✦ */
+  const harnessLoading = probe.listState === 'loading'
+  /** 当前引擎还在探测（engineStatus 此时也为 null）：首页交接的自动发送要等它出结果 */
+  const engineChecking = harnessState.state === 'checking'
+  return { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, requestModel, selectedHarness, resolved, readOnlyPlan: resolved.readOnlyPlan, readOnlyPlanReason: resolved.readOnlyPlanReason, modelInvalid: resolved.modelInvalid, availableEfforts: resolved.availableEfforts, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
 }

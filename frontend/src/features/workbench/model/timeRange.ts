@@ -87,6 +87,32 @@ function timecodeToSeconds(token: string): number | null {
   return Number.isFinite(seconds) ? seconds : null
 }
 
+/** 播控定位接受秒、分:秒和时:分:秒。只允许末段带小数，避免把输错的秒数进位。 */
+export function parsePlaybackTime(text: string, duration: number): number | null {
+  const token = text.trim().replaceAll('：', ':')
+  if (!Number.isFinite(duration) || duration <= 0 || !/^(?:\d+:)?(?:[0-5]?\d:)?[0-9]+(?:\.\d+)?$/.test(token)) return null
+  const parts = token.split(':')
+  if (parts.length > 1 && Number(parts.at(-1)) >= 60) return null
+  const time = timecodeToSeconds(token)
+  return time !== null && time <= duration ? time : null
+}
+
+/** 以提交使用的毫秒精度核对两个输入，允许视频总长显示时的四舍五入。 */
+export function parseTimelineRange(from: string, to: string, duration: number): SpanParseResult {
+  const max = Math.round(duration * 1000) / 1000
+  const value = (input: string) => {
+    const seconds = parsePlaybackTime(input, max)
+    return seconds === null ? null : Math.min(duration, Math.round(seconds * 1000) / 1000)
+  }
+  const start = value(from)
+  const end = value(to)
+  if (start === null || end === null) {
+    return { span: null, problem: `${start === null ? '开始' : '结束'}时间应在 0 到 ${max} 秒之间` }
+  }
+  if (end <= start) return { span: null, problem: '结束时间要晚于开始时间' }
+  return { span: { start, end }, problem: null }
+}
+
 /**
  * 从用户输入里解析时间段。
  *
@@ -158,7 +184,9 @@ export function timeSpanBrief(span: TimeSpan, prompt: string, base?: { version?:
     ? `本次修改基于版本 v${base.version}${base.file ? `（${base.file}）` : ''}。`
     : base?.label ? `本次修改基于${base.label}。` : ''
   return [
-    `修改时间段：第 ${start} 秒 至 第 ${end} 秒（时长 ${(span.end - span.start).toFixed(3)} 秒）。`,
+    /* N-FE-B（RC5）：写「改动范围」而不是「时长」—— 原先的「（时长 Z 秒）」被出片前需求核对读成成片目标时长，
+       把 29 秒的片子剪成了选段长度。这里只说这是要改的位置，并明写不是目标时长。 */
+    `改动范围：第 ${start} 秒 到 第 ${end} 秒之间的画面（这是要改的位置，不是成片的目标时长；成片总时长保持不变，除非用户明确要求）。`,
     `用户对这几秒的要求：${prompt.trim()}`,
     baseLine,
     '时间范围就是这次要改的目标：请只改这一段的表现，其余时间段尽量保持原有画面与节奏。',

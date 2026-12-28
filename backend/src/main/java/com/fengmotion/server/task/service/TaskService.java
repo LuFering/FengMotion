@@ -158,7 +158,7 @@ public class TaskService {
      */
     public Task submit(String projectId, String kind, String prompt, JsonNode request,
                        TaskRunner runner, List<String> warnings) {
-        var activity = operations.participate(projectId);
+        var activity = operations.participateForeground(projectId);
         boolean submitted = false;
         try {
         if (projects.findById(projectId).isEmpty()) {

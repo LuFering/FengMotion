@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
 /* 单仓两目录：后端在同级的 backend/。合仓前这里是 ../FengMotion-backend，
@@ -47,10 +48,40 @@ const workflowOut = path.join(outRoot, 'workflow-v0.1.1')
    通过 LD_LIBRARY_PATH 指过去。这不是通用解法 —— 目标机 glibc 版本过旧仍可能起不来，
    那种情况下的表现是「没有缩略图」，不是崩溃，已由后端降级路径兜住。 */
 const ffmpegOut = path.join(outRoot, 'ffmpeg')
-const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion']
+/* @remotion/google-fonts：特效库 remotion-scenes/src/common/fonts.ts 引用它。
+   预览脚本对它不加别名、靠 node_modules 解析；运行依赖里缺了它，
+   特效预览是全部场景一起 bundle 的，一个模块找不到就整批失败。版本与 Remotion 同步。 */
+/* 动效组件包 kit v2 直接 import 的 @remotion 包：captions（字幕分页）、media-utils（音频可视化，传递依赖 mediabunny）。
+   漏装时用了 kit v2 的项目在最终渲染、截帧自检与实时预览里全部编译失败。版本与 Remotion 同步；
+   新增前须确认前端 package.json 已声明（开发态三处打包靠 frontend/node_modules 解析）。 */
+const KIT_RUNTIME_PACKAGES = ['@remotion/captions', '@remotion/media-utils']
+const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion', '@remotion/google-fonts',
+  ...KIT_RUNTIME_PACKAGES]
 const PREVIEW_RUNTIME_PACKAGES = ['esbuild', '@babel/core', '@babel/parser', 'react', 'react-dom']
+/* 原生 React/GSAP 产品影片保留真实组件与 CSS，编辑后仍需按源技能重建。
+   esbuild、React/ReactDOM 由 PREVIEW_RUNTIME_PACKAGES 提供；这里补 Tailwind 编译/扫描、
+   组件 imports 与 CSS imports（shadcn 只用 tailwind.css、Geist 为本地字体）。
+   不复制产品/技能源码进 kit；包版本从 frontend/node_modules 取，避免安装态与开发态漂移。 */
+const NATIVE_RUNTIME_PACKAGES = [
+  'gsap', 'three', 'simplex-noise', 'roughjs',
+  '@tailwindcss/node', '@tailwindcss/oxide', 'tailwindcss',
+  'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
+  'tw-animate-css', 'shadcn', '@fontsource-variable/geist',
+]
 const livePreviewSrc = path.resolve(repoRoot, '..', 'frontend', 'live-preview')
 const livePreviewOut = path.join(outRoot, 'live-preview')
+/* 特效库原始源码：卡片预览视频与导入静帧（render-fx-preview.mjs）都从这里 bundle。
+   脚本打包态找 remotion/ 的兄弟目录 fx-sources/，找不到就退回开发态的 frontend/ 路径，
+   安装后那条路径不存在 —— 预览面板与导入静帧会全部失败。 */
+const fxOriginalSrc = path.resolve(repoRoot, '..', 'frontend', 'src', 'fx-original')
+const fxShimsSrc = path.resolve(repoRoot, '..', 'frontend', 'src', 'remotion', 'shims')
+const fxTexturesSrc = path.resolve(repoRoot, '..', 'frontend', 'public', 'textures')
+const fxSourcesOut = path.join(outRoot, 'fx-sources')
+/* 本地离线转写工具（口播逐字字幕）：transcribe.mjs + fetch-models.mjs + sherpa-onnx-node 原生包。
+   版本由 backend/tools/asr/package-lock.json 锁定，这里用 npm ci 按锁文件装，不随 desktop 依赖漂移。
+   模型（约 500MB）不进安装包：首次需要时由后端下载到数据目录。 */
+const asrSrc = path.resolve(repoRoot, '..', 'backend', 'tools', 'asr')
+const asrOut = path.join(outRoot, 'asr')
 /** 与 desktop 使用的 Remotion 版本保持一致；换版本时这里和 desktop 一起改。 */
 const REMOTION_VERSION = '4.0.519'
 
@@ -99,7 +130,7 @@ function buildJar() {
     || findOnPath(IS_WIN ? ['mvn.cmd', 'mvn'] : ['mvn'])
     || (IS_WIN ? 'mvn.cmd' : 'mvn')
 
-  console.log('\n[1/5] 构建后端 jar')
+  console.log('\n[1/8] 构建后端 jar')
   run(mvnCmd, ['-q', 'package', '-DskipTests'], backendDir)
 
   const target = path.join(backendDir, 'target')
@@ -131,7 +162,7 @@ function resolveJavaHome() {
 }
 
 function buildJre() {
-  console.log('\n[2/5] 裁剪 JRE (jlink)')
+  console.log('\n[2/8] 裁剪 JRE (jlink)')
 
   const javaHome = resolveJavaHome()
   const jlink = path.join(javaHome, 'bin', IS_WIN ? 'jlink.exe' : 'jlink')
@@ -181,9 +212,31 @@ function buildJre() {
   ], repoRoot)
 }
 
+/** 可独立核验运行依赖清单，不执行 Maven、资源复制或安装。 */
+export function createRemotionRuntimePackage(frontendModules = path.resolve(repoRoot, '..', 'frontend', 'node_modules')) {
+  return {
+    name: 'fengmotion-remotion-runtime',
+    private: true,
+    version: '0.0.0',
+    dependencies: {
+      ...Object.fromEntries(REMOTION_RUNTIME_PACKAGES.map((name) => [name, REMOTION_VERSION])),
+      // 旧工程仍可能引用它。前端已移除该包，沿用移除前锁文件的精确版本。
+      '@untitledui/icons': '0.0.23',
+      ...Object.fromEntries([...PREVIEW_RUNTIME_PACKAGES, ...NATIVE_RUNTIME_PACKAGES].map((name) => {
+        const manifest = path.join(frontendModules, name, 'package.json')
+        const { version } = JSON.parse(readFileSync(manifest, 'utf8'))
+        if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/i.test(version)) {
+          throw new Error(`前端依赖 ${name} 缺少精确版本：${manifest}`)
+        }
+        return [name, version]
+      })),
+    },
+  }
+}
+
 /* ── 3. Remotion 渲染工程 ─────────────────────────────────── */
 function buildRemotion() {
-  console.log('\n[3/5] 打包 Remotion 渲染工程')
+  console.log('\n[3/8] 打包 Remotion 渲染工程')
 
   /* 只拷 render.mjs 与 src/：.cache 与 .remotion 是本机构建缓存和下载的
      Chromium，几百 MB，且换机器后无效。 */
@@ -201,6 +254,9 @@ function buildRemotion() {
     }
   }
   cpSync(path.join(remotionSrc, 'src'), path.join(remotionOut, 'src'), { recursive: true })
+  /* 动效组件包 @fengmotion/kit（kit/resolve.mjs + kit/vN/*.tsx）：项目源码 import 它，
+     最终渲染、截帧自检与实时预览都从这里解析；漏拷会让用了 kit 的项目全部编译失败。 */
+  cpSync(path.join(remotionSrc, 'kit'), path.join(remotionOut, 'kit'), { recursive: true })
 
   /* 依赖用 npm install 装一份完整的，而不是从 desktop/node_modules 逐个拷。
      原因：@remotion/bundler 自身还有大量传递依赖（@remotion/studio-shared、
@@ -208,21 +264,9 @@ function buildRemotion() {
      打包应用渲染报 Cannot find module。unpacked 测试能过是因为它蹭到了
      desktop/node_modules 的完整依赖树，AppImage 里是隔离的，不会侥幸。
      版本锁在这里，避免随 desktop 依赖漂移。 */
-  const deps = REMOTION_RUNTIME_PACKAGES.map((p) => `${p}@${REMOTION_VERSION}`)
-  const pkgJson = {
-    name: 'fengmotion-remotion-runtime',
-    private: true,
-    version: '0.0.0',
-    dependencies: {
-      ...Object.fromEntries(REMOTION_RUNTIME_PACKAGES.map((name) => [name, REMOTION_VERSION])),
-      ...Object.fromEntries(PREVIEW_RUNTIME_PACKAGES.map((name) => {
-        const manifest = path.resolve(repoRoot, '..', 'frontend', 'node_modules', name, 'package.json')
-        return [name, JSON.parse(readFileSync(manifest, 'utf8')).version]
-      })),
-    },
-  }
+  const pkgJson = createRemotionRuntimePackage()
   writeFileSync(path.join(remotionOut, 'package.json'), JSON.stringify(pkgJson, null, 2) + '\n')
-  console.log(`  安装运行依赖：${deps.join(', ')}`)
+  console.log(`  安装运行依赖：${Object.entries(pkgJson.dependencies).map(([name, version]) => `${name}@${version}`).join(', ')}`)
   if (process.env.npm_execpath && existsSync(process.env.npm_execpath)) {
     run(process.execPath, [process.env.npm_execpath, 'install', '--omit=dev', '--no-audit', '--no-fund'], remotionOut)
   } else {
@@ -241,7 +285,7 @@ function buildRemotion() {
 
 /* ── 4. workflow-v0.1.1 创作工具 ──────────────────────────────── */
 function buildWorkflowTools() {
-  console.log('\n[4/6] 打包 workflow-v0.1.1 创作工具')
+  console.log('\n[4/8] 打包 workflow-v0.1.1 创作工具')
 
   if (!existsSync(workflowSrc)) {
     throw new Error(`找不到 workflow-v0.1.1 目录：${workflowSrc}`)
@@ -261,9 +305,36 @@ function buildWorkflowTools() {
   console.log('  工具与模板已复制（不含 examples 夹具）')
 }
 
-/* ── 5. ffmpeg（缩略图与元数据）─────────────────────────── */
+/* ── 5. 特效库原始源码（卡片预览视频与导入静帧）──────────── */
+function buildFxSources() {
+  console.log('\n[5/8] 打包特效库原始源码')
+  for (const dir of [fxOriginalSrc, fxShimsSrc, fxTexturesSrc]) {
+    if (!existsSync(dir)) throw new Error(`找不到特效源码目录：${dir}`)
+  }
+  rmSync(fxSourcesOut, { recursive: true, force: true })
+  mkdirSync(path.join(fxSourcesOut, 'public'), { recursive: true })
+  /* 布局与 render-fx-preview.mjs 的 locateSources() 一一对应：
+       fx-sources/video-shotcraft、remotion-scenes ← frontend/src/fx-original/*
+       fx-sources/shims                            ← frontend/src/remotion/shims（three / motion-blur 垫片）
+       fx-sources/public/textures                  ← frontend/public/textures（staticFile 引用）
+     源码内的相对引用都不越出 fx-original，整份拷走不会断。 */
+  for (const entry of readdirSync(fxOriginalSrc)) {
+    cpSync(path.join(fxOriginalSrc, entry), path.join(fxSourcesOut, entry), { recursive: true })
+  }
+  cpSync(fxShimsSrc, path.join(fxSourcesOut, 'shims'), { recursive: true })
+  cpSync(fxTexturesSrc, path.join(fxSourcesOut, 'public', 'textures'), { recursive: true })
+  console.log(`  特效源码、垫片与贴图已复制（${(dirSizeBytes(fxSourcesOut) / 1024 / 1024).toFixed(1)} MB）`)
+  const knowledgeSrc=process.env.FENGMOTION_CAPABILITIES_DIR || path.resolve(repoRoot,'..','..','capabilities')
+  const knowledgeOut=path.join(outRoot,'capabilities')
+  if(!existsSync(knowledgeSrc))throw new Error('缺少能力库原文；设置 FENGMOTION_CAPABILITIES_DIR 后再准备完整安装资源')
+  rmSync(knowledgeOut,{recursive:true,force:true})
+  cpSync(knowledgeSrc,knowledgeOut,{recursive:true,filter:(source)=>!path.relative(knowledgeSrc,source).split(path.sep).some(part=>['.git','node_modules','.cache'].includes(part))})
+  console.log('  检索用的组件、动画和风格原文已复制')
+}
+
+/* ── 6. ffmpeg（缩略图与元数据）─────────────────────────── */
 function buildFfmpeg() {
-  console.log('\n[5/6] 打包 ffmpeg')
+  console.log('\n[6/8] 打包 ffmpeg')
 
   const exe = IS_WIN ? '.exe' : ''
   const envFfmpeg = process.env.FENGMOTION_FFMPEG_BIN
@@ -345,22 +416,44 @@ function buildFfmpeg() {
   console.log(`  ffmpeg 与 ${copied} 个 libav/libsw 库已复制`)
 }
 
-/* ── 6. 校验 ─────────────────────────────────────────────── */
+/* ── 7. 本地转写工具 ───────────────────────────────────────── */
+function buildAsrTool() {
+  console.log('\n[7/8] 打包本地转写工具')
+  if (!existsSync(path.join(asrSrc, 'package-lock.json'))) throw new Error(`找不到转写工具锁文件：${asrSrc}`)
+  rmSync(asrOut, { recursive: true, force: true })
+  mkdirSync(asrOut, { recursive: true })
+  // 只拷脚本与清单：test/ 与本机 node_modules 不进包，依赖按锁文件重装（原生包分平台）
+  for (const file of readdirSync(asrSrc)) {
+    if (file.endsWith('.mjs') || file === 'package.json' || file === 'package-lock.json') {
+      cpSync(path.join(asrSrc, file), path.join(asrOut, file))
+    }
+  }
+  const args = ['ci', '--omit=dev', '--no-audit', '--no-fund']
+  if (process.env.npm_execpath && existsSync(process.env.npm_execpath)) {
+    run(process.execPath, [process.env.npm_execpath, ...args], asrOut)
+  } else {
+    run(IS_WIN ? 'npm.cmd' : 'npm', args, asrOut)
+  }
+}
+
+/* ── 8. 校验 ─────────────────────────────────────────────── */
 function verify() {
-  console.log('\n[6/6] 校验产物')
+  console.log('\n[8/8] 校验产物')
   const exe = IS_WIN ? '.exe' : ''
   const java = path.join(jreDir, 'bin', `java${exe}`)
   const jar = path.join(backendOut, 'fengmotion-server.jar')
   if (!existsSync(java)) throw new Error(`JRE 缺少 java 可执行文件：${java}`)
   if (!existsSync(jar)) throw new Error(`后端 jar 缺失：${jar}`)
 
-  const version = execFileSync(java, ['-version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  // `-version` 输出到 stderr，execFileSync 只返回 stdout；`--version`（JDK 9+）输出到 stdout
+  const version = execFileSync(java, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   console.log('  JRE:', version.split('\n')[0])
   console.log('  jar:', (statSync(jar).size / 1024 / 1024).toFixed(1) + ' MB')
 
   console.log('  JRE 体积:', (dirSizeBytes(jreDir) / 1024 / 1024).toFixed(1) + ' MB')
 
-  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs']) {
+  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'clip-path.mjs', 'sequence-window.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
+    'kit/resolve.mjs', 'kit/v1/index.ts', 'kit/v2/index.ts', 'kit/v2/fonts/NotoSansSC-Regular.subset.woff2']) {
     if (!existsSync(path.join(remotionOut, file))) {
       throw new Error(`缺少渲染脚本：${file}（项目工程渲染会失败）`)
     }
@@ -369,14 +462,14 @@ function verify() {
   const entry = path.join(remotionOut, 'src', 'index.tsx')
   if (!existsSync(renderScript)) throw new Error(`缺少 Remotion 渲染脚本：${renderScript}`)
   if (!existsSync(entry)) throw new Error(`缺少 Remotion 工程入口：${entry}`)
-  for (const pkg of [...REMOTION_RUNTIME_PACKAGES, ...PREVIEW_RUNTIME_PACKAGES]) {
+  for (const pkg of [...REMOTION_RUNTIME_PACKAGES, ...PREVIEW_RUNTIME_PACKAGES, ...NATIVE_RUNTIME_PACKAGES]) {
     if (!existsSync(path.join(remotionModulesOut, pkg))) {
       throw new Error(`缺少 Remotion 运行依赖：${pkg}`)
     }
   }
   /* 传递依赖也必须抽查：它们是「打包后渲染失败」的真实原因，
      只检查两个顶层包会漏掉整类问题。 */
-  for (const pkg of ['@remotion/studio-shared', '@remotion/studio']) {
+  for (const pkg of ['@remotion/studio-shared', '@remotion/studio', 'mediabunny']) {
     if (!existsSync(path.join(remotionModulesOut, pkg))) {
       throw new Error(`缺少 Remotion 传递依赖：${pkg}`)
     }
@@ -389,6 +482,28 @@ function verify() {
   const initTool = path.join(workflowOut, 'prompt-first', 'tools', 'init-project.mjs')
   if (!existsSync(initTool)) throw new Error(`缺少 workflow-v0.1.1 init-project：${initTool}`)
   console.log('  workflow-v0.1.1 工具: 就绪')
+
+  for (const rel of ['video-shotcraft/scene-map.json', 'remotion-scenes/src/scenes', 'remotion-scenes/src/common',
+    'shims/three-mock.tsx', 'shims/motion-blur-mock.tsx', 'public/textures/live']) {
+    if (!existsSync(path.join(fxSourcesOut, rel))) throw new Error(`缺少特效源码：fx-sources/${rel}（特效卡片预览会失败）`)
+  }
+  console.log('  特效库源码: 就绪')
+
+  /* 转写工具缺了不影响创作（后端如实标「转写工具缺失」），但口播字幕会失去时间依据，这里当错误处理。 */
+  for (const rel of ['transcribe.mjs', 'fetch-models.mjs', 'lib.mjs', 'node_modules/sherpa-onnx-node/package.json', 'node_modules/undici/package.json']) {
+    if (!existsSync(path.join(asrOut, rel))) throw new Error(`缺少转写工具文件：asr/${rel}`)
+  }
+  console.log('  转写工具: 就绪（模型首次使用时下载）')
+
+  /* 内置三类片工作流（N-SK-FLOW）随 jar 分发：zip 中央目录里文件名不压缩，直接在字节里找即可，
+     不依赖 jar / unzip 命令（Windows 打包机上通常没有）。缺了不会报错，只是技能清单里少了内置技能。 */
+  const jarBytes = readFileSync(jar)
+  for (const dir of ['fm-promo-video', 'fm-music-video', 'fm-talking-video']) {
+    if (!jarBytes.includes(Buffer.from(`builtin-skills/${dir}/SKILL.md`))) {
+      throw new Error(`后端 jar 缺少内置技能：builtin-skills/${dir}/SKILL.md（检查 backend/pom.xml 的 resources 配置）`)
+    }
+  }
+  console.log('  内置技能: 3 套已打进 jar')
 
   const ffmpegBin = path.join(ffmpegOut, `ffmpeg${exe}`)
   if (existsSync(ffmpegBin)) {
@@ -403,10 +518,14 @@ function verify() {
   }
 }
 
-buildJar()
-buildJre()
-buildRemotion()
-buildWorkflowTools()
-buildFfmpeg()
-verify()
-console.log('\n打包资源已就绪：electron/resources/')
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  buildJar()
+  buildJre()
+  buildRemotion()
+  buildWorkflowTools()
+  buildFxSources()
+  buildFfmpeg()
+  buildAsrTool()
+  verify()
+  console.log('\n打包资源已就绪：electron/resources/')
+}

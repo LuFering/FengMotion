@@ -15,6 +15,17 @@
 
 ## 未验证范围与风险
 
-## 文档与兼容性
+## 项目规划与文档同步
 
-接口、配置、数据格式或用户可见行为有变化时，请说明相应文档与兼容性处理。
+实质业务代码改动须按 [AGENTS.md](../AGENTS.md) 路由表同步规划/进度文档，并在根目录通过 `node scripts/verify-docs-sync.mjs --working-tree`：
+
+- [ ] 已更新跨端进度 [PROGRESS.md](../PROGRESS.md)（区分已实现 / 已测试 / 已部署 / 已发布）
+- [ ] 已更新未发布变更 [CHANGELOG.md](../CHANGELOG.md)（`## 未发布` 段）
+- [ ] 涉及路线图条目时已同步 [ROADMAP.md](../ROADMAP.md)
+- [ ] 涉及接口 / DTO / 错误码时已同步 `frontend/docs/contracts/`
+- [ ] 涉及子模块状态或架构变化时已同步对应端进度 / 架构文档 / `docs/decisions/`
+- [ ] 本次为 Trivial 豁免（纯注释/格式/单测/文档），豁免原因：
+
+## 兼容性与补充说明
+
+配置、数据格式或用户可见行为有兼容性影响时，请在此说明。

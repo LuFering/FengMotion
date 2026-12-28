@@ -12,16 +12,28 @@
  *
  * 2. 窗口必须等 app.whenReady() 之后才创建，协议必须先注册再加载页面。
  *
- * 3. 后端地址来自环境变量，不写死在代码里（契约 02 §1：不要把 8080 写死到组件）。
- *    壳本身不启动后端，只负责把地址交给渲染进程。
+ * 3. 后端地址来自外接服务或随包后端的实际端口，由壳交给渲染进程。
  */
 
 import electron from 'electron'
 import path from 'node:path'
-import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { copyLibrary, libraryDestination } from './library'
+import { configureNetwork, proxyAddress } from './network'
+import { accessSync, constants, existsSync, closeSync, openSync, statSync, unlinkSync } from 'node:fs'
+import { HARNESS_CLIS, planHarnessLaunch } from './harness-cli'
+import { backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
+  type Credential, type DesktopPreferences, type Executable } from './preferences'
 import { pathToFileURL } from 'node:url'
 import { startBackend, type BackendHandle } from './backend'
-import { downloadUpdate, initUpdater } from './updater'
+import { downloadUpdate, initUpdater, quitAndInstall } from './updater'
+import {
+  getWindowChrome,
+  performWindowAction,
+  watchWindowState,
+  type WindowAction,
+} from './window-chrome'
 
 /**
  * 关于模块格式（已实测，勿改回 ESM）：
@@ -36,7 +48,7 @@ import { downloadUpdate, initUpdater } from './updater'
  * 编译成 CJS 后，`import electron from 'electron'` 经 TS 的 __importDefault 变成
  * `{ default: module.exports }`，default 正是完整的 electron API，可用。
  */
-const { app, BrowserWindow, ipcMain, protocol, net, dialog, Menu } = electron
+const { app, BrowserWindow, ipcMain, protocol, net, dialog, Menu, shell } = electron
 
 /**
  * 类型别名：解构出来的 BrowserWindow 是「值」，不能直接当类型用
@@ -46,6 +58,10 @@ type BrowserWindowType = InstanceType<typeof BrowserWindow>
 
 /** 自定义协议名。用 fengmotion:// 而不占用 app://，避免与 Chromium 保留名冲突。 */
 const SCHEME = 'fengmotion'
+
+/** 支持通过环境变量隔离多版本桌面端（如 v0.2.0 独立 userData 与单实例锁）。 */
+const APP_NAME = process.env.FENGMOTION_APP_NAME || 'FengMotion'
+const DESKTOP_NAME = process.env.FENGMOTION_DESKTOP_NAME || 'fengmotion.desktop'
 
 /**
  * 后端基址。
@@ -109,7 +125,12 @@ let DIST_ROOT = ''
  * 两种情况都落在 dist 根，正是想要的行为。
  */
 function resolveDistFile(requestUrl: URL): string | null {
-  let pathname = decodeURIComponent(requestUrl.pathname)
+  let pathname: string
+  try {
+    pathname = decodeURIComponent(requestUrl.pathname)
+  } catch {
+    return null
+  }
   if (pathname === '/' || pathname === '') pathname = '/index.html'
   const normalized = path.normalize(path.join(DIST_ROOT, pathname))
   const root = path.normalize(DIST_ROOT)
@@ -138,6 +159,273 @@ function resolveIconPath(): string | undefined {
   return candidates.find((p) => existsSync(p))
 }
 
+let quitting = false
+let tray: Electron.Tray | null = null
+let preferences: DesktopPreferences
+let settingsUnavailable = false
+
+function restoreWindow() {
+  const win = BrowserWindow.getAllWindows()[0]
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function ensureTray(): boolean {
+  if (tray) return true
+  try {
+    const icon = electron.nativeImage.createFromPath(resolveIconPath() ?? path.join(DIST_ROOT, 'assets/brand/fengmotion-mark.png'))
+    if (icon.isEmpty()) return false
+    const handle = new electron.Tray(icon.resize({ width: 18, height: 18 }))
+    handle.setToolTip(APP_NAME)
+    handle.on('click', restoreWindow)
+    handle.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示 FengMotion', click: restoreWindow },
+      { label: '退出', click: () => app.quit() },
+    ]))
+    tray = handle
+    return true
+  } catch { return false }
+}
+
+function trusted(event: Electron.IpcMainInvokeEvent) {
+  if (event.senderFrame !== event.sender.mainFrame || !event.senderFrame.url.startsWith('fengmotion://app/')) {
+    throw new Error('仅应用主窗口可以访问桌面偏好')
+  }
+}
+
+const providers = {
+  github: { variable: 'FENGMOTION_GITHUB_TOKEN', url: 'https://api.github.com/user' },
+  dashscope: { variable: 'DASHSCOPE_API_KEY', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/models' },
+}
+function secureStore() {
+  return electron.safeStorage.isEncryptionAvailable() && (process.platform !== 'linux'
+    || !['basic_text', 'unknown'].includes(electron.safeStorage.getSelectedStorageBackend()))
+}
+
+function credential(key: Credential) {
+  const inherited = process.env[providers[key].variable]
+  if (inherited) return inherited
+  const cipher = preferences.encrypted[key]
+  if (!cipher || !secureStore()) return undefined
+  try { return electron.safeStorage.decryptString(Buffer.from(cipher, 'base64')) } catch { return undefined }
+}
+
+async function configureDesktop() {
+  const file = path.join(app.getPath('userData'), 'desktop-preferences.json')
+  try { preferences = loadPreferences(file) } catch {
+    preferences = normalizePreferences({})
+    settingsUnavailable = true
+    console.warn('[settings] 无法读取桌面偏好，保留原文件')
+  }
+  const managed = !process.env.FENGMOTION_API_BASE
+  const save = (patch: Partial<DesktopPreferences>) => {
+    preferences = persistPreferences(file, { ...preferences, ...patch })
+  }
+  const roots = storageRoots(path.join(app.getPath('userData'), 'data'), preferences.workspace)
+  if (preferences.library) roots.library = preferences.library
+  if (managed && preferences.pendingLibrary) {
+    const target = preferences.pendingLibrary
+    try {
+      await copyLibrary(roots.library, target)
+      save({ library: target, pendingLibrary: '' })
+      roots.library = target
+    } catch {
+      dialog.showErrorBox('素材库迁移未完成', '继续使用原目录。请检查磁盘空间、写入权限与目标位置，或在设置中取消迁移。')
+    }
+  }
+  const launch = backendSettings(preferences)
+  const control = randomUUID()
+  const env: NodeJS.ProcessEnv = { ...launch.env, FENGMOTION_DESKTOP_CONTROL: control }
+  let relay
+  try {
+    relay = await configureNetwork(electron.session.defaultSession, preferences.proxyMode, preferences.proxy, managed)
+  } catch {
+    dialog.showErrorBox('网络代理启动失败', '请在设置中检查代理配置并重启。已暂停外部服务访问。')
+    await electron.session.defaultSession.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:1' })
+    relay = { port: 1, close: async () => {} }
+  }
+  if (relay) {
+    env.FENGMOTION_ASR_PROXY = 'http://127.0.0.1:' + relay.port
+    app.once('will-quit', () => { void relay.close(true) })
+  }
+  if (preferences.proxyMode !== 'system') {
+    for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) {
+      env[key] = preferences.proxyMode === 'direct' ? undefined : preferences.proxy
+    }
+    env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1'
+  }
+  ipcMain.handle('fengmotion:asr', async (event, action: unknown) => {
+    trusted(event)
+    if (!managed || !backendHandle?.alive() || !['status', 'download', 'delete'].includes(String(action)) || typeof action !== 'string') {
+      throw new Error('转写服务不可用')
+    }
+    const response = await fetch(backendHandle.apiBase + '/desktop/asr/' + action, {
+      method: 'POST', headers: { 'X-FengMotion-Desktop': control }, redirect: 'error', signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok) throw new Error(response.status === 409 ? '模型正在使用' : '无法管理转写模型')
+    const state = await response.json() as Record<string, unknown>
+    if (['ready', 'downloading', 'failed', 'canDownload'].some(key => typeof state[key] !== 'boolean')) throw new Error('无效的转写状态')
+    return { ready: state.ready, downloading: state.downloading, failed: state.failed, canDownload: state.canDownload }
+  })
+  const cli = planHarnessLaunch({ env: process.env })
+  const detected: Record<string, string | undefined> = {
+    dshHome: process.env.DSH_HOME,
+    codexHome: process.env.FENGMOTION_HARNESS_CODEX_HOME || process.env.CODEX_HOME,
+  }
+  for (const spec of HARNESS_CLIS) {
+    detected[spec.id] = cli.found[spec.id] ?? spec.envNames.map(name => process.env[name]).find(Boolean)
+  }
+  for (const key of ['github', 'dashscope'] as const) {
+    const token = managed && credential(key)
+    if (!token || process.env[providers[key].variable]) continue
+    // 桌面保存的凭据只用于对应的官方服务，避免被自定义检索地址意外接收。
+    if (key === 'dashscope') launch.args.push('--fengmotion.retrieval.embedding.endpoint=https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings')
+    env[providers[key].variable] = token
+  }
+  let scan: Promise<Awaited<ReturnType<typeof inspectStorage>>> | null = null
+  ipcMain.handle('fengmotion:disk', async (event, clear) => {
+    trusted(event)
+    if (!managed || settingsUnavailable || (scan && clear === true)) throw new Error('当前无法扫描磁盘')
+    if (scan) return scan
+    scan = inspectStorage(roots, clear === true)
+    try { return await scan } finally { scan = null }
+  })
+  ipcMain.handle('fengmotion:preferences', async (event, action: unknown, key: unknown, value: unknown) => {
+    trusted(event)
+    if (settingsUnavailable) throw new Error('无法读取桌面偏好')
+    if (!managed && action !== 'read' && key !== 'exports' && key !== 'reveal' && key !== 'tray' && key !== 'updates') {
+      throw new Error('外接后端不可配置')
+    }
+    if (action === 'pick' && typeof key === 'string') {
+      const folder = ['workspace', 'exports', 'codexHome', 'dshHome', 'library'].includes(key)
+      if (!folder && !executables.includes(key as Executable)) throw new Error('无效路径项')
+      const result = await dialog.showOpenDialog({ properties: folder ? ['openDirectory', 'createDirectory'] : ['openFile'] })
+      const selected = result.filePaths[0]
+      if (!result.canceled && selected) {
+        if (folder) {
+          if (path.parse(selected).root === selected) throw new Error('请选择子目录')
+          if (!statSync(selected).isDirectory()) throw new Error('请选择目录')
+          accessSync(selected, constants.W_OK)
+          if (key === 'library') {
+            if (!preferences.library) await mkdir(roots.library, { recursive: true })
+            const target = await libraryDestination(roots.library, selected)
+            const choice = await dialog.showMessageBox({
+              type: 'question', message: '下次启动时复制并校验素材库？',
+              detail: '新目录：' + target + '\n仅在校验通过后切换，原目录会保留。请确保空间足够，迁移期间不要修改原库。',
+              buttons: ['取消', '安排迁移'], defaultId: 0, cancelId: 0,
+            })
+            if (choice.response === 1) save({ pendingLibrary: target })
+          } else save({ [key]: selected })
+        } else {
+          if (!statSync(selected).isFile()) throw new Error('请选择可执行文件')
+          accessSync(selected, constants.X_OK)
+          save({ binaries: { ...preferences.binaries, [key]: selected } })
+        }
+      }
+    } else if (action === 'reset' && typeof key === 'string') {
+      if (key === 'exports') save({ exports: '' })
+      else if (key === 'library') save({ pendingLibrary: '' })
+      else if (key === 'workspace' || key === 'codexHome' || key === 'dshHome') save({ [key]: '' })
+      else if (executables.includes(key as Executable)) save({ binaries: { ...preferences.binaries, [key]: undefined } })
+      else throw new Error('无效路径项')
+    } else if (action === 'open' && (key === 'workspace' || key === 'library' || key === 'exports' || key === 'codexHome' || key === 'dshHome')) {
+      const target = key === 'library' ? roots.library : preferences[key]
+      if (!target || !statSync(target).isDirectory() || await shell.openPath(target)) throw new Error('目录不可用')
+    } else if (action === 'set') {
+      if (key === 'proxy' && typeof value === 'string') {
+        if (value === 'system' || value === 'direct') save({ proxyMode: value })
+        else save({ proxyMode: 'custom', proxy: proxyAddress(value) })
+      } else if (key === 'encoding' && (value === 'auto' || value === 'software')) save({ encoding: value })
+      else if (key === 'pace' && (value === 'sketch' || value === 'direct')) save({ pace: value })
+      else if ((key === 'transcribeImports' || key === 'tray' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
+        if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
+        save({ [key]: value })
+        if (key === 'tray' && !value) { tray?.destroy(); tray = null }
+      } else if (typeof value === 'number' && (key === 'concurrency' && [0, 1, 2, 3, 4].includes(value)
+        || key === 'timeout' && [0, 600, 1800].includes(value))) save({ [key]: value })
+      else throw new Error('无效设置')
+    } else if (managed && (key === 'github' || key === 'dashscope') && (action === 'secret' || action === 'test')) {
+      const provider = providers[key]
+      if (action === 'test') {
+        const token = credential(key)
+        if (!token) throw new Error('密钥不可用')
+        try {
+          const response = await net.fetch(provider.url, {
+            headers: { Authorization: 'Bearer ' + token }, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(12000),
+          })
+          await response.body?.cancel()
+          if (!response.ok) throw new Error()
+        } catch {
+          // 不把可能包含请求头或服务响应的底层异常传回渲染进程。
+          throw new Error('服务验证失败')
+        }
+      } else {
+        if (process.env[provider.variable] || typeof value !== 'string' || value.length > 8192 || /[^\x21-\x7e]/.test(value)) throw new Error('无法更改密钥')
+        if (value && !secureStore()) throw new Error('系统密钥存储不可用')
+        const cipher = value.trim() ? electron.safeStorage.encryptString(value.trim()).toString('base64') : undefined
+        save({ encrypted: { ...preferences.encrypted, [key]: cipher } })
+      }
+    } else if (action !== 'read') throw new Error('未知设置操作')
+
+    const status = (key: Credential) => process.env[providers[key].variable] ? 'env'
+      : !preferences.encrypted[key] ? 'empty' : credential(key) ? 'configured' : 'locked'
+    // 明确列出允许跨过 preload 的字段。密文、凭据内容及子进程环境都不离开主进程。
+    return {
+      managed, packaged: app.isPackaged, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
+      exports: preferences.exports, autoAsr: preferences.autoAsr, timeout: preferences.timeout, concurrency: preferences.concurrency,
+      workspace: preferences.workspace, activeWorkspace: roots.workspace, library: roots.library, binaries: preferences.binaries,
+      proxyMode: preferences.proxyMode, proxy: preferences.proxy, encoding: preferences.encoding, pace: preferences.pace,
+      transcribeImports: preferences.transcribeImports, pendingLibrary: preferences.pendingLibrary, dshHome: preferences.dshHome,
+      detected, codexHome: preferences.codexHome, defaultWorkspace: normalizePreferences({}).workspace,
+      ready: managed && await modelReady(roots.asr).catch(() => null),
+      secure: managed && secureStore(), github: status('github'), dashscope: status('dashscope'),
+    }
+  })
+  return { args: launch.args, env, proxyPort: relay?.port }
+}
+
+function configureExports(win: BrowserWindowType) {
+  win.webContents.session.on('will-download', (event, item, source) => {
+    if (source !== win.webContents || !item.getURL().startsWith('blob:fengmotion://app/')) return
+    const name = item.getFilename()
+    if (name !== path.basename(name) || /[\\/:]/.test(name) || !/\.(mp4|webm|mov)$/i.test(name)) return
+    const { exports: folder, reveal } = preferences
+    if (folder) {
+      try {
+        // 独占文件名，避免覆盖既有成片或同名的并发下载。
+        const { name: stem, ext } = path.parse(name)
+        let target = ''
+        for (let i = 0; i < 1000; i++) {
+          const candidate = path.join(folder, i ? `${stem} (${i})${ext}` : name)
+          try {
+            closeSync(openSync(candidate, 'wx'))
+            target = candidate
+            break
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          }
+        }
+        if (!target) throw new Error('同名文件过多')
+        item.setSavePath(target)
+        item.once('done', (_, state) => {
+          if (state !== 'completed') {
+            try { if (statSync(target).size === 0) unlinkSync(target) } catch { /* 下载器可能已清理 */ }
+          }
+        })
+      } catch {
+        event.preventDefault()
+        dialog.showErrorBox('无法导出成片', '请在设置中检查导出目录和写入权限。')
+        return
+      }
+    }
+    if (reveal) item.once('done', (_, state) => {
+      if (state === 'completed') shell.showItemInFolder(item.getSavePath())
+    })
+  })
+}
+
 function createWindow(): BrowserWindowType {
   const icon = resolveIconPath()
   const win = new BrowserWindow({
@@ -145,9 +433,14 @@ function createWindow(): BrowserWindowType {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    backgroundColor: '#26262b', // 与 html[data-theme=dark] 的 --bg 一致，避免白闪
-    title: 'FengMotion · 创作空间',
+    backgroundColor: '#F2F1ED', // 与新版默认暖纸浅色主题的 --bg 一致，避免启动黑闪
+    title: `${APP_NAME} · 创作空间`,
     ...(icon ? { icon } : {}),
+    resizable: true,
+    // 无边框一体化顶栏：macOS 保留原生交通灯；Linux/Windows 隐藏系统标题栏由前端绘制控制按钮
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 14 } }
+      : { frame: false }),
     // 双保险：即使有应用菜单，也让它默认隐藏（按 Alt 才出现）
     autoHideMenuBar: true,
     show: false, // 等首帧就绪再显示，避免看到空窗口
@@ -157,10 +450,27 @@ function createWindow(): BrowserWindowType {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   })
 
+  win.webContents.setBackgroundThrottling(true)
+  watchWindowState(win)
+
+  // 禁止渲染层 window.open 弹出未受控的新 Electron 窗口；http/https 外链交由系统浏览器打开
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  configureExports(win)
+  win.on('close', event => {
+    if (quitting || !preferences.tray || !ensureTray()) return
+    event.preventDefault()
+    win.hide()
+  })
   win.once('ready-to-show', () => win.show())
 
   if (process.env.FENGMOTION_DEVTOOLS === '1') {
@@ -174,8 +484,16 @@ function createWindow(): BrowserWindowType {
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     console.error(`[load-failed] ${code} ${desc} ${url}`)
   })
+  let rendererReloads = 0
   win.webContents.on('render-process-gone', (_e, details) => {
     console.error(`[renderer-gone] ${details.reason} exitCode=${details.exitCode}`)
+    if ((details.reason === 'crashed' || details.reason === 'oom') && rendererReloads < 2 && !win.isDestroyed()) {
+      rendererReloads += 1
+      console.warn(`[renderer-gone] 自动尝试恢复窗口（第 ${rendererReloads} 次）`)
+      setTimeout(() => {
+        if (!win.isDestroyed()) void win.loadURL(`${SCHEME}://app/index.html`)
+      }, 800)
+    }
   })
 
   // 验收用：设了 FENGMOTION_SCREENSHOT 就截一张图再退出，用于在无人值守环境里确认渲染结果。
@@ -208,7 +526,7 @@ function createWindow(): BrowserWindowType {
  * 结果是本应用和其他所有 Electron 应用共享同一份 localStorage，
  * 主题/设置会被串味（已实际观察到：设置被外部值覆盖成浅色）。
  */
-app.setName('FengMotion')
+app.setName(APP_NAME)
 
 /**
  * Linux 上窗口与 .desktop 的关联靠这个，不是靠 BrowserWindow 的 icon。
@@ -223,7 +541,7 @@ app.setName('FengMotion')
  *
  * 注意：app_id 取的是去掉 .desktop 后缀的部分，即 "fengmotion"。
  */
-app.setDesktopName('fengmotion.desktop')
+app.setDesktopName(DESKTOP_NAME)
 
 /* 验收用调试端口：Electron 会把未知命令行参数当成应用参数（实测报 bad option），
    所以走环境变量而不是 argv。默认关闭，只在内测/自动化时设
@@ -231,7 +549,7 @@ app.setDesktopName('fengmotion.desktop')
 const debugPort = process.env.FENGMOTION_DEBUG_PORT
 if (debugPort && /^\d+$/.test(debugPort)) {
   app.commandLine.appendSwitch('remote-debugging-port', debugPort)
-  app.commandLine.appendSwitch('remote-allow-origins', '*')
+  app.commandLine.appendSwitch('remote-allow-origins', `http://127.0.0.1:${debugPort}`)
   console.log(`[debug] 已开启远程调试端口 ${debugPort}`)
 }
 
@@ -240,16 +558,11 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0]
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
-  })
+  app.on('second-instance', restoreWindow)
 
   void app.whenReady().then(async () => {
     DIST_ROOT = resolveDistRoot()
+    const launch = await configureDesktop()
 
     /* 先起后端再建窗口：前端首屏就会探测 /api/capabilities 与 /api/harnesses，
        后端没起来的话用户会看到「Agent 不可用」闪一下，还得手动刷新。
@@ -272,7 +585,8 @@ if (!gotLock) {
         : existsSync(path.join(installedRoot, 'backend'))
           ? installedRoot
           : path.resolve(__dirname, '..', '..', '..', 'backend')
-      backendHandle = await startBackend({
+      const backendOptions = {
+        launch,
         resourcesRoot,
         /* 数据目录必须与后端 application.yml 的 fengmotion.data-dir 默认值一致
            （Linux 上都是 ~/.config/FengMotion/data）。两处不一致会出现
@@ -280,10 +594,40 @@ if (!gotLock) {
         dataDir: path.join(app.getPath('userData'), 'data'),
         logFile: path.join(app.getPath('userData'), 'backend.log'),
         packaged: app.isPackaged,
-      }).catch((error: unknown) => {
-        console.error('[backend] 启动失败', error)
-        return null
-      })
+      }
+      let restartTimestamps: number[] = []
+      let restarting = false
+      const launchBackend = async (): Promise<BackendHandle | null> => {
+        const handle = await startBackend({
+          ...backendOptions,
+          onUnexpectedExit: (code, signal) => {
+            if (backendStopping || restarting) return
+            const now = Date.now()
+            restartTimestamps = restartTimestamps.filter((t) => now - t < 60_000)
+            if (restartTimestamps.length >= 3) {
+              console.error(`[backend] 60 秒内异常退出达 3 次，停止自动重启（code=${code} signal=${signal}）`)
+              return
+            }
+            restartTimestamps.push(now)
+            restarting = true
+            const delayMs = restartTimestamps.length * 1500
+            console.warn(`[backend] 意外退出（code=${code} signal=${signal}），${delayMs}ms 后自动重启…`)
+            setTimeout(() => {
+              void launchBackend().then((next) => {
+                if (next) {
+                  backendHandle = next
+                  API_BASE = next.apiBase
+                }
+              }).finally(() => { restarting = false })
+            }, delayMs)
+          },
+        }).catch((error: unknown) => {
+          console.error('[backend] 启动失败', error)
+          return null
+        })
+        return handle
+      }
+      backendHandle = await launchBackend()
       if (backendHandle) API_BASE = backendHandle.apiBase
     }
     // Linux 下 WM_CLASS 由这个字段决定，要和 .desktop 的 StartupWMClass 对上，
@@ -315,8 +659,21 @@ if (!gotLock) {
     // 对应 docs/contracts/asset.md §3.3 的 POST /assets/import 按绝对路径导入。
     /* 用户确认后下载更新。默认不自动下载（见 updater.ts），
        所以必须有这个显式入口，否则更新永远停在「发现新版本」。 */
-    ipcMain.handle('fengmotion:download-update', () => {
-      downloadUpdate()
+    ipcMain.handle('fengmotion:download-update', () => downloadUpdate())
+    ipcMain.handle('fengmotion:quit-and-install', () => {
+      quitAndInstall()
+    })
+
+    // 只允许打开壳自己管理的两个位置，外接后端没有可推断的本机路径。
+    const diagnosticPaths = process.env.FENGMOTION_API_BASE ? null : {
+      data: path.join(app.getPath('userData'), 'data'),
+      log: path.join(app.getPath('userData'), 'backend.log'),
+    }
+    ipcMain.handle('fengmotion:diagnostic-paths', event => { trusted(event); return diagnosticPaths })
+    ipcMain.handle('fengmotion:open-diagnostic', (event, key: unknown) => {
+      trusted(event)
+      if (!diagnosticPaths || (key !== 'data' && key !== 'log')) return '无法定位随包后端'
+      return shell.openPath(diagnosticPaths[key])
     })
 
     ipcMain.handle('fengmotion:pick-directory', async () => {
@@ -325,19 +682,40 @@ if (!gotLock) {
       return result.filePaths[0]
     })
 
+    // 无边框一体化顶栏 IPC：读取平台与按钮布局、执行窗口控制动作
+    ipcMain.handle('fengmotion:window-chrome', (event) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      return win ? getWindowChrome(win) : null
+    })
+    ipcMain.handle('fengmotion:window-control', (event, action: WindowAction) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return
+      const allowed: readonly string[] = [
+        'minimize',
+        'toggleMaximize',
+        'toggleFullscreen',
+        'close',
+        'titleBarDoubleClick',
+        'zoom',
+      ]
+      if (typeof action !== 'string' || !allowed.includes(action)) return
+      performWindowAction(win, action)
+    })
+
     createWindow()
 
     /* 打包态检查更新。状态只写日志与通知，不阻塞窗口 ——
        更新是后台行为，用户正在创作时不该被打断。 */
-    initUpdater((message) => {
+    if (preferences.updates) initUpdater((message) => {
       console.log('[update]', message)
       const win = BrowserWindow.getAllWindows()[0]
       win?.webContents.send('fengmotion:update-status', message)
-    })
+    }, session => configureNetwork(session, preferences.proxyMode, preferences.proxy, false))
 
     app.on('activate', () => {
       // macOS：点 dock 图标时若无窗口则重建
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      else restoreWindow()
     })
   })
 }
@@ -352,6 +730,7 @@ async function stopBackendOnce(): Promise<void> {
 }
 
 app.on('before-quit', (event) => {
+  quitting = true
   if (backendHandle === null || backendStopping) return
   /* 阻止这次退出，先优雅停后端再重新 quit。
      不这样做的话，SIGTERM 还没发出去进程就没了，后端会成为孤儿。 */
@@ -360,6 +739,12 @@ app.on('before-quit', (event) => {
 })
 
 app.on('window-all-closed', () => {
-  // macOS 习惯是关窗不退出；Windows/Linux 关窗即退出
-  if (process.platform !== 'darwin') app.quit()
+  app.quit()
 })
+
+// 捕获系统终止信号，确保退出前按进程组清理后端与其衍生子进程
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    void stopBackendOnce().finally(() => app.quit())
+  })
+}

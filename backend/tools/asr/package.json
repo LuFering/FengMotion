@@ -1,0 +1,19 @@
+{
+  "name": "fengmotion-asr-tool",
+  "private": true,
+  "version": "1.0.0",
+  "description": "FengMotion 本地离线转写：sherpa-onnx（FireRedASR2-CTC 逐字时间 + silero-vad v5 分段，标点按停顿推断），由后端用 node 调用",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "transcribe.mjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.3",
+    "undici": "^6.29.2"
+  }
+}

@@ -64,7 +64,13 @@ export function fakeStudio(overrides = {}) {
         const projectId = decodeURIComponent(path.split('/projects/')[1]?.split('/')[0] ?? 'p1')
         return creationJob({ ...body, projectId }, creationResult)
       }),
-      get: pick('http.get', async () => { throw new Error('没有这条任务') }),
+      /* 工作稿状态（R5 F3-4：工作台修改一律先读它拿 baseVersion / sourceHash）；其余 GET 照旧报「没有这条任务」 */
+      get: pick('http.get', async (path) => {
+        if (String(path).endsWith('/source/state')) {
+          return overrides.sourceState ?? { projectId: 'p1', version: 3, sourceHash: 'h-3', renderedSourceHash: 'h-3', dirty: false, status: 'clean', operationBusy: false, artifactPath: null }
+        }
+        throw new Error('没有这条任务')
+      }),
     },
     workflowContext: {
       state: pick('workflowContext.state', async () => ({ initialized: true })),

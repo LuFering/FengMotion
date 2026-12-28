@@ -11,6 +11,12 @@ public record CreateProjectRequest( // record 会自动生成保存字段、构�
         String name, 
         String genomeId, 
         Long targetDurationMs, 
-        String rootPath 
+        String rootPath,
+        Integer width,
+        Integer height,
+        Double fps
 ) {
+    public CreateProjectRequest(String name, String genomeId, Long targetDurationMs, String rootPath) {
+        this(name, genomeId, targetDurationMs, rootPath, null, null, null);
+    }
 }

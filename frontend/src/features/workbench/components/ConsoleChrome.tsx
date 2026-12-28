@@ -1,105 +1,152 @@
-import { CheckSquare, ClipboardCheck, Clock, File01, MessageSquare01 } from '@untitledui/icons'
-import type { UntIcon } from '@/shared/icons/UiIcon'
-import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTimeFull } from '@/features/chat/model/sessionDisplay'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
-import type { Session } from '@/features/chat/hooks/useSessions'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel } from '@/shared/ui/dropdown-menu'
+import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import { useRef, useState, type ReactNode } from 'react'
+import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
+import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
-import { MenuSelect } from '@/shared/components/MenuSelect'
 
-/* 控制台常驻五入口：图标 + 悬浮文字，全部直接平铺展示，无多余折叠箭头 */
-export const CONSOLE_TABS: { id: 'chat' | 'brief' | 'task' | 'versions' | 'review'; label: string; icon: UntIcon }[] = [
-  { id: 'chat', label: '对话', icon: MessageSquare01 },
-  { id: 'brief', label: '创作要求', icon: File01 },
-  { id: 'task', label: '执行记录', icon: CheckSquare },
-  { id: 'versions', label: '版本', icon: Clock },
-  { id: 'review', label: '修改审阅', icon: ClipboardCheck },
+/* 控制台页签：对话 / 创作单 / 版本 / 记录。
+   「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
+   会话切换在 trailing，回合菜单只导航当前会话。 */
+const CONSOLE_TABS: { id: 'chat' | 'sheet' | 'versions' | 'task'; label: string; icon: IconSource; hint: string }[] = [
+  { id: 'chat', label: '对话', icon: SemIcons.chat, hint: '讨论想法或修改视频' },
+  { id: 'sheet', label: '创作单', icon: SemIcons.queue, hint: '查看工作流、要求和引用' },
+  { id: 'versions', label: '版本', icon: SemIcons.layers, hint: '回看或对比成片' },
+  { id: 'task', label: '记录', icon: SemIcons.clock, hint: '查看制作结果和原始对话' },
 ]
 
-/* ── 控制台顶栏：标题 + 五大常驻图标导航 ──────────────────────────
-   全部 5 个入口平铺展示，取消折叠箭头。切换面板时导航常驻，
-   保证用户在任何子视图下都能一键切回对话与主要工作区。 */
-export function ConsoleChrome({
-  sideTab,
-  onChange,
-  sessions,
-  currentSessionId,
-  onSelectSession,
-  projectName,
-}: {
+function consoleTabOf(sideTab: SideTab): 'chat' | 'sheet' | 'versions' | 'task' {
+  if (sideTab === 'versions' || sideTab === 'sheet') return sideTab
+  if (sideTab === 'task' || sideTab === 'review') return 'task'
+  return 'chat'
+}
+
+/** 收起时保留上次视图入口，也可以直接进入其他页签。 */
+export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (tab?: SideTab) => void }) {
+  return (
+    <aside className="wb-console-rail" aria-label="工作台侧栏">
+      <HintTooltip label="展开控制台" side="left">
+        <Button type="button" className="wb-console-toggle" variant="ghost" size="icon-sm"
+          aria-label="展开控制台" onClick={() => onOpen()}>
+          <UiIcon icon={SemIcons.panelRight} size="md" />
+        </Button>
+      </HintTooltip>
+      {CONSOLE_TABS.map(tab => (
+        <Tooltip key={tab.id}>
+          <TooltipTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`打开${tab.label}`}
+              aria-current={consoleTabOf(sideTab) === tab.id || undefined} onClick={() => onOpen(tab.id)}>
+              <UiIcon icon={tab.icon} size="md" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">{tab.label}</TooltipContent>
+        </Tooltip>
+      ))}
+    </aside>
+  )
+}
+
+/** 控制台页签栏：四个常驻入口，任何子视图（含编辑态）下都在。 */
+export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
+  rounds: ChatMessage[]
+  onRevealRound: (id: string) => void
   sideTab: SideTab
   onChange: (v: SideTab) => void
-  sessions?: Session[]
-  currentSessionId?: string | null
-  onSelectSession?: (id: string) => void
-  /** 当前项目名：侧栏要标出这些会话属于哪个项目 */
-  projectName?: string | null
+  /** 正在编辑场景：左栏下方是编辑器的属性栏，不高亮任何页签，点任一页签即退出编辑并切过去 */
+  editing?: boolean
+  trailing?: ReactNode
 }) {
-  const normalizedTab: 'chat' | 'brief' | 'task' | 'versions' | 'review' =
-    sideTab === 'brief' || sideTab === 'settings' ? 'brief'
-    : sideTab === 'task' ? 'task'
-    : sideTab === 'versions' ? 'versions'
-    : sideTab === 'review' ? 'review'
-    : 'chat'
-
-  const activeSession = sessions?.find((s) => s.id === currentSessionId) ?? sessions?.[0]
-
+  const current = consoleTabOf(sideTab)
+  const selectedRound = useRef<string | null>(null)
+  const tabList = useRef<HTMLDivElement>(null)
+  const [tip, setTip] = useState<SideTab | null>(null)
   return (
-    <>
-      <div className="wb-assistant-heading flex items-center justify-between">
-        <strong>控制台</strong>
-        {sideTab === 'chat' && sessions && sessions.length > 0 && (
-          <div className="wb-console-session" title={projectName ? `所属项目：${projectName}` : undefined}>
-            {/* 项目归属在**框外**说一次即可 —— 这些会话本来就都属于当前项目。
-                放进每个选项里会挤掉会话名和时间（下拉只有一百多像素）。 */}
-            <span className="wb-console-session-label">当前对话</span>
-            {sessions.length > 1 ? (
-              /* 关闭状态的按钮也要能拿到当前会话的完整时间：完整时间放在按钮自身的 title 上，
-                 键盘聚焦同样可读。标题与时间来自 sessionDisplay —— 与对话区同一套规则；
-                 选项里不再重复项目名，宽度全部留给会话名与时间，悬停 title 仍给带项目的完整标识。 */
-              <MenuSelect
-                className="wb-console-session-select"
-                label=""
-                ariaLabel="选择对话"
-                value={activeSession?.id ?? ''}
-                onChange={(v) => onSelectSession?.(v)}
-                title={activeSession
-                  ? `${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`
-                  : undefined}
-                options={sessions.map((s) => ({ value: s.id, label: sessionOptionText(s), title: sessionOptionLabel(s, projectName) }))}
-              />
-            ) : (
-              <span className="wb-console-session-single"
-                    title={activeSession
-                      ? `${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`
-                      : undefined}>
-                {activeSession ? sessionOptionText(activeSession) : '当前对话'}
-              </span>
-            )}
-          </div>
+    <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
+      <div ref={tabList} className="wb-console-tablist" role="tablist" aria-label="控制台视图">
+        {CONSOLE_TABS.map((t) => {
+          const active = !editing && current === t.id
+          return (
+            <Tooltip key={t.id} open={tip === t.id} onOpenChange={open => {
+              // 容器过窄只显示图标时才补页签名，自动聚焦文字页签不再挡住对话。
+              const label = tabList.current?.querySelector<HTMLElement>('.wb-console-tab-text')
+              setTip(open && (editing || label?.offsetWidth === 0) ? t.id : null)
+            }}>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" type="button" role="tab" aria-selected={active} aria-label={t.label}
+                        tabIndex={active || (editing && t.id === 'chat') ? 0 : -1}
+                        className="wb-console-tab" data-active={active || undefined}
+                        onClick={() => onChange(t.id)}
+                        onKeyDown={(event) => {
+                          const index = CONSOLE_TABS.findIndex(tab => tab.id === t.id)
+                          const next = event.key === 'ArrowRight' ? (index + 1) % CONSOLE_TABS.length
+                            : event.key === 'ArrowLeft' ? (index + CONSOLE_TABS.length - 1) % CONSOLE_TABS.length
+                            : event.key === 'Home' ? 0 : event.key === 'End' ? CONSOLE_TABS.length - 1 : null
+                          if (next === null) return
+                          event.preventDefault()
+                          onChange(CONSOLE_TABS[next].id)
+                          event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+                        }}>
+                  <UiIcon icon={t.icon} size="sm" active={active} />
+                  <span className="wb-console-tab-text">{t.label}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={6}>{editing ? `退出编辑，打开${t.label}` : t.hint}</TooltipContent>
+            </Tooltip>
+          )
+        })}
+      </div>
+      <div className="wb-console-heading">
+        {!editing && current === 'chat' && rounds.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
+                <span>{rounds.length} 轮</span><UiIcon icon={SemIcons.collapse} size="xs" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
+              // 选择回合后把焦点交给原话。按 Escape 退出时保留菜单默认归焦。
+              const id = selectedRound.current
+              if (id == null) return
+              selectedRound.current = null
+              event.preventDefault()
+              onRevealRound(id)
+            }}>
+              <DropdownMenuLabel>跳转到对话</DropdownMenuLabel>
+              {rounds.map((round, index) => (
+                <DropdownMenuItem key={round.id} onSelect={() => { selectedRound.current = round.id }}>
+                  <span>第 {index + 1} 轮</span>
+                  <span className="truncate">{round.text || '附件'}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
-      <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
-        <div className="wb-console-tablist" role="tablist" aria-label="控制台视图">
-          {CONSOLE_TABS.map((t) => {
-            const active = normalizedTab === t.id
-            return (
-              <Tooltip key={t.id}>
-                <TooltipTrigger asChild>
-                  <button type="button" role="tab" aria-selected={active} aria-label={t.label}
-                          className="wb-console-tab" data-active={active || undefined}
-                          onClick={() => onChange(t.id)}>
-                    <t.icon size={15} />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" sideOffset={6}>{t.label}</TooltipContent>
-              </Tooltip>
-            )
-          })}
+      {trailing}
+    </div>
+  )
+}
+
+/** 版本与记录复用标题层和加载态，切换页签时首行位置不变。 */
+export function HistoryHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="wb-history-heading">
+      <h2>{title}</h2>
+      {children}
+    </div>
+  )
+}
+
+export function HistoryLoading({ label }: { label: string }) {
+  return (
+    <div className="wb-history-loading" role="status" aria-label={label}>
+      {[78, 62, 70].map(width => (
+        <div key={width} aria-hidden="true">
+          <span className="fm-skeleton-line" style={{ width: width + '%' }} />
+          <span className="fm-skeleton-line" />
         </div>
-        <span className="wb-console-current" aria-hidden="true">
-          {CONSOLE_TABS.find((tab) => tab.id === normalizedTab)?.label}
-        </span>
-      </div>
-    </>
+      ))}
+    </div>
   )
 }

@@ -55,6 +55,9 @@ export interface Asset {
  */
 export interface AssetFacets {
   total: number
+  /** 原文件按存储路径去重，不含缩略图与缓存。旧服务未提供这两个字段。 */
+  originalFiles?: number
+  originalBytes?: number
   mediaTypes: Record<string, number>
   sourceTypes: Record<string, number>
   reviewStatus: Record<string, number>
@@ -134,4 +137,27 @@ export interface AssetImportRequest {
   /** 桌面端按绝对路径导入（不经过浏览器上传）。 */
   filePath: string
   folderId?: Id
+}
+
+/** 普通素材库可按页直接定位。原游标列表仍用于一般选择器。 */
+export interface AssetLibraryQuery {
+  scope: string
+  term: string
+  type: MediaType | 'all'
+  order: 'recent' | 'used' | 'name' | 'size' | 'duration'
+  page: number
+}
+export interface AssetLibraryPage {
+  items: Asset[]
+  page: number
+  total: number
+  libraryTotal: number
+  mediaCounts: Record<MediaType, number>
+}
+export interface AssetOrganization {
+  counts: Record<'all' | 'totalBytes' | 'favorites' | 'recent' | 'unassigned' | 'imported' | 'generated' |
+    'builtin' | 'needsReview' | 'pending' | 'licenseUnknown' | 'restricted' | 'refsNone', number>
+  folders: Record<string, number>
+  projects: Record<string, number>
+  tags: { name: string; count: number }[]
 }

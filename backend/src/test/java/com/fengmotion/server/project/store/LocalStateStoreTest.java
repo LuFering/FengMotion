@@ -5,11 +5,24 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.common.ApiException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 class LocalStateStoreTest {
  @TempDir Path dir;
  LocalStateStore store(){var store=new LocalStateStore(new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("records.db"))),new ObjectMapper());store.init();return store;}
+ @Test void oldDelegationsMigrateOnceBeforeRecovery(){
+  store();
+  var jdbc=new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("records.db")));
+  jdbc.update("INSERT INTO local_documents VALUES('bot-task','legacy','p',7,?,0,'now')", "{\"state\":\"running\"}");
+  var migrated=store().find("bot-task","legacy").orElseThrow();
+  assertEquals("interrupted",migrated.data().path("state").asText());
+  assertEquals(8,migrated.revision());
+  assertEquals(8,store().find("bot-task","legacy").orElseThrow().revision());
+  assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM local_documents WHERE namespace='bot-task'",Integer.class));
+ }
  @Test void filteredJobListsDoNotReadOtherNamespacesOrDeletedDocuments(){
   var store=store();var data=new ObjectMapper().createObjectNode();
   store.put("workbench-job","first","project",0,data,false);
@@ -19,6 +32,23 @@ class LocalStateStoreTest {
   assertEquals(1,store.list("workbench-job","project",100).size());
   assertEquals("first",store.list("workbench-job","project",100).getFirst().id());
   assertThrows(ApiException.class,()->store.list("workbench-job","project",0));
+ }
+ @Test void restartInterruptsOnlyUnfinishedDelegationsAndKeepsTheirProjectAndCandidates(){
+  var initial=store();
+  for (String state : java.util.List.of("queued","running","cancelling","delivered","applied","awaiting_info")) {
+   var row=new ObjectMapper().createObjectNode().put("state",state).put("summary","旧状态");
+   if (state.equals("delivered")) row.put("snapshot","candidate");
+   initial.put("bot-task",state,"project",0,row,false);
+  }
+  var restarted=store();
+  assertTrue(restarted.list("bot-task","another",100).isEmpty());
+  for (var doc : restarted.list("bot-task","project",100)) {
+   boolean active=java.util.Set.of("queued","running","cancelling").contains(doc.id());
+   assertEquals(active ? "interrupted" : doc.id(),doc.data().path("state").asText());
+   assertEquals(active,doc.data().has("error"));
+   if (active) assertEquals(doc.updatedAt(),doc.data().path("updatedAt").asText());
+   if (doc.id().equals("delivered")) assertEquals("candidate",doc.data().path("snapshot").asText());
+  }
  }
  @Test void durableVersionsRetriesConflictsAndTombstones()throws Exception{
   var s=store();var json=new ObjectMapper();var first=s.put("workflow","a","p",0,json.readTree("{\"name\":\"旧\"}"),false);
@@ -83,5 +113,38 @@ class LocalStateStoreTest {
   jdbc.update("UPDATE local_documents SET data='invalid-json' WHERE document_id='b'");
   assertEquals(1,store.page(java.util.Set.of("workflow"),null,null,1).items().size());
   assertEquals("document_corrupt",assertThrows(ApiException.class,()->store.page(java.util.Set.of("workflow"),null,first.nextCursor(),1)).getCode());
+ }
+
+ @Test void referencedWorkflowDocumentCannotBeDeletedOrMovedToAnotherProject() throws Exception {
+  var store=store();
+  var projects=org.mockito.Mockito.mock(com.fengmotion.server.project.store.ProjectRepository.class);
+  var projectA=new com.fengmotion.server.project.domain.Project("a","a",null,null,Files.createDirectory(dir.resolve("a")).toString(),Instant.now());
+  var projectB=new com.fengmotion.server.project.domain.Project("b","b",null,null,Files.createDirectory(dir.resolve("b")).toString(),Instant.now());
+  org.mockito.Mockito.when(projects.findById("a")).thenReturn(Optional.of(projectA));
+  org.mockito.Mockito.when(projects.findById("b")).thenReturn(Optional.of(projectB));
+  var controller=new com.fengmotion.server.project.api.LocalStateController(store,new com.fengmotion.server.project.service.ProjectOperationLock(),projects);
+  var guard=org.mockito.Mockito.mock(com.fengmotion.server.project.domain.WorkflowBindingReferenceGuard.class);
+  org.mockito.Mockito.when(guard.referencesWorkflow("a","wf-1")).thenReturn(true);
+  controller.setBindingGuard(guard);
+  var json=new ObjectMapper();
+  var data=json.createObjectNode().put("id","wf-1").put("name","流程").put("projectId","a");
+  var saved=controller.put("workflow","wf-1",new com.fengmotion.server.project.api.LocalStateController.Write("a",0,data,false));
+  assertEquals(1,saved.revision());
+  var updated=data.deepCopy().put("name","改名");
+  controller.put("workflow","wf-1",new com.fengmotion.server.project.api.LocalStateController.Write("a",1,updated,false));
+
+  var move=assertThrows(ApiException.class,()->controller.put("workflow","wf-1",
+          new com.fengmotion.server.project.api.LocalStateController.Write("b",2,updated,false)));
+  assertEquals("workflow_binding_referenced",move.getCode());
+  assertEquals("a",store.find("workflow","wf-1").orElseThrow().projectId());
+  var remove=assertThrows(ApiException.class,()->controller.put("workflow","wf-1",
+          new com.fengmotion.server.project.api.LocalStateController.Write("a",2,updated,true)));
+  assertEquals("workflow_binding_referenced",remove.getCode());
+  assertFalse(store.find("workflow","wf-1").orElseThrow().deleted());
+
+  // 解绑后引用核对为 false，才允许移动或删除。
+  org.mockito.Mockito.when(guard.referencesWorkflow("a","wf-1")).thenReturn(false);
+  controller.put("workflow","wf-1",new com.fengmotion.server.project.api.LocalStateController.Write("b",2,updated,false));
+  assertEquals("b",store.find("workflow","wf-1").orElseThrow().projectId());
  }
 }

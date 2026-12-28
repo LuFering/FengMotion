@@ -65,6 +65,7 @@ function isKnownApiCode(value: unknown): value is ApiErrorCode {
     case 'idempotency_conflict':
     case 'capability_unavailable':
     case 'agent_unavailable':
+    case 'compact_unsupported':
     case 'rate_limited':
     case 'cancelled':
     case 'internal_error':
@@ -275,6 +276,7 @@ const SERVER_MESSAGE_TRUSTED: ReadonlySet<FailureCode> = new Set<FailureCode>([
   'idempotency_conflict',
   'capability_unavailable',
   'agent_unavailable',
+  'compact_unsupported',
   'rate_limited',
   'cancelled',
 ])
@@ -289,6 +291,7 @@ const LOCAL_MESSAGES: Record<FailureCode, string> = {
   idempotency_conflict: '同一个提交键对应了不同的请求内容。',
   capability_unavailable: '服务端尚未接入这项能力，本次操作没有执行。',
   agent_unavailable: 'Agent 服务未连接，任务没有创建。',
+  compact_unsupported: '当前引擎暂不支持手动压缩上下文。',
   rate_limited: '请求过于频繁，请稍后重试。',
   cancelled: '该对象已经取消，不能继续操作。',
   internal_error: '服务端出现未预期错误，可凭请求 ID 反馈。',
@@ -315,11 +318,18 @@ export function userMessageForError(error: ApiError, fallback?: string): string 
 
 /** 把契约的 `ApiErrorDetail` 转成 ApiError（用于 SSE 里的 `error` 事件）。 */
 export function apiErrorFromDetail(detail: ApiErrorDetail, httpStatus: number | null = null): ApiError {
+  const rawCode: unknown = detail.code
+  const known = isKnownApiCode(rawCode)
+  const fallback = httpStatus != null ? (HTTP_STATUS_FALLBACK[httpStatus] ?? 'internal_error') : 'internal_error'
+  const details: Record<string, unknown> = detail.details ? { ...detail.details } : {}
+  if (!known && typeof rawCode === 'string' && rawCode !== '') {
+    details.rawCode = rawCode
+  }
   return new ApiError({
-    code: isKnownApiCode(detail.code) ? detail.code : 'internal_error',
+    code: known ? rawCode : fallback,
     message: detail.message,
     httpStatus,
-    details: detail.details ?? null,
+    details: Object.keys(details).length > 0 ? details : null,
     requestId: detail.requestId ?? null,
   })
 }

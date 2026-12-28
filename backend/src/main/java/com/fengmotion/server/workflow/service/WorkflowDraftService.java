@@ -43,12 +43,18 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class WorkflowDraftService {
 
-    /** 界面可读写的工作稿：对外名称 → 项目内文件名。只允许这两份，不开放任意路径。 */
+    /**
+     * 界面可读写的工作稿：对外名称 → 项目内文件名。只允许这几份，不开放任意路径。
+     *
+     * <p>{@code decisions} 供 Bot「采用到项目」追加确认过的结论：制作 Agent 每轮按指令沿用其中用户确认过的规划，
+     * 且它是根目录笔记，不会被原生网页技能的模板清理删掉。</p>
+     */
     static final Map<String, String> DRAFTS;
     static {
         var drafts = new LinkedHashMap<String, String>();
         drafts.put("lookdev-brief", "lookdev-brief.md");
         drafts.put("film-plan", "film-plan.md");
+        drafts.put("decisions", "decisions.md");
         DRAFTS = java.util.Collections.unmodifiableMap(drafts);
     }
 

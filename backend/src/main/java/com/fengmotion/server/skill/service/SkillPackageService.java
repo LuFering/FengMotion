@@ -48,6 +48,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class SkillPackageService {
+    private org.springframework.context.ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setEvents(org.springframework.context.ApplicationEventPublisher events) { this.events=events; }
 
     private static final String OWNER = "[A-Za-z0-9-]{1,39}";
     private static final String REPO = "[A-Za-z0-9_.-]{1,100}";
@@ -61,7 +64,7 @@ public class SkillPackageService {
 
     public SkillPackageService(SkillPackageRepository repository, GithubArchiveClient github,
                                @Value("${fengmotion.skill-packages.root:${fengmotion.data-dir}/skill-packages}") String root,
-                               @Value("${fengmotion.skill-packages.max-total-bytes:52428800}") long maxTotalBytes,
+                               @Value("${fengmotion.skill-packages.max-total-bytes:134217728}") long maxTotalBytes,
                                @Value("${fengmotion.skill-packages.max-file-bytes:10485760}") long maxFileBytes,
                                @Value("${fengmotion.skill-packages.max-files:5000}") int maxFiles) {
         this.repository = repository;
@@ -133,6 +136,7 @@ public class SkillPackageService {
             }
             log.info("已导入 skill 包 {}/{}@{} path='{}'：{} 个文件，{} 个 skill", source.owner(), source.repo(),
                     commit, source.path(), extracted.fileCount(), report.summary().skills());
+            if(events!=null)events.publishEvent(new com.fengmotion.server.skill.domain.SkillCatalogChanged(pkg.id()));
             return new ImportOutcome(pkg, false);
         } catch (IOException failed) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "skill_import_failed", "skill 包未能落盘：" + failed.getMessage());
@@ -194,6 +198,7 @@ public class SkillPackageService {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "skill_delete_failed", "skill 包文件未能删除：" + failed.getMessage());
         }
         repository.delete(id);
+        if(events!=null)events.publishEvent(new com.fengmotion.server.skill.domain.SkillCatalogChanged(id));
     }
 
     /* ── 输入校验 ─────────────────────────────────────────────────── */
@@ -293,7 +298,14 @@ public class SkillPackageService {
             throw new IllegalStateException("拒绝删除 skill 包目录之外的路径：" + normalized);
         }
         try (Stream<Path> walk = Files.walk(normalized)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
+                try {
+                    Files.delete(p);
+                } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                    p.toFile().setWritable(true);
+                    Files.delete(p);
+                }
+            }
         } catch (UncheckedIOException failed) {
             throw failed.getCause();
         }

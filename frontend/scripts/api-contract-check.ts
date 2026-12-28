@@ -27,12 +27,9 @@ import { CAPABILITY_LABELS, capabilityGate, mergeCapability, normalizeServerCapa
 import { createStudioApiClient, installStudioHttpApi, resetStudioHttpApi, studioHttpApi } from '@/api'
 import { referenceAnalysisGate } from '@/api/library'
 import { createChatResource } from '@/api/chat'
-import { createChecksResource } from '@/api/checks'
 import { createProjectsResource } from '@/api/projects'
-import { createRendersResource } from '@/api/renders'
 import { createSystemResource } from '@/api/health'
 import { createTasksResource } from '@/api/tasks'
-import { createWorkflowsResource } from '@/api/workflows'
 import { DEFAULT_API_CONFIG, buildApiUrl, newIdempotencyKey, normalizeBaseUrl, readEnvConfig, resolveApiConfig } from '@/api/config'
 import { demoOriginOf, detectUnfrozenLocalFields, fromLegacyAttachment, fromLegacyReference } from '@/api/compat'
 import { ApiError, parseErrorPayload, parseRetryAfterMs, toApiError, userMessageForError } from '@/api/errors'
@@ -41,6 +38,7 @@ import { IdleTimeoutError, createSseParser, readSseMessages } from '@/api/sse'
 import { normalizeEventList, openChatSessionStream, openTaskEventStream } from '@/api/streams'
 import type { ChatStreamState, TaskStreamState, UploadProgress } from '@/api/types'
 import { assertTaskRequestSendable, bboxProblem, validateTaskRequest } from '@/api/validate'
+import type { Capabilities } from '@/api/contracts'
 import type { AgentTask, TaskEvent, TaskEventKind, TaskRequest, TaskStatus } from '@/api/contracts'
 
 /* ============================ 断言骨架 ============================ */
@@ -242,12 +240,14 @@ function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, re
 
   if (path === '/badjson200' && method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/html' })
-    return res.end('<html>不是 JSON</html>')
+    res.end('<html>不是 JSON</html>')
+    return
   }
 
   if (path === '/resource' && method === 'DELETE') {
     res.writeHead(204, { etag: '"res-rev-1"' })
-    return res.end()
+    res.end()
+    return
   }
 
   if (path === '/conditional' && (method === 'POST' || method === 'PATCH')) {
@@ -286,7 +286,7 @@ function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, re
     '/errors/bad400': () =>
       nestedError(res, 400, 'validation_error', '修改区域超出画面', { details: { field: 'references[0].bbox' }, requestId: 'req_400' }),
     '/errors/boom500': () =>
-      nestedError(res, 500, 'internal_error', 'java.lang.NullPointerException at /home/lufering/secret/AgentService.java:42', {
+      nestedError(res, 500, 'internal_error', 'java.lang.NullPointerException at /srv/app/internal/AgentService.java:42', {
         requestId: 'req_500',
       }),
     '/errors/notjson': () => {
@@ -299,7 +299,7 @@ function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, re
   }
   if (errorRoutes[path]) return errorRoutes[path]()
 
-  // 域端点（项目/任务/对话/素材/渲染/检查/工作流/知识库）
+  // 域端点（项目/任务/对话/素材/知识库）
   for (const entry of domainRoutes) {
     const match = entry.pattern.exec(path)
     if (match && (entry.method === '*' || entry.method === method)) {
@@ -453,15 +453,6 @@ const mkProject = (id: string, over: Record<string, unknown> = {}): Record<strin
   etag: '"prj-rev-1"',
   ...over,
 })
-const mkScene = (id: string): Record<string, unknown> => ({
-  id,
-  projectId: 'prj_1',
-  index: 0,
-  title: `场景 ${id}`,
-  startMs: 0,
-  durationMs: 3000,
-  status: 'idle',
-})
 const mkArtifact = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
   projectId: 'prj_1',
@@ -515,16 +506,6 @@ const mkUploadSession = (uploadId: string, receivedBytes: number, sizeBytes = 12
   status: 'uploading',
   expiresAt: '2026-10-29T11:00:00.000Z',
 })
-const mkRenderJob = (renderId: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  renderId,
-  projectId: 'prj_1',
-  taskId: 'task_render',
-  status: 'running',
-  preset: { resolution: '1080p', fps: 30, format: 'mp4', quality: 'draft' },
-  startedAt: ISO,
-  ...over,
-})
-
 /**
  * 域端点：只为验收提供**形状正确**的响应。
  * 这里刻意保留几处「未冻结形状」的分支（数组 / Page / 信封），用来验证客户端的兼容解析与抛错行为。
@@ -548,29 +529,7 @@ function registerDomainRoutes(): void {
   on('GET', /^\/projects\/([^/]+)\/timeline$/, ({ res, params }) =>
     json(res, 200, { projectId: params[0], source: 'assembly', clips: [], durationMs: 3000, updatedAt: ISO }),
   )
-  // 裸数组：project.md §4.2 说场景「数量有限、不分页」，README §2.3 说列表一律 Page —— 客户端要两种都收
-  on('GET', /^\/projects\/([^/]+)\/scenes$/, ({ res, params }) =>
-    params[0] === 'prj_bad' ? json(res, 200, { nope: true }) : json(res, 200, [mkScene('scene_1'), mkScene('scene_2')]),
-  )
-  on('GET', /^\/projects\/([^/]+)\/scenes\/([^/]+)\/override$/, ({ res }) =>
-    nestedError(res, 404, 'not_found', '该场景还没有保存过镜头参数', { requestId: 'req_ov404' }),
-  )
-  on('PUT', /^\/projects\/([^/]+)\/scenes\/([^/]+)\/override$/, ({ res, rec, params }) =>
-    json(res, 200, { sceneId: params[1], settings: bodyOf(rec).settings ?? {}, etag: '"ov-rev-3"' }),
-  )
-  on('GET', /^\/projects\/([^/]+)\/scenes\/([^/]+)$/, ({ res, params }) => json(res, 200, mkScene(params[1])))
-  on('GET', /^\/projects\/([^/]+)\/storyboard$/, ({ res }) => json(res, 200, { items: [], nextCursor: null }))
   on('GET', /^\/projects\/([^/]+)\/artifacts$/, ({ res }) => json(res, 200, { items: [mkArtifact('art_1')], nextCursor: null }))
-  on('POST', /^\/projects\/([^/]+)\/artifacts$/, ({ res, rec }) => json(res, 201, { ...mkArtifact('art_new'), ...bodyOf(rec) }))
-  on('GET', /^\/projects\/([^/]+)\/artifacts\/([^/]+)$/, ({ res, params }) => json(res, 200, mkArtifact(params[1])))
-  on('PATCH', /^\/projects\/([^/]+)\/artifacts\/([^/]+)$/, ({ res, rec, params }) => {
-    if (requireMatch(res, rec, '"art-rev-1"', 'req_art412')) return
-    json(res, 200, { ...mkArtifact(params[1]), ...bodyOf(rec) })
-  })
-  on('GET', /^\/projects\/([^/]+)\/versions$/, ({ res }) => json(res, 200, [{ id: 'ver_1', projectId: 'prj_1', label: 'v1', restorable: true, createdAt: ISO }]))
-  on('POST', /^\/projects\/([^/]+)\/versions\/([^/]+)\/restore$/, ({ res }) =>
-    json(res, 202, { task: mkTask('task_restore', 'queued'), runId: 'run_restore' }),
-  )
 
   /* ---------------- 任务域 ---------------- */
   on('POST', /^\/projects\/([^/]+)\/tasks$/, ({ res, rec, params }) =>
@@ -588,12 +547,6 @@ function registerDomainRoutes(): void {
     res.writeHead(202)
     res.end()
   })
-  on('POST', /^\/tasks\/([^/]+)\/retry$/, ({ res }) => json(res, 202, { task: mkTask('task_retry', 'queued'), runId: 'run_retry' }))
-  on('GET', /^\/tasks\/([^/]+)\/changes$/, ({ res, params }) =>
-    params[0] === 'task_missing'
-      ? nestedError(res, 404, 'not_found', '任务不存在', { requestId: 'req_change404' })
-      : json(res, 200, { taskId: params[0], summary: '无文件变更', files: [], buildStatus: 'not-run' }),
-  )
 
   /* ---------------- 对话域 ---------------- */
   on('GET', /^\/projects\/([^/]+)\/chat-sessions$/, ({ res, params }) => {
@@ -671,72 +624,12 @@ function registerDomainRoutes(): void {
   on('PATCH', /^\/asset-folders\/([^/]+)$/, ({ res, rec, params }) => json(res, 200, { id: params[0], name: bodyOf(rec).name ?? '改名', createdAt: ISO, updatedAt: ISO }))
   on('DELETE', /^\/asset-folders\/([^/]+)$/, ({ res }) => noContent(res))
 
-  /* ---------------- 渲染域 ---------------- */
-  on('POST', /^\/projects\/([^/]+)\/renders$/, ({ res, params }) => json(res, 202, mkRenderJob('render_new', { projectId: params[0] })))
-  on('GET', /^\/projects\/([^/]+)\/renders$/, ({ res }) => json(res, 200, { items: [mkRenderJob('render_1')], nextCursor: null }))
-  on('POST', /^\/renders\/([^/]+)\/cancel$/, ({ res }) => {
-    res.writeHead(202)
-    res.end()
-  })
-  on('POST', /^\/renders\/([^/]+)\/acceptance$/, ({ res, rec, params }) =>
-    json(res, 201, { id: 'acc_1', renderId: params[0], decision: bodyOf(rec).decision ?? 'accepted', decidedAt: ISO }),
-  )
-  on('GET', /^\/renders\/([^/]+)\/checks$/, ({ res }) => json(res, 200, { items: [mkCheckRun('check_1')], nextCursor: null }))
-  on('GET', /^\/renders\/([^/]+)$/, ({ res, params }) =>
-    json(res, 200, mkRenderJob(params[0], { status: 'completed', output: { fileId: 'file_out', url: 'http://127.0.0.1/out.mp4', durationMs: 10000, sizeBytes: 1234, createdAt: ISO } })),
-  )
-  on('GET', /^\/projects\/([^/]+)\/delivery$/, ({ res }) =>
-    json(res, 200, { projectId: 'prj_1', status: 'missing', missing: [{ label: '成片', reason: '还没有完成的渲染' }] }),
-  )
-  on('GET', /^\/projects\/([^/]+)\/acceptances$/, ({ res }) => json(res, 200, { items: [], nextCursor: null }))
-
-  /* ---------------- 检查域 ---------------- */
-  on('POST', /^\/projects\/([^/]+)\/checks$/, ({ res }) => json(res, 202, mkCheckRun('check_new')))
-  on('GET', /^\/projects\/([^/]+)\/checks$/, ({ res }) => json(res, 200, { items: [mkCheckRun('check_1')], nextCursor: null }))
-  on('GET', /^\/checks\/([^/]+)\/findings$/, ({ res }) =>
-    json(res, 200, {
-      items: [{ id: 'finding_1', checkRunId: 'check_1', severity: 'major', status: 'open', title: '字幕压边', detail: '', at: ISO }],
-      nextCursor: null,
-    }),
-  )
-  on('GET', /^\/checks\/([^/]+)$/, ({ res, params }) =>
-    json(res, 200, { ...mkCheckRun(params[0]), conclusion: 'failed', counts: { blocker: 0, major: 1, minor: 0, info: 0 }, findings: [] }),
-  )
-  on('PATCH', /^\/check-findings\/([^/]+)$/, ({ res, rec, params }) => {
-    if (requireMatch(res, rec, '"finding-rev-1"', 'req_finding412')) return
-    json(res, 200, { id: params[0], checkRunId: 'check_1', severity: 'major', status: bodyOf(rec).status ?? 'doing', title: '字幕压边', detail: '', at: ISO })
-  })
-
-  /* ---------------- 工作流域 ---------------- */
-  on('GET', /^\/workflows$/, ({ res }) => json(res, 200, { items: [mkWorkflow('wf_1')], nextCursor: null }))
-  on('POST', /^\/workflows$/, ({ res, rec }) => json(res, 201, { ...mkWorkflow('wf_new'), ...bodyOf(rec) }))
-  on('GET', /^\/workflows\/([^/]+)\/versions$/, ({ res }) => json(res, 200, [{ version: 1, name: '初版' }, { version: 2, name: '第二版' }]))
-  on('GET', /^\/workflows\/([^/]+)\/runs$/, ({ res }) => json(res, 200, { items: [mkWorkflowRun('run_1')], nextCursor: null }))
-  on('POST', /^\/workflows\/([^/]+)\/runs$/, ({ res, params }) => json(res, 202, { ...mkWorkflowRun('run_new'), workflowId: params[0] }))
-  on('PATCH', /^\/workflows\/([^/]+)$/, ({ res, rec }) => {
-    if (requireMatch(res, rec, '"wf-rev-1"', 'req_wf412')) return
-    json(res, 200, { ...mkWorkflow('wf_1'), ...bodyOf(rec), version: 2, etag: '"wf-rev-2"' })
-  })
-  on('DELETE', /^\/workflows\/([^/]+)$/, ({ res }) => noContent(res))
-  on('GET', /^\/workflows\/([^/]+)$/, ({ res, params, url }) =>
-    json(res, 200, { ...mkWorkflow(params[0]), version: Number(url.searchParams.get('version') ?? '1') }),
-  )
-  on('POST', /^\/workflow-runs\/([^/]+)\/cancel$/, ({ res }) => {
-    res.writeHead(202)
-    res.end()
-  })
-  on('GET', /^\/workflow-runs\/([^/]+)$/, ({ res, params }) => json(res, 200, mkWorkflowRun(params[0])))
-  on('GET', /^\/workflow-templates$/, ({ res }) => json(res, 200, { items: [mkWorkflowTemplate('tpl_1')], nextCursor: null }))
-  on('GET', /^\/workflow-templates\/([^/]+)$/, ({ res, params }) => json(res, 200, mkWorkflowTemplate(params[0])))
-
   /* ---------------- 知识库域 ---------------- */
   on('GET', /^\/fx-techniques\/facets$/, ({ res }) =>
     json(res, 200, { categories: { camera: 3 }, execTypes: { runnable: 2 }, impls: { realtime: 1 }, total: 3 }),
   )
   on('GET', /^\/fx-techniques$/, ({ res }) => json(res, 200, { items: [mkFxTechnique('fx_1')], nextCursor: null }))
   on('GET', /^\/fx-techniques\/([^/]+)$/, ({ res, params }) => json(res, 200, mkFxTechnique(params[0])))
-  on('GET', /^\/genomes$/, ({ res }) => json(res, 200, [{ id: 'genome_1', name: '产品宣传', description: '' }]))
-  on('GET', /^\/genomes\/([^/]+)$/, ({ res, params }) => json(res, 200, { id: params[0], name: '产品宣传', description: '', method: { steps: [] } }))
   on('GET', /^\/reference-videos$/, ({ res }) =>
     json(res, 200, { items: [{ id: 'rv_1', title: '参考片', status: 'analyzed', durationMs: 30000, createdAt: ISO }], nextCursor: null }),
   )
@@ -749,10 +642,6 @@ function registerDomainRoutes(): void {
       : json(res, 202, { task: mkTask('task_analyze', 'queued'), runId: 'run_analyze' }),
   )
   on('GET', /^\/reference-videos\/([^/]+)$/, ({ res, params }) => json(res, 200, { id: params[0], title: '参考片', status: 'analyzed', durationMs: 30000, createdAt: ISO }))
-  on('GET', /^\/reference-shots$/, ({ res }) =>
-    json(res, 200, { items: [{ id: 'shot_1', videoId: 'rv_1', index: 0, startMs: 0, endMs: 2000 }], nextCursor: null }),
-  )
-  on('GET', /^\/reference-shots\/([^/]+)$/, ({ res, params }) => json(res, 200, { id: params[0], videoId: 'rv_1', index: 0, startMs: 0, endMs: 2000, analysis: {} }))
   on('GET', /^\/reference-collections$/, ({ res }) =>
     json(res, 200, [{ id: 'col_1', name: '喜欢的光线', shotIds: ['shot_1'], createdAt: ISO, updatedAt: ISO }], { etag: '"col-rev-1"' }),
   )
@@ -771,43 +660,6 @@ function registerDomainRoutes(): void {
   })
 }
 
-const mkCheckRun = (checkRunId: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  checkRunId,
-  projectId: 'prj_1',
-  renderId: 'render_1',
-  status: 'completed',
-  startedAt: ISO,
-  ...over,
-})
-const mkWorkflow = (workflowId: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  id: workflowId,
-  projectId: 'prj_1',
-  name: '默认工作流',
-  description: '',
-  status: 'draft',
-  version: 1,
-  nodes: [],
-  edges: [],
-  updatedAt: ISO,
-  etag: '"wf-rev-1"',
-  ...over,
-})
-const mkWorkflowRun = (runId: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  runId,
-  workflowId: 'wf_1',
-  status: 'running',
-  taskId: 'task_wf',
-  startedAt: ISO,
-  nodeIO: {},
-  ...over,
-})
-const mkWorkflowTemplate = (templateId: string): Record<string, unknown> => ({
-  id: templateId,
-  name: '产品宣传模板',
-  description: '',
-  genomeId: 'genome_1',
-  definition: mkWorkflow('wf_tpl'),
-})
 const mkFxTechnique = (techniqueId: string): Record<string, unknown> => ({
   id: techniqueId,
   name: '推镜',
@@ -1041,7 +893,7 @@ async function groupErrors(): Promise<void> {
   eq('204 仍带回 ETag', delMeta.etag, '"res-rev-1"')
 
   // retryable 矩阵：逐码真跑断言
-  const retryMatrix: Array<[Parameters<typeof ApiError.prototype.constructor>[0] extends never ? never : ConstructorParameters<typeof ApiError>[0]['code'], boolean]> = [
+  const retryMatrix: Array<[ConstructorParameters<typeof ApiError>[0]['code'], boolean]> = [
     ['network_error', true],
     ['stream_disconnected', true],
     ['timeout', true],
@@ -1075,11 +927,11 @@ async function groupErrors(): Promise<void> {
   const leakMsg = userMessageForError(
     new ApiError({
       code: 'internal_error',
-      message: 'java.lang.NullPointerException at /home/lufering/secret/AgentService.java:42',
+      message: 'java.lang.NullPointerException at /srv/app/internal/AgentService.java:42',
       requestId: 'req_500',
     }),
   )
-  check('internal_error 不把堆栈/内部路径抛给用户', !leakMsg.includes('/home') && !leakMsg.includes('.java') && !leakMsg.includes('Exception'), leakMsg)
+  check('internal_error 不把堆栈/内部路径抛给用户', !leakMsg.includes('/srv/app') && !leakMsg.includes('.java') && !leakMsg.includes('Exception'), leakMsg)
   check('internal_error 带请求 ID 便于报障', leakMsg.includes('req_500'), leakMsg)
   eq('ApiError.network 文案', ApiError.network(new Error('x')).message, '连不上本地服务，请确认后端已启动且地址正确。')
   const disconnectMsg = userMessageForError(new ApiError({ code: 'stream_disconnected', message: '' }))
@@ -2195,8 +2047,8 @@ async function groupClientAssembly(): Promise<void> {
   })
   eq('config 解析来源', client.config.source, 'explicit')
   eq(
-    '九个域客户端都装配了',
-    [client.system, client.projects, client.tasks, client.chat, client.assets, client.renders, client.checks, client.workflows, client.library].every(Boolean),
+    '域客户端都装配了（renders/checks/workflows 已随接口移除）',
+    [client.system, client.projects, client.tasks, client.chat, client.assets, client.library].every(Boolean),
     true,
   )
 
@@ -2268,7 +2120,7 @@ async function groupSystemDomain(): Promise<void> {
 }
 
 async function groupProjectsDomain(): Promise<void> {
-  group('13. 项目域（A）：projects 列表/详情/条件更新/删除/时间轴/场景/分镜/产物/版本（含列表形状兼容解析）')
+  group('13. 项目域（A）：projects 列表/详情/条件更新/删除/时间轴/产物列表（含列表形状兼容解析）')
 
   const http = makeHttp()
   const projects = createProjectsResource(http)
@@ -2304,60 +2156,17 @@ async function groupProjectsDomain(): Promise<void> {
   await projects.timeline('prj_1')
   observed('timeline() → GET /projects/{id}/timeline', 'GET', '/api/projects/prj_1/timeline')
 
-  // 场景：契约内部口径不一致（project.md 说不分页、README 说 Page），客户端按「两种都收」处理
-  const scenes = await projects.scenes('prj_1', { limit: 10 })
-  const scenesRec = observed('scenes() → GET /projects/{id}/scenes', 'GET', '/api/projects/prj_1/scenes')
-  eq('scenes limit', scenesRec?.query.get('limit'), '10')
-  eq('裸数组被包成 Page（数组 → {items,nextCursor:null}）', [scenes.items.length, scenes.nextCursor], [2, null])
-  let sceneShapeError: unknown = null
-  try {
-    await projects.scenes('prj_bad')
-  } catch (error) {
-    sceneShapeError = error
-  }
-  eq('列表形状读不出来 → 抛错（不是返回空列表）', sceneShapeError instanceof ApiError ? sceneShapeError.code : String(sceneShapeError), 'internal_error')
-
-  await projects.scene('prj_1', 'scene_1')
-  observed('scene() → GET /projects/{id}/scenes/{sceneId}', 'GET', '/api/projects/prj_1/scenes/scene_1')
-  await projects.storyboard('prj_1')
-  observed('storyboard() → GET /projects/{id}/storyboard', 'GET', '/api/projects/prj_1/storyboard')
-
-  const override = await projects.getSceneOverride('prj_1', 'scene_1')
-  observed('getSceneOverride() → GET .../override', 'GET', '/api/projects/prj_1/scenes/scene_1/override')
-  eq('没保存过镜头参数（404）→ null，而不是抛错', override, null)
-  await projects.saveSceneOverride('prj_1', 'scene_1', { motion: 'rise', align: 'center' } as never, undefined)
-  const putRec = observed('saveSceneOverride() → PUT .../override', 'PUT', '/api/projects/prj_1/scenes/scene_1/override')
-  eq('首次保存不带 If-Match', putRec?.headers['if-match'], undefined)
-  eq('保存 body 包一层 settings', putRec ? bodyOf(putRec) : null, { settings: { motion: 'rise', align: 'center' } })
-  await projects.saveSceneOverride('prj_1', 'scene_1', { motion: 'fade' } as never, '"ov-rev-2"')
-  eq('已读到 etag → 带 If-Match', lastReq('PUT', '/api/projects/prj_1/scenes/scene_1/override')?.headers['if-match'], '"ov-rev-2"')
-
+  // 场景 / 分镜 / override / 产物写入 / 版本列表与恢复 的通用客户端已删除：
+  // 版本走 skill-workflow 契约的 /scene/versions，出片走 render-jobs，这里不再验收。
   const artifacts = await projects.artifacts('prj_1', { type: 'lookdev', limit: 5 })
   const artRec = observed('artifacts() → GET /projects/{id}/artifacts', 'GET', '/api/projects/prj_1/artifacts')
   eq('artifacts type 筛选', artRec?.query.get('type'), 'lookdev')
   eq('artifacts limit', artRec?.query.get('limit'), '5')
   eq('artifacts items', artifacts.items.length, 1)
-  await projects.artifact('prj_1', 'art_1')
-  observed('artifact() → GET .../artifacts/{artifactId}', 'GET', '/api/projects/prj_1/artifacts/art_1')
-  await projects.createArtifact('prj_1', { type: 'lookdev', title: '外观', summary: '', body: '', relatedSceneIds: [] }, { idempotencyKey: 'art-key' })
-  const createArtRec = observed('createArtifact() → POST .../artifacts', 'POST', '/api/projects/prj_1/artifacts')
-  eq('createArtifact 带 Idempotency-Key', createArtRec?.headers['idempotency-key'], 'art-key')
-  await projects.updateArtifact('prj_1', 'art_1', { status: 'confirmed' }, '"art-rev-1"')
-  const artPatch = observed('updateArtifact() → PATCH .../artifacts/{artifactId}', 'PATCH', '/api/projects/prj_1/artifacts/art_1')
-  eq('updateArtifact 带 If-Match', artPatch?.headers['if-match'], '"art-rev-1"')
-  const artConflict = await capture(() => projects.updateArtifact('prj_1', 'art_1', { status: 'draft' }, '"old"'))
-  eq('updateArtifact 过期 etag → 412', artConflict?.code, 'precondition_failed')
-
-  const versions = await projects.versions('prj_1')
-  observed('versions() → GET /projects/{id}/versions', 'GET', '/api/projects/prj_1/versions')
-  eq('versions 是裸数组', Array.isArray(versions) ? versions.length : 'not-array', 1)
-  const restore = await projects.restoreVersion('prj_1', 'ver_1')
-  observed('restoreVersion() → POST .../versions/{id}/restore', 'POST', '/api/projects/prj_1/versions/ver_1/restore')
-  eq('restoreVersion 返回 202 信封', [restore.runId, restore.task.id], ['run_restore', 'task_restore'])
 }
 
 async function groupTasksDomain(): Promise<void> {
-  group('14. 任务域（A）：create（前置校验拦住不发）/list/get/cancel/retry/changes/history')
+  group('14. 任务域（A）：create（前置校验拦住不发）/list/get/cancel')
 
   const http = makeHttp()
   const tasks = createTasksResource(http)
@@ -2415,24 +2224,6 @@ async function groupTasksDomain(): Promise<void> {
   const cancelRec = observed('cancel() → POST /tasks/{taskId}/cancel', 'POST', '/api/tasks/task_1/cancel')
   eq('cancel 不带 Idempotency-Key（非创建语义）', cancelRec?.headers['idempotency-key'], undefined)
   eq('cancel 返回 void（不宣称已取消）', await tasks.cancel('task_1').then(() => 'void', () => 'threw'), 'void')
-
-  const retried = await tasks.retry('task_1', { idempotencyKey: 'retry-key', ifMatch: '"task-rev-1"' })
-  const retryRec = observed('retry() → POST /tasks/{taskId}/retry', 'POST', '/api/tasks/task_1/retry')
-  eq('retry 带 Idempotency-Key', retryRec?.headers['idempotency-key'], 'retry-key')
-  eq('retry 带 If-Match', retryRec?.headers['if-match'], '"task-rev-1"')
-  eq('retry 产生新任务', retried.task.id, 'task_retry')
-
-  const changes = await tasks.changes('task_1')
-  observed('changes() → GET /tasks/{taskId}/changes', 'GET', '/api/tasks/task_1/changes')
-  eq('changes 空文件列表 = 没有变更', [changes.files.length, changes.summary], [0, '无文件变更'])
-  const missingChanges = await capture(() => tasks.changes('task_missing'))
-  eq('changes 404 只表示任务不存在 → 必须抛错（不得当空变更）', missingChanges?.code, 'not_found')
-
-  const history = await tasks.eventsHistory('task_1', { afterSeq: 5, limit: 10 })
-  const histRec = observed('eventsHistory() → GET /tasks/{taskId}/events/history', 'GET', '/api/tasks/task_1/events/history')
-  eq('eventsHistory afterSeq', histRec?.query.get('afterSeq'), '5')
-  eq('eventsHistory limit', histRec?.query.get('limit'), '10')
-  eq('eventsHistory 返回事件数组', history.map((event) => event.seq), [6])
 }
 
 async function groupChatDomain(): Promise<void> {
@@ -2599,136 +2390,8 @@ async function groupAssetsDomain(): Promise<void> {
   observed('uploadChunk() → PUT /assets/uploads/{uploadId}/chunks/{index}', 'PUT', '/api/assets/uploads/up_x/chunks/0')
 }
 
-async function groupRendersDomain(): Promise<void> {
-  group('17. 渲染与交付域（B）：create/list/get/cancel/delivery/acceptance')
-
-  const http = makeHttp()
-  const renders = createRendersResource(http)
-
-  const created = await renders.create('prj_1', { preset: { resolution: '1080p', fps: 30, format: 'mp4', quality: 'draft' } } as never, { idempotencyKey: 'render-key' })
-  const createRec = observed('create() → POST /projects/{id}/renders', 'POST', '/api/projects/prj_1/renders')
-  eq('renders.create 带 Idempotency-Key', createRec?.headers['idempotency-key'], 'render-key')
-  eq('renders.create 返回 202 句柄', [created.renderId, created.status], ['render_new', 'running'])
-
-  const list = await renders.list('prj_1', { status: 'completed', limit: 10 })
-  const listRec = observed('list() → GET /projects/{id}/renders', 'GET', '/api/projects/prj_1/renders')
-  eq('renders.list status', listRec?.query.get('status'), 'completed')
-  eq('renders.list limit', listRec?.query.get('limit'), '10')
-  eq('renders.list items', list.items.length, 1)
-
-  const job = await renders.get('render_1')
-  observed('get() → GET /renders/{renderId}', 'GET', '/api/renders/render_1')
-  eq('renders.get 完成态带 output', job.output?.fileId, 'file_out')
-  const cancelled = await renders.cancel('render_1')
-  observed('cancel() → POST /renders/{renderId}/cancel', 'POST', '/api/renders/render_1/cancel')
-  eq('取消响应未冻结（202 空体 → null，不当成已取消）', cancelled, null)
-  await renders.delivery('prj_1')
-  observed('delivery() → GET /projects/{id}/delivery', 'GET', '/api/projects/prj_1/delivery')
-  const delivery = await renders.delivery('prj_1')
-  check('missing 必须逐项说明缺什么', Array.isArray(delivery.missing) && delivery.missing.length > 0, delivery.missing)
-  await renders.accept('render_1', { decision: 'accepted' } as never)
-  observed('accept() → POST /renders/{renderId}/acceptance', 'POST', '/api/renders/render_1/acceptance')
-  await renders.acceptances('prj_1', { limit: 5 })
-  const accRec = observed('acceptances() → GET /projects/{id}/acceptances', 'GET', '/api/projects/prj_1/acceptances')
-  eq('acceptances limit', accRec?.query.get('limit'), '5')
-}
-
-async function groupChecksDomain(): Promise<void> {
-  group('18. 检查域（B）：create/list/get（派生结论）/findings/updateFinding/forRender')
-
-  const http = makeHttp()
-  const checks = createChecksResource(http)
-
-  await checks.create('prj_1', { renderId: 'render_1' } as never)
-  observed('create() → POST /projects/{id}/checks', 'POST', '/api/projects/prj_1/checks')
-  const list = await checks.list('prj_1', { renderId: 'render_1', status: 'completed', limit: 10 })
-  const listRec = observed('list() → GET /projects/{id}/checks', 'GET', '/api/projects/prj_1/checks')
-  eq('checks.list renderId', listRec?.query.get('renderId'), 'render_1')
-  eq('checks.list status', listRec?.query.get('status'), 'completed')
-  eq('checks.list items', list.items.length, 1)
-
-  const detail = await checks.get('check_1')
-  observed('get() → GET /checks/{checkRunId}', 'GET', '/api/checks/check_1')
-  eq('结论只用服务端派生值', detail.conclusion, 'failed')
-  eq('counts 只在 completed 存在', detail.counts?.major, 1)
-
-  const findings = await checks.findings('check_1', { severity: 'major', status: 'open', limit: 10 })
-  const findRec = observed('findings() → GET /checks/{checkRunId}/findings', 'GET', '/api/checks/check_1/findings')
-  eq('findings severity', findRec?.query.get('severity'), 'major')
-  eq('findings status', findRec?.query.get('status'), 'open')
-  eq('findings items', findings.items.length, 1)
-
-  await checks.updateFinding('finding_1', { status: 'doing' } as never, '"finding-rev-1"')
-  const patchRec = observed('updateFinding() → PATCH /check-findings/{id}', 'PATCH', '/api/check-findings/finding_1')
-  eq('updateFinding 带 If-Match', patchRec?.headers['if-match'], '"finding-rev-1"')
-  const findingConflict = await capture(() => checks.updateFinding('finding_1', { status: 'ignored' } as never, '"stale"'))
-  eq('updateFinding 过期 etag → 412', findingConflict?.code, 'precondition_failed')
-
-  await checks.forRender('render_1', { limit: 5 })
-  const forRenderRec = observed('forRender() → GET /renders/{renderId}/checks', 'GET', '/api/renders/render_1/checks')
-  eq('forRender limit', forRenderRec?.query.get('limit'), '5')
-}
-
-async function groupWorkflowsDomain(): Promise<void> {
-  group('19. 工作流域（B）：list/create/get(?version)/update(If-Match)/remove/versions/runs/startRun/cancelRun/templates')
-
-  const http = makeHttp()
-  const workflows = createWorkflowsResource(http)
-
-  await workflows.list({ projectId: 'prj_1', status: 'draft', q: '默认', limit: 10 })
-  const listRec = observed('list() → GET /workflows', 'GET', '/api/workflows')
-  eq('workflows.list projectId', listRec?.query.get('projectId'), 'prj_1')
-  eq('workflows.list status', listRec?.query.get('status'), 'draft')
-  eq('workflows.list q', listRec?.query.get('q'), '默认')
-
-  await workflows.create({ name: '新定义' } as never, { idempotencyKey: 'wf-key' })
-  const createRec = observed('create() → POST /workflows', 'POST', '/api/workflows')
-  eq('workflows.create 带 Idempotency-Key', createRec?.headers['idempotency-key'], 'wf-key')
-
-  await workflows.get('wf_1', { version: 2 })
-  const getRec = observed('get() → GET /workflows/{id}?version=', 'GET', '/api/workflows/wf_1')
-  eq('workflows.get version 查询串', getRec?.query.get('version'), '2')
-  await workflows.get('wf_1')
-  eq('不传 version → 不带查询串', lastReq('GET', '/api/workflows/wf_1')?.query.get('version'), null)
-
-  const saved = await workflows.update('wf_1', { name: '改过的定义' } as never, '"wf-rev-1"')
-  const patchRec = observed('update() → PATCH /workflows/{id}', 'PATCH', '/api/workflows/wf_1')
-  eq('workflows.update 带 If-Match', patchRec?.headers['if-match'], '"wf-rev-1"')
-  eq('保存产生新 version（用响应里的新资源）', [saved.version, saved.etag], [2, '"wf-rev-2"'])
-  const wfConflict = await capture(() => workflows.update('wf_1', { name: 'x' } as never, '"wf-rev-0"'))
-  eq('用旧 etag 再提交 → 412', wfConflict?.code, 'precondition_failed')
-
-  await workflows.remove('wf_1')
-  observed('remove() → DELETE /workflows/{id}', 'DELETE', '/api/workflows/wf_1')
-
-  const versions = await workflows.versions('wf_1')
-  observed('versions() → GET /workflows/{id}/versions', 'GET', '/api/workflows/wf_1/versions')
-  eq('版本历史是数组', Array.isArray(versions) ? versions.length : 'not-array', 2)
-
-  const runs = await workflows.runs('wf_1', { status: 'running', limit: 5 })
-  const runsRec = observed('runs() → GET /workflows/{id}/runs', 'GET', '/api/workflows/wf_1/runs')
-  eq('workflows.runs status', runsRec?.query.get('status'), 'running')
-  eq('workflows.runs items', runs.items.length, 1)
-
-  const started = await workflows.startRun('wf_1', {} as never)
-  observed('startRun() → POST /workflows/{id}/runs', 'POST', '/api/workflows/wf_1/runs')
-  eq('startRun 返回 202 运行句柄', [started.runId, started.status], ['run_new', 'running'])
-
-  await workflows.getRun('run_1')
-  observed('getRun() → GET /workflow-runs/{runId}', 'GET', '/api/workflow-runs/run_1')
-  const cancelRun = await workflows.cancelRun('run_1')
-  observed('cancelRun() → POST /workflow-runs/{runId}/cancel', 'POST', '/api/workflow-runs/run_1/cancel')
-  eq('cancelRun 空体 → null（不当成已取消）', cancelRun, null)
-
-  await workflows.listTemplates({ genomeId: 'genome_1', q: '产品', limit: 5 })
-  const tplRec = observed('listTemplates() → GET /workflow-templates', 'GET', '/api/workflow-templates')
-  eq('templates genomeId', tplRec?.query.get('genomeId'), 'genome_1')
-  await workflows.getTemplate('tpl_1')
-  observed('getTemplate() → GET /workflow-templates/{id}', 'GET', '/api/workflow-templates/tpl_1')
-}
-
 async function groupLibraryDomain(): Promise<void> {
-  group('20. 知识库域（B）：fx/genomes/referenceVideos/analyze(422)/shots/collections/preferences')
+  group('20. 知识库域（B）：fx/referenceVideos/analyze(422)/collections/preferences')
 
   const http = makeHttp()
   const library = createLibraryResource(http)
@@ -2743,12 +2406,6 @@ async function groupLibraryDomain(): Promise<void> {
   observed('fx.facets() → GET /fx-techniques/facets', 'GET', '/api/fx-techniques/facets')
   await library.fx.getTechnique('fx_1')
   observed('fx.getTechnique() → GET /fx-techniques/{id}', 'GET', '/api/fx-techniques/fx_1')
-
-  const genomes = await library.genomes.listGenomes()
-  observed('genomes.listGenomes() → GET /genomes', 'GET', '/api/genomes')
-  eq('genomes 是数组', Array.isArray(genomes) ? genomes.length : 'not-array', 1)
-  await library.genomes.getGenome('genome_1')
-  observed('genomes.getGenome() → GET /genomes/{id}', 'GET', '/api/genomes/genome_1')
 
   await library.referenceVideos.listVideos({ q: '广告', status: 'analyzed', limit: 5 })
   const rvRec = observed('listVideos() → GET /reference-videos', 'GET', '/api/reference-videos')
@@ -2767,13 +2424,6 @@ async function groupLibraryDomain(): Promise<void> {
   const gate = referenceAnalysisGate(mergeCapability({ status: 'demo' }))
   eq('referenceAnalysisGate: demo 时置灰', gate.enabled, false)
   eq('referenceAnalysisGate: available 时放行', referenceAnalysisGate(mergeCapability({ status: 'available' })).enabled, true)
-
-  const shots = await library.referenceShots.listShots({ sort: 'duration_desc', limit: 20 } as never)
-  const shotRec = observed('listShots() → GET /reference-shots', 'GET', '/api/reference-shots')
-  eq('referenceShots sort', shotRec?.query.get('sort'), 'duration_desc')
-  eq('referenceShots items', shots.items.length, 1)
-  await library.referenceShots.getShot('shot_1')
-  observed('getShot() → GET /reference-shots/{id}', 'GET', '/api/reference-shots/shot_1')
 
   const collections = await library.collections.listCollections()
   observed('listCollections() → GET /reference-collections', 'GET', '/api/reference-collections')
@@ -2821,25 +2471,12 @@ async function groupAudit(): Promise<void> {
     { endpoint: 'PATCH /projects/{projectId}（02 §3；README §3.2）', client: 'projects.update()', method: 'PATCH', path: '/api/projects/prj_1' },
     { endpoint: 'DELETE /projects/{projectId}（02 §3；README §3.2）', client: 'projects.remove()', method: 'DELETE', path: '/api/projects/prj_1' },
     { endpoint: 'GET /projects/{projectId}/timeline（README §3.2）', client: 'projects.timeline()', method: 'GET', path: '/api/projects/prj_1/timeline' },
-    { endpoint: 'GET /projects/{projectId}/scenes（README §3.2）', client: 'projects.scenes()', method: 'GET', path: '/api/projects/prj_1/scenes' },
-    { endpoint: 'GET /projects/{projectId}/scenes/{sceneId}（README §3.2）', client: 'projects.scene()', method: 'GET', path: '/api/projects/prj_1/scenes/scene_1' },
-    { endpoint: 'GET /projects/{projectId}/storyboard（README §3.2）', client: 'projects.storyboard()', method: 'GET', path: '/api/projects/prj_1/storyboard' },
-    { endpoint: 'GET /projects/{id}/scenes/{sceneId}/override（README §3.2）', client: 'projects.getSceneOverride()', method: 'GET', path: '/api/projects/prj_1/scenes/scene_1/override' },
-    { endpoint: 'PUT /projects/{id}/scenes/{sceneId}/override（README §3.2）', client: 'projects.saveSceneOverride()', method: 'PUT', path: '/api/projects/prj_1/scenes/scene_1/override' },
     { endpoint: 'GET /projects/{projectId}/artifacts（README §3.2）', client: 'projects.artifacts()', method: 'GET', path: '/api/projects/prj_1/artifacts' },
-    { endpoint: 'POST /projects/{projectId}/artifacts（README §3.2）', client: 'projects.createArtifact()', method: 'POST', path: '/api/projects/prj_1/artifacts' },
-    { endpoint: 'GET /projects/{id}/artifacts/{artifactId}（README §3.2）', client: 'projects.artifact()', method: 'GET', path: '/api/projects/prj_1/artifacts/art_1' },
-    { endpoint: 'PATCH /projects/{id}/artifacts/{artifactId}（README §3.2）', client: 'projects.updateArtifact()', method: 'PATCH', path: '/api/projects/prj_1/artifacts/art_1' },
-    { endpoint: 'GET /projects/{projectId}/versions（02 §3；README §3.2）', client: 'projects.versions()', method: 'GET', path: '/api/projects/prj_1/versions' },
-    { endpoint: 'POST /projects/{id}/versions/{versionId}/restore（README §3.2）', client: 'projects.restoreVersion()', method: 'POST', path: '/api/projects/prj_1/versions/ver_1/restore' },
     { endpoint: 'POST /projects/{projectId}/tasks（02 §3；README §3.3）', client: 'tasks.create()', method: 'POST', path: '/api/projects/prj_1/tasks' },
     { endpoint: 'GET /projects/{projectId}/tasks（02 §3；README §3.3）', client: 'tasks.list()', method: 'GET', path: '/api/projects/prj_1/tasks' },
     { endpoint: 'GET /tasks/{taskId}（02 §3；README §3.3）', client: 'tasks.get() / streams 快照', method: 'GET', path: '/api/tasks/task_1' },
     { endpoint: 'POST /tasks/{taskId}/cancel（02 §3；README §3.3）', client: 'tasks.cancel()', method: 'POST', path: '/api/tasks/task_1/cancel' },
-    { endpoint: 'POST /tasks/{taskId}/retry（02 §3；README §3.3）', client: 'tasks.retry()', method: 'POST', path: '/api/tasks/task_1/retry' },
-    { endpoint: 'GET /tasks/{taskId}/changes（02 §3；README §3.3）', client: 'tasks.changes()', method: 'GET', path: '/api/tasks/task_1/changes' },
     { endpoint: 'GET /tasks/{taskId}/events（02 §3、§5；README §3.3）', client: 'streams.openTaskEventStream()', method: 'GET', path: '/api/tasks/task-normal/events' },
-    { endpoint: 'GET /tasks/{taskId}/events/history?afterSeq&limit（02 §3；README §3.3）', client: 'tasks.eventsHistory() / streams 补齐', method: 'GET', path: '/api/tasks/task_1/events/history' },
     { endpoint: 'GET /projects/{projectId}/chat-sessions（02 §3；README §3.9）', client: 'chat.listSessions()', method: 'GET', path: '/api/projects/prj_1/chat-sessions' },
     { endpoint: 'POST /projects/{projectId}/chat-sessions（02 §3；README §3.9）', client: 'chat.createSession()', method: 'POST', path: '/api/projects/prj_1/chat-sessions' },
     { endpoint: 'GET /chat-sessions/{sessionId}（README §3.9）', client: 'chat.getSession()', method: 'GET', path: '/api/chat-sessions/cs_1' },
@@ -2861,41 +2498,12 @@ async function groupAudit(): Promise<void> {
     { endpoint: 'POST /asset-folders（README §3.7）', client: 'assets.folders.createFolder()', method: 'POST', path: '/api/asset-folders' },
     { endpoint: 'PATCH /asset-folders/{folderId}（README §3.7）', client: 'assets.folders.renameFolder()', method: 'PATCH', path: '/api/asset-folders/fold_1' },
     { endpoint: 'DELETE /asset-folders/{folderId}（README §3.7）', client: 'assets.folders.removeFolder()', method: 'DELETE', path: '/api/asset-folders/fold_1' },
-    { endpoint: 'POST /projects/{projectId}/renders（02 §3；README §3.6）', client: 'renders.create()', method: 'POST', path: '/api/projects/prj_1/renders' },
-    { endpoint: 'GET /projects/{projectId}/renders（README §3.6）', client: 'renders.list()', method: 'GET', path: '/api/projects/prj_1/renders' },
-    { endpoint: 'GET /renders/{renderId}（02 §3；README §3.6）', client: 'renders.get()', method: 'GET', path: '/api/renders/render_1' },
-    { endpoint: 'POST /renders/{renderId}/cancel（02 §3；README §3.6）', client: 'renders.cancel()', method: 'POST', path: '/api/renders/render_1/cancel' },
-    { endpoint: 'GET /projects/{projectId}/delivery（README §3.6）', client: 'renders.delivery()', method: 'GET', path: '/api/projects/prj_1/delivery' },
-    { endpoint: 'POST /renders/{renderId}/acceptance（README §3.6）', client: 'renders.accept()', method: 'POST', path: '/api/renders/render_1/acceptance' },
-    { endpoint: 'GET /projects/{projectId}/acceptances（README §3.6）', client: 'renders.acceptances()', method: 'GET', path: '/api/projects/prj_1/acceptances' },
-    { endpoint: 'POST /projects/{projectId}/checks（README §3.5）', client: 'checks.create()', method: 'POST', path: '/api/projects/prj_1/checks' },
-    { endpoint: 'GET /projects/{projectId}/checks（README §3.5）', client: 'checks.list()', method: 'GET', path: '/api/projects/prj_1/checks' },
-    { endpoint: 'GET /checks/{checkRunId}（README §3.5）', client: 'checks.get()', method: 'GET', path: '/api/checks/check_1' },
-    { endpoint: 'GET /checks/{checkRunId}/findings（README §3.5）', client: 'checks.findings()', method: 'GET', path: '/api/checks/check_1/findings' },
-    { endpoint: 'PATCH /check-findings/{findingId}（README §3.5）', client: 'checks.updateFinding()', method: 'PATCH', path: '/api/check-findings/finding_1' },
-    { endpoint: 'GET /renders/{renderId}/checks（README §3.5）', client: 'checks.forRender()', method: 'GET', path: '/api/renders/render_1/checks' },
-    { endpoint: 'GET /workflows（02 §3；README §3.4）', client: 'workflows.list()', method: 'GET', path: '/api/workflows' },
-    { endpoint: 'POST /workflows（02 §3；README §3.4）', client: 'workflows.create()', method: 'POST', path: '/api/workflows' },
-    { endpoint: 'GET /workflows/{workflowId}?version=（02 §3；README §3.4）', client: 'workflows.get()', method: 'GET', path: '/api/workflows/wf_1' },
-    { endpoint: 'PATCH /workflows/{workflowId}（02 §3；README §3.4）', client: 'workflows.update()', method: 'PATCH', path: '/api/workflows/wf_1' },
-    { endpoint: 'DELETE /workflows/{workflowId}（README §3.4）', client: 'workflows.remove()', method: 'DELETE', path: '/api/workflows/wf_1' },
-    { endpoint: 'GET /workflows/{workflowId}/versions（README §3.4）', client: 'workflows.versions()', method: 'GET', path: '/api/workflows/wf_1/versions' },
-    { endpoint: 'POST /workflows/{workflowId}/runs（02 §3；README §3.4）', client: 'workflows.startRun()', method: 'POST', path: '/api/workflows/wf_1/runs' },
-    { endpoint: 'GET /workflows/{workflowId}/runs（README §3.4）', client: 'workflows.runs()', method: 'GET', path: '/api/workflows/wf_1/runs' },
-    { endpoint: 'GET /workflow-runs/{runId}（02 §3；README §3.4）', client: 'workflows.getRun()', method: 'GET', path: '/api/workflow-runs/run_1' },
-    { endpoint: 'POST /workflow-runs/{runId}/cancel（README §3.4）', client: 'workflows.cancelRun()', method: 'POST', path: '/api/workflow-runs/run_1/cancel' },
-    { endpoint: 'GET /workflow-templates（README §3.4）', client: 'workflows.listTemplates()', method: 'GET', path: '/api/workflow-templates' },
-    { endpoint: 'GET /workflow-templates/{templateId}（README §3.4）', client: 'workflows.getTemplate()', method: 'GET', path: '/api/workflow-templates/tpl_1' },
     { endpoint: 'GET /fx-techniques（02 §3；README §3.8）', client: 'library.fx.listTechniques()', method: 'GET', path: '/api/fx-techniques' },
     { endpoint: 'GET /fx-techniques/facets（README §3.8）', client: 'library.fx.facets()', method: 'GET', path: '/api/fx-techniques/facets' },
     { endpoint: 'GET /fx-techniques/{techniqueId}（README §3.8）', client: 'library.fx.getTechnique()', method: 'GET', path: '/api/fx-techniques/fx_1' },
-    { endpoint: 'GET /genomes（README §3.8）', client: 'library.genomes.listGenomes()', method: 'GET', path: '/api/genomes' },
-    { endpoint: 'GET /genomes/{genomeId}（README §3.8）', client: 'library.genomes.getGenome()', method: 'GET', path: '/api/genomes/genome_1' },
     { endpoint: 'GET /reference-videos（02 §3；README §3.8）', client: 'library.referenceVideos.listVideos()', method: 'GET', path: '/api/reference-videos' },
     { endpoint: 'GET /reference-videos/{videoId}（README §3.8）', client: 'library.referenceVideos.getVideo()', method: 'GET', path: '/api/reference-videos/rv_1' },
     { endpoint: 'POST /reference-videos/{videoId}/analyze（02 §3；README §3.8）', client: 'library.referenceVideos.analyzeVideo()', method: 'POST', path: '/api/reference-videos/rv_1/analyze' },
-    { endpoint: 'GET /reference-shots（02 §3；README §3.8）', client: 'library.referenceShots.listShots()', method: 'GET', path: '/api/reference-shots' },
-    { endpoint: 'GET /reference-shots/{shotId}（README §3.8）', client: 'library.referenceShots.getShot()', method: 'GET', path: '/api/reference-shots/shot_1' },
     { endpoint: 'GET /reference-collections（README §3.8）', client: 'library.collections.listCollections() / listCollectionsWithMeta()', method: 'GET', path: '/api/reference-collections' },
     { endpoint: 'POST /reference-collections（README §3.8）', client: 'library.collections.createCollection()', method: 'POST', path: '/api/reference-collections' },
     { endpoint: 'PATCH /reference-collections/{collectionId}（README §3.8）', client: 'library.collections.updateCollection()', method: 'PATCH', path: '/api/reference-collections/col_1' },
@@ -2919,7 +2527,6 @@ async function groupAudit(): Promise<void> {
     'GET /fx-techniques 复杂度区间参数（客户端用 complexityMin/Max，契约只写 maxComplexity）—— 查询串写法待评审',
     'GET /assets/uploads/{uploadId}（仅读上传会话）：README §3.7 / asset.md §3.2 **没有**该端点，客户端为续传而新增（本地扩展，需回写契约）',
     'GET /assets/uploads 列表、POST /reference-collections 之外的参考片写端点等：02 §3/README §3 未列，客户端也未实现',
-    'PATCH/PUT 之外的 DELETE /workflows/{id} 归档语义（有运行时归档）：客户端只发 DELETE，结果需再 GET 确认',
   ]
   for (const item of uncovered) {
     console.log(`  未覆盖 | ${item}`)
@@ -2980,9 +2587,6 @@ async function main(): Promise<void> {
   await groupTasksDomain()
   await groupChatDomain()
   await groupAssetsDomain()
-  await groupRendersDomain()
-  await groupChecksDomain()
-  await groupWorkflowsDomain()
   await groupLibraryDomain()
   await groupAudit()
 

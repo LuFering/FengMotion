@@ -111,6 +111,8 @@
   padding: 24px;
   text-align: center;
 }
+.se-message { background: var(--surf); padding: 0; overflow: auto; }
+.se-message .fm-state { min-height: 0; padding: 16px; }
 .se-loading {
   pointer-events: none;
 }
@@ -127,10 +129,12 @@
   padding: 4px;
 }
 .se-transport > span {
-  font-size: 10.5px;
-  font-family: var(--font-mono);
+  font-size: 11px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--tx2);
-  min-width: 38px;
+  min-width: 44px;
+  white-space: nowrap;
 }
 .se-transport input {
   flex: 1;
@@ -142,3 +146,16 @@
   white-space: nowrap;
   color: var(--tx3);
 }
+
+/* 源工程加载遮罩：文字之下叠一层扫光，说明「在加载」而不是卡住 */
+.se-loading { overflow: hidden; }
+.se-loading::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 6%, transparent) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: fmShimmer 1.4s var(--fm-ease) infinite;
+}
+@media (prefers-reduced-motion: reduce) { .se-loading::before { animation: none; } }
+/* 扫光压到文字下面、舞台底色上面 */
+.se-loading { isolation: isolate; }
+.se-loading::before { z-index: -1; }

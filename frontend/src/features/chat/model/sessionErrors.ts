@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { ApiError, userMessageForError } from '@/api/errors'
 
 /** 创建失败的展示文案：错误对象的人话优先，空则给稳定兜底。 */
@@ -14,7 +15,7 @@ export function createErrorMessage(cause: unknown): string {
     // 且 internal_error 之类不透传技术细节。
     return userMessageForError(cause, '会话没有创建。')
   }
-  return cause instanceof Error ? cause.message : '会话没有创建。'
+  return errorMessage(cause, '会话没有创建。')
 }
 
 /** 列表读取失败的展示文案：读失败就说读失败，不能显示成「没有会话」。 */
@@ -25,7 +26,7 @@ export function listErrorMessage(cause: unknown): string {
     if (cause.code === 'not_found') return '会话接口尚未接入，或项目不存在，列表没有读到。'
     return userMessageForError(cause, '会话列表没有读到。')
   }
-  return cause instanceof Error ? cause.message : '会话列表没有读到。'
+  return errorMessage(cause, '会话列表没有读到。')
 }
 
 /** 详情读取失败的展示文案。不复用通用错误文案：503 在契约里兜底成
@@ -38,7 +39,7 @@ export function detailErrorMessage(cause: unknown): string {
     const id = cause.requestId ? `（请求 ID：${cause.requestId}）` : ''
     return `服务端没有返回会话详情${id}，可稍后重试。`
   }
-  return cause instanceof Error ? cause.message : '无法读取会话详情。'
+  return errorMessage(cause, '无法读取会话详情。')
 }
 
 /** 消息历史读取失败的展示文案。单独一套：这里失败不等于会话不存在，
@@ -48,9 +49,10 @@ export function messagesErrorMessage(cause: unknown): string {
     if (cause.code === 'network_error') return '无法连接本地服务，历史消息没有读到。请确认后端已启动。'
     if (cause.code === 'not_found') return '服务端没有找到这条会话，可能已被删除。'
     if (cause.code === 'validation_error' && cause.message.trim()) return cause.message
-    return userMessageForError(cause, '历史消息没有读到。')
+    const id = cause.requestId ? `（请求 ID：${cause.requestId}）` : ''
+    return `暂时无法读取历史消息${id}，请重试。`
   }
-  return cause instanceof Error ? cause.message : '历史消息没有读到。'
+  return errorMessage(cause, '历史消息没有读到。')
 }
 
 /** 删除失败的展示文案。不复用发送文案：删除不涉及消息内容，
@@ -64,7 +66,7 @@ export function removeErrorMessage(cause: unknown): string {
     }
     return '服务端没有确认删除，会话仍保留在列表里。'
   }
-  return cause instanceof Error ? cause.message : '会话没有删除。'
+  return errorMessage(cause, '会话没有删除。')
 }
 
 /** 给一句已经自带句号的错误接续说明，避免「。。」。 */

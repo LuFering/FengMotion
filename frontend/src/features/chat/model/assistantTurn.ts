@@ -33,6 +33,26 @@ export function appendReasoningSegment(segments: ChatReasoningSegment[], delta: 
 const validOffset = (offset: number | undefined, max: number) =>
   offset !== undefined && Number.isSafeInteger(offset) && offset >= 0 && offset <= max
 
+const PROTECTED_FORM_RE = /<(question-form|ask-question)\b[^>]*>[\s\S]*?<\/\1>/gi
+
+/** 找出正文中所有完整的 `<question-form>` / `<ask-question>` 区间，避免任何切分点把表单标签拦腰劈断。 */
+function protectedFormSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = []
+  PROTECTED_FORM_RE.lastIndex = 0
+  for (let m = PROTECTED_FORM_RE.exec(text); m !== null; m = PROTECTED_FORM_RE.exec(text)) {
+    spans.push([m.index, m.index + m[0].length])
+  }
+  return spans
+}
+
+/** 若偏移量落在完整表单标签内部，自动吸附到该表单之前，防止漏出半截原始 JSON。 */
+function clampOutsideForms(offset: number, spans: Array<[number, number]>): number {
+  for (const [start, end] of spans) {
+    if (offset > start && offset < end) return start
+  }
+  return offset
+}
+
 /**
  * 把一轮回复拆成依次出现的块：思考 → 正文 → 工具 → 思考 → 正文 → 工具……
  *
@@ -50,10 +70,25 @@ export function splitAssistantTurn(text: string, calls: ChatMessageToolCall[], s
   const staged = ordered && segments.length > 0
     && segments.every(segment => validOffset(segment.textOffset, text.length) && Number.isSafeInteger(segment.order))
     && calls.every(call => call.order !== undefined && Number.isSafeInteger(call.order))
+  const formSpans = ordered ? protectedFormSpans(text) : []
   type Event = { offset: number; order: number; call?: ChatMessageToolCall; reasoning?: string }
-  const events: Event[] = calls.map((call, index) => ({ offset: ordered ? call.textOffset! : 0, order: staged ? call.order! : index, call }))
+  const events: Event[] = calls.map((call, index) => ({
+    offset: ordered ? clampOutsideForms(call.textOffset!, formSpans) : 0,
+    order: staged ? call.order! : index,
+    call,
+  }))
   if (staged) {
-    for (const segment of segments) if (segment.text.trim()) events.push({ offset: segment.textOffset, order: segment.order, reasoning: segment.text })
+    for (const segment of segments) {
+      if (segment.text.trim()) {
+        events.push({
+          offset: clampOutsideForms(segment.textOffset, formSpans),
+          order: segment.order,
+          reasoning: segment.text,
+        })
+      }
+    }
+    events.sort((a, b) => a.offset - b.offset || a.order - b.order)
+  } else if (formSpans.length > 0) {
     events.sort((a, b) => a.offset - b.offset || a.order - b.order)
   }
   const blocks: AssistantTurnBlock[] = []

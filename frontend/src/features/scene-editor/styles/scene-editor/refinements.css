@@ -36,8 +36,17 @@
 #pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-add-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
 }
+/* R3：左栏 428px 时「撤销 重做 | 文字 图片 视频 声音 形状 | 场景设置」原本差约 36px，齿轮单独掉到第二行。
+   收紧组间距与按钮内边距让三组同一行；更窄时仍按组整体折行。 */
+#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-tools {
+  gap: 6px 8px;
+  padding: 9px 10px;
+}
+#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-history { gap: 2px; }
+#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-history-btn { gap: 4px; padding: 5px 6px; }
+#pane-flow .wb-a2 .open-workbench-layout[data-editor='true'] .se-add-tools > button { gap: 4px; padding: 5px; }
 
 /* 轨道手柄：平时只露一条细边，指向轨道时才显形。
    手柄必须盖在轨道条上、可聚焦，键盘也能用左右方向键微调。 */
@@ -58,3 +67,33 @@
 .se-track-range:hover .se-track-handle,
 .se-track-handle:focus-visible { background: var(--acc); }
 .se-track-handle:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* R2：撤销 / 重做带文字，禁用态仍可悬停看原因（外层 span 承接 tooltip）。 */
+.se-history > span { display: inline-flex; }
+.se-history-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--tx2);
+  border-radius: 4px;
+}
+.se-history-btn:not(:disabled):hover { background: var(--hover); color: var(--tx); }
+.se-json-toggle:hover { color: var(--tx); background: var(--hover); }
+/* 轨道时间：正文字体 + 等宽数字；超出片长的提示用警示色，条尾加一道硬边表示被截断。 */
+.se-track-list small.se-track-time {
+  font-variant-numeric: tabular-nums;
+  max-width: none;
+  flex: none;
+  /* 起止与「超出片长」分两行：两位数秒时单行会被 ellipsis 截掉提示。 */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.35;
+  overflow: visible;
+  white-space: nowrap;
+}
+.se-track-time em { font-style: normal; color: var(--warn); }
+.se-track-range i[data-overflow] { border-top-right-radius: 0; border-bottom-right-radius: 0; box-shadow: inset -2px 0 0 var(--warn); }
+.se-layer-overlay > button[data-clipped='true'][data-selected='true'] { border-style: dashed; }

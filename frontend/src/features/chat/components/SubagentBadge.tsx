@@ -26,11 +26,10 @@
  * 而用户只需要知道「派过几个」。具体是谁、干了什么，工具列表里能看到。
  */
 import '@/features/chat/styles/components/subagent-badge.css'
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { GitBranch01 } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
 /** 从工具记录里挑出子代理调用。 */
-export function pickSubagents(
+function pickSubagents(
   tools: { name: string; done?: boolean; isError?: boolean; arguments?: string }[] | undefined,
 ): { total: number; failed: number } {
   let total = 0
@@ -69,7 +68,7 @@ export function SubagentBadge({
 
   return (
     <span className="sub-badge" data-state={state} title={label}>
-      <UiIcon icon={GitBranch01} size="xs" aria-hidden="true" />
+      <UiIcon icon={SemIcons.branch} size="xs" />
       <span className="sub-badge-num num">{total}</span>
     </span>
   )

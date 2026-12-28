@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -46,6 +47,23 @@ public class SemanticIndex {
      * {@code docs/research/reference-multiframe-analysis.md} 的同类记录习惯。</p>
      */
     static final double MIN_SEMANTIC_SCORE = 0.55;
+    /**
+     * 跨语言语义命中的最低相似度（如中文创作需求检索英文 capability 风格库）。
+     *
+     * <p>实测 {@code text-embedding-v3} 下，中文需求与高相关英文风格配方（如
+     * {@code scene:CinematicNoir}、{@code lemo:cel-anime-80s}）余弦分多在 0.43–0.53，
+     * 同语种 0.55 阈值会把英文风格库整批滤掉；仅在查询与文档跨语种时启用此阈值，
+     * 同语种仍严格保持 {@link #MIN_SEMANTIC_SCORE}。</p>
+     */
+    static final double MIN_CROSS_LINGUAL_SCORE = 0.43;
+    /**
+     * 字面降级命中的最低词块占比。
+     *
+     * <p>长需求切出 15–20 个词块时，无关文档偶然碰上 1 个泛词（如「视频」「画面」）
+     * 只有 0.05–0.08 分却会被当成「字面命中」放进候选。设 0.15 下限并在长查询
+     * （词块 ≥ 4）时要求至少命中 2 个词块，既保留短词精确命中，又滤掉偶发噪声。</p>
+     */
+    static final double MIN_LITERAL_SCORE = 0.15;
 
     /**
      * 一条待索引文本。
@@ -78,7 +96,6 @@ public class SemanticIndex {
      */
     public int upsert(List<Doc> docs) {
         if (docs.isEmpty()) return 0;
-        if (!embeddings.available()) return 0;
 
         /* 先清掉本轮语料里已经不存在、且未被重写的旧条目。
            不做这一步的话，源文件删掉或改名后旧索引会永远留着：
@@ -88,6 +105,16 @@ public class SemanticIndex {
            只清理本轮语料覆盖到的 kind：asset/reference/technique 由各自的服务维护，
            在 capabilities 重建时不该顺手抹掉。 */
         removeStale(docs);
+        // Always retain searchable source text, including first startup without an embedding service.
+        String textAt=Instant.now().toString();
+        for(Doc doc:docs) jdbc.update("""
+                INSERT INTO semantic_index(ref_kind,ref_id,chunk_no,text,content_hash,model,dim,vector,updated_at)
+                VALUES(?,?,?,?,?,'',0,?,?)
+                ON CONFLICT(ref_kind,ref_id,chunk_no) DO UPDATE SET
+                  text=excluded.text,content_hash=excluded.content_hash,model='',dim=0,vector=excluded.vector,updated_at=excluded.updated_at
+                WHERE semantic_index.content_hash<>excluded.content_hash
+                """,doc.kind(),doc.id(),doc.chunk(),doc.text(),sha256(doc.text()),new byte[0],textAt);
+        if (!embeddings.available()) return 0;
 
         /* 再挑出真正需要重算的：与库里的 content_hash 比对。
            这一步很关键 —— 全量重算在每次启动时都会烧一遍 token。 */
@@ -173,6 +200,15 @@ public class SemanticIndex {
         log.info("语义索引清理 {} 段已失效条目（对应的源已不存在或已改名）", removed);
     }
 
+    /** Only a complete source-kind refresh may remove all its obsolete rows, including an empty corpus. */
+    public synchronized int synchronizeKind(String kind,List<Doc> docs) {
+        if(!Set.of("skill","capability").contains(kind)||docs.stream().anyMatch(d->!kind.equals(d.kind())))throw new IllegalArgumentException("invalid corpus kind");
+        Set<String> keys=new java.util.HashSet<>();for(Doc doc:docs)keys.add(doc.id()+"\u0000"+doc.chunk());
+        var obsolete=jdbc.query("SELECT ref_id,chunk_no FROM semantic_index WHERE ref_kind=?",(rs,row)->new Object[]{rs.getString(1),rs.getInt(2)},kind);
+        for(var row:obsolete)if(!keys.contains(row[0]+"\u0000"+row[1]))jdbc.update("DELETE FROM semantic_index WHERE ref_kind=? AND ref_id=? AND chunk_no=?",kind,row[0],row[1]);
+        return upsert(docs);
+    }
+
     /**
      * 语义检索。
      *
@@ -194,10 +230,10 @@ public class SemanticIndex {
         if (size() == 0) {
             return RetrievalResult.empty(RetrievalResult.Status.INDEX_NOT_READY, query, kinds);
         }
-        if (!embeddings.available()) {
-            /* 没有 key 不等于「查不了」：索引表里存着当初写入的原文，
-               这些原文可以按字面匹配。此时如实标成降级，而不是把整个检索判成失败 ——
-               用户至少还能凭字面找到东西，也知道这次不是语义匹配。 */
+        String pendingFilter=kinds==null||kinds.isEmpty()?"":" AND ref_kind IN ("+String.join(",",kinds.stream().map(k->"?").toList())+")";
+        Integer readyCount=jdbc.queryForObject("SELECT COUNT(*) FROM semantic_index WHERE dim>0"+pendingFilter,Integer.class,kinds==null?new Object[0]:kinds.toArray());
+        if (!embeddings.available() || readyCount == null || readyCount == 0) {
+            /* 没有 key 或尚无已向量化条目时才退回字面匹配；单条 dim=0 待补齐不再把整库全部降级。 */
             return literalFallback(query, kinds, limit);
         }
 
@@ -211,28 +247,28 @@ public class SemanticIndex {
         float[] target = queryVector.get(0);
 
         String kindFilter = (kinds == null || kinds.isEmpty())
-                ? ""
-                : " WHERE ref_kind IN (" + String.join(",", kinds.stream().map(k -> "?").toList()) + ")";
+                ? " WHERE dim > 0"
+                : " WHERE dim > 0 AND ref_kind IN (" + String.join(",", kinds.stream().map(k -> "?").toList()) + ")";
         Object[] args = (kinds == null || kinds.isEmpty()) ? new Object[0] : kinds.toArray();
 
+        boolean queryHasCjk = hasCjk(query);
         List<Hit> hits = new ArrayList<>();
         jdbc.query("SELECT ref_kind, ref_id, chunk_no, text, vector FROM semantic_index" + kindFilter,
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     float[] vector = fromBytes(rs.getBytes("vector"));
+                    String docText = rs.getString("text");
                     double score = cosine(target, vector);
-                    /* 低于阈值的直接丢掉。不设阈值时任何查询都会有「命中」：
-                       实测查「量子纠缠猫咪太空歌剧」，库里的甩镜头、雨滴叠加也能拿到 0.48
-                       并被当成结果返回。用户会以为库里真有相关内容 —— 这比返回空更糟，
-                       因为空至少是诚实的。 */
-                    if (score < MIN_SEMANTIC_SCORE) {
+                    /* 低于阈值的直接丢掉。同语种沿用 0.55 防噪声；跨语种（如中文查英文 capability）
+                       放宽到 0.43，配合按类保底配额让英文视觉风格库稳定进入候选。 */
+                    if (score < minScoreFor(queryHasCjk, docText)) {
                         return;
                     }
                     hits.add(new Hit(rs.getString("ref_kind"), rs.getString("ref_id"),
-                            rs.getInt("chunk_no"), rs.getString("text"), score));
+                            rs.getInt("chunk_no"), docText, score));
                 }, args);
 
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
-        List<Hit> top = hits.size() > limit ? hits.subList(0, limit) : hits;
+        List<Hit> top = selectBalanced(hits, kinds, limit);
         return new RetrievalResult(
                 top.isEmpty() ? RetrievalResult.Status.SUCCESS_NO_MATCH : RetrievalResult.Status.SUCCESS_WITH_HITS,
                 query, kinds, List.copyOf(top));
@@ -282,24 +318,83 @@ public class SemanticIndex {
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     String text = rs.getString("text");
                     int matched = countMatchedTerms(text, terms);
-                    if (matched == 0) {
+                    if (matched == 0 || (terms.size() >= 4 && matched < 2)) {
                         return;
                     }
                     /* 分数 = 命中词块占比。语义相似度在 0–1 之间连续分布，
                        字面占比也是 0–1，形状接近但含义不同；
                        调用方靠 status 区分，不靠分数。 */
                     double score = (double) matched / terms.size();
+                    if (score < MIN_LITERAL_SCORE) {
+                        return;
+                    }
                     hits.add(new Hit(rs.getString("ref_kind"), rs.getString("ref_id"),
                             rs.getInt("chunk_no"), text, score));
                 }, args);
 
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
-        List<Hit> top = hits.size() > limit ? hits.subList(0, limit) : hits;
+        List<Hit> top = selectBalanced(hits, kinds, limit);
         return new RetrievalResult(
                 top.isEmpty()
                         ? RetrievalResult.Status.DEGRADED_LITERAL_NO_MATCH
                         : RetrievalResult.Status.DEGRADED_LITERAL_WITH_HITS,
                 query, kinds, List.copyOf(top));
+    }
+
+    /**
+     * 按 {@code (kind, id)} 去重（同一条目只留最高分一段），并在多来源检索时做按类保底配额：
+     * 防止条目数最多的某类（如 957 段 technique）霸占全部名额，把 379 段视觉风格 capability 与 skill 挤出 top-K。
+     */
+    static List<Hit> selectBalanced(List<Hit> sortedHits, List<String> kinds, int limit) {
+        if (sortedHits == null || sortedHits.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        // 1. 按 (kind, id) 去重，保留分数最高的一段
+        List<Hit> unique = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Hit hit : sortedHits) {
+            String key = hit.kind() + "\u0000" + hit.id();
+            if (seen.add(key)) {
+                unique.add(hit);
+            }
+        }
+        if (kinds == null || kinds.size() <= 1 || unique.size() <= limit) {
+            return unique.size() > limit ? unique.subList(0, limit) : unique;
+        }
+        // 2. 多来源按类轮询保底：每类先保底 minQuota 条，余下名额按全局分数补齐
+        int minQuota = Math.max(1, Math.min(3, limit / kinds.size()));
+        java.util.Map<String, List<Hit>> byKind = new java.util.LinkedHashMap<>();
+        for (String kind : kinds) {
+            byKind.put(kind, new ArrayList<>());
+        }
+        for (Hit hit : unique) {
+            byKind.computeIfAbsent(hit.kind(), k -> new ArrayList<>()).add(hit);
+        }
+        List<Hit> chosen = new ArrayList<>(limit);
+        java.util.Set<String> picked = new java.util.HashSet<>();
+        for (int round = 0; round < minQuota && chosen.size() < limit; round++) {
+            for (var entry : byKind.entrySet()) {
+                if (chosen.size() >= limit) break;
+                List<Hit> bucket = entry.getValue();
+                if (round < bucket.size()) {
+                    Hit hit = bucket.get(round);
+                    String key = hit.kind() + "\u0000" + hit.id();
+                    if (picked.add(key)) {
+                        chosen.add(hit);
+                    }
+                }
+            }
+        }
+        // 3. 剩余名额按全局相关性补足
+        for (Hit hit : unique) {
+            if (chosen.size() >= limit) break;
+            String key = hit.kind() + "\u0000" + hit.id();
+            if (picked.add(key)) {
+                chosen.add(hit);
+            }
+        }
+        chosen.sort(Comparator.comparingDouble(Hit::score).reversed());
+        return chosen;
     }
 
     /**
@@ -344,7 +439,38 @@ public class SemanticIndex {
         return terms;
     }
 
-    /** 是否中日韩文字（含扩展 A 与兼容区）。 */
+    /**
+     * 按语种主成分决定相似度门槛：文档正文以英文为主（如带简短中文标题/摘要的 {@code lemo:*}
+     * 与 {@code scene:*}，汉字占比极低）时，与中文查询仍属跨语种向量空间，应采用
+     * {@link #MIN_CROSS_LINGUAL_SCORE}，避免被 0.55 同语种门槛整批误杀。
+     */
+    static double minScoreFor(boolean queryHasCjk, String docText) {
+        return queryHasCjk != isCjkDominant(docText) ? MIN_CROSS_LINGUAL_SCORE : MIN_SEMANTIC_SCORE;
+    }
+
+    static boolean isCjkDominant(String text) {
+        if (text == null || text.isEmpty()) return false;
+        int cjk = 0;
+        int latin = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isCjk(c)) {
+                cjk++;
+            } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+                latin++;
+            }
+        }
+        return cjk > 0 && cjk * 5 >= (cjk + latin);
+    }
+
+    static boolean hasCjk(String text) {
+        if (text == null || text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); i++) {
+            if (isCjk(text.charAt(i))) return true;
+        }
+        return false;
+    }
+
     private static boolean isCjk(char c) {
         return (c >= 0x4E00 && c <= 0x9FFF)
                 || (c >= 0x3400 && c <= 0x4DBF)

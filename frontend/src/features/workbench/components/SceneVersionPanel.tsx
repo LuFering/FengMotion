@@ -1,23 +1,39 @@
-import { useRef, useState } from 'react'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { CheckSquare, Clock, Square, SwitchHorizontal01 } from '@untitledui/icons'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import type { ProjectSceneState } from '@/api/taskClient'
 import type { SceneVersionsHook } from '@/features/workbench/hooks/useSceneVersions'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { studioHttpApi } from '@/api'
+import { posterUrl } from '@/api/projectClient'
+import { downloadDeliverable, exportFileName } from '@/features/workbench/hooks/stage/useWorkbenchExport'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import { HistoryHeader, HistoryLoading } from './ConsoleChrome'
+import { HistoricalLivePreviewDialog } from './HistoricalLivePreviewDialog'
 
 interface SceneVersionPanelProps {
   projectId: string
+  projectName?: string
   scene?: ProjectSceneState | null
   versions: SceneVersionsHook
   viewedVersion?: number
+  /** 当前工作稿存在未出片改动时，恢复确认明确提醒覆盖风险 */
+  dirtyDraft?: boolean | null
+  /** 统一走工作台的恢复二次确认弹窗，避免在窄侧栏卡片内挤压展示 */
+  onRequestRestore?: (version: number) => void
+  onNotice?: (message: string) => void
   onView?: (visual: StageVisual) => void
   onCompare?: (left: StageVisual, right: StageVisual) => void
   onClose?: () => void
+  /** 从别处（如「记录」页）跳过来时定位并高亮这一版 */
+  revealVersion?: number
+  /** 高亮结束后回调，宿主据此清掉 revealVersion */
+  onRevealed?: () => void
 }
 
 const when = (iso: string) => {
@@ -42,6 +58,7 @@ function versionVisual(projectId: string, item: SceneVersionsHook['versions'][nu
     tier: 'final',
     media: 'video',
     file: artifactUrl,
+    ...(item.artifactPath ? { posterUrl: posterUrl(projectId, item.version) } : {}),
     runId: '',
     artifactId: item.artifactPath || '',
     artifactPath: item.artifactPath || undefined,
@@ -62,6 +79,12 @@ function cleanCreativeTitle(summary?: string, prompt?: string, version = 1): str
   const extractCleanUserText = (raw?: string): string => {
     if (!raw) return ''
     let cleaned = raw
+    if (/^\[form answers/.test(cleaned.trim())) {
+      const answers = cleaned.split('\n').filter(line => /^\s*- /.test(line)).map(line => line.replace(/^\s*- [^:：]+[:：]\s*/, '').trim()).filter(Boolean)
+      return answers.length ? `已选：${answers.join(' · ')}` : '已确认制作方向'
+    }
+    const userWords = cleaned.lastIndexOf('用户原话：')
+    if (userWords >= 0) cleaned = cleaned.slice(userWords + 5)
     // 剥离向 AI 注入的上下文标记、定位坐标与约束词
     if (cleaned.includes('用户指定的目标与上下文')) {
       cleaned = cleaned.split('用户指定的目标与上下文')[0]
@@ -88,197 +111,243 @@ function cleanCreativeTitle(summary?: string, prompt?: string, version = 1): str
   return `第 ${version} 版调整`
 }
 
+/** 服务端可能要校验整段视频并抽帧。仅当这一版首次进入可见区域时取图。 */
+function VersionPoster({ src }: { src?: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!src || !ref.current || visible) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [src, visible])
+  return (
+    <span ref={ref} className="wb-version-poster" aria-hidden="true">
+      <UiIcon icon={SemIcons.film} size="md" />
+      {src && visible && !failed && <img src={src} alt="" decoding="async" onError={() => setFailed(true)} />}
+    </span>
+  )
+}
+
 export function SceneVersionPanel({
   projectId,
+  projectName,
   scene,
   versions,
   viewedVersion,
+  dirtyDraft = false,
+  onRequestRestore,
+  onNotice,
   onView,
   onCompare,
   onClose,
+  revealVersion,
+  onRevealed,
 }: SceneVersionPanelProps) {
   const { versions: items, loading, loadError, restoring, failure, restore, clearFailure } = versions
   const [confirming, setConfirming] = useState<number | null>(null)
+  const [downloadingVersion, setDownloadingVersion] = useState<number | null>(null)
+  const downloadingRef = useRef(false)
   const [compareSelection, setCompareSelection] = useState<number[]>([])
+  const [historicalPreview, setHistoricalPreview] = useState<number | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const rowRefs = useRef<Record<number, HTMLDivElement | null>>({})
+  const lastReveal = useRef<number | undefined>(undefined)
+  const revealTimer = useRef<number | null>(null)
+  /* 定位高亮由 revealVersion 这个 prop 驱动：等这一版出现在列表里再滚动，1.6 秒后告诉宿主可以清掉。
+     高亮本身不另存状态（只由 prop 派生），所以宿主每次重渲染也不会重复闪。 */
+  useEffect(() => {
+    if (revealVersion === undefined) { lastReveal.current = undefined; return }
+    /* 列表还没加载出这一版：先不标记已处理，等它出现再滚动高亮 */
+    if (!items.some((it) => it.version === revealVersion)) return
+    if (lastReveal.current === revealVersion) return
+    lastReveal.current = revealVersion
+    rowRefs.current[revealVersion]?.scrollIntoView({ block: 'center' })
+    if (revealTimer.current) window.clearTimeout(revealTimer.current)
+    revealTimer.current = window.setTimeout(() => onRevealed?.(), 1800)
+  }, [revealVersion, items, onRevealed])
+  useEffect(() => () => { if (revealTimer.current) window.clearTimeout(revealTimer.current) }, [])
   const lastRestored = versions.lastRestored
   const currentVersion = scene?.initialized ? scene.version : (items[0]?.version ?? 0)
 
+  const handleDownloadVersion = async (item: SceneVersionsHook['versions'][number]) => {
+    if (downloadingRef.current || !item.artifactPath) return
+    downloadingRef.current = true
+    setDownloadingVersion(item.version)
+    try {
+      const visual = versionVisual(projectId, item)
+      const outcome = await downloadDeliverable(visual, exportFileName(projectName, item.version, visual.file))
+      onNotice?.(outcome.message)
+    } finally {
+      downloadingRef.current = false
+      setDownloadingVersion(null)
+    }
+  }
+
+  const playable = items.filter((it) => it.artifactPath)
+  const selected = compareSelection.filter((version) => playable.some((it) => it.version === version))
+
   const toggleCompare = (v: number) => {
-    setCompareSelection((prev) => {
-      if (prev.includes(v)) return prev.filter((id) => id !== v)
-      if (prev.length >= 2) return [prev[1], v]
-      return [...prev, v]
-    })
+    setCompareSelection(selected.includes(v) ? selected.filter((id) => id !== v) : [...selected.slice(-1), v])
   }
 
   const handleStartCompare = () => {
-    if (compareSelection.length !== 2 || !onCompare) return
-    const v1 = items.find((i) => i.version === compareSelection[0])
-    const v2 = items.find((i) => i.version === compareSelection[1])
-    if (v1 && v2) {
+    if (selected.length !== 2 || !onCompare) return
+    const v1 = items.find((i) => i.version === selected[0])
+    const v2 = items.find((i) => i.version === selected[1])
+    if (v1?.artifactPath && v2?.artifactPath) {
       onCompare(versionVisual(projectId, v1), versionVisual(projectId, v2))
     }
   }
 
   return (
-    <div className="fw-scroll flex flex-col h-full bg-transparent p-3" ref={scrollRef}>
-      {/* 顶部标题栏 */}
-      <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-        <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm text-[var(--tx)]">创作版本</span>
-          <span className="text-xs text-[var(--tx3)]">({items.length})</span>
-        </div>
-        {compareSelection.length === 2 && onCompare && (
-          <button
-            type="button"
-            className="text-xs px-2.5 py-1 rounded bg-blue-600 text-white hover:bg-blue-500 font-medium flex items-center gap-1"
-            onClick={handleStartCompare}
-          >
-            <UiIcon icon={SwitchHorizontal01} size="xs" />
-            <span>对比 (v{compareSelection[0]} ↔ v{compareSelection[1]})</span>
-          </button>
+    <div className="fw-scroll wb-side-page wb-version-history" ref={scrollRef} tabIndex={0} role="tabpanel" aria-label="版本">
+      <HistoricalLivePreviewDialog projectId={projectId} version={historicalPreview} onClose={() => setHistoricalPreview(null)} />
+      <HistoryHeader title={items.length ? `${items.length} 个版本` : '版本历史'}>
+        {selected.length === 0 && onCompare && playable.length > 1 && <span>勾选两版对比</span>}
+        {selected.length === 1 && <span role="status">再选一版进行对比</span>}
+        {selected.length === 2 && onCompare && (
+          <Button size="xs" type="button" onClick={handleStartCompare}>
+            <UiIcon icon={SemIcons.swap} size="xs" />对比 v{selected[0]} 与 v{selected[1]}
+          </Button>
         )}
-      </div>
+      </HistoryHeader>
 
       {failure && <FailureNotice failure={failure} onDismiss={clearFailure} />}
 
       {lastRestored && (
-        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-600 flex items-center gap-2 mt-2" role="status">
-          <UiIcon icon={SemIcons.check} size="sm" className="shrink-0" />
+        <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] border border-[color-mix(in_srgb,var(--ok)_25%,transparent)] text-xs text-[var(--ok)] flex items-center gap-2 mt-2" role="status">
+          <UiIcon icon={STATUS_ICONS.done} size="sm" className="shrink-0" />
           <span>已基于 v{lastRestored.fromVersion} 恢复，生成新版本 v{lastRestored.version}。</span>
         </div>
       )}
 
-      {loading && <p className="text-xs text-[var(--tx3)] py-4 text-center">正在读取版本历史…</p>}
+      {loading && items.length === 0 && <HistoryLoading label="正在读取版本历史" />}
+      {loading && items.length > 0 && (
+        <p role="status" className="flex items-center justify-center gap-1.5 text-xs text-[var(--tx3)] py-2">
+          <UiIcon icon={STATUS_ICONS.running} size="xs" />
+          正在刷新版本历史…
+        </p>
+      )}
       {loadError && !loading && (
-        <p className="text-xs text-red-500 py-3 text-center">读取失败：{loadError}</p>
+        <NoticeBanner tone="error" role="alert" title="版本历史读取失败" body={loadError}
+          action={{ label: '重试', icon: 'refresh', onClick: () => void versions.refresh() }} />
       )}
 
       {!loading && !loadError && items.length === 0 && (
-        <div className="py-12 text-center text-xs text-[var(--tx3)] flex flex-col items-center justify-center">
-          <UiIcon icon={Clock} size="xl" className="mb-2 opacity-30 text-[var(--tx)]" />
-          <p className="text-[var(--tx2)] text-[13px]">暂无历史版本</p>
-          <p className="mt-1 text-xs text-[var(--tx3)]">向 AI 发起修改后，每次迭代产出都将保存在此。</p>
-        </div>
+        <EmptyState icon="layers" title="暂无历史版本" body="生成第一版后，可在这里回看成片、对比改动。" />
       )}
 
-      {/* 创作记录列表：采用极简设计，点击整行播放，选中仅用单一浅蓝背景 */}
-      <div className="flex flex-col gap-1 mt-2">
+      <div className="wb-version-list">
         {items.map((item) => {
           const isCurrent = item.version === currentVersion
           const isViewing = viewedVersion !== undefined ? item.version === viewedVersion : isCurrent
-          const isSelectedForCompare = compareSelection.includes(item.version)
+          const isSelectedForCompare = selected.includes(item.version)
           const isConfirming = confirming === item.version
           const sourceProject = 'kind' in item.film && item.film.kind === 'project-render'
           const canRestore = !sourceProject || ('sourceSnapshot' in item.film && !!item.film.sourceSnapshot)
-          const currentItem = items.find((it) => it.version === currentVersion)
-          const canCompareWithCurrent = !isCurrent && !!item.artifactPath && !!currentItem?.artifactPath
+          const canLivePreview = sourceProject && 'sourceSnapshot' in item.film && Boolean(item.film.sourceSnapshot && item.film.sourceHash)
           const title = cleanCreativeTitle(item.editSummary, item.prompt, item.version)
 
           return (
-            <div
-              key={item.version}
-              role="button"
-              tabIndex={0}
-              onClick={() => onView?.(versionVisual(projectId, item))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  onView?.(versionVisual(projectId, item))
-                }
-              }}
-              className={`w-full p-2.5 rounded-lg text-left transition-colors flex flex-col gap-1.5 cursor-pointer group border ${
-                isViewing
-                  ? 'bg-blue-500/8 border-blue-500/40'
-                  : isSelectedForCompare
-                  ? 'bg-indigo-500/10 border-indigo-500/30'
-                  : 'bg-transparent border-transparent hover:bg-[var(--hover)] text-[var(--tx2)] hover:text-[var(--tx)]'
-              }`}
-            >
-              {/* 第一行：创作标题（保留用户原话，正文保持正常可读色，避免全行蓝字压迫） */}
-              <div className="flex items-start justify-between gap-2">
-                <div
-                  className="text-[13px] font-medium leading-snug line-clamp-2 flex-1 text-left text-[var(--tx)]"
-                  title={item.prompt || item.editSummary || title}
-                >
-                  {title}
-                </div>
-
-                {/* 右侧轻量图标按钮（悬浮或选中时显示，平时不抢占宽度） */}
-                <div
-                  className={`flex items-center gap-1 shrink-0 transition-opacity ${
-                    isSelectedForCompare ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                  }`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {onCompare && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          className={`p-1 rounded transition-colors ${
-                            isSelectedForCompare ? 'text-indigo-500' : 'text-[var(--tx3)] hover:text-[var(--tx)]'
-                          }`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            toggleCompare(item.version)
-                          }}
-                          aria-label={isSelectedForCompare ? '取消对比' : '勾选对比'}
-                        >
-                          {isSelectedForCompare ? <UiIcon icon={CheckSquare} size="xs" /> : <UiIcon icon={Square} size="xs" />}
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        {isSelectedForCompare ? '已选为对比基准，点击取消' : '勾选此版加入两版对比'}
-                      </TooltipContent>
-                    </Tooltip>
+            <div key={item.version} ref={(el) => { rowRefs.current[item.version] = el }} className="wb-version-row"
+                 data-viewing={isViewing || undefined} data-selected={isSelectedForCompare || undefined} data-flash={(revealVersion !== undefined && revealVersion === item.version) || undefined}>
+              <div className="wb-version-line">
+                <HintTooltip side="top" enabled={!item.artifactPath || title.length > 18}
+                  label={item.artifactPath ? title : '此版本没有可播放的成片'}>
+                  <Button type="button" variant="ghost" className="wb-version-preview" disabled={!item.artifactPath || !onView}
+                    aria-label={`v${item.version} ${title}`} aria-current={isViewing || undefined}
+                    onClick={() => onView?.(versionVisual(projectId, item))}>
+                    <VersionPoster src={item.artifactPath ? posterUrl(projectId, item.version) : undefined} />
+                    <span className="wb-version-meta">
+                      <span className="wb-version-index">v{item.version}</span>
+                      {isCurrent ? (
+                        <span className="wb-version-state" data-state="current"><i className="fm-dot" data-s="done" aria-hidden="true" />当前</span>
+                      ) : isViewing ? (
+                        <span className="wb-version-state" data-state="viewing"><i className="fm-dot" data-s="waiting" aria-hidden="true" />查看中</span>
+                      ) : null}
+                    </span>
+                    <strong>{title}</strong>
+                    <span className="wb-version-info">
+                      {item.createdAt && <time dateTime={item.createdAt}>{when(item.createdAt)}</time>}
+                      {item.source === 'restore' && item.fromVersion && <span>恢复自 v{item.fromVersion}</span>}
+                      {!item.artifactPath && <span>暂无成片</span>}
+                    </span>
+                  </Button>
+                </HintTooltip>
+                <div className="wb-version-actions">
+                  {onCompare && item.artifactPath && playable.length > 1 && (
+                    <HintTooltip side="top" label={isSelectedForCompare ? '已选入对比，点击取消' : '选入对比（勾选两版）'}>
+                      <Button variant="ghost" size="icon-sm"
+                        type="button"
+                        className="wb-version-pick"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleCompare(item.version)
+                        }}
+                        aria-pressed={isSelectedForCompare}
+                        aria-label={`${isSelectedForCompare ? '取消对比' : '勾选对比'} v${item.version}`}
+                      >
+                        <UiIcon icon={isSelectedForCompare ? SemIcons.checkSquare : SemIcons.square} size="xs" />
+                      </Button>
+                    </HintTooltip>
                   )}
 
-                  {canCompareWithCurrent && onCompare && currentItem && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          className="p-1 rounded text-[var(--tx3)] hover:text-indigo-500 transition-colors"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onCompare(versionVisual(projectId, item), versionVisual(projectId, currentItem))
-                          }}
-                          aria-label="与最新版对比"
-                        >
-                          <UiIcon icon={SwitchHorizontal01} size="xs" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        与最新版本 (v{currentItem.version}) 对比
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-
-                  {!isCurrent && canRestore && (
+                  {((!isCurrent && canRestore) || Boolean(item.artifactPath)) && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <button
+                        <Button variant="ghost" size="icon-sm"
                           type="button"
-                          className="p-1 rounded text-[var(--tx3)] hover:text-[var(--tx)] transition-colors"
-                          aria-label="更多操作"
+                          className="wb-version-more"
+                        aria-label={`v${item.version} 更多操作`}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <UiIcon icon={SemIcons.more} size="xs" />
-                        </button>
+                        </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="text-xs">
-                        <DropdownMenuItem
-                          className="text-amber-500 focus:text-amber-500 focus:bg-amber-500/10 cursor-pointer"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            clearFailure()
-                            setConfirming(item.version)
-                          }}
-                        >
-                          <span>恢复工程到此版本 (v{item.version})</span>
-                        </DropdownMenuItem>
+                        {item.artifactPath && (
+                          <DropdownMenuItem
+                            className="cursor-pointer"
+                            disabled={downloadingVersion !== null}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleDownloadVersion(item)
+                            }}
+                          >
+                            <span>{downloadingVersion === item.version ? `正在下载 v${item.version}…` : `下载 v${item.version}`}</span>
+                          </DropdownMenuItem>
+                        )}
+                        {canLivePreview && (
+                          <>
+                            {item.artifactPath && <DropdownMenuSeparator />}
+                            <DropdownMenuItem className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setHistoricalPreview(item.version) }}>
+                              <span>源码只读预览 v{item.version}</span>
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {!isCurrent && canRestore && (
+                          <>
+                            {item.artifactPath && <DropdownMenuSeparator />}
+                            <DropdownMenuItem
+                              className="text-[var(--warn)] focus:text-[var(--warn)] focus:bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                clearFailure()
+                                if (onRequestRestore) onRequestRestore(item.version)
+                                else setConfirming(item.version)
+                              }}
+                            >
+                              <span>恢复工程到此版本 (v{item.version})</span>
+                            </DropdownMenuItem>
+                          </>
+                        )}
                         {item.artifactPath && (
                           <>
                             <DropdownMenuSeparator />
@@ -299,47 +368,32 @@ export function SceneVersionPanel({
                 </div>
               </div>
 
-              {/* 第二行：版本号 + 时间 · 状态标签（适度提高次要文字对比度） */}
-              <div className="flex items-center gap-2 text-xs text-[var(--tx2)]">
-                <span className={`font-semibold text-[11px] px-1.5 py-0.5 rounded ${
-                  isViewing ? 'bg-blue-500/20 text-blue-400 font-bold' : 'bg-[var(--hole)] text-[var(--tx2)]'
-                }`}>
-                  v{item.version}
-                </span>
-                <span className="text-[11.5px] text-[var(--tx2)]">
-                  {when(item.createdAt)}
-                  {' · '}
-                  <span className={isViewing ? 'text-blue-400 font-medium' : 'text-[var(--tx3)]'}>
-                    {isCurrent ? '最新版本' : isViewing ? '正在查看' : '历史版本'}
-                  </span>
-                  {item.source === 'restore' && item.fromVersion && ` (自 v${item.fromVersion} 恢复)`}
-                </span>
-              </div>
-
               {/* 恢复确认浮层 */}
               {isConfirming && (
                 <div
                   className="mt-2 p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-xs flex flex-col gap-1.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center gap-1.5 text-amber-500 font-medium">
+                  <div className="flex items-center gap-1.5 text-[var(--warn)] font-medium">
                     <UiIcon icon={SemIcons.warning} size="xs" />
-                    <span>确认恢复到此版本？</span>
+                    <span>确认恢复到 v{item.version}？</span>
                   </div>
                   <p className="text-[11px] text-[var(--tx2)] leading-relaxed">
-                    将以 v{item.version} 的工程内容创建新版本继续编辑。
+                    {dirtyDraft === null
+                      ? `工作稿状态未知，恢复可能覆盖尚未出片的修改。已有成片仍保留在记录里。`
+                      : dirtyDraft
+                      ? `当前工作稿有尚未出片的改动，恢复后会被 v${item.version} 的工程内容覆盖；原有版本记录仍保留。`
+                      : `将以 v${item.version} 的工程内容创建新版本继续编辑，当前版本仍保留在记录里。`}
                   </p>
                   <div className="flex items-center justify-end gap-2 mt-1">
-                    <button
+                    <Button size="sm" variant="outline"
                       type="button"
-                      className="px-2 py-0.5 rounded text-xs text-[var(--tx3)] hover:text-[var(--tx)]"
                       onClick={() => setConfirming(null)}
                     >
                       取消
-                    </button>
-                    <button
+                    </Button>
+                    <Button size="sm"
                       type="button"
-                      className="px-3 py-1 rounded bg-blue-600 text-white font-medium text-xs hover:bg-blue-500 transition-colors"
                       disabled={restoring !== null}
                       onClick={async () => {
                         const ok = await restore(item.version, currentVersion || undefined)
@@ -347,8 +401,9 @@ export function SceneVersionPanel({
                         if (ok && onClose) onClose()
                       }}
                     >
+                      {restoring === item.version && <UiIcon icon={STATUS_ICONS.running} size="xs" />}
                       {restoring === item.version ? '恢复中…' : '确认恢复'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -363,9 +418,6 @@ export function SceneVersionPanel({
 function FailureNotice({ failure, onDismiss }: { failure: { reason?: string; message: string } | string; onDismiss: () => void }) {
   const msg = typeof failure === 'string' ? failure : failure.message
   return (
-    <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-500 flex items-center justify-between gap-2 mt-2" role="alert">
-      <span>{msg}</span>
-      <button type="button" onClick={onDismiss} className="text-red-400 hover:text-red-600">×</button>
-    </div>
+    <NoticeBanner className="mt-2" tone="error" title={msg} dismiss={{ label: '关闭', onClick: onDismiss }} />
   )
 }

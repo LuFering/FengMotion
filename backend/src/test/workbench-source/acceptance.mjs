@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, stat, access, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import { randomUUID, createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 
 const api = process.env.FENGMOTION_ACCEPTANCE_API
@@ -11,9 +11,7 @@ const wholeProject = process.argv.includes('--whole-project')
 const verifyDeletion = process.argv.includes('--verify-deletion')
 const verifyFrame = process.argv.includes('--verify-frame')
 const verifyChat = process.argv.includes('--verify-chat')
-const verifyJobs = process.argv.includes('--verify-jobs')
 const verifyLegacy = process.argv.includes('--verify-legacy')
-const verifyShots = process.argv.includes('--verify-shots')
 const verifyHistory = process.argv.includes('--verify-history')
 const verifyImport = process.argv.includes('--verify-import')
 const rootSource = process.argv.includes('--root-source')
@@ -78,12 +76,10 @@ registerRoot(()=> <Composition id="Main" component={Main} width={960} height={54
 `
 await writeFile(path.join(root, entryPath), source)
 await writeFile(path.join(root, 'film.config.json'), JSON.stringify({ entry: entryPath, compositionId: 'Main' }))
+// storyboard.json 仍是创作链路（进度帧 / 草图收集）的输入夹具；读取它的 GET /storyboard 接口已移除。
 await writeFile(path.join(root, 'storyboard.json'), JSON.stringify({ schemaVersion: '1.0', type: 'storyboard', entries: [
   { id: 'opening', segment: '开场', timecode: '0–2s', duration: '2s', narration: 'Original', visual: 'Title', motion: '', transition: '', act: '' },
 ] }))
-const storyboard = await request('GET', `${prefix}/storyboard`)
-assert.equal(storyboard[0].narration, 'Original')
-assert.equal(storyboard[0].timecode, '0–2s')
 const firstState = await request('GET', `${prefix}/source/state`)
 if (verifyFrame) {
   const captured = await request('POST', `${prefix}/source/frame`, {baseVersion: firstState.version, sourceHash: firstState.sourceHash, frame: 15})
@@ -111,9 +107,6 @@ for (const name of ['remotion', '@remotion/renderer', '@remotion/bundler', 'reac
 const contentTimeline = await request('GET', `${prefix}/timeline`)
 assert.equal(contentTimeline.durationMs, 2000)
 assert.equal(contentTimeline.width, 960)
-const contentScenes = await request('GET', `${prefix}/scenes`)
-assert.ok(contentScenes.length > 0)
-assert.equal((await request('GET', `${prefix}/scenes/${encodeURIComponent(contentScenes[0].id)}`)).id, contentScenes[0].id)
 const poster = await fetch(`${api}${prefix}/poster?version=1`)
 assert.equal(poster.status, 200)
 assert.equal(poster.headers.get('cache-control'), 'no-cache')
@@ -211,32 +204,9 @@ try {
   assert.ok((await stat(video)).size > 0)
   const streams = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames,r_frame_rate,width,height', '-of', 'json', video], { encoding: 'utf8' })).streams
   assert.equal(Number(streams[0].nb_frames), 60)
-  const verification = { requestId: randomUUID(), kind: 'version_verify', version: final.result.version }
-  await request('POST', `${prefix}/workbench-jobs`, verification, 202)
-  const verified = await finish(`${prefix}/workbench-jobs/${verification.requestId}`, 'completed')
-  assert.equal(verified.result.conclusion, 'passed')
-  assert.equal(verified.result.visualReview, 'not_run')
-  assert.equal(verified.result.videoHash.length, 64)
-  assert.equal((await request('POST', `${prefix}/workbench-jobs`, verification, 202)).result.checkedAt, verified.result.checkedAt)
+  // 版本技术核验（workbench-jobs kind=version_verify）与 POST 审阅决定接口已移除；审阅记录为只读历史。
   const reviewPath = `${prefix}/scene/versions/${final.result.version}/reviews`
   assert.equal((await request('GET', reviewPath)).state, 'unreviewed')
-  const review = { requestId: randomUUID(), expectedRevision: 0, decision: 'approved', note: '隔离验收夹具的明确审阅记录',
-    videoHash: verified.result.videoHash, verificationRequestId: verification.requestId }
-  const decision = await request('POST', reviewPath, review)
-  assert.equal((await request('POST', reviewPath, review)).reviewId, decision.reviewId)
-  assert.equal((await request('GET', reviewPath)).state, 'approved')
-  const originalVideo = await readFile(video)
-  try {
-    await writeFile(video, Buffer.from('replaced-video'))
-    const changedRequest = { ...verification, requestId: randomUUID() }
-    await request('POST', `${prefix}/workbench-jobs`, changedRequest, 202)
-    const changed = await finish(`${prefix}/workbench-jobs/${changedRequest.requestId}`, 'completed')
-    assert.equal(changed.result.conclusion, 'failed')
-    assert.notEqual(changed.result.videoHash, verified.result.videoHash)
-    assert.ok(changed.result.checks.some(check => check.code === 'timeline_video_changed'))
-    assert.equal((await request('GET', reviewPath)).state, 'stale')
-    assert.equal((await request('POST', `${prefix}/workbench-jobs`, verification, 202)).result.videoHash, verified.result.videoHash)
-  } finally { await writeFile(video, originalVideo) }
   if(verifyHistory) {
     const history=await request('POST',`${prefix}/scene/versions/1/live-preview`)
     try {
@@ -250,67 +220,6 @@ try {
       assert.equal((await response.json()).error.code,'preview_read_only')
       assert.ok((await readFile(path.join(root,entryPath),'utf8')).includes('AI draft'))
     } finally { await request('DELETE',`${prefix}/scene/versions/1/live-preview`,undefined,204) }
-  }
-  if (verifyJobs) {
-    await unlink(path.join(path.dirname(video), `.${path.basename(video)}.sequences.json`))
-    const operation={requestId:randomUUID(),kind:'timeline_recovery',artifactPath:final.result.artifactPath}
-    await request('POST',`${prefix}/workbench-jobs`,operation,202)
-    const completed=await finish(`${prefix}/workbench-jobs/${operation.requestId}`,'completed')
-    assert.ok(completed.result)
-    assert.equal((await request('POST',`${prefix}/workbench-jobs`,operation,202)).state,'completed')
-  }
-  if (verifyShots) {
-    const shotProject=await request('POST','/projects',{name:`镜头后台验收-${randomUUID().slice(0,8)}`},201)
-    const shotPrefix=`/projects/${shotProject.id}`
-    await mkdir(path.join(shotProject.rootPath,'src/shots'),{recursive:true})
-    await writeFile(path.join(shotProject.rootPath,'src/shots/intro.tsx'),`import React from 'react';export const Shot=()=> <div style={{fontSize:50,color:'white',background:'black'}}>Intro</div>;`)
-    await writeFile(path.join(shotProject.rootPath,'src/shots/outro.tsx'),`import React from 'react';export const Shot=()=> <div style={{fontSize:50,color:'white',background:'black'}}>Outro</div>;`)
-    await mkdir(path.join(shotProject.rootPath, 'public'), { recursive: true })
-    const voiceover = path.join(shotProject.rootPath, 'public/voiceover.wav')
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-ar', '48000', '-ac', '2', '-y', voiceover])
-    const voiceHash = createHash('sha256').update(await readFile(voiceover)).digest('hex')
-    await writeFile(path.join(shotProject.rootPath,'film.config.json'),JSON.stringify({format:'shot-timeline-v1',width:640,height:360,fps:30,voiceover:'voiceover.wav',shots:[{id:'intro',sourceId:'intro',label:'Intro',frames:30},{id:'outro',sourceId:'outro',label:'Outro',frames:30}]}))
-    const baseline=await request('GET',`${shotPrefix}/source/state`)
-    const baselineRender={requestId:randomUUID(),baseVersion:0,sourceHash:baseline.sourceHash}
-    await request('POST',`${shotPrefix}/render-jobs`,baselineRender,202)
-    const shotBaseline = await finish(`${shotPrefix}/render-jobs/${baselineRender.requestId}`,'rendered')
-    const shotTracks = await request('GET', `${shotPrefix}/timeline?path=${encodeURIComponent(shotBaseline.result.artifactPath)}`)
-    assert.equal(shotTracks.tracks.find(track => track.id === 'voiceover').clips[0].kind, 'audio')
-    const shotLive=await request('POST',`${shotPrefix}/live-preview`)
-    try {
-      assert.ok((await fetch(`${shotLive.url}bundle.js`).then(response=>response.text())).includes('Intro'))
-    } finally { await request('DELETE',`${shotPrefix}/live-preview`,undefined,204) }
-    const candidateMarker=`FM_CANDIDATE_${randomUUID().replaceAll('-','')}`
-    const candidate={requestId:randomUUID(),baseVersion:1,sourceHash:baseline.sourceHash,shotId:'intro',componentSource:`import React from 'react';export const Shot=()=> <div style={{fontSize:50,color:'cyan',background:'black'}}>${candidateMarker}</div>;`}
-    const previewRequest={requestId:randomUUID(),kind:'shot_preview',candidate}
-    await request('POST',`${shotPrefix}/workbench-jobs`,previewRequest,202)
-    const shotPreview=await finish(`${shotPrefix}/workbench-jobs/${previewRequest.requestId}`,'completed')
-    assert.equal(shotPreview.result.durationInFrames,30)
-    assert.equal((await request('GET',`${shotPrefix}/source/state`)).sourceHash,baseline.sourceHash)
-    const commitRequest={requestId:randomUUID(),kind:'shot_commit',version:1,candidateId:candidate.requestId}
-    await request('POST',`${shotPrefix}/workbench-jobs`,commitRequest,202)
-    const shotCommit=await finish(`${shotPrefix}/workbench-jobs/${commitRequest.requestId}`,'completed')
-    assert.equal(shotCommit.result.version,2)
-    assert.equal((await request('POST',`${shotPrefix}/workbench-jobs`,commitRequest,202)).result.version,2)
-    assert.equal((await request('GET',`${shotPrefix}/scene/versions`)).items.length,2)
-    await unlink(path.join(shotProject.rootPath, '.fengmotion/shot-candidates', candidate.requestId, 'candidate.json'))
-    const replayCommit = { ...commitRequest, requestId: randomUUID() }
-    await request('POST', `${shotPrefix}/workbench-jobs`, replayCommit, 202)
-    assert.equal((await finish(`${shotPrefix}/workbench-jobs/${replayCommit.requestId}`, 'completed')).result.version, 2)
-    assert.equal((await request('GET',`${shotPrefix}/scene/versions`)).items.length,2)
-    assert.ok((await readFile(path.join(shotProject.rootPath,'src/shots/outro.tsx'),'utf8')).includes('Outro'))
-    assert.equal(createHash('sha256').update(await readFile(voiceover)).digest('hex'), voiceHash)
-    const audioStreams = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=duration', '-of', 'json', path.join(shotProject.rootPath, shotCommit.result.artifactPath)], { encoding: 'utf8' })).streams
-    assert.equal(audioStreams.length, 1)
-    assert.ok(Math.abs(Number(audioStreams[0].duration) - 2) < 0.1)
-    const shotHistory=await request('POST',`${shotPrefix}/scene/versions/1/live-preview`)
-    try {
-      const bundle=await fetch(`${shotHistory.url}bundle.js`).then(response=>response.text())
-      assert.ok(bundle.includes('Intro'))
-      assert.ok(!bundle.includes(candidateMarker))
-      const historicalVersion=await request('GET',`${shotPrefix}/scene/versions/1`)
-      assert.ok(!(await readFile(path.join(shotProject.rootPath,historicalVersion.film.sourceSnapshot,'film.config.json'),'utf8')).includes('fm-candidate-'))
-    } finally { await request('DELETE',`${shotPrefix}/scene/versions/1/live-preview`,undefined,204) }
   }
   let restoredVersion
   if (rootSource) {
@@ -340,14 +249,9 @@ try {
   }
   const report = { projectId: project.id, projectRoot: root, realAgent, draftState: editState?.state ?? 'manual-fixture',
     rootSourceVerified: rootSource, restoredVersion,
-    currentContentVerified: true, storyboardVerified: true, posterVerified: true, runtimeVersionsVerified: true,
-    technicalVerification: 'passed', modifiedVideoRejected: true, visualReview: 'not_run',
-    reviewHistoryVerified: true, reviewInvalidatedByVideoChange: true,
+    currentContentVerified: true, posterVerified: true, runtimeVersionsVerified: true,
     sourceFrameVerified: verifyFrame,
     chatIsolationVerified: verifyChat,
-    backgroundJobsVerified: verifyJobs,
-    shotBackgroundJobsVerified: verifyShots,
-    independentVoiceoverVerified: verifyShots, candidateReceiptRecoveredAfterMetadataLoss: verifyShots,
     historicalPreviewVerified: verifyHistory,
     localPathImportVerified: verifyImport,
     editScope: verifyLegacy ? 'legacy-creation' : verifyChat ? 'chat-source' : realAgent ? wholeProject ? 'project-draft' : 'jsx-target' : 'manual',

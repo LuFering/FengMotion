@@ -1,6 +1,7 @@
 /** 从完整分镜表、PROGRESS.md、film/index.html 与 composition 标题生成的真实项目数据。 */
 
-export type UnitStatus = 'done' | 'running' | 'waiting' | 'failed' | 'idle' | 'untracked'
+import type { UnitStatus } from '@/shared/lib/status'
+export type { UnitStatus }
 
 export interface Unit {
   id: string

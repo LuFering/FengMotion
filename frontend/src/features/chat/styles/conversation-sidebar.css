@@ -15,8 +15,9 @@
   display: flex;
   flex-direction: column;
   width: min(312px, calc(100vw - var(--hm-sidebar, 68px) - 24px));
-  /* 固定长度：不随内容伸缩，内容多了在列表里滚动 */
-  height: min(600px, calc(100dvh - 72px));
+  /* 按内容收缩、封顶滚动：项目少时不留大片空白，多了在列表里滚动 */
+  height: auto;
+  max-height: min(600px, calc(100dvh - 72px));
   padding: 0 10px 10px;
   box-sizing: border-box;
   border: .5px solid var(--cv-line-strong);
@@ -172,8 +173,8 @@ html[data-theme="tactile"] .cv3-side { border-width: 1px; }
 .cv3-new-chat:hover { border-color: var(--cv-line-strong); }
 .cv3-new-chat:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 html[data-theme="tactile"] .cv3-new-chat {
-  border-color: var(--cv-line-strong);
-  box-shadow: 2px 2px 0 var(--cv-line-strong);
+  border-color: var(--line2);
+  box-shadow: var(--fm-shadow-card);
 }
 
 /* ── 列表 ── */
@@ -385,6 +386,11 @@ html[data-theme="tactile"] .cv3-group-body::before { background: var(--cv-line);
   content: '';
 }
 .cv3-session[data-dragging] { opacity: .45; }
+/* 键盘聚焦：与切换按钮同一套描边，只在键盘操作时出现，不影响鼠标点选的外观 */
+.cv3-session:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
 
 .cv3-session-text {
   display: flex;
@@ -416,7 +422,7 @@ html[data-theme="tactile"] .cv3-group-body::before { background: var(--cv-line);
 
 .cv3-session-pin {
   flex: none;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 
 .cv3-session-time {
@@ -501,7 +507,7 @@ html[data-theme="tactile"] .cv3-menu { border-width: 1px; }
   cursor: pointer;
 }
 .cv3-menu button svg { flex: none; color: var(--tx2); }
-.cv3-menu button[aria-checked="true"] svg { color: var(--acc); }
+.cv3-menu button[aria-checked="true"] svg { color: var(--acc-fg, var(--acc)); }
 .cv3-menu button:hover:not(:disabled) { background: var(--hover); }
 .cv3-menu button[data-danger],
 .cv3-menu button[data-danger] svg { color: var(--bad); }

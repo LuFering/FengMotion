@@ -62,7 +62,7 @@ public class SourceTargetInspector {
             throw unavailable();
         } catch (IOException failure) { throw unavailable(); }
         finally {
-            if (process != null && process.isAlive()) process.destroyForcibly();
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             if (output != null) try { Files.deleteIfExists(output); } catch (IOException ignored) { }
             if (input != null) try { Files.deleteIfExists(input); } catch (IOException ignored) { }
         }

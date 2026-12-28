@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Link04, Target01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/target-pill.css'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 import { resolveSendPlan, describeSendPlan } from '@/features/chat/model/sendPlan'
+import { formatDuration, formatMediaTime, formatTenths, formatSelectionRange } from '@/shared/lib/time'
 
 export interface TargetSummaryPillProps {
   /** 目标版本号 */
@@ -33,15 +34,17 @@ export interface TargetSummaryPillProps {
   scope?: 'project' | 'scene' | 'selection'
   /** 目标引用（包含时间/区域） */
   targetSnapshot?: TargetSnapshot | null
+  renderNoteDetails?: (close: () => void) => React.ReactNode
   /** 时间段选区 */
   rangeSpan?: { start: number; end: number } | null
   /** 关联素材引用 */
   references?: Array<{ id: string; role: string; label?: string; [key: string]: any }>
   /** 切到最新工程画面核对重新选择 */
+  onLocateFrame?: (id: string) => void
   onViewLead?: () => void
   /** 恢复工程至此历史版本 */
   onRestoreVersion?: (version: number) => void
-  /** 显式移除目标（转为全局修改/普通对话） */
+  /** 显式移除目标（修改模式下改回整片；只提问时不再带画面引用） */
   onRemoveTarget?: () => void
   /** 清理时间段选区 */
   onClearRange?: () => void
@@ -59,17 +62,13 @@ export interface TargetSummaryPillProps {
   isServerSession?: boolean
   /** 界面模式：紧凑（工作台窄栏）或标准（对话区居中） */
   layoutMode?: 'compact' | 'normal'
+  /** 调用方已有独立引用入口时，目标摘要不重复显示素材数量。 */
+  showReferenceCount?: boolean
 }
 
-function fmtClock(seconds: number | undefined): string {
-  if (seconds === undefined || isNaN(seconds)) return '00:00'
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  const ms = Math.floor((seconds % 1) * 1000)
-  if (ms > 0) {
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0').slice(0, 2)}`
-  }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+function fmtPrecise(seconds: number | undefined): string {
+  if (seconds === undefined || isNaN(seconds)) return '00:00.000'
+  return formatMediaTime(seconds)
 }
 
 export function TargetSummaryPill({
@@ -79,42 +78,49 @@ export function TargetSummaryPill({
   versionUnconfirmed = false,
   scope = 'project',
   targetSnapshot,
+  renderNoteDetails,
   rangeSpan,
   references = [],
   onViewLead,
+  onLocateFrame,
   onRestoreVersion,
   onRemoveTarget,
   onClearRange,
   onResetScope,
-  onIntentChange,
   draftIntent,
   continuationScopeMode,
   hasProject = true,
   isServerSession = true,
   layoutMode = 'compact',
+  showReferenceCount = true,
 }: TargetSummaryPillProps) {
   const [expanded, setExpanded] = useState(false)
   const [confirmRemoveGlobal, setConfirmRemoveGlobal] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   /* 详情是浮层：点到外面或按 Esc 就收起，不会一直挡在输入框上 */
   useEffect(() => {
-    if (!expanded) return
+    if (!expanded && !confirmRemoveGlobal) return
     const onDown = (e: PointerEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setExpanded(false)
+      if (!wrapRef.current?.contains(e.target as Node)) { setExpanded(false); setConfirmRemoveGlobal(false) }
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setExpanded(false) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
+      e.preventDefault()
+      if (confirmRemoveGlobal) setConfirmRemoveGlobal(false)
+      else setExpanded(false)
+      wrapRef.current?.querySelector<HTMLButtonElement>('.tp-target-main')?.focus()
+    }
     document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('pointerdown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [expanded])
+  }, [expanded, confirmRemoveGlobal])
 
   /* 意图与去向一律来自共享判定（{@link resolveSendPlan}），本组件不再自己算。
-     历史 bug 就出在这里：组件默认 `?? 'modify'`，于是「没有目标、没有意图」
-     的普通对话被显示成「修改全局工程」，而实际发送走的是普通对话 ——
-     界面在说谎。现在显示什么、发出去是什么，是同一个函数的同一个结果。 */
+     历史 bug：组件与发送各写一套判定，显示与实际发送分叉。
+     现在显示什么、发出去是什么，是同一个函数的同一个结果。 */
   const plan = resolveSendPlan({
     targetSnapshot: targetSnapshot ?? null,
     draftIntent,
@@ -123,14 +129,6 @@ export function TargetSummaryPill({
     isServerSession,
   })
   const planCopy = describeSendPlan(plan)
-  /* 按钮高亮必须反映**用户实际的选择**，不能拿判定结果反推：
-     blocked 状态下判定既不是 chat 也不是 modify，若映射成「提问」，
-     用户会以为自己选的是提问，而他其实选的是修改 —— 只是缺条件发不出去。
-
-     但**没有显式选择时也不能默认高亮「修改」**：那种状态的发送计划是普通对话，
-     高亮修改会让用户以为自己在改工程。所以三态：明确修改 / 明确提问 / 未选择。 */
-  const explicitIntent = targetSnapshot?.intentAction ?? draftIntent
-  const selectedIntent: 'modify' | 'query' | null = explicitIntent ?? null
 
   // 综合从 targetSnapshot 或独立 props 获取有效数据
   const effectiveVersion = targetSnapshot?.version ?? (version !== undefined && version !== null ? Number(version) : null)
@@ -154,9 +152,24 @@ export function TargetSummaryPill({
   const effectiveConfirmed = targetSnapshot
     ? (targetSnapshot.versionConfirmed === true)
     : !versionUnconfirmed
+  const notes = targetSnapshot?.timelineNotes?.entries
+  const elements = targetSnapshot?.sourceNotes?.entries
+  const sourceBatch = elements && elements.length > 1 ? elements.map(s => ({ id: s.src, label: s.description })) : null
+  const batch = sourceBatch ?? (notes && notes.length > 1 ? notes : null)
+  const showNotes = (elements?.length || notes?.length) && renderNoteDetails
+  const hasRegions = notes?.some(entry => entry.capture?.kind === 'region')
   const effectiveRange = targetSnapshot?.rangeSpan ?? rangeSpan
+  const clip = effectiveRange && targetSnapshot?.references?.find(ref => ref.role === 'target' && ref.kind === 'preview')?.clipIdentity
+  const clipLabel = typeof clip?.clipName === 'string' ? clip.clipName.trim() : ''
+  const liveClip = clipLabel && typeof clip.visualId === 'string' && clip.visualId.startsWith('worktree:')
+  const rangeLabel = effectiveRange ? formatSelectionRange(effectiveRange.start, effectiveRange.end) : null
   const effectiveScope = targetSnapshot?.scope ?? scope
   const hasBbox = Boolean(targetSnapshot?.bbox)
+  const frame = !batch && !effectiveRange && effectiveScope !== 'project'
+    ? targetSnapshot?.references?.find((ref) => ref.role === 'target' && ref.kind === 'preview' && Number.isFinite(ref.timeSeconds))
+    : undefined
+  const frameTime = frame ? formatTenths(frame.timeSeconds) : null
+  const thumbnail = frame && targetSnapshot?.previewImage?.startsWith('data:image/') ? targetSnapshot.previewImage : null
   const hasVersion = effectiveVersion !== null && effectiveVersion !== undefined
   /* 历史判断必须同时满足：
      1. 目标版本属于**场景序列**（跨序列不能比大小）；
@@ -172,7 +185,9 @@ export function TargetSummaryPill({
   const isHistorical = canCompareWithProject && Number(effectiveVersion) < Number(stageLeadVersion)
 
   const parts: string[] = []
-  if (isHistorical) {
+  if (sourceBatch || liveClip || targetSnapshot?.liveRangeHash || notes?.some(entry => entry.capture?.source === 'live')) {
+    parts.push('工作稿')
+  } else if (isHistorical) {
     parts.push(`已过期历史 v${effectiveVersion}`)
   } else if (hasVersion) {
     /* 有版本但工程版本未确认：如实说「版本待确认」，不暗示它是最新或历史 */
@@ -193,47 +208,56 @@ export function TargetSummaryPill({
   /* 拦截态：直接说清「先确认目标 / 先关联项目」。
      不能落到下面的「全局工程」分支 —— 那会让人以为这次要改整个工程，
      而实际上这条消息根本发不出去。 */
+  /* 只提问时胶囊同样显示所引用的目标（发送时作为上下文带上），不再有「普通对话」空胶囊。 */
   if (plan.kind === 'blocked') {
     parts.push(planCopy.label)
-  } else if (plan.kind === 'chat') {
-    /* 普通对话没有目标可讲：不要退回去显示「全局工程」——
-       那会被读成「这次要改整个工程」。 */
-    if (effectiveRange) parts.push(`${fmtClock(effectiveRange.start)}–${fmtClock(effectiveRange.end)}`)
-    if (hasBbox) parts.push('画面区域')
+  } else if (batch) {
+    parts.push(`${batch.length} 处${sourceBatch ? '元素' : hasRegions ? '' : '轨道'}批注`)
+  } else if (targetSnapshot?.annotation) {
+    parts.push(targetSnapshot.annotation.label)
+    if (frameTime) parts.push(frameTime)
   } else if (effectiveRange) {
-    parts.push(`${fmtClock(effectiveRange.start)}–${fmtClock(effectiveRange.end)}`)
+    if (clipLabel) {
+      if (typeof clip.trackName === 'string' && clip.trackName !== clipLabel) parts.push(clip.trackName)
+      parts.push(clipLabel)
+    }
+    parts.push(rangeLabel ?? '')
   } else if (effectiveScope === 'project') {
     parts.push(
       hasVersion
         ? (isHistorical
             ? `基准工程已更新至 v${stageLeadVersion}`
             : (effectiveSeries === 'scene' && (!effectiveConfirmed || versionUnconfirmed)
-                ? '全局工程 · 版本待确认'
-                : (targetSnapshot && !effectiveSeries ? '全局工程 · 来源未记录' : '全局工程')))
-        : '全局工程 · 尚无版本',
+                ? '整片 · 版本待确认'
+                : (targetSnapshot && !effectiveSeries ? '整片 · 来源未记录' : '整片')))
+        : '整片 · 尚无版本',
     )
   } else {
-    parts.push('当前画面')
+    parts.push(frameTime ?? '当前画面')
   }
 
-  if (hasBbox) {
+  if (hasBbox && !targetSnapshot?.annotation) {
     parts.push('画面区域')
   }
 
   const extraRefs = (targetSnapshot?.references ?? references).filter((r) => r.role === 'context')
-  if (extraRefs.length > 0) {
+  if (showReferenceCount && extraRefs.length > 0) {
     parts.push(`${extraRefs.length}个素材`)
   }
 
-  /* 普通对话没有目标可描述：直接说清「这次不改工程」，
-     不能留一个空胶囊 —— 空白会被读成「目标信息缺失」。 */
+  if (plan.kind === 'ask' && effectiveRange) {
+    parts.push('只提问')
+  }
+
   if (parts.length === 0) parts.push(planCopy.label)
 
-  const summary = parts.join(' · ')
+  /* 没有指认时胶囊写「vN 整片」：版本与范围连成一个词组，读起来就是这次提交的目标。 */
+  const summary = parts.length >= 2 && parts[1] === '整片' && /^v\d+$/.test(parts[0])
+    ? [`${parts[0]} 整片`, ...parts.slice(2)].join(' · ')
+    : parts.join(' · ')
 
-  /* 移除目标之后会变成什么，要按**真实判定**说，不能一律承诺「转为全片修改」：
-     用户若已选「关于此提问」，移除目标后其实是普通对话（不改工程）。
-     说成「转为全片修改」会让人以为移除反而触发了修改。 */
+  /* 移除目标之后会变成什么，要按**真实判定**说：只提问时移除后仍是只提问，
+     不能一律承诺「改回整片」。 */
   /* 移除只清快照（见 onRemoveTarget），草稿级意图会**保留**；
      之后的发送判定读的就是草稿级那份。所以这里必须按「移除后真实留下的意图」算，
      不能优先沿用快照里的意图 —— 两者不同时，提示会和实际结果不一致。 */
@@ -246,11 +270,18 @@ export function TargetSummaryPill({
   })
   const afterRemoveCopy = describeSendPlan(afterRemove)
   const removeHint = afterRemove.kind === 'modify'
-    ? (afterRemove.scope === 'project' ? '移除目标引用（转为整片工程修改）' : '移除目标引用')
-    : afterRemove.kind === 'chat'
-      ? '移除目标引用（移除后为普通对话，不改工程）'
-      : `移除目标引用（移除后${afterRemoveCopy.label}）`
+    ? (afterRemove.scope === 'project' ? '移除目标（改回整片）' : '移除目标')
+    : afterRemove.kind === 'ask'
+      ? '移除目标（只提问，不带画面引用）'
+      : `移除目标（移除后${afterRemoveCopy.label}）`
   const isCustomized = Boolean(effectiveRange || hasBbox || effectiveScope !== 'project' || isHistorical)
+
+  /* 单轨统一模型（对标 T3 Code）：不再展示「修改工程 | 只提问」双轨切换栏，
+     也没有「整片 · 尚无版本」这类默认常驻噪音胶囊——仅在用户明确圈定了时间段/画面区域、
+     命中历史版本过期提醒、或处于拦截态（缺项目/未保存会话）时才按需显示紧凑目标胶囊。 */
+  if (!isCustomized && plan.kind !== 'blocked') {
+    return null
+  }
 
   const handleRemoveClick = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -270,24 +301,22 @@ export function TargetSummaryPill({
     }
   }
 
-  const intentOptions: { value: 'modify' | 'query'; label: string; title: string }[] = [
-    { value: 'modify', label: '修改工程', title: '发送时会真实修改视频工程' },
-    { value: 'query', label: '只提问', title: '只在对话里回答，不修改视频工程' },
-  ]
-  const toneOf = planCopy.tone === 'modify' ? 'modify' : planCopy.tone === 'blocked' ? 'blocked' : 'neutral'
-  const rangeText = plan.kind !== 'modify'
-    ? (effectiveRange || hasBbox ? '仅作为提问参考，不产生修改' : '不涉及修改范围')
-    : effectiveRange
-      ? `${fmtClock(effectiveRange.start)} – ${fmtClock(effectiveRange.end)}`
-      : effectiveScope === 'project'
-        ? '整片工程'
-        : '当前画面'
+  const rangeAt = rangeLabel ? summary.indexOf(rangeLabel) : -1
+  const summaryLead = rangeAt >= 0 ? summary.slice(0, rangeAt) : summary
+  const summaryTail = rangeAt >= 0 && rangeLabel ? summary.slice(rangeAt + rangeLabel.length) : ''
+  const toneOf = planCopy.tone
+  const rangeRowLabel = plan.kind === 'modify' ? '带入范围' : plan.kind === 'ask' ? '仅查看范围' : '引用范围'
+  const rangeText = effectiveRange && rangeLabel
+    ? `${rangeLabel} · ${formatDuration(effectiveRange.end - effectiveRange.start)}`
+    : effectiveScope === 'project'
+      ? '整片工程'
+      : frameTime ?? '当前画面'
 
   return (
     <div className={`wb-target-pill-wrap tp${layoutMode === 'normal' ? ' tp--normal' : ''}`} ref={wrapRef}>
-      <div className="tp-bar">
-        {/* 目标胶囊：写清这次发送的去向；点开看基准版本与范围 */}
-        <div className="wb-target-pill tp-target" data-historical={isHistorical || undefined}>
+      <div className="tp-bar" role="group" aria-label="当前引用目标">
+        {/* 局部目标 / 历史版本提醒胶囊：点开查看基准版本与范围 */}
+        <div className="wb-target-pill tp-target" data-historical={isHistorical || undefined} data-signal={rangeAt >= 0 && plan.kind !== 'blocked' ? 'range' : undefined} data-mode={plan.kind}>
           <button
             type="button"
             className="tp-target-main"
@@ -295,15 +324,20 @@ export function TargetSummaryPill({
             aria-haspopup="dialog"
             onClick={() => setExpanded((v) => !v)}
           >
-            <UiIcon icon={isHistorical ? SemIcons.warning : Target01} size="xs" className="tp-target-icon" />
-            <span className="tp-target-text">{summary}</span>
+            {thumbnail && !isHistorical ? <img className="tp-frame-preview" src={thumbnail} alt="" />
+              : <UiIcon icon={isHistorical ? SemIcons.warning : SemIcons.target} size="xs" className="tp-target-icon" />}
+            <span className="tp-target-text" title={batch ? batch.map((entry, i) => `[${i + 1}] ${entry.label}`).join('\n') : effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>
+              {summaryLead && <span className="tp-target-lead">{summaryLead}</span>}
+              {rangeAt >= 0 && <span className="tp-target-range">{rangeLabel}</span>}
+              {summaryTail && <span className="tp-target-lead">{summaryTail}</span>}
+            </span>
             <UiIcon icon={SemIcons.collapse} size="xs" className={`tp-caret${expanded ? ' is-open' : ''}`} />
           </button>
 
           {isCustomized && (
             confirmRemoveGlobal ? (
               <span className="tp-confirm" role="group" aria-label="确认移除目标">
-                <span>{afterRemove.kind === 'modify' ? '转为整片？' : '移除目标？'}</span>
+                <span>转为整片？</span>
                 <button type="button" className="tp-confirm-yes" onClick={handleRemoveClick}>确认</button>
                 <button type="button" className="tp-confirm-no" onClick={(e) => { e.stopPropagation(); setConfirmRemoveGlobal(false) }}>取消</button>
               </span>
@@ -314,31 +348,6 @@ export function TargetSummaryPill({
             )
           )}
         </div>
-
-        {/* 意图切换：同一件事的两个互斥选项，用 radiogroup 语义 ——
-            看不到颜色的人也要能知道这句话发出去会不会改工程。未选择时两个都不高亮。 */}
-        {onIntentChange && (
-          <div role="radiogroup" aria-label="这条消息的作用" className="tp-seg" data-value={selectedIntent ?? undefined}>
-            {intentOptions.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={selectedIntent === o.value}
-                className="tp-seg-item"
-                data-intent={o.value}
-                title={o.title}
-                onClick={() => onIntentChange(o.value)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {/* 未显式选择时补一句真实去向；胶囊已经写着同一个去向时不再重复 */}
-        {onIntentChange && selectedIntent === null && summary !== planCopy.label && (
-          <span className="tp-hint">未选择：{planCopy.label === '普通对话' ? '按普通对话发送' : planCopy.label}</span>
-        )}
       </div>
 
       {expanded && (
@@ -361,7 +370,7 @@ export function TargetSummaryPill({
               <div className="tp-warn-actions">
                 {onViewLead && (
                   <button type="button" className="tp-btn tp-btn--primary" onClick={() => { onViewLead(); setExpanded(false) }}>
-                    <UiIcon icon={Link04} size="xs" /> 查看最新版画面
+                    <UiIcon icon={SemIcons.link} size="xs" /> 查看最新版画面
                   </button>
                 )}
                 {onRestoreVersion && effectiveVersion !== null && (
@@ -381,8 +390,12 @@ export function TargetSummaryPill({
               </div>
             )}
             <div className="tp-row">
-              <dt>{plan.kind === 'modify' ? '修改范围' : '引用范围'}</dt>
-              <dd className="num">{rangeText}</dd>
+              <dt>{rangeRowLabel}</dt>
+              <dd className="num" style={showNotes ? { flex: 1, minWidth: 0, maxHeight: '32vh', overflowY: 'auto' } : undefined}>{showNotes ? renderNoteDetails(() => setExpanded(false)) : batch ? batch.map((entry, i) => <div key={entry.id}>[{i + 1}] {entry.label}</div>) : frame && onLocateFrame
+                ? <Button type="button" size="sm" variant="ghost" className="tp-link" onClick={() => { onLocateFrame(frame.id); setExpanded(false) }}>
+                    定位到 {rangeText}
+                  </Button>
+                : rangeText}</dd>
             </div>
             {hasBbox && (
               <div className="tp-row">

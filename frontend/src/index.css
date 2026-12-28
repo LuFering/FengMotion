@@ -1,21 +1,21 @@
 @import "tailwindcss";
 @import "./styles/paba/app-slim.css";
 @import "./app/styles/nav-tree.css";
+@import "./app/styles/title-bar.css";
 @import "./features/settings/styles/settings.css";
 @import "./styles/brand.css";
 @import "./styles/tokens.css";
 @import "./styles/theme-v3.css";
 @import "./styles/icons.css";
 @import "./styles/fm-components.css";
-@import "./styles/view-switch.css";
 @import "./styles/fm-page.css";
 @import "./features/workbench/styles/workbench.css";
 @import "./features/project/styles/project.css";
 @import "./features/assets/styles/myassets.css";
 @import "./features/assets/styles/pending-assets.css";
+@import "./app/styles/toast.css";
 @import "./shared/pick-mode/pick-mode.css";
 @import "./app/styles/library-drawer.css";
-@import "./styles/wallpaper.css";
 @import "./features/fx/styles/technique.css";
 @import "./features/reference/styles/reference.css";
 @import "./features/workbench/styles/workbench-a2.css";
@@ -26,7 +26,26 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@custom-variant dark (&:is(.dark *));
+/* `dark:` 变体跟随全局主题：App 只在 <html> 上写 data-theme（dark / light / tactile），
+   从不加 `.dark` class。原先只认 `.dark *`，shared/ui 里的 `dark:` 样式在全应用都不生效。
+   保留 `.dark` 是给局部自带深色开关的子树（如聊天输入框）用。 */
+@custom-variant dark (&:is([data-theme="dark"] *, .dark *));
+
+/* 界面字号缩放：默认 standard 不改任何度量；compact / large 温和缩放全局 rem 与对话正文 */
+html[data-font-scale='compact'] {
+  font-size: 93.75%;
+}
+html[data-font-scale='large'] {
+  font-size: 106.25%;
+}
+html[data-font-scale='compact'] .cv3-md,
+html[data-font-scale='compact'] .wb-msg-user {
+  font-size: 12.5px;
+}
+html[data-font-scale='large'] .cv3-md,
+html[data-font-scale='large'] .wb-msg-user {
+  font-size: 14.5px;
+}
 
 /* ═══════════════════════════════════════════════════════════════
    FengMotion · 设计系统
@@ -117,3 +136,10 @@ img {
   -webkit-user-drag: none;
 }
 
+
+/* 窗口离开前台时冻结装饰动画，保留任务事件订阅。 */
+html[data-window-inactive] *,
+html[data-window-inactive] *::before,
+html[data-window-inactive] *::after {
+  animation-play-state: paused !important;
+}

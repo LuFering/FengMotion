@@ -136,7 +136,7 @@ public class SceneVersionService {
                         target.artifactPath(), ProjectSceneVersion.SOURCE_RESTORE, targetVersion));
                 if (committed.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict",
                         "项目在恢复期间被更新，已保留恢复前工程，请刷新后重试");
-                recovery.commit();
+                recovery.commitAndDiscardBackup();
                 try {
                     creationStates.write(root, creationStates.state("rendered", "恢复版本 " + targetVersion,
                             "已恢复版本 " + targetVersion + " 的工程代码与素材，沿用该版视频。",

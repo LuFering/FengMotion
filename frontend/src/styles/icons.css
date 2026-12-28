@@ -1,44 +1,77 @@
 /* ═══════════════════════════════════════════════════════════════
-   图标规范 · ico
+   FengMotion 图标规范 · Cinema Squircle（影棚圆角几何）
 
-   改造前的问题：图标宽高写死在 56 个文件里（14/12/13/15/16…混杂），
-   颜色靠各组件自己继承，导致同一行的图标粗细、大小、灰度都不一致。
+   单一图标层：基于 @hugeicons/core-free-icons 圆角几何底座 +
+   FengMotion 自绘影棚/AI 领域图标（src/shared/icons/studioGlyphs.tsx）。
 
-   这里收口成两类：
-     `.ico`      尺寸档（ico-xs / sm / md / lg / xl）
-     `.ico-*`    色调（fg / dim / acc / ok / warn / bad）
-
-   规格：Phosphor 24 栅格、圆角端点。颜色一律走 currentColor，
-   所以父级 hover/active 变色时图标自动跟随，不需要额外覆盖。
+   规范亮点：
+     1. 五档尺寸 + 逆向光学线宽补偿（12px 1.95 → 24px 1.5），小尺寸不发虚、大尺寸不笨重；
+     2. UiIcon 的 active 属性调整描边，选中态使用 15% 当前色内填（--fm-ico-tint）；
+     3. 单根 <svg> 契约，不破坏 shadcn [&_svg] / [&>svg] 与 Radix asChild；
+     4. 禁用透明度由按钮本身承担，避免 button:disabled(.5) × .ico(.45) 叠成 .225 过暗。
    ═══════════════════════════════════════════════════════════════ */
+
+:root {
+  --fm-ico-tint: 0;
+  --fm-ico-tint-active: 0.15;
+}
 
 .ico {
   flex: 0 0 auto;
   display: inline-block;
   vertical-align: middle;
-  /* Phosphor 内部已处理线宽，这里只保证色与形不被子级误改 */
   color: inherit;
   shape-rendering: geometricPrecision;
+  transition: color 140ms var(--fm-ease, ease), opacity 140ms var(--fm-ease, ease);
+}
+
+.ico .ico-tint {
+  fill-opacity: var(--fm-ico-tint, 0);
+  transition: fill-opacity 160ms var(--fm-ease, ease);
 }
 
 /* ── 尺寸五档（对应 ICON_SIZE） ─────────────────────────────── */
 .ico-xs { width: 12px; height: 12px }
 .ico-sm { width: 14px; height: 14px }
 .ico-md { width: 16px; height: 16px }
-.ico-lg { width: 20px; height: 20px }
+.ico-lg { width: 18px; height: 18px }
 .ico-xl { width: 24px; height: 24px }
 
-/* ── 色调 ─────────────────────────────────────────────────────
-   用项目既有 token，不新增颜色，避免与主题切换脱节。 */
+/* 侧栏展开、收起时，覆盖旧版占位项和待发送包装层各自的 15px / 17px 尺寸。 */
+#hm-sidebar .hm-nav .ico-md,
+#hm-sidebar .hm-pending-ico,
+#hm-sidebar .hm-pending-ico > .ico-md {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+/* ── 色调（使用项目既有三主题 token，触感主题强调色走 --acc-fg）── */
 .ico-fg { color: var(--fg) }
 .ico-dim { color: var(--dim) }
-.ico-acc { color: var(--acc) }
+.ico-acc { color: var(--acc-fg, var(--acc)) }
 .ico-ok { color: var(--ok) }
 .ico-warn { color: var(--warn) }
 .ico-bad { color: var(--bad) }
 
-/* ── 与文字并排时的基线微调 ───────────────────────────────────
-   Phosphor 的视觉中心比 lucide 略高，和中文混排时下压 0.5px 才齐。 */
+/* ── 激活态：光学描边微增 + FengMotion 影棚柔和双色内填 ──────── */
+:is(
+  [aria-current="page"],
+  [data-active]:not([data-active="false"]),
+  [aria-pressed="true"],
+  [aria-selected="true"]
+) > .ico,
+.ico-active {
+  --fm-ico-tint: var(--fm-ico-tint-active);
+}
+
+/* 空状态引导图标也启用柔和内填，让空白页更有温度 */
+.fm-empty-icon .ico,
+.fm-state-icon .ico {
+  --fm-ico-tint: var(--fm-ico-tint-active);
+}
+
+/* ── 与文字并排时的光学基线对齐 ─────────────────────────────── */
 .ico + .hm-nav-text,
 .ico + span,
 button > .ico,
@@ -46,27 +79,41 @@ a > .ico {
   vertical-align: -0.125em;
 }
 
-/* ── 可点击区域内的图标：不让它被 flex 压缩 ────────────────── */
+/* ── 可点击区域内的图标：防止被 flex 压缩 ──────────────────── */
 button .ico,
 a .ico,
 [role="button"] .ico {
   flex-shrink: 0;
 }
 
-/* ── 状态色不单靠颜色表达（可访问性） ───────────────────────
-   图标语义已由形状承载，这里只确保禁用态足够可辨。 */
-.ico[aria-disabled="true"],
-button:disabled .ico {
-  opacity: .45;
+/* ── 独立禁用图标（按钮内禁用透明度由按钮自身承担，不二次叠乘）── */
+.ico[aria-disabled="true"] {
+  opacity: 0.45;
 }
 
-/* ── 旋转类动画：仅用于 loading，且尊重减少动效偏好 ───────── */
+/* ── 静默态（T3 Code 风格：已完成工具项等非禁用弱提示）──────── */
+.ico-muted {
+  opacity: 0.58;
+}
+
+/* ── 旋转类动画：仅用于 loading / running，尊重减少动效偏好 ── */
 @keyframes ico-spin {
   to { transform: rotate(360deg) }
 }
 .ico-spin {
+  transform-origin: center;
   animation: ico-spin 1s linear infinite;
 }
+/* 项目列表、工作流可能已在根 SVG 上指定旋转，只保留一次。 */
+.ico-spin > .ico-spin {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
-  .ico-spin { animation-duration: 2.4s }
+  .ico,
+  .ico .ico-tint {
+    transition: none;
+  }
+  .ico-spin {
+    animation-duration: 2.4s;
+  }
 }

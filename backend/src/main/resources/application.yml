@@ -1,5 +1,6 @@
 server:
   address: 127.0.0.1
+  shutdown: graceful
   # 端口可由桌面壳通过 --server.port 覆盖：8080 被占用时壳会换一个空闲端口，
   # 再把它传给前端。硬编码会让「端口冲突」变成「应用打不开」。
   port: ${FENGMOTION_PORT:8080}
@@ -7,6 +8,8 @@ server:
 spring:
   application:
     name: fengmotion-server
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
 
   datasource:
     # 数据目录必须绝对且可写。
@@ -15,6 +18,9 @@ spring:
     # 默认放用户数据目录；壳会通过 --fengmotion.data-dir 指定具体位置。
     url: jdbc:sqlite:${fengmotion.data-dir:.}/fengmotion.db
     driver-class-name: org.sqlite.JDBC
+    hikari:
+      # 每条 SQLite 连接自动设置 10 秒等锁超时，配合 WAL 避免多项目并发写入时瞬爆 SQLITE_BUSY
+      connection-init-sql: "PRAGMA busy_timeout = 10000;"
 
   sql:
     init:
@@ -47,7 +53,8 @@ fengmotion:
   # 上限按实际解压字节计；私有仓库或限流时设环境变量 FENGMOTION_GITHUB_TOKEN。
   skill-packages:
     root: ${fengmotion.data-dir}/skill-packages
-    max-total-bytes: 52428800
+    # 128 MiB 总解压量，保留仓库根技能及配套素材；单文件和文件数防护独立生效。
+    max-total-bytes: 134217728
     max-file-bytes: 10485760
     max-files: 5000
   # 从 skill 生成视频类型（预设）：一次独立的模型调用，没有工具权限。模型沿用 harness 配置。
@@ -75,6 +82,17 @@ fengmotion:
     node: ${FENGMOTION_NODE:/usr/bin/node}
     # 渲染超时：长片会更久
     timeout-seconds: 600
+  # 本地离线转写（sherpa-onnx + FireRedASR2-CTC，node 跑 tools/asr/transcribe.mjs；node 沿用 remotion.node）
+  asr:
+    # 工具目录：含 transcribe.mjs、fetch-models.mjs 与 node_modules/。留空时按 user.dir 找 tools/asr（开发态）
+    tool-dir: ${FENGMOTION_ASR_TOOL_DIR:}
+    # 模型目录：FireRedASR2-CTC 与 silero_vad_v5.onnx。留空时用 data-dir/models/asr
+    models-dir: ${FENGMOTION_ASR_MODELS_DIR:}
+    # 模型缺失时首次需要即在后台下载（约 500MB，校验 sha256）；下载期间转写如实标为不可用
+    auto-download: ${FENGMOTION_ASR_AUTO_DOWNLOAD:true}
+    threads: 2
+    # 单个文件转写超时（只转前 10 分钟；实测 29 秒口播识别约 7–8 秒）
+    timeout-seconds: 300
   live-preview:
     project-dir: ${FENGMOTION_LIVE_PREVIEW_DIR:}
     start-timeout-seconds: 60
@@ -99,18 +117,25 @@ fengmotion:
   workflow:
     # workflow-v0.1.1 目录
     dir: ${FENGMOTION_WORKFLOW_DIR:FengMotion-desktop/frontend/workflow-v0.1.1}
-    # agent 改工程单轮超时（秒）。实测含自查 2–15 分钟，留足余量。
-    agent-timeout-seconds: ${FENGMOTION_AGENT_TIMEOUT:1200}
+    # agent 改工程单轮总时长上限（秒）：0 表示不设硬性总时长上限（由用户手动停止或引擎正常结束）；
+    # 需要时仍可通过 FENGMOTION_AGENT_TIMEOUT 显式指定正整数秒数。
+    agent-timeout-seconds: ${FENGMOTION_AGENT_TIMEOUT:0}
 
   harness:
     # 是否接入执行引擎；关闭时 /api/harnesses 与能力声明如实返回不可用。
     enabled: true
     # dsh 可执行文件；可写绝对路径或裸命令名（裸名依赖服务进程的 PATH）。
     bin: dsh
+    # 可选的 CLI 路径，留空时使用本机命令发现。ENV 兼容桌面配置模板。
+    codex-bin: ${FENGMOTION_HARNESS_CODEX_BIN:}
+    codex-home: ${FENGMOTION_HARNESS_CODEX_HOME:${CODEX_HOME:}}
+    claude-bin: ${FENGMOTION_HARNESS_CLAUDE_BIN:}
+    opencode-bin: ${FENGMOTION_HARNESS_OPENCODE_BIN:}
     # 使用的 dsh profile：sdk 是官方面向进程外集成的正式入口。
     profile: sdk
-    # 让 SDK 子进程带上第三方提供商的 provider 配置（路径按本机实际情况填写）。
-    patch: ${FENGMOTION_DSH_PATCH:${user.home}/.dsh/profiles/desktop/cordis.patch.yml}
+    # auto 复用 DSH 本机配置，显式空值关闭附加补丁。仍通过 sdk 协议执行。
+    patch: ${FENGMOTION_DSH_PATCH:auto}
+    dsh-home: ${DSH_HOME:${user.home}/.dsh}
     # 流式桥接插件目录：订阅 DSH 内部的 token 级帧并转写到 stderr，
     # 后端据此产出 SSE delta 帧。留空则退回「整段到达」。
     # ⚠️ 不能用 ${user.dir}：安装态后端的工作目录是启动它的目录（例如仓库根），
@@ -119,11 +144,13 @@ fengmotion:
     # 改为相对 jar 所在目录解析（见 HarnessProperties 的注释），
     # 并由 FENGMOTION_STREAM_PLUGIN 覆盖。
     stream-plugin: ${FENGMOTION_STREAM_PLUGIN:}
-    # 模型路由与模型 ID；必须与 patch 里的 provider 名称一致。
-    provider: agent2api-ecs
-    model: deepseek-v4.1-flash
+    # 可用 FENGMOTION_HARNESS_PROVIDER 和 FENGMOTION_HARNESS_MODEL 指定路由及默认模型。
     # 探测缓存：避免每次请求都 spawn 一个 dsh 进程。
     probe-timeout-ms: 5000
+    # SDK 冷启动还需加载模型插件，仅放宽目录读取时限。
+    dsh-catalog-timeout-ms: ${FENGMOTION_DSH_CATALOG_TIMEOUT_MS:30000}
+    # OpenCode 冷启动会依次调用 --version 和 models。两次命令共享时限，ACP 参数查询另用同一配置。
+    opencode-catalog-timeout-ms: ${FENGMOTION_OPENCODE_CATALOG_TIMEOUT_MS:15000}
     probe-cache-ms: 60000
     # 前台等待上限。超过不是失败，而是把这一轮转后台继续跑（进程不杀、完成仍落库）。
     turn-timeout-ms: 180000

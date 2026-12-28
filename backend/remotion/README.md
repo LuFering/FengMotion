@@ -9,6 +9,7 @@
 | `render-shared.mjs` | 上述两个脚本 | 共用依赖解析、浏览器选择、临时目录和输出协议 |
 | `timeline.mjs` | 共用渲染流程 | 在实际渲染帧中采集序列、嵌套与条件挂载，返回轨道清单 |
 | `shot-assembly.mjs` | 项目渲染入口 | 从 Java 验证的镜头清单生成临时入口和稳定镜头轨道 |
+| `project-starter.mjs` | 无（创作 Agent 按指引执行） | 新项目最小骨架；画面带占位标记，标记未删时后端判为不可渲染 |
 
 两条路径仍有调用方，不应只打包其中一个。Java 的 `creation.service.ProjectCreationService` 负责把源码创作、渲染和版本登记串起来；Node 脚本不承担业务状态转换。
 
@@ -24,6 +25,8 @@
 node render.mjs --props /tmp/film.json --out /tmp/film.mp4
 node render-project.mjs --project /path/to/project --entry src/index.tsx --composition Main --out /tmp/project.mp4
 node render-project.mjs --project /path/to/snapshot --entry src/index.tsx --composition Main --timeline-only true
+node render-project.mjs --project . --stills 0,75,149 --out-dir qa/passes/01   # 自检静图（默认 JPEG q=82、长边上限 960px，防 413）；需无损时加 --stills-format png
+node project-starter.mjs --project . --width 1920 --height 1080 --fps 30 --seconds 5
 ```
 
 stdout 返回单行 JSON 结果，stderr 为进度或诊断。超时、取消、进程树清理和版本保存由 Java 调用层负责。渲染成功只能说明脚本生成了产物，画面仍需审片确认。

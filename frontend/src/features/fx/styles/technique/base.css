@@ -18,10 +18,11 @@
 .fxlib,
 /* 详情弹窗经 portal 渲染在 .fxlib 之外，同一套 token 也要给它，否则 --sel/--tx 等为空 */
 .fx-modal,
-.fx-wf {
-  --fx-bg: #000000;
-  --fx-bg-glow: radial-gradient(1100px 520px at 50% 18%, #0b0d12 0%, #000000 62%);
-  --stage-bg: #0a0b0e;
+.fx-wf,
+.fx-cmp {
+  --fx-bg: var(--surf);
+  --fx-bg-glow: none;
+  --stage-bg: #101116;
   --danger: #e5534b;
   --media-ink: #ffffff;
   --media-scrim: rgba(5, 5, 8, 0.55);
@@ -37,38 +38,45 @@
 
 html[data-theme='light'] .fxlib,
 html[data-theme='light'] .fx-modal,
-html[data-theme='light'] .fx-wf {
-  --fx-bg: #e0e2e9;
-  --fx-bg-glow: radial-gradient(1100px 520px at 50% 18%, #eef0f5 0%, #e0e2e9 62%);
-  --stage-bg: #d7d9e0;
-  --scrim: rgba(20, 20, 40, 0.3);
-  --shadow-base: 0 3px 10px rgba(30, 30, 60, 0.08);
-  --shadow-hero: 0 26px 60px rgba(30, 30, 60, 0.2), 0 4px 14px rgba(30, 30, 60, 0.1);
-  --shadow-raised: 0 8px 18px rgba(30, 30, 60, 0.14);
-  --shadow-overlay: 0 32px 80px rgba(30, 30, 60, 0.28);
-  --shadow-ctl: 0 1px 3px rgba(30, 30, 60, 0.1);
+html[data-theme='light'] .fx-wf,
+html[data-theme='light'] .fx-cmp {
+  --fx-bg: var(--surf);
+  --fx-bg-glow: none;
+  --stage-bg: #F6F5F2;
+  --scrim: rgba(23, 23, 27, 0.24);
+  --shadow-base: 0 1px 3px rgba(23, 23, 27, 0.05), 0 4px 12px rgba(23, 23, 27, 0.04);
+  --shadow-hero: 0 24px 56px rgba(23, 23, 27, 0.18), 0 4px 14px rgba(23, 23, 27, 0.08);
+  --shadow-raised: 0 8px 18px rgba(23, 23, 27, 0.12);
+  --shadow-overlay: 0 24px 64px rgba(23, 23, 27, 0.18);
+  --shadow-ctl: 0 1px 3px rgba(23, 23, 27, 0.08);
 }
 
 html[data-theme='tactile'] .fxlib,
 html[data-theme='tactile'] .fx-modal,
-html[data-theme='tactile'] .fx-wf {
-  --fx-bg: #e6e1d5;
-  --fx-bg-glow: linear-gradient(160deg, #efece3, #dcd8cc);
-  --stage-bg: #b9bfa4;
-  --scrim: rgba(34, 35, 31, 0.22);
-  --shadow-base: 2px 2px 0 #22231f;
-  --shadow-hero: 5px 5px 0 #22231f, 0 0 0 2px #22231f;
-  --shadow-raised: 3px 3px 0 #22231f;
-  --shadow-overlay: 8px 8px 0 #22231f;
-  --shadow-ctl: 2px 2px 0 #22231f;
+html[data-theme='tactile'] .fx-wf,
+html[data-theme='tactile'] .fx-cmp {
+  --fx-bg: var(--surf);
+  --fx-bg-glow: none;
+  --stage-bg: #E6DFCE;
+  --scrim: rgba(31, 30, 26, 0.24);
+  --shadow-base: var(--fm-shadow-card, 0 1px 3px rgba(31, 30, 26, 0.06), 0 6px 20px rgba(31, 30, 26, 0.05));
+  --shadow-hero: var(--fm-shadow-float, 0 12px 32px rgba(31, 30, 26, 0.12), 0 0 0 1px rgba(31, 30, 26, 0.10));
+  --shadow-raised: var(--fm-shadow-card, 0 2px 10px rgba(31, 30, 26, 0.08));
+  --shadow-overlay: var(--fm-shadow-float, 0 14px 36px rgba(31, 30, 26, 0.16), 0 0 0 1px rgba(31, 30, 26, 0.10));
+  --shadow-ctl: 0 1px 2px rgba(31, 30, 26, 0.08);
 }
 
 /* 页面占满 hm-main；壳层标题栏已在 App 里对 knowledge 视图关闭 */
 .hm-main:has(.fxlib) {
-  margin: 0 0 0 var(--hm-sidebar, 68px) !important;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0 0 0 var(--hm-sidebar, 0px) !important;
   padding: 0 !important;
 }
 .hm-content:has(.fxlib) {
+  height: 100%;
+  min-height: 0;
   margin: 0 !important;
   padding: 0 !important;
   max-width: none !important;
@@ -78,10 +86,10 @@ html[data-theme='tactile'] .fx-wf {
   position: relative;
   display: flex;
   width: 100%;
-  height: 100vh;
+  height: 100%;
   padding: 16px;
   overflow: hidden;
-  background: var(--fx-bg-glow), var(--fx-bg);
+  background: var(--fx-bg);
   color: var(--tx);
   font-family: var(--font-sans);
   font-size: 13px;

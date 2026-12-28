@@ -31,6 +31,20 @@ public class SqliteProjectSceneRepository implements ProjectSceneRepository {
     private final ObjectMapper json;
 
     @Override
+    public void recordDraft(String projectId) {
+        recordProgress(projectId, false);
+    }
+
+    private void recordProgress(String projectId, boolean rendered) {
+        jdbc.update("""
+                UPDATE projects SET stage = CASE WHEN ? THEN 'done'
+                    WHEN stage = 'idea' THEN 'draft' ELSE stage END,
+                    updated_at = ?, etag = ?
+                WHERE id = ? AND archived = 0
+                """, rendered, Instant.now().toString(), java.util.UUID.randomUUID().toString(), projectId);
+    }
+
+    @Override
     public Optional<ProjectScene> find(String projectId) {
         List<ProjectScene> rows = jdbc.query(
                 "SELECT project_id, version, film_json, task_id, updated_at FROM project_scenes WHERE project_id = ?",
@@ -56,6 +70,26 @@ public class SqliteProjectSceneRepository implements ProjectSceneRepository {
                     if (film != null) films.put(row.getString("project_id"), film);
                 }, projectIds.toArray());
         return java.util.Map.copyOf(films);
+    }
+
+    @Override
+    public java.util.Map<String, ProjectScene> findCurrentSummaries(List<String> projectIds) {
+        if (projectIds.isEmpty()) return java.util.Map.of();
+        if (projectIds.size() > 201) throw new IllegalArgumentException("项目摘要批量查询最多201项");
+        String placeholders = String.join(",", java.util.Collections.nCopies(projectIds.size(), "?"));
+        java.util.Map<String, ProjectScene> result = new java.util.HashMap<>();
+        jdbc.query("SELECT project_id, version, film_json, task_id, updated_at FROM project_scenes WHERE project_id IN (" + placeholders + ")",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    String pid = rs.getString("project_id");
+                    String updated = rs.getString("updated_at");
+                    Instant at = null;
+                    if (updated != null && !updated.isBlank()) {
+                        try { at = Instant.parse(updated); } catch (RuntimeException ignored) { }
+                    }
+                    result.put(pid, new ProjectScene(pid, rs.getLong("version"),
+                            readJson(rs.getString("film_json")), rs.getString("task_id"), at));
+                }, projectIds.toArray());
+        return java.util.Map.copyOf(result);
     }
 
     @Override
@@ -103,6 +137,7 @@ public class SqliteProjectSceneRepository implements ProjectSceneRepository {
                 Instant.now().toString());
         if (inserted != 1) throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.CONFLICT,
                 "scene_history_conflict", "该版本历史已存在，当前版本与历史均未覆盖；请核对项目版本记录");
+        if (artifactPath != null && artifactPath.endsWith(".mp4")) recordProgress(projectId, true);
         return committed;
     }
 

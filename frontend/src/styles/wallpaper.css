@@ -158,10 +158,9 @@ html[data-theme="dark"] .fm-wall[data-wall="paper"] { filter: brightness(.62) sa
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.set-wall[data-on] .set-wall-name { color: var(--acc); font-weight: 600; }
+.set-wall[data-on] .set-wall-name { color: var(--acc-fg, var(--acc)); font-weight: 600; }
 /* 触感的强调色是黄，做文字在米底上只有 1.1:1；选中已有黄框和勾，名字用正文色 */
 html[data-theme="tactile"] .set-wall[data-on] .set-wall-name { color: var(--fg); }
-/* 选中角标：白勾在深底上，跨主题都看得清 */
 .set-wall-ck {
   position: absolute;
   top: 5px;
@@ -172,7 +171,7 @@ html[data-theme="tactile"] .set-wall[data-on] .set-wall-name { color: var(--fg);
   height: 16px;
   border-radius: 999px;
   background: var(--acc);
-  color: #fff;
+  color: var(--on-accent);
 }
 .set-wall-ck .ui-icon { width: 10px; height: 10px; }
 .set-wall-add {

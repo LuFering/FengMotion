@@ -5,12 +5,15 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.PostMapping;
+import com.fengmotion.server.harness.domain.HarnessEngine;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fengmotion.server.common.ApiException;
-import com.fengmotion.server.harness.domain.HarnessDescriptor;
 import com.fengmotion.server.harness.service.HarnessService;
 
 import lombok.RequiredArgsConstructor;
@@ -18,7 +21,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * 执行引擎与模型的 HTTP 接口。
  *
- * <p>首页的引擎切换器直接消费这两个接口。数据来自对本机 {@code dsh} 的真实探测，
+ * <p>首页的引擎切换器直接消费这两个接口。数据来自本机引擎的真实探测，
  * 不是硬编码：探测不到时返回 {@code unavailable} 并说明原因。</p>
  */
 @RestController
@@ -34,12 +37,34 @@ public class HarnessController {
      * @return 引擎列表与探测时间
      */
     @GetMapping
-    public HarnessListResponse list(@org.springframework.web.bind.annotation.RequestParam(defaultValue = "false") boolean refresh) {
-        if (refresh) service.refresh();
-        HarnessService.Probe probe = service.probe();
-        return new HarnessListResponse(
-                service.listDescriptors().stream().map(this::toResponse).toList(),
-                probe.cachedAt());
+    public HarnessListResponse list(@RequestParam(defaultValue = "false") boolean refresh,
+                                    @RequestParam(required = false) String harnessId) {
+        if (harnessId != null) engine(harnessId);
+        if (refresh) service.refresh(harnessId);
+        var probes = service.listProbes();
+        return new HarnessListResponse(probes.stream().map(this::toResponse).toList(),
+                probes.stream().map(HarnessService.Probe::cachedAt).max(Instant::compareTo).orElseThrow());
+    }
+
+    private HarnessEngine engine(String id) {
+        return HarnessEngine.find(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "引擎不存在"));
+    }
+
+    public record OptionsRequest(String model) { }
+
+    @PostMapping("/{harnessId}/options")
+    public ModelListResponse options(@PathVariable String harnessId, @RequestBody OptionsRequest request) {
+        var selected = engine(harnessId);
+        if (!selected.acp() || request.model() == null || request.model().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请选择 ACP 引擎及模型");
+        }
+        try {
+            return modelsResponse(service.options(selected.id, request.model()));
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", ex.getMessage());
+        } catch (java.io.IOException ex) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "capability_unavailable", "无法读取当前模型参数，请检查登录状态并重新检测");
+        }
     }
 
     /**
@@ -51,31 +76,39 @@ public class HarnessController {
      */
     @GetMapping("/{harnessId}/models")
     public ModelListResponse models(@PathVariable String harnessId) {
-        if (!HarnessService.DSH_ID.equals(harnessId) && !com.fengmotion.server.harness.client.NativeHarnesses.supports(harnessId)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "引擎不存在");
-        }
-        List<ModelEntryResponse> items = service.listModels(harnessId).stream()
+        return modelsResponse(service.listModels(engine(harnessId).id));
+    }
+
+    private ModelListResponse modelsResponse(List<HarnessService.ModelEntry> models) {
+        List<ModelEntryResponse> items = models.stream()
                 .map(m -> new ModelEntryResponse(
-                        m.id(), m.label(), m.isDefault(), m.contextWindow(), m.maxTokens(), m.reasoningEfforts()))
+                        m.id(), m.label(), m.isDefault(), m.contextWindow(), m.maxTokens(), m.reasoningEfforts(), m.executionModes()))
                 .toList();
         return new ModelListResponse(items);
     }
 
     /** 把领域描述转成对外响应。 */
-    private HarnessResponse toResponse(HarnessDescriptor descriptor) {
+    private HarnessResponse toResponse(HarnessService.Probe probe) {
+        var descriptor = probe.descriptor();
+        String reason = probe.reasonCode();
+        if (reason == null) reason = switch (descriptor.status()) {
+            case AVAILABLE -> null;
+            case UNAVAILABLE -> "unavailable";
+            case MISCONFIGURED -> "misconfigured";
+        };
         return new HarnessResponse(
                 descriptor.id(),
                 descriptor.name(),
                 descriptor.kind(),
                 descriptor.status().wireValue(),
                 descriptor.version(),
-                descriptor.note(),
+                descriptor.note(), probe.cachedAt(), reason, probe.stale(),
                 new CapabilitiesResponse(
                         descriptor.capabilities().streaming().wireValue(),
                         descriptor.capabilities().cancel().wireValue(),
                         descriptor.capabilities().resume(),
                         descriptor.capabilities().tools(),
-                        descriptor.capabilities().reasoning()));
+                        descriptor.capabilities().reasoning(), !engine(descriptor.id()).acp()));
     }
 
     /**
@@ -104,7 +137,7 @@ public class HarnessController {
             String kind,
             String status,
             String version,
-            String note,
+            String note, Instant checkedAt, String reasonCode, boolean stale,
             CapabilitiesResponse capabilities) {
     }
 
@@ -122,7 +155,7 @@ public class HarnessController {
             String cancel,
             boolean resume,
             boolean tools,
-            boolean reasoning) {
+            boolean reasoning, boolean readOnlyPlan) {
     }
 
     /**
@@ -148,6 +181,6 @@ public class HarnessController {
             boolean isDefault,
             Long contextWindow,
             Long maxTokens,
-            List<String> reasoningEfforts) {
+            List<String> reasoningEfforts, List<String> executionModes) {
     }
 }

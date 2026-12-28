@@ -57,7 +57,7 @@ export function pfArtifact(node: WfNodeInstance): WfArtifact {
         text: String(p.text ?? ''),
         audience: String(p.audience ?? ''),
         duration: String(p.duration ?? ''),
-        ratio: String(p.ratio ?? '16:9'),
+        ratio: String(p.ratio ?? ''),
         source: '用户原始输入快照',
       }
       return { ...base, kind: 'prompt', title: '提示词输入 · 原始快照', filename: 'prompt.original.md', summary: data.text ? `原始提示词：${data.text.slice(0, 24)}${data.text.length > 24 ? '…' : ''}` : '原始提示词快照', content: json(data) }
@@ -90,12 +90,10 @@ export function pfArtifact(node: WfNodeInstance): WfArtifact {
     }
     case 'create': {
       const data = {
-        mode: String(p.mode ?? 'sketch'),
-        resolution: String(p.resolution ?? '1080p'),
         status: 'demo-request',
         note: '这是渲染请求记录：demo 未接入真实渲染，没有视频产物生成。',
       }
-      return { ...base, kind: 'create', title: '创作与渲染 · 请求记录', filename: 'render-request.json', summary: `渲染请求（${data.mode} / ${data.resolution}）· 未实际渲染`, content: json(data) }
+      return { ...base, kind: 'create', title: '创作与渲染 · 请求记录', filename: 'render-request.json', summary: '演示记录 · 未实际渲染', content: json(data) }
     }
     case 'review': {
       const checks = (p.checks as Record<string, boolean> | undefined) ?? {}
@@ -107,7 +105,7 @@ export function pfArtifact(node: WfNodeInstance): WfArtifact {
         note: '未勾选的问题视为尚未看片确认；demo 不生成「检查通过」。',
       }
       const done = data.qualityBar.filter((x) => x.checkedByUser).length
-      return { ...base, kind: 'review', title: '看片与修改 · 记录快照', filename: 'review-notes.json', summary: `看片记录 · quality-bar 已确认 ${done}/${QUALITY_QUESTIONS.length}`, content: json(data) }
+      return { ...base, kind: 'review', title: '看片与修改 · 记录快照', filename: 'review-notes.json', summary: `看片记录 · 质量要求已确认 ${done}/${QUALITY_QUESTIONS.length}`, content: json(data) }
     }
     case 'delivery': {
       const data = { notes: String(p.notes ?? ''), source: '确定性交付节点（演示快照）' }

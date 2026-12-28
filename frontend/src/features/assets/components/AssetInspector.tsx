@@ -155,6 +155,12 @@ export function AssetInspector({
   return (
     <Panel className="mya-inspector" aria-label="素材详情" ref={narrow ? dialogRef : undefined}
       onCancel={e => { e.preventDefault(); e.stopPropagation(); setDetailId(null) }}
+      onClick={narrow ? (e: React.MouseEvent<HTMLElement>) => {
+        if (e.target !== e.currentTarget) return
+        const rect = e.currentTarget.getBoundingClientRect()
+        const outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom
+        if (outside) setDetailId(null)
+      } : undefined}
       onKeyDown={narrow ? (e: React.KeyboardEvent<HTMLElement>) => {
         // 原生 modal 不会把 Tab 限在框内（Chromium 会把焦点交给浏览器界面）；这里首尾循环
         if (e.key !== 'Tab') return

@@ -38,6 +38,8 @@ export interface ChatMessageToolCall {
 }
 
 export interface ChatMessage {
+  /** 用户只读消息的发送模式，服务端回读后用于安全重试。 */
+  mode?: 'ask'
   id: Id
   sessionId: Id
   role: ChatRole
@@ -61,8 +63,36 @@ export interface ChatMessage {
   /** 这条回复交付的文件；没有交付时不出现。
       带上它，刷新后产物卡片仍在（否则 completed 重读历史会把它冲掉）。 */
   deliverables?: { path: string; description?: string }[]
+  /** 回复状态：stopped 表示用户中途停止，已输出的内容照样保留；正常完成时不出现。 */
+  status?: 'stopped'
+  /** 这一轮的过程诊断（压缩 / token 上限 / 重试 / 中断），同一种只留最后一条；没有诊断或旧消息时不出现。
+      带上它，重开会话后每条回复下面的提示还在。 */
+  diagnostics?: ChatMessageDiagnostic[]
+  /** 这一轮的出片结论（与 SSE render 帧同形）；没有改工程或旧消息时不出现。 */
+  render?: ChatMessageRender
   createdAt: IsoDateTime
   demo?: DemoFlag
+}
+
+export interface ChatMessageRender {
+  /** asked：只提问 / 只做了方向样帧（契约 skills.md §5），不画成片卡 */
+  state: 'rendered' | 'edited' | 'failed' | 'skipped' | 'asked' | 'cancelled'
+  version?: number
+  artifactPath?: string
+  message?: string
+  /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能不出现 */
+  skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' }
+  /** 这一轮的方向样帧（契约 skills.md §5）；图片按 requestId + id 读取 */
+  sketches?: { id: string; label: string; description?: string }[]
+  /** 产生这条结论的创作任务；样帧图片接口要用 */
+  requestId?: string
+  /** 这一轮 Agent 的真实用时（毫秒）；旧消息或拿不到时不出现，界面就只显示动作数 */
+  elapsedMs?: number
+}
+
+export interface ChatMessageDiagnostic {
+  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted' | 'selection' | 'permission' | 'session_reset'
+  detail?: string
 }
 
 /**
@@ -100,4 +130,9 @@ export interface ChatMessageCreateRequest {
   attachments?: TaskAttachment[]
   /** 直接下达的修改约束；不传 = 用默认值。 */
   constraints?: ModificationConstraints
+  /**
+   * 发送模式（契约 frontend-cross-module §12.1）：`ask` = 只提问，后端对这一轮强制只读、不出片，
+   * `render` 结论为 `skipped`。缺省等于修改。
+   */
+  mode?: 'ask'
 }

@@ -33,7 +33,17 @@ public class SqliteProjectPurgeRepository implements ProjectPurgeRepository {
                 "SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status IN (" + RUNNING_STATUSES + ")",
                 rs -> rs.next() ? rs.getInt(1) : 0,
                 projectId);
-        return n == null ? 0 : n;
+        int total = n == null ? 0 : n;
+        try {
+            Integer wf = jdbc.query(
+                    "SELECT COUNT(*) FROM workflow_creation_tasks WHERE project_id = ? AND status = 'running'",
+                    rs -> rs.next() ? rs.getInt(1) : 0,
+                    projectId);
+            if (wf != null) total += wf;
+        } catch (RuntimeException tableMissingInLegacyTest) {
+            // 部分精简 SQLite 测试夹具未建 workflow_creation_tasks 表时退回仅查 tasks
+        }
+        return total;
     }
 
     @Override
@@ -82,6 +92,10 @@ public class SqliteProjectPurgeRepository implements ProjectPurgeRepository {
         jdbc.update("DELETE FROM project_scene_versions WHERE project_id = ?", projectId);
         jdbc.update("DELETE FROM project_scenes WHERE project_id = ?", projectId);
 
+        /* 项目轨道挂在项目上：先删片段再删轨，满足外键约束。 */
+        jdbc.update("DELETE FROM project_track_clips WHERE project_id = ?", projectId);
+        jdbc.update("DELETE FROM project_tracks WHERE project_id = ?", projectId);
+
         /* 资源引用：这张表记的是「资源 ↔ 谁引用它」，没有 project_id 列。
            项目引用素材时写的是 ref_kind='project'，随项目一起消失；
            而资源之间的引用（素材↔参考片）不动 —— 那是三库自己的关系，
@@ -89,6 +103,10 @@ public class SqliteProjectPurgeRepository implements ProjectPurgeRepository {
         jdbc.update("DELETE FROM resource_refs WHERE ref_kind = 'project' AND ref_id = ?", projectId);
 
         jdbc.update("DELETE FROM workflow_creation_tasks WHERE project_id = ?",projectId);
+        for (String table : java.util.List.of("bot_tasks", "bot_definitions", "project_bot_bindings")) {
+            if (jdbc.queryForObject("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", Integer.class, table) > 0)
+                jdbc.update("DELETE FROM " + table + " WHERE project_id=?", projectId);
+        }
         // Older installations can run tests before optional local-document bootstrap.
         Integer localTables=jdbc.queryForObject("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='local_documents'",Integer.class);
         if(localTables!=null && localTables>0)jdbc.update("DELETE FROM local_documents WHERE project_id = ?",projectId);

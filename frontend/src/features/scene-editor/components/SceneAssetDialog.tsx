@@ -1,7 +1,6 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { importFiles, listAssets } from '@/features/assets/services/assetApiService'
-import { MusicNote01, ImagePlus } from '@untitledui/icons'
 import type { MyAsset } from '@/features/assets/model/myAssets'
 import type { LayerKind } from '@/features/scene-editor/model/types'
 
@@ -76,9 +75,9 @@ export function SceneAssetDialog({ assetSearch, expectedKind, filteredAssets, in
               ) : asset.mediaType === 'video' ? (
                 <UiIcon icon={SemIcons.film} size="xl" />
               ) : asset.mediaType === 'audio' ? (
-                <UiIcon icon={MusicNote01} size="xl" />
+                <UiIcon icon={SemIcons.audio} size="xl" />
               ) : (
-                <UiIcon icon={ImagePlus} size="xl" />
+                <UiIcon icon={SemIcons.imagePlus} size="xl" />
               )}
               <span>{asset.name}</span>
               <small>

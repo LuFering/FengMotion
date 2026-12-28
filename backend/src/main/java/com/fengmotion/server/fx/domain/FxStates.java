@@ -19,6 +19,50 @@ public final class FxStates {
     private FxStates() {
     }
 
+    /**
+     * 条目类型：特效库里三种东西用法完全不同，不能混在一个「分类」里。
+     *
+     * <ul>
+     *   <li>{@code component} 组件特效：一段可复用的画面源码（remotion 场景、导入的 TSX）</li>
+     *   <li>{@code shot} 镜头：一张镜头配方卡，讲这一镜怎么拍 / 怎么做</li>
+     *   <li>{@code style} 创作风格：整片的视觉与叙事风格 skill，作用于整支片子</li>
+     * </ul>
+     *
+     * <p>按来源配置（fx/sources.yml 的 {@code kind}），不从名字猜。读老数据遇到未知值回落到组件特效，
+     * 不抛错 —— 列表读取不能因为一条脏数据整页失败。</p>
+     */
+    public enum Kind {
+        COMPONENT("component", "组件特效"),
+        SHOT("shot", "镜头"),
+        STYLE("style", "创作风格");
+
+        private final String wire;
+        private final String label;
+
+        Kind(String wire, String label) {
+            this.wire = wire;
+            this.label = label;
+        }
+
+        @JsonValue
+        public String wire() {
+            return wire;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        @JsonCreator
+        public static Kind fromWire(String value) {
+            if (value == null || value.isBlank()) return COMPONENT;
+            for (Kind k : values()) {
+                if (k.wire.equals(value)) return k;
+            }
+            return COMPONENT;
+        }
+    }
+
     /** 按效果**用途**分类，不按实现技术（契约 §2.1）。 */
     public enum Category {
         CAMERA("camera", "运镜"),

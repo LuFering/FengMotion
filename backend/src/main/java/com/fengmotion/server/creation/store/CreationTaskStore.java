@@ -88,30 +88,20 @@ public class CreationTaskStore {
         );
     }
 
+    /** 只有已关联会话和原始用户消息的回复可以补存，画布独立作业没有补存目标。 */
     public List<Record> findUnsavedByProjectId(String projectId, String sessionId) {
-        if (sessionId != null && !sessionId.isBlank()) {
-            return jdbc.query(
-                    """
-                    SELECT * FROM workflow_creation_tasks
-                    WHERE project_id = ? AND session_id = ? AND session_saved = 0
-                      AND reply IS NOT NULL AND reply != ''
-                      AND status IN ('edited', 'rendered', 'completed', 'awaiting_info')
-                    ORDER BY created_at ASC
-                    """,
-                    MAPPER,
-                    projectId, sessionId
-            );
-        }
+        String filter = sessionId == null || sessionId.isBlank() ? null : sessionId;
         return jdbc.query(
                 """
                 SELECT * FROM workflow_creation_tasks
                 WHERE project_id = ? AND session_saved = 0
-                  AND reply IS NOT NULL AND reply != ''
+                  AND TRIM(session_id) <> '' AND TRIM(user_message_id) <> ''
+                  AND (? IS NULL OR session_id = ?)
+                  AND TRIM(reply) <> ''
                   AND status IN ('edited', 'rendered', 'completed', 'awaiting_info')
                 ORDER BY created_at ASC
                 """,
-                MAPPER,
-                projectId
+                MAPPER, projectId, filter, filter
         );
     }
 

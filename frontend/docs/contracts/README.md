@@ -12,24 +12,29 @@
 | 文档 | 覆盖域 | 主要类型 |
 |---|---|---|
 | `README.md`（本文） | 通用约定、错误、分页、SSE、端点总表、跨域状态机 | `Page`、`ApiErrorDetail`、`Capabilities` |
-| `project.md` | 项目、设置、时间线、场景、分镜、镜头参数、产物、版本 | `ProjectSummary`、`Scene`、`Timeline`、`WorkbenchArtifact` |
+| `project.md` | 项目、设置、时间线、产物列表；场景/分镜/镜头参数/版本端点已移除（2026-12-24） | `ProjectSummary`、`Scene`、`Timeline`、`WorkbenchArtifact` |
 | [scene-edit-metadata.md](scene-edit-metadata.md) | 已实现的版本元素声明读取与文字写回，路径前缀为 `/api`；前端点选面板未限定实现 | `SceneEditMetadata` |
 | [live-preview.md](live-preview.md) | 工程源码实时预览：预览服务脚本、已实现的后端进程管理接口 | `LivePreviewStatus` |
 | [workbench-source.md](workbench-source.md) | 工作稿状态、AI 只改稿、源码目标校验和幂等确认出片 | `SourceState`、`SourceTarget`、`SourceRenderJob` |
-| [backend-source-tools.md](backend-source-tools.md) | 单帧、恢复日志、历史只读预览、后台轨道和候选操作 | `SourceFrame`、`SourceRecovery`、`WorkbenchJob` |
-| [shot-candidates.md](shot-candidates.md) | 镜头候选稿隔离预览、显式确认提交与放弃 | `ShotCandidatePreview` |
-| `task.md` | 任务请求、任务实体、事件流、变更集、取消/重试 | `TaskRequest`、`AgentTask`、`TaskEvent` |
-| `workflow.md` | 工作流定义与版本、运行、模板 | `WorkflowDefinition`、`WorkflowRun` |
+| [backend-source-tools.md](backend-source-tools.md) | 单帧、恢复日志、历史只读预览、只读审阅记录（后台工作台作业已移除） | `SourceFrame`、`SourceRecovery` |
+| [shot-candidates.md](shot-candidates.md) | 已移除（2026-12-24）：镜头候选稿隔离预览、显式确认提交与放弃，仅作历史记录 | — |
+| [bots-ui.md](bots-ui.md) | Bot 页、项目派单与协作卡、SSE、轨道绑定、候选采用、全局名册、班底方案与试跑 | `Bot`、`BotRun`、`BotLaunch`、`ProjectBotTask`、`Roster` |
+| `task.md` | 任务请求、任务实体、事件流、取消（重试、变更集、事件历史已移除） | `TaskRequest`、`AgentTask`、`TaskEvent` |
+| `workflow.md` | 已移除（2026-12-24）：工作流定义与版本、运行、模板，仅作历史记录 | — |
 | `workflow-project.md` | 项目创作上下文：工作稿文件读写、原文完整性 | `Draft` |
 | `skill-package.md` | GitHub skill 包导入（固定 commit、只读落盘、不执行）与静态清点 | `SkillPackage`、`SkillInventory` |
+| [skills.md](skills.md) | 技能直接驱动创作：导入即可用、请求 `skill` 字段（自动/指定/沿用/不用）、本轮技能标注、方向样帧与先对齐方向 | `AvailableSkill`、`skill`、`sketches` |
 | `workflow-preset.md` | 从 skill 生成视频类型：映射生成与校验、审阅启用、落地到项目 | `WorkflowPreset`、`PresetMapping` |
+| [skill-integration.md](skill-integration.md) | 技能通用接入说明：草稿保存、静态/环境检查、角色多选（按规划实现，后端并行开发） | `SkillIntegration`、`SkillIntegrationSpec` |
+| [skill-workflow.md](skill-workflow.md) | 项目技能步骤运行：GET 状态、run/skip、requestId 身份与 409 语义；取消沿用 creation-jobs | `SkillWorkflowState`、`SkillWorkflowStep` |
 | [workflow-editor-ui.md](workflow-editor-ui.md) | 工作流界面补充接口：生成预设草稿的后台作业、导入预检、节点执行能力；界面术语 | `MappingJob`、`NodeCapability` |
-| `check.md` | 检查运行、问题项、证据、处理状态、结论派生 | `CheckRun`、`CheckFinding` |
-| `render.md` | 渲染作业、产物、交付状态、验收 | `RenderJob`、`DeliveryState`、`AcceptanceRecord` |
+| `check.md` | 已移除（2026-12-24）：检查运行、问题项、证据、处理状态、结论派生，仅作历史记录 | — |
+| `render.md` | 通用渲染/交付/验收端点已移除（2026-12-24）；保留技能自出成片登记，出片走 [workbench-source.md](workbench-source.md) 的 render-jobs | — |
 | `asset.md` | 素材、五维状态、文件夹、分片上传 | `Asset`、`AssetFolder`、`UploadSession` |
-| `library.md` | 特效库、参考片库、片型画像、收藏/集合 | `FxTechnique`、`ReferenceShot`、`Genome` |
+| `library.md` | 特效库、参考片库、片段、收藏/集合（片型画像与 `/reference-shots` 已移除） | `FxTechnique`、`ReferenceVideo`、`ReferenceShot` |
 | `agent.md` | 对话会话、消息、流式输出、任务关联 | `ChatSession`、`ChatMessage` |
 | `settings.md` | 能力声明、应用设置、健康检查 | `Capabilities`、`AppSettings` |
+| [frontend-cross-module.md](frontend-cross-module.md) | 前端内部跨模块契约（界面优化轮冻结）：写集划分、组件/hook 签名、跨组类名、存储键、帧/区域/时间段/草稿/跨库资源结构 | `DraftAttachment`、`TargetSnapshot`、`TimeSpan`、`DeliverableAsset` |
 
 八页与端点对照：
 
@@ -161,17 +166,9 @@
 | PATCH | `/projects/{projectId}` | 改名、阶段、片型、目标时长 |
 | DELETE | `/projects/{projectId}` | 删除项目（仅未落盘或用户确认后） |
 | GET | `/projects/{projectId}/timeline` | 成片时间轴 |
-| GET | `/projects/{projectId}/scenes` | 场景列表 |
-| GET | `/projects/{projectId}/scenes/{sceneId}` | 场景详情 |
-| GET | `/projects/{projectId}/storyboard` | 分镜表 |
-| GET | `/projects/{projectId}/scenes/{sceneId}/override` | 镜头参数 |
-| PUT | `/projects/{projectId}/scenes/{sceneId}/override` | 保存镜头参数 |
 | GET | `/projects/{projectId}/artifacts` | 工作台产物列表 |
-| POST | `/projects/{projectId}/artifacts` | 新建产物 |
-| GET | `/projects/{projectId}/artifacts/{artifactId}` | 产物详情 |
-| PATCH | `/projects/{projectId}/artifacts/{artifactId}` | 更新产物 |
-| GET | `/projects/{projectId}/versions` | 项目版本/来源 |
-| POST | `/projects/{projectId}/versions/{versionId}/restore` | 恢复版本（异步任务） |
+
+已移除（2026-12-24）：`/scenes`、`/scenes/{sceneId}`、`/storyboard`、`/scenes/{sceneId}/override`，产物写入（`POST /artifacts`、`GET|PATCH /artifacts/{artifactId}`），以及 `/versions` 与 `/versions/{versionId}/restore`。版本列表、版本详情与恢复改走 `/projects/{projectId}/scene/versions`（含 `/{version}/restore`），见 [backend-source-tools.md](backend-source-tools.md) 与 [workbench-source.md](workbench-source.md)。
 
 ### 3.3 任务
 
@@ -181,50 +178,22 @@
 | GET | `/projects/{projectId}/tasks` | 项目任务列表 |
 | GET | `/tasks/{taskId}` | 任务详情 |
 | POST | `/tasks/{taskId}/cancel` | 取消（仅 queued/running/building） |
-| POST | `/tasks/{taskId}/retry` | 重试（新任务，不覆盖旧任务） |
 | GET | `/tasks/{taskId}/events` | SSE 事件流 |
-| GET | `/tasks/{taskId}/events/history` | 事件历史（`afterSeq` 补齐） |
-| GET | `/tasks/{taskId}/changes` | 变更集 |
+| GET | `/tasks/{taskId}/events/snapshot` | 事件快照（非流式，排查与补齐用） |
+
+已移除（2026-12-24）：`/tasks/{taskId}/retry`、`/tasks/{taskId}/changes`、`/tasks/{taskId}/events/history`。任务事件只走 SSE `/tasks/{taskId}/events` 与快照 `/tasks/{taskId}/events/snapshot`。
 
 ### 3.4 工作流
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/workflows` | 定义列表 |
-| POST | `/workflows` | 新建定义（空白或从模板） |
-| GET | `/workflows/{workflowId}` | 定义详情（可带 `?version=`） |
-| PATCH | `/workflows/{workflowId}` | 保存（产生新 version） |
-| DELETE | `/workflows/{workflowId}` | 删除定义（有运行记录时归档） |
-| GET | `/workflows/{workflowId}/versions` | 版本历史 |
-| POST | `/workflows/{workflowId}/runs` | 启动运行 |
-| GET | `/workflows/{workflowId}/runs` | 该定义的运行列表 |
-| GET | `/workflow-runs/{runId}` | 运行详情（nodeIO） |
-| POST | `/workflow-runs/{runId}/cancel` | 取消运行 |
-| GET | `/workflow-templates` | 模板广场 |
-| GET | `/workflow-templates/{templateId}` | 模板详情 |
+已移除（2026-12-24）：`/workflows`、`/workflows/{workflowId}`（含 `/versions`、`/runs`）、`/workflow-runs/{runId}`、`/workflow-templates` 及前端客户端 `src/api/workflows.ts`。项目技能步骤运行见 [skill-workflow.md](skill-workflow.md)，制作与出片见 [workbench-source.md](workbench-source.md) 的 creation-jobs / render-jobs。
 
 ### 3.5 检查
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/projects/{projectId}/checks` | 创建检查运行 |
-| GET | `/projects/{projectId}/checks` | 项目检查列表 |
-| GET | `/checks/{checkRunId}` | 运行详情（含结论派生） |
-| GET | `/checks/{checkRunId}/findings` | 问题项列表 |
-| PATCH | `/check-findings/{findingId}` | 只改处理状态 |
-| GET | `/renders/{renderId}/checks` | 某产物的检查记录 |
+已移除（2026-12-24）：`/checks`、`/checks/{checkRunId}`（含 `/findings`）、`/check-findings/{findingId}`、`/renders/{renderId}/checks` 及前端客户端 `src/api/checks.ts`。
 
 ### 3.6 渲染与交付
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/projects/{projectId}/renders` | 创建渲染任务 |
-| GET | `/projects/{projectId}/renders` | 渲染历史 |
-| GET | `/renders/{renderId}` | 渲染详情与产物 |
-| POST | `/renders/{renderId}/cancel` | 取消渲染 |
-| GET | `/projects/{projectId}/delivery` | 交付状态与缺件清单 |
-| POST | `/renders/{renderId}/acceptance` | 验收决定（accepted/rejected） |
-| GET | `/projects/{projectId}/acceptances` | 验收历史 |
+已移除（2026-12-24）：`/projects/{projectId}/renders`（同步出片）、`/renders/{renderId}`（含 `/cancel`）、`/projects/{projectId}/delivery`、`/renders/{renderId}/acceptance`、`/projects/{projectId}/acceptances` 及前端客户端 `src/api/renders.ts`；`POST /workflow/render` 一并移除。出片统一走 `POST /projects/{projectId}/render-jobs`（`GET /{requestId}` 查询、`POST /{requestId}/cancel` 取消），见 [workbench-source.md](workbench-source.md)；技能自出成片登记见 [render.md §1.3](render.md)。
 
 ### 3.7 素材
 
@@ -252,19 +221,22 @@
 | GET | `/fx-techniques` | 特效列表（分类/执行类型/实现/输入/复杂度/搜索） |
 | GET | `/fx-techniques/facets` | 筛选面与计数 |
 | GET | `/fx-techniques/{techniqueId}` | 特效详情 |
-| GET | `/genomes` | 片型画像列表 |
-| GET | `/genomes/{genomeId}` | 片型画像详情（含方法步骤） |
 | GET | `/reference-videos` | 参考片列表 |
 | GET | `/reference-videos/{videoId}` | 参考片详情 |
 | POST | `/reference-videos/{videoId}/analyze` | 发起解析（能力未接则 422） |
-| GET | `/reference-shots` | 镜头段列表（十维分析） |
-| GET | `/reference-shots/{shotId}` | 镜头段详情 |
+| GET | `/reference-videos/{videoId}/segments` | 该参考片的片段列表（完整数组） |
+| POST | `/reference-videos/{videoId}/segments` | 新增片段（`startMs` / `endMs` / `tags`） |
+| GET | `/reference-segments?videoId=&status=&tag=&q=&cursor=` | 跨视频的片段列表（分页） |
+| PATCH | `/reference-segments/{segmentId}` | 改起止 / 标签 / 观察 / 建议 |
+| DELETE | `/reference-segments/{segmentId}` | 删除片段（不删视频） |
 | GET | `/reference-collections` | 集合列表 |
 | POST | `/reference-collections` | 新建集合 |
 | PATCH | `/reference-collections/{collectionId}` | 改名/备注/成员 |
 | DELETE | `/reference-collections/{collectionId}` | 删除集合 |
 | GET | `/reference-preferences` | 收藏/最近/成员关系 |
 | PATCH | `/reference-preferences` | 更新偏好 |
+
+已移除（2026-12-24）：`/genomes`、`/genomes/{genomeId}`、`/reference-shots`、`/reference-shots/{shotId}` 及前端客户端 `library.genomes`、`library.referenceShots`。参考片段统一走 `/reference-segments` 与 `/reference-videos/{videoId}/segments`。
 
 ### 3.9 对话
 
@@ -281,6 +253,8 @@
 ---
 
 ## 4. 跨域状态机
+
+> 4.2–4.4 对应的 `/workflows`、`/checks`、`/renders` 端点已移除（2026-12-24），这三节仅作历史设计记录；实际出片状态见 [workbench-source.md](workbench-source.md)「确认出片作业」。
 
 ### 4.1 任务（唯一执行状态源）
 
@@ -349,8 +323,8 @@ completed 且有 blocker/major → failed
 | `studioApi` 只有任务/版本六个方法 | 本契约 60+ 端点 | 按域分 PR 接入，视图不动 |
 | 任务类型在 `studioApi.ts` 内定义，`mock: true` | `src/api/contracts.ts` 单一来源，`demo: true` | 接入第一个真实端点时切换 |
 | 项目数据来自 `src/features/project/model/projects.ts` 常量 | `GET /projects` | 02 期 |
-| 场景/分镜来自 `src/demo/productionData.ts`，时长用秒 | `GET /scenes`，毫秒 | 03 期 |
-| 镜头参数存 localStorage | `PUT /scenes/{id}/override` | 03 期 |
+| 场景/分镜来自 `src/demo/productionData.ts`，时长用秒 | `GET /scenes` 已移除（2026-12-24），不再接入 | — |
+| 镜头参数存 localStorage | `PUT /scenes/{id}/override` 已移除（2026-12-24），不再接入 | — |
 | 素材存 IndexedDB，无服务端 | `/assets` + 分片上传 | 04-A 期 |
 | 参考片收藏/集合存 localStorage | `/reference-preferences` | 04-C 期 |
 | 工作流/发布与验收/项目总览是 iframe 复刻 | 同一 API 数据源 | 05/06 期 |
@@ -376,3 +350,5 @@ completed 且有 blocker/major → failed
 3. 检查运行由渲染完成自动触发，还是只允许用户显式发起——影响 `delivery` 的 `missing` 判定。
 4. 验收人 `decidedBy` 的取值：本地用户 ID 还是系统账户 ID。
 5. 工作流定义的 `projectId` 是否允许多项目复用同一份定义（当前类型允许 `null` = 全局模板）。
+
+- [检索原文与辅助能力采用](retrieval-source.md)：主工作流下的原文/源码读取、采用记录与运行资源。

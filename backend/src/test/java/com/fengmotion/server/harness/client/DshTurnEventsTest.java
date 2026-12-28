@@ -73,6 +73,20 @@ class DshTurnEventsTest {
     }
 
     @Test
+    void onlyReportsActualSelectionFromHeaderOnce() throws Exception {
+        var header = event("request/header", """
+                {"header":{"config":{"provider":"provider","model":"flash","reasoningEffort":"max",
+                    "other":"private"},"extra":"never display"}}
+                """);
+        events.notification(event("request/header", "{\"header\":{\"config\":{\"model\":{}}}}"), listener, listener);
+        verifyNoInteractions(listener);
+        events.notification(header, listener, listener);
+        events.notification(header, listener, listener);
+        verify(listener).onDiagnostic("selection", "DeepSeek · provider/flash · max");
+        assertEquals("DeepSeek · provider/flash · max", events.selection());
+    }
+
+    @Test
     void retainsStructuredFailureInOutcome() throws Exception {
         events.notification(event("turn/end", """
                 {"reason":{"kind":"error","error":{"code":"limit","message":"quota exceeded"}}}

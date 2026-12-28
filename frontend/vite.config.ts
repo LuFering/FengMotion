@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { packAudioWorker } from './build/packAudioWorker.ts'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
@@ -26,6 +27,8 @@ export default defineConfig(({ mode }) => {
   const livePreviewUrl = env.VITE_FENGMOTION_LIVE_PREVIEW_URL
 
   return {
+    // 工作树可共享 node_modules，但预构建缓存必须随检出隔离，避免另一测试服务刷新依赖哈希导致504。
+    cacheDir: path.resolve(import.meta.dirname, '.vite'),
     plugins: [
       {
         name: 'fx-waves-font-subset',
@@ -37,17 +40,35 @@ export default defineConfig(({ mode }) => {
           return code.replace('loadInter()', "loadInter('normal', { subsets: ['latin', 'latin-ext'] })")
         },
       },
+      packAudioWorker(),
       react(), tailwindcss(),
     ],
+    build: {
+      rolldownOptions: { output: { codeSplitting: {
+        includeDependenciesRecursively: false,
+        groups: [
+          { name: 'react-runtime', test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ },
+          { name: 'motion', test: /node_modules[\\/](?:motion|framer-motion|motion-dom|motion-utils)[\\/]/ },
+        ],
+      } } },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, './src'),
-        '@remotion/three': path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.tsx'),
-        '@react-three/fiber': path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.tsx'),
-        '@react-three/drei': path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.tsx'),
-        three: path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.tsx'),
-        '@remotion/motion-blur': path.resolve(import.meta.dirname, './src/remotion/shims/motion-blur-mock.tsx'),
+        '@remotion/three': path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.ts'),
+        '@react-three/fiber': path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.ts'),
+        '@react-three/drei': path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.ts'),
+        three: path.resolve(import.meta.dirname, './src/remotion/shims/three-mock.ts'),
+        '@remotion/motion-blur': path.resolve(import.meta.dirname, './src/remotion/shims/motion-blur-mock.ts'),
       },
+    },
+    /* 特效库原始场景（src/fx-original）只在悬停卡片时才动态导入，Vite 启动时扫不到它们的依赖。
+       不提前声明的话，第一次悬停才发现 remotion / google-fonts，dev 服务会在运行中重新预构建，
+       已发出的旧哈希请求一律 504，204 个 remotion 场景全部显示「原始画面加载失败」。
+       @remotion/web-renderer 同理：只在场景编辑器「导出当前帧 / 生成试片视频」时动态导入。 */
+    optimizeDeps: {
+      entries: ['index.html'],
+      include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter', '@remotion/web-renderer'],
     },
     define: {
       ...(apiBase ? { 'import.meta.env.VITE_FENGMOTION_API_BASE': JSON.stringify(apiBase) } : {}),

@@ -32,8 +32,9 @@ class ProjectServiceTest {
     // 模拟对象记录调用，不访问真实数据库。
     private final ProjectRepository projectRepository = mock(ProjectRepository.class);
     private final ProjectDirectoryService projectDirectoryService=mock(ProjectDirectoryService.class);
+    private final ProjectTrackInitializer trackInitializer=mock(ProjectTrackInitializer.class);
     private final ProjectService projectService =
-        new ProjectService(projectRepository, projectDirectoryService);
+        new ProjectService(projectRepository, projectDirectoryService, trackInitializer);
 
     @org.junit.jupiter.api.io.TempDir
     Path workspace;

@@ -1,6 +1,6 @@
+import { navigateTabs } from '../tabNavigation'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ChevronLeftDouble, Grid01, DotsGrid, Folder } from '@untitledui/icons'
 import { NodeMark } from '@/features/workflow/components/WorkflowNodes'
 import { NODE_COPY, type FmNode } from '@/features/workflow/model/editorNodes'
 import { STRUCTURED_STAGES, GATE_DEFS, PF_NODE_DEFS, pfDefaultParams, ARTIFACT_KINDS } from '@/features/workflow/model/workflowTemplates'
@@ -40,21 +40,21 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
     <aside className="wfe-left" aria-label="构建栏" hidden={!panelOpen}>
       {/* 页签就是标题：节点库 / 阶段（分阶段工作流）/ 资源；收起按钮在右侧 */}
       <div className="wfe-panel-title">
-        <div className="wfe-tabs" role="tablist" aria-label="侧栏">
-          {isStructured && <button type="button" role="tab" aria-selected={leftTab === 'stages'} data-on={leftTab === 'stages' ? '' : undefined} onClick={() => setLeftTab('stages')}>阶段</button>}
-          <button type="button" role="tab" aria-selected={leftTab === 'nodes'} data-on={leftTab === 'nodes' ? '' : undefined} onClick={() => setLeftTab('nodes')}>
+        <div className="wfe-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="侧栏">
+          {isStructured && <button type="button" role="tab" aria-selected={leftTab === 'stages'} tabIndex={leftTab === 'stages' ? 0 : -1} data-on={leftTab === 'stages' ? '' : undefined} onClick={() => setLeftTab('stages')}>阶段</button>}
+          <button type="button" role="tab" aria-selected={leftTab === 'nodes'} tabIndex={leftTab === 'nodes' ? 0 : -1} data-on={leftTab === 'nodes' ? '' : undefined} onClick={() => setLeftTab('nodes')}>
             节点库
           </button>
-          <button type="button" role="tab" aria-selected={leftTab === 'pending'} data-on={leftTab === 'pending' ? '' : undefined} onClick={() => setLeftTab('pending')}>
+          <button type="button" role="tab" aria-selected={leftTab === 'pending'} tabIndex={leftTab === 'pending' ? 0 : -1} data-on={leftTab === 'pending' ? '' : undefined} onClick={() => setLeftTab('pending')}>
             资源
             {(fxIntents.length + refIds.length) > 0 && <em className="num">{fxIntents.length + refIds.length}</em>}
           </button>
         </div>
-        <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={() => setPanelOpen(false)}><UiIcon icon={ChevronLeftDouble} size="md" /></button>
+        <button type="button" aria-label="收起节点浮盘" title="关闭" onClick={() => setPanelOpen(false)}><UiIcon icon={SemIcons.close} size="sm" /></button>
       </div>
       {leftTab === 'stages' ? (
         <div className="wfe-stage-nav">
-          <div className="wfe-outline-label">制作阶段 <span>8</span></div><button type="button" className="wfe-stage-overview" data-on={activeStage === null || undefined} onClick={() => focusStage(null)}><UiIcon icon={Grid01} size="sm" /> 全流程概览</button>
+          <div className="wfe-outline-label">制作阶段 <span>8</span></div><button type="button" className="wfe-stage-overview" data-on={activeStage === null || undefined} onClick={() => focusStage(null)}><UiIcon icon={SemIcons.grid} size="sm" /> 全流程概览</button>
           {STRUCTURED_STAGES.map((stage) => {
             const lane = nodes.find((n) => n.type === 'lane' && Number(n.data.params.stage) === stage.index)
             const children = nodes.filter((n) => n.parentId === lane?.id && n.data.defType === 'artifact')
@@ -83,7 +83,7 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
                     <button key={d.type} type="button" className="wfe-nodeitem" draggable onDragStart={(e) => { e.dataTransfer.setData('application/fengmotion-node', JSON.stringify({ type: d.type, params: pfDefaultParams(d.type) })); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addNode(d.type, pfDefaultParams(d.type))} title="拖到画布，或点击添加">
                       <NodeMark type={d.type}/>
                       <span className="wfe-nodeitem-copy"><b>{NODE_COPY[d.type]?.title ?? d.label}{count > 0 && <em title={`画布上已有 ${count} 个`}>{count}</em>}</b><small>{NODE_COPY[d.type]?.description ?? d.description}</small></span>
-                      <UiIcon icon={DotsGrid} size="sm" className="wfe-nodeitem-grip" />
+                      <UiIcon icon={SemIcons.dragHandle} size="sm" className="wfe-nodeitem-grip" />
                     </button>
                   )
                 })}
@@ -131,7 +131,7 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
         </div>
       ) : (
         <div className="wfe-pending">
-          <div className="wfe-resource-links">{([['knowledge', '特效库'], ['reference', '参考片库']] as const).map(([id, label]) => <button type="button" className="wfe-btn sm" key={id} onClick={() => window.postMessage({ type: 'fm-nav', id }, '*')}><UiIcon icon={Folder} size="sm" />{label}</button>)}</div>
+          <div className="wfe-resource-links">{([['knowledge', '特效库'], ['reference', '参考片库']] as const).map(([id, label]) => <button type="button" className="wfe-btn sm" key={id} onClick={() => window.postMessage({ type: 'fm-nav', id }, '*')}><UiIcon icon={SemIcons.folder} size="sm" />{label}</button>)}</div>
           <h3>技法意向 <em className="num">{fxIntents.length}</em></h3>
           {fxIntents.length === 0 && <p className="wfe-hint">暂无。在特效库点「用于工作流」后，意向会出现在这里。</p>}
           {fxIntents.map((it, i) => {

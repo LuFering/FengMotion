@@ -39,6 +39,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
     private long sumCacheRead = -1;
     private long sumTotal = -1;
     private long lastPrompt = -1;
+    private long contextUsed = -1;
     private long toolsTokens = -1;
     private long contextWindow = -1;
 
@@ -46,6 +47,9 @@ final class ChatReplyListener implements DshSdkSession.Listener {
 
     private final java.util.Map<String, com.fasterxml.jackson.databind.node.ObjectNode> deliverables
             = new java.util.LinkedHashMap<>();
+
+    /** 这一轮的过程诊断，按 kind 去重、只留最后一条，顺序为最后出现的先后（与前端 addAiDiagnostic 一致）。 */
+    private final java.util.Map<String, ObjectNode> diagnostics = new java.util.LinkedHashMap<>();
 
     ChatReplyListener(PrintWriter out, boolean ordered, ObjectMapper json,
                       ChatSseWriter sse, Consumer<String> titleChanged) {
@@ -73,7 +77,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
     }
 
     com.fasterxml.jackson.databind.node.ObjectNode collectedUsage() {
-        if (sumInput < 0 && sumOutput < 0 && sumTotal < 0 && contextBreakdown == null) {
+        if (sumInput < 0 && sumOutput < 0 && sumTotal < 0 && contextUsed < 0 && contextBreakdown == null) {
             return null;
         }
         com.fasterxml.jackson.databind.node.ObjectNode node = json.createObjectNode();
@@ -81,15 +85,27 @@ final class ChatReplyListener implements DshSdkSession.Listener {
         if (sumOutput >= 0) node.put("outputTokens", sumOutput);
         if (sumCacheRead >= 0) node.put("cacheReadTokens", sumCacheRead);
         if (sumTotal >= 0) node.put("totalTokens", sumTotal);
-        if (lastPrompt >= 0) node.put("promptTokens", lastPrompt);
+        if (contextUsed >= 0 || lastPrompt >= 0) node.put("promptTokens", contextUsed >= 0 ? contextUsed : lastPrompt);
         if (toolsTokens >= 0) node.put("toolsTokens", toolsTokens);
         if (contextWindow > 0) node.put("contextWindow", contextWindow);
         if (contextBreakdown != null) node.set("breakdown", contextBreakdown);
         return node.isEmpty() ? null : node;
     }
 
+    String collectedReasoning() {
+        String s = reasoningStreamed.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
     com.fasterxml.jackson.databind.node.ArrayNode collectedReasoningSegments() {
         return publicText == null ? null : timeline.toJson(json);
+    }
+
+    /** 这一轮的过程诊断（JSON 数组）；没有时为空数组，落库时存 null。 */
+    ArrayNode collectedDiagnostics() {
+        ArrayNode array = json.createArrayNode();
+        diagnostics.values().forEach(array::add);
+        return array;
     }
 
     com.fasterxml.jackson.databind.node.ArrayNode collectedToolCalls() {
@@ -167,7 +183,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
         }
         record.put("name", name == null ? "" : name);
         if (arguments != null && !arguments.isBlank()) {
-            record.put("arguments", ChatSseWriter.truncate(arguments, ChatSseWriter.MAX_ARGUMENT_CHARS));
+            record.put("arguments", ChatSseWriter.formatArguments(name, arguments));
         }
         toolCalls.add(record);
     }
@@ -259,6 +275,16 @@ final class ChatReplyListener implements DshSdkSession.Listener {
 
     @Override
     public void onDiagnostic(String kind, String detail) {
+        if (kind != null && !kind.isBlank()) {
+            ObjectNode record = json.createObjectNode();
+            record.put("kind", kind);
+            if (detail != null && !detail.isBlank()) {
+                record.put("detail", detail);
+            }
+            // 先删再放：同一种诊断再次出现时挪到末尾，和前端的显示顺序一致。
+            diagnostics.remove(kind);
+            diagnostics.put(kind, record);
+        }
         ObjectNode data = json.createObjectNode();
         data.put("type", "diagnostic");
         data.put("kind", kind);
@@ -271,6 +297,10 @@ final class ChatReplyListener implements DshSdkSession.Listener {
     @Override
     public void onSessionTitle(String title) {
         if (title == null || title.isBlank()) {
+            return;
+        }
+        // 续聊轮的 prompt 以历史包装语开头，引擎可能拿它当标题：那不是用户的话，保留原标题。
+        if (title.strip().startsWith(ChatStreamService.HISTORY_PREFIX)) {
             return;
         }
         titleChanged.accept(title);
@@ -322,6 +352,13 @@ final class ChatReplyListener implements DshSdkSession.Listener {
             return sum;
         }
         return sum < 0 ? add : sum + add;
+    }
+
+    @Override
+    public void onContextUsed(long tokens) {
+        if (tokens < 0) return;
+        contextUsed = tokens;
+        sse.writeFrame(out, "context", json.createObjectNode().put("type", "context").put("promptTokens", tokens));
     }
 
     @Override

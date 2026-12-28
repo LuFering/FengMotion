@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { StatusPill } from '@/features/reference/components/StatusPill'
-import { formatClock, formatDuration, ANALYSIS_FIELDS, type AnalysisKey, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
+import { formatClockRange, formatDuration, ANALYSIS_FIELDS, type AnalysisKey, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
 import { Icon } from '@/features/reference/components/RefIcon'
 import type { LocalSegment } from '@/features/reference/services/referenceApiService'
 import type { AnalysisGate } from '@/features/reference/hooks/useAnalysisGate'
@@ -28,7 +28,10 @@ export interface RefAnalysisPanelProps {
   observationDraft: string
   onAnalyze: () => void
   removeSegment: (segmentIdToRemove: string) => Promise<void>
-  saveSegmentEdits: (patch: { observation?: string; suggestion?: string; startSec?: number; endSec?: number }) => Promise<void>
+  /** 保存人工改动；`segmentId` 用来把这次保存钉在发起时的片段上，即使用户已切走。 */
+  saveSegmentEdits: (patch: { observation?: string; suggestion?: string; startSec?: number; endSec?: number }, options?: { segmentId?: string }) => Promise<void>
+  /** 输入框 onChange 时登记「用户改了这个字段」，保存失败时据此保留草稿。 */
+  markDirty: (field: 'observation' | 'suggestion' | 'startSec' | 'endSec') => void
   segment: ReferenceSegment
   setEndDraft: React.Dispatch<React.SetStateAction<string>>
   setObservationDraft: React.Dispatch<React.SetStateAction<string>>
@@ -44,7 +47,7 @@ export interface RefAnalysisPanelProps {
  * 片段分析面板。从上到下：这是哪一段 → 拿去用（待发送 / 工作流 / 收藏）→ 分析 → 人工记录 → 范围 → 删除。
  * 片段级动作都收在这里；顶部工具栏只留片级动作。
  */
-export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current, endDraft, inOutbox, isFav, observationDraft, onAnalyze, removeSegment, saveSegmentEdits, segment, setEndDraft, setObservationDraft, setStartDraft, setSuggestionDraft, startDraft, suggestionDraft, toggleFavorite, toggleReference }: RefAnalysisPanelProps) {
+export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current, endDraft, inOutbox, isFav, observationDraft, onAnalyze, removeSegment, saveSegmentEdits, markDirty, segment, setEndDraft, setObservationDraft, setStartDraft, setSuggestionDraft, startDraft, suggestionDraft, toggleFavorite, toggleReference }: RefAnalysisPanelProps) {
   const anyPending = DIMS.some((d) => current.analysis[d.key]?.pending)
   const reason = analyzeGate.reason.replace(/[。.]$/, '')
   return (
@@ -65,7 +68,7 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
           <Icon name="star" />
         </button>
         <p className="rfc-panel-tc">
-          {formatClock(current.start)} – {formatClock(current.end)} · {formatDuration(current.end - current.start)}
+          {formatClockRange(current.start, current.end)} · {formatDuration(current.end - current.start)}
         </p>
       </header>
 
@@ -135,9 +138,10 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
             className="rfc-manual-input"
             value={observationDraft}
             placeholder="只写看得到的，例如：人物剪影居中，道路持续向后拉伸"
-            onChange={(e) => setObservationDraft(e.target.value)}
+            onChange={(e) => { setObservationDraft(e.target.value); markDirty('observation') }}
             // 从事件读当前值：onBlur 里的 state 可能还是上一次渲染的快照。
-            onBlur={(e) => void saveSegmentEdits({ observation: e.currentTarget.value })}
+            // 带上 segmentId：这次保存钉在发起时的片段上，即使用户已切到别的片段，回写也不会串台。
+            onBlur={(e) => void saveSegmentEdits({ observation: e.currentTarget.value }, { segmentId: current.id })}
             rows={2}
           />
         </label>
@@ -153,8 +157,8 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
             className="rfc-manual-input"
             value={suggestionDraft}
             placeholder="这条创作怎么用，例如：借鉴居中构图，不直接用画面"
-            onChange={(e) => setSuggestionDraft(e.target.value)}
-            onBlur={(e) => void saveSegmentEdits({ suggestion: e.currentTarget.value })}
+            onChange={(e) => { setSuggestionDraft(e.target.value); markDirty('suggestion') }}
+            onBlur={(e) => void saveSegmentEdits({ suggestion: e.currentTarget.value }, { segmentId: current.id })}
             rows={2}
           />
         </label>
@@ -168,8 +172,8 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
             <input
               type="number" step="0.1" min="0" inputMode="decimal"
               value={startDraft}
-              onChange={(e) => setStartDraft(e.target.value)}
-              onBlur={(e) => void saveSegmentEdits({ startSec: Number(e.currentTarget.value) })}
+              onChange={(e) => { setStartDraft(e.target.value); markDirty('startSec') }}
+              onBlur={(e) => void saveSegmentEdits({ startSec: Number(e.currentTarget.value) }, { segmentId: current.id })}
             />
             秒
           </label>
@@ -179,8 +183,8 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
             <input
               type="number" step="0.1" min="0" inputMode="decimal"
               value={endDraft}
-              onChange={(e) => setEndDraft(e.target.value)}
-              onBlur={(e) => void saveSegmentEdits({ endSec: Number(e.currentTarget.value) })}
+              onChange={(e) => { setEndDraft(e.target.value); markDirty('endSec') }}
+              onBlur={(e) => void saveSegmentEdits({ endSec: Number(e.currentTarget.value) }, { segmentId: current.id })}
             />
             秒
           </label>

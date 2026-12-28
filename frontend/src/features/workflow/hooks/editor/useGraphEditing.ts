@@ -9,7 +9,7 @@ import type { WorkflowDef } from '@/features/workflow/services/workflowService'
 export interface UseGraphEditingArgs {
   edges: Edge[]
   flow: ReactFlowInstance<Node, Edge>
-  focusRequest: React.RefObject<string | null>
+  requestFocus: (id: string) => void
   markDirty: () => void
   nodes: FmNode[]
   setActiveStage: React.Dispatch<React.SetStateAction<number | null>>
@@ -20,7 +20,7 @@ export interface UseGraphEditingArgs {
 }
 
 /** 工作流画布的图编辑：添加节点、改参数、按端口类型校验连线并防止成环，连线拖到空白处时按端口推荐可接节点。 */
-export function useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, setActiveStage, setEdges, setNodes, workflow, wrapRef }: UseGraphEditingArgs) {
+export function useGraphEditing({ edges, flow, requestFocus, markDirty, nodes, setActiveStage, setEdges, setNodes, workflow, wrapRef }: UseGraphEditingArgs) {
   const updateParams = useCallback(
     (nodeId: string, patch: Record<string, unknown>) => {
       setNodes((prev) =>
@@ -28,7 +28,7 @@ export function useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, s
       )
       markDirty()
     },
-    [markDirty],
+    [markDirty, setNodes],
   )
 
   const isValidConnection = useCallback(
@@ -76,7 +76,7 @@ export function useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, s
       })
       markDirty()
     },
-    [isValidConnection, nodes, markDirty],
+    [isValidConnection, nodes, markDirty, setEdges],
   )
 
   const addNode = useCallback(
@@ -104,13 +104,13 @@ export function useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, s
         /* 出现时轻轻缩放一次（workflow-nodes.css）；snapshot 不存 className，下次打开不会再播 */
         className: 'is-new',
       } as FmNode
-      if (!at) focusRequest.current = id
+      if (!at) requestFocus(id)
       setNodes((prev) => [...prev.map((n) => ({ ...n, selected: false })), node])
       if (workflow?.path === 'structured') setActiveStage(null)
       markDirty()
       return id
     },
-    [flow, nodes, markDirty, workflow?.path],
+    [flow, nodes, markDirty, workflow?.path, requestFocus, setActiveStage, setNodes, wrapRef],
   )
 
   /* ── 释放连线推荐菜单（P0-4）：拖线到空白处松手 → 按端口类型推荐下一节点 ── */
@@ -164,7 +164,7 @@ export function useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, s
         flowPos: flow.screenToFlowPosition({ x: pt.clientX, y: pt.clientY }),
       })
     },
-    [flow],
+    [flow, wrapRef],
   )
 
   interface ConnectCandidate {
@@ -244,7 +244,7 @@ export function useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, s
       setConnectMenu(null)
       markDirty()
     },
-    [connectMenu, addNode, markDirty],
+    [connectMenu, addNode, markDirty, setEdges, setNodes],
   )
   return { addNode, updateParams, onConnect, onConnectStart, onConnectEnd, isValidConnection, connectMenu, connectCandidates, pickConnectCandidate, setConnectMenu, linking }
 }

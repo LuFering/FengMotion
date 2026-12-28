@@ -1,11 +1,54 @@
+import type { ChatMessageToolCall } from '@/api/types/chat'
 import { type SearchCall } from '@/features/chat/components/WebSearchTrace'
 import { type TaskItem, type TaskStepChip } from '@/features/chat/components'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { ToolIcon } from '@/features/chat/components/ToolIcons'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
+import { botTrace } from '@/features/chat/model/botTrace'
 
 /** 一行里最多直接显示几个文件，其余收成「+N」 */
 const MAX_CHIPS = 3
+
+const botActions = new Map([
+  ['fm_bot_list', '查看可用成员'],
+  ['fm_bot_dispatch', '委托成员'],
+  ['fm_bot_status', '查询任务进度'],
+  ['fm_bot_result', '取回任务结果'],
+  ['fm_bot_cancel', '请求停止任务'],
+  ['fm_bot_apply', '采用到工作稿'],
+])
+
+const toolActions = new Map([
+  ['commandexecution', '运行命令'], ['exec_command', '运行命令'], ['bash', '运行命令'], ['shell', '运行命令'],
+  ['read', '读取文件'], ['read_file', '读取文件'], ['readfile', '读取文件'],
+  ['filechange', '修改文件'], ['apply_patch', '应用修改'], ['edit', '编辑文件'], ['write', '写入文件'],
+  ['glob', '查找文件'], ['grep', '搜索内容'], ['list_dir', '查看目录'],
+  ['read_image', '查看图片'], ['view_image', '查看图片'], ['imageview', '查看图片'],
+  ['update_plan', '更新计划'], ['todo_write', '更新清单'],
+])
+
+function botAction(call: ChatMessageToolCall) {
+  const name = call.name.toLowerCase()
+  const label = botActions.get(name)
+  if (!label) return undefined
+  const { ability, report } = botTrace(call)
+  if (name === 'fm_bot_dispatch') return ability?.action ?? label
+  if (report && name === 'fm_bot_result') return '取回检查报告'
+  return label
+}
+
+/** 折叠行仅提示已知动作，不透出命令、路径或工具参数。 */
+export function activeToolAction(calls?: ChatMessageToolCall[]) {
+  const active = calls?.findLast(call => !call.done && !call.isError)
+  if (!active) return undefined
+  return botAction(active) ?? (isSearchTool(active.name) ? '网页搜索' : toolActions.get(active.name.toLowerCase()))
+}
+
+/** 自动任务只展示已知状态，工具参数中的任务编号不作为文案。 */
+function botStep(call: ChatMessageToolCall) {
+  return botTrace(call).state ?? ''
+}
 
 /**
  * 把工具调用转成 TaskList 的任务。
@@ -19,36 +62,43 @@ const MAX_CHIPS = 3
  * 组和步骤都带稳定 id（取首个调用的 callId）：新调用到达时只在组底部长出新的一行，
  * 不会因为标题里的次数变了而整组重建、所有行重新生长一遍。
  */
-export function toolCallsToTasks(calls: SearchCall[], running: boolean): TaskItem[] {
+/** @param stopped 这一轮被用户停止：还没收到结果的调用标「已停止」，不再像还在跑 */
+/**
+ * @param stopped 用户停止了这一轮：没收到结果的步骤标「已停止」
+ * @param turnFailed 这一轮失败或断线结束：没收到结果的步骤标「未完成」，不再像还在跑
+ *                   （不叫 failed：组内已有同名变量表示失败次数）
+ */
+export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped = false, turnFailed = false): TaskItem[] {
   return groupAdjacent(calls).map(({ name, list, start }) => {
     const failed = list.filter((c) => c.isError).length
     const done = list.filter((c) => c.done === true).length
     const allDone = done === list.length
     const current = [...list].reverse().find((c) => c.done !== true)
-    const detail = current?.arguments ? shortArgs(current.arguments) : ''
+    const action = list.every(call => botAction(call) === botAction(list[0])) ? botAction(list[0]) : botActions.get(name.toLowerCase())
+    const detail = !action && current?.arguments ? shortArgs(current.arguments) : ''
     return {
       id: list[0].callId ?? `${name}-${start}`,
-      title: `${name} · ${list.length} 次${failed > 0 ? ` · ${failed} 失败` : ''}`,
+      title: `${action ?? name} · ${list.length} 次${failed > 0 ? ` · ${failed} 失败` : ''}`,
       /* 运行中的标题带上正在执行的那一条的说明，让人一眼知道它此刻在干什么 */
-      runningTitle: running && !allDone ? `正在执行 ${name}${detail ? ` · ${detail.length > 48 ? `${detail.slice(0, 48)}…` : detail}` : ''}` : undefined,
-      /* 每类工具一个图标：bash / read / write / web_fetch 之间要能一眼分开。
-         ⚠️ 必须把 className 透传下去：TaskList 用它挂 .tl-task-icon
-         （16px 盒 + --dim 颜色）。不透传的话图标会按 SVG 默认尺寸与继承色渲染，
-         尺寸和颜色都与网页搜索的图标对不上。 */
-      icon: function Icon({ className }: { className?: string }) {
-        return <ToolIcon name={name} className={className} />
-      },
+      runningTitle: running && !allDone ? action ? `正在${action}` : `正在执行 ${name}${detail ? ` · ${detail.length > 48 ? `${detail.slice(0, 48)}…` : detail}` : ''}` : undefined,
+      action: action ?? toolActions.get(name.toLowerCase()) ?? name,
+      icon: action ? <UiIcon icon={SemIcons.bot} size="sm" className="tl-task-icon" />
+        : <ToolIcon name={name} className="tl-task-icon" />,
       steps: list.map((call, i) => {
-        const chips = call.arguments ? toolChips(call.arguments) : []
+        const chips = !action && call.arguments ? toolChips(call.arguments) : []
+        const detail = action ? [botAction(call) !== action && botAction(call), botStep(call)].filter(Boolean).join(' · ') || action
+          : (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name
+        const status = call.isError ? { label: '失败', tone: 'error' as const }
+          : stopped && call.done !== true ? { label: '已停止' }
+          : turnFailed && !running && call.done !== true ? { label: '未完成', tone: 'error' as const }
+          : null
+        // 只有路径时，由文件标签承载文件名与完整路径。错误和停止标记替代文件时保留原文。
+        const pathOnly = !status && chips.length === 1 && chips[0].title && truncate(chips[0].title) === detail
         return {
           id: call.callId ?? `${name}-${start + i}`,
-          /* 没参数（或参数是 `{}`）时依次兜底：
-             中文说明 > 工具名。直接写「无参数」占一整行却什么也没说。 */
-          label: (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name,
-          /* 还没收到结果帧的那一条在跑：这一行扫光 */
-          running: running && call.done !== true,
-          /* 失败标记优先：出错时最该看到的是「失败了」，不是它碰了哪个文件 */
-          chips: call.isError ? [{ label: '失败', tone: 'error' as const }] : (chips.length > 0 ? chips : undefined),
+          label: pathOnly ? '' : detail,
+          running: running && !status && call.done !== true,
+          chips: status ? [status] : chips.length > 0 ? chips : undefined,
         }
       }),
     }
@@ -85,7 +135,8 @@ export function toolCallsRevealed(calls: SearchCall[]): number {
  * 只从参数里取真实出现的路径，不做推测：
  * 认 file_path / path / file 这类字段，以及命令里看起来像文件名的词。
  */
-export function toolChips(args: string): TaskStepChip[] {
+export function toolChips(rawArgs: string): TaskStepChip[] {
+  const args = stripWorktreePrefix(rawArgs)
   let parsed: Record<string, unknown> | null = null
   try {
     const v = JSON.parse(args)
@@ -103,7 +154,7 @@ export function toolChips(args: string): TaskStepChip[] {
   }
   /* 命令里出现的文件：只认常见扩展名的词，去掉引号与结尾标点；纯参数、URL、通配符不算 */
   if (paths.length === 0) {
-    const text = parsed ? String(parsed.command ?? '') : args
+    const text = stripShellWrapper(parsed ? String(parsed.command ?? parsed.cmd ?? '') : args)
     for (const raw of text.split(/[\s|;&<>()]+/)) {
       const word = raw.replace(/^["'`]+|["'`,:]+$/g, '')
       if (!word || word.startsWith('-') || /^[a-z]+:\/\//i.test(word) || /[*?{}$]/.test(word)) continue
@@ -153,7 +204,25 @@ export const NO_ARG_HINT: Record<string, string> = {
   get_goal: '查看当前目标',
 }
 
-export function shortArgs(args: string): string {
+/**
+ * 工作稿临时目录前缀（形如 `/tmp/fengmotion-scene-edit-<数字>/`）只是后端拷出来改的副本位置，
+ * 对用户没有意义：展示时剥掉，只留工程内相对路径。对话页与工作台的工具记录都经这里。
+ */
+const WORKTREE_PREFIX = /[^\s"'`=]*?fengmotion-scene-edit-[0-9A-Za-z_-]+[\\/]/g
+export function stripWorktreePrefix(text: string): string {
+  return text.replace(WORKTREE_PREFIX, '')
+}
+
+/** 剥掉 Codex / shell 工具最外层包裹的 `bash -lc '...'` / `zsh -lc "..."` / `sh -c '...'`，只留真正执行的命令。 */
+export function stripShellWrapper(cmd: string): string {
+  const s = cmd.replace(/\s+/g, ' ').trim()
+  const wrapped = s.match(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+(['"])([\s\S]*)\1$/)
+  if (wrapped) return wrapped[2].trim()
+  return s.replace(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+/, '').trim()
+}
+
+export function shortArgs(rawArgs: string): string {
+  const args = stripWorktreePrefix(rawArgs)
   let parsed: Record<string, unknown> | null = null
   try {
     const v = JSON.parse(args)
@@ -163,7 +232,7 @@ export function shortArgs(args: string): string {
   }
 
   if (!parsed) {
-    const oneLine = args.replace(/\s+/g, ' ').trim()
+    const oneLine = stripShellWrapper(args)
     return oneLine.length > 72 ? `${oneLine.slice(0, 72)}…` : oneLine
   }
 
@@ -192,10 +261,13 @@ export function shortArgs(args: string): string {
   }
 
   /* 优先级按「哪个字段最能说明这一步在干什么」排 */
-  const KEYS = ['description', 'command', 'query', 'pattern', 'file_path', 'path', 'url', 'prompt']
+  const KEYS = ['description', 'command', 'cmd', 'query', 'pattern', 'file_path', 'path', 'url', 'prompt']
   for (const k of KEYS) {
     const v = parsed[k]
-    if (typeof v === 'string' && v.trim()) return truncate(v.trim())
+    if (typeof v === 'string' && v.trim()) {
+      const cleaned = (k === 'command' || k === 'cmd') ? stripShellWrapper(v) : v.trim()
+      return truncate(cleaned)
+    }
   }
 
   /* 兜底：取前两个**标量**字段，拼成「键：值」。
@@ -221,4 +293,71 @@ export function shortArgs(args: string): string {
 export function truncate(t: string): string {
   const oneLine = t.replace(/\s+/g, ' ').trim()
   return oneLine.length > 72 ? `${oneLine.slice(0, 72)}…` : oneLine
+}
+
+/** 一行文案：动词按工具与状态选（正在读 / 读了），对象取最有信息量的那个字段，文件名另给图标。 */
+export function describeCall(call: ChatMessageToolCall, live: boolean): { verb: string; object: string; file: string | null } {
+  const n = call.name.toLowerCase()
+  const action = botAction(call)
+  if (action) return { verb: (live ? '正在' : '') + action, object: botStep(call), file: null }
+  const raw = call.arguments ? stripWorktreePrefix(call.arguments) : ''
+  let parsed: Record<string, unknown> | null = null
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object' && !Array.isArray(v)) parsed = v as Record<string, unknown> } catch { /* 非 JSON */ }
+  const str = (k: string) => { const v = parsed?.[k]; return typeof v === 'string' && v.trim() ? v.trim() : '' }
+  const path = shortPath(str('file_path') || str('path') || str('file') || str('filename'))
+  const base = path ? (path.split('/').pop() || path) : ''
+  const tense = (doing: string, done: string) => (live ? doing : done)
+  if (n === 'read' || n.includes('read_file') || n.includes('readfile')) return { verb: tense('正在读', '读了'), object: path, file: base || null }
+  if (n === 'read_image' || n === 'imageview' || n === 'view_image') return { verb: tense('正在看图', '看了图'), object: path || str('imagePath'), file: base || null }
+  if (n === 'write' || n.includes('write') || n.includes('edit') || n.includes('str_replace') || n === 'filechange' || n === 'apply_patch') return { verb: tense('正在写', '写了'), object: path, file: base || null }
+  if (n.includes('bash') || n.includes('shell') || n === 'commandexecution' || n.includes('terminal')) {
+    const cmd = str('command') || str('cmd') || shortArgs(raw)
+    return { verb: tense('正在运行', '运行了'), object: compressCommand(cmd), file: null }
+  }
+  if (n.includes('glob') || n === 'ls' || n.includes('list_dir')) return { verb: tense('正在找', '找了'), object: str('pattern') || path || shortArgs(raw), file: null }
+  if (n.includes('grep') || n.includes('search') && !n.includes('web')) return { verb: tense('正在搜', '搜了'), object: str('pattern') || str('query') || shortArgs(raw), file: null }
+  if (n.includes('web_search') || n === 'websearch') return { verb: tense('正在查', '查了'), object: str('query') || shortArgs(raw), file: null }
+  if (n.includes('fetch') || n.includes('http')) return { verb: tense('正在读网页', '读了网页'), object: str('url') || shortArgs(raw), file: null }
+  if (n === 'plan' || n === 'todo_write' || n === 'update_plan') return { verb: tense('正在整理计划', '整理了计划'), object: shortArgs(raw).replace(/^更新任务清单 · /, ''), file: null }
+  if (n === 'imagegeneration') return { verb: tense('正在生成参考图', '生成了参考图'), object: str('prompt'), file: null }
+  if (n === 'askuserquestion' || n.includes('request_user_input')) return { verb: tense('正在提问', '向你提问'), object: '', file: null }
+  return { verb: tense(`正在调用 ${call.name}`, `调用了 ${call.name}`), object: shortArgs(raw), file: null }
+}
+
+/** 路径只留认得出的部分：技能包内文件从技能名起算（music-mv/SKILL.md），不把 .fengmotion/skills/ 前缀摆给用户。 */
+function shortPath(path: string): string {
+  return path.replace(/^(?:\.\/)?\.fengmotion\/skills\//, '')
+}
+
+/** 命令压缩成一眼能认的样子：剥掉外层 bash/zsh/sh -lc 外壳与脚本长路径前缀，保留真正执行的命令。 */
+function compressCommand(cmd: string): string {
+  let s = cmd.replace(/\s+/g, ' ').trim()
+  const shellWrapped = s.match(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+(['"])([\s\S]*)\1$/)
+  if (shellWrapped) {
+    s = shellWrapped[2].trim()
+  } else {
+    s = s.replace(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+/, '').trim()
+  }
+  s = s.replace(/(?:^|\s)(?:python3?|node|npx|bash|sh)\s+(?:[^\s]*\/)?([^\s/]+\.(?:py|mjs|js|sh|ts))/g, (_m, script: string) => ` ${script}`).trim()
+  s = s.replace(/(?:^|\s)[^\s]*\/([^\s/]+)/g, (_m, tail: string) => ` ${tail}`).trim()
+  return s.length > 72 ? `${s.slice(0, 72)}…` : s
+}
+
+/** 哪些工具算联网搜索。只认明确是搜索的，不把 read_page 这类读页算进来。 */
+export function isSearchTool(name: string): boolean {
+  const n = name.toLowerCase();
+  return n === "web_search" || n === "websearch" || n === "web-search"
+    || n === "search_web" || n === "search" || n.includes("web_search");
+}
+
+/** 同一正文位置也可能交替出现命令和搜索，按到达顺序渲染，避免跨搜索归并命令。 */
+export function groupToolTraces(calls: SearchCall[]) {
+  const traces: { search: boolean; calls: SearchCall[] }[] = []
+  for (const call of calls) {
+    const search = isSearchTool(call.name)
+    const last = traces.at(-1)
+    if (last?.search === search) last.calls.push(call)
+    else traces.push({ search, calls: [call] })
+  }
+  return traces
 }

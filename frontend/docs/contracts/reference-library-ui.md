@@ -1,13 +1,15 @@
 # 契约 · 参考片库界面与现有后端
 
-2026-11-23。本轮界面实施契约，配合 [library.md §4–§5](library.md) 与 [打磨方案](../design/参考片库打磨方案-2026-11-23.md)。**本轮不新增后端接口或字段**；末尾列出需要后端补的数据。后端前缀 `/api`。
+2026-11-23。本轮界面实施契约，配合 [library.md §4–§5](library.md)。**本轮不新增后端接口或字段**；末尾列出需要后端补的数据。后端前缀 `/api`。
+
+`/reference-shots` 端点及前端客户端 `referenceShots` 已移除（2026-12-24）：片段读取走 `GET /reference-videos/{id}/segments`，跨视频列表走 `GET /reference-segments`，新增 / 修改 / 删除走 `/reference-videos/{id}/segments` 与 `/reference-segments/{id}`。
 
 ## 1. 读取
 
 | 端点 | 界面用途 | 约束 |
 |---|---|---|
 | `GET /reference-videos` | 片单、片名区、时间轴总长（`durationMs`） | 读取中与失败是两个状态；失败不显示成空库 |
-| `GET /reference-shots?videoId=` | 片段、时间轴、分析面板、片库卡片 | 缺失维度由前端补 `pending`，不补值 |
+| `GET /reference-videos/{id}/segments`、`GET /reference-segments?videoId=` | 片段、时间轴、分析面板、片库卡片 | 缺失维度由前端补 `pending`，不补值 |
 | `GET /reference-preferences` | 收藏、最近浏览 | 与特效库用户状态不混用 |
 | `GET /reference-collections` | 「参考集合」页签的**唯一**名单来源 | 为 0 时页签不出现；不读演示常量 `REFERENCE_COLLECTIONS` |
 | `GET /capabilities` → `referenceAnalysis` | 「开始分析」按钮闸门与旁注 | `unavailable` 时按钮置灰，旁注用服务端 `note`（当前「参考片解析未接入」）；缺项按不可用处理 |
@@ -17,9 +19,9 @@
 | 动作 | 端点 | 界面要求 |
 |---|---|---|
 | 导入视频 | 上传 → `POST /reference-videos` | 进度只报文件序号，不编造百分比 |
-| 标记片段 | `POST /reference-shots` | 从当前播放位置切出；成功后选中新片段 |
-| 改观察 / 用法建议 / 起止 | `PATCH /reference-shots/{id}` | 失焦保存；失败保留草稿并提示 |
-| 删除片段 | `DELETE /reference-shots/{id}` | 不删视频；放在面板底部 |
+| 标记片段 | `POST /reference-videos/{id}/segments` | 从当前播放位置切出；成功后选中新片段 |
+| 改观察 / 用法建议 / 起止 | `PATCH /reference-segments/{id}` | 失焦保存；失败保留草稿并提示 |
+| 删除片段 | `DELETE /reference-segments/{id}` | 不删视频；放在面板底部 |
 | 收藏 / 最近 | `reference-preferences` | 失败回滚并提示 |
 | 开始分析 | `POST /reference-videos/{id}/analyze` | 能力不可用时**不发请求**；若仍收到 `422 capability_unavailable`，提示服务端 message，视频保持 `pending` |
 

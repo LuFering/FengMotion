@@ -44,18 +44,32 @@ export function writeComposerText(textarea: HTMLTextAreaElement, text: string): 
 
 /** 脚本加载状态做全局复用：2.7MB 只该拉一次。 */
 let enginePromise: Promise<void> | null = null
+let retries = 0
 
 export function loadEngine(): Promise<void> {
-  if (window.__LeiBoxComposer) return Promise.resolve()
+  if (typeof window.__LeiBoxComposer?.mount === 'function') return Promise.resolve()
   if (enginePromise) return enginePromise
-  enginePromise = new Promise<void>((resolve, reject) => {
+  const pending = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
-    /* 相对路径：dist 与 public 同根，file:// 与 http:// 都能解析 */
-    script.src = './leibox-composer/composer-engine.js'
+    const timer = window.setTimeout(() => finish('输入框加载超时。'), 15_000)
+    const finish = (reason?: string) => {
+      window.clearTimeout(timer)
+      script.onload = null
+      script.onerror = null
+      if (reason) {
+        retries++
+        script.remove()
+        reject(new Error(reason))
+      } else resolve()
+    }
+    // 移除标签不会中断浏览器正在读取的资源。重试使用独立 URL，避免再次等待同一个挂起请求。
+    script.src = './leibox-composer/composer-engine.js' + (retries ? '?retry=' + retries : '')
     script.async = true
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('LeiBox 输入框脚本加载失败'))
+    script.onload = () => finish(typeof window.__LeiBoxComposer?.mount === 'function' ? undefined : '输入框组件未就绪。')
+    script.onerror = () => finish('暂时无法加载输入框。')
     document.head.appendChild(script)
   })
+  // 只合并同时发生的读取。失败后释放 Promise，让下次重试可以重新加载本地脚本。
+  enginePromise = pending.finally(() => { enginePromise = null })
   return enginePromise
 }

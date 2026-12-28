@@ -10,7 +10,7 @@
 }
 #pane-flow .wb-a2.wb-studio .wb-result-details { min-width: 0; flex: 1; }
 #pane-flow .wb-a2.wb-studio .wb-result-details summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
-#pane-flow .wb-a2.wb-studio .wb-result-details summary:hover .wb-result-toggle { color: var(--acc); background: var(--hole); }
+#pane-flow .wb-a2.wb-studio .wb-result-details summary:hover .wb-result-toggle { color: var(--acc-fg, var(--acc)); background: var(--hole); }
 #pane-flow .wb-a2.wb-studio .wb-result-details summary::-webkit-details-marker { display: none; }
 #pane-flow .wb-a2.wb-studio .wb-result-heading { color: var(--tx); font-size: 11px; font-weight: 600; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-result-preview { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -25,50 +25,64 @@
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 6px; color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:hover { background: var(--hole); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* 整个画面列（监看顶栏 + 画面 + 秒数行 + 缩略条 + 交付信息）是这一页唯一的「纸片」：
-   白色纸面 + 大圆角 + 柔和投影，四边留白浮在背景上。
-   纸片的边界要落在这一列的容器上，而不是只落在视频那一块 ——
-   否则只有画面变白，顶栏和底部信息还是背景色，读起来像三段拼起来的区域。
-   形状对齐参考里那张输入卡片：白色纸面、20px 圆角、四周都有空气。 */
+/* 画面、播控和时间线共用中栏表面。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas {
-  background: var(--surf);
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  background: var(--panel);
+  border: 0;
+  border-radius: 0;
   overflow: hidden;
-  box-shadow: 0 6px 24px rgb(20 22 40 / .06);
-  /* 卡片向上覆盖原顶栏占用的高度，和左侧项目栏从同一高度开始。 */
-  margin: -72px 6px 6px;
+  box-shadow: none;
+  margin: 0;
 }
-/* 卡片内部各条横带不再各自铺色（原本是 --panel / --panel2 / --hole 三种底色），
-   白色纸面成为唯一一层底，条与条之间靠留白和字号分层。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-toolbar,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-rail,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-thumbs,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-btn,
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-preview-tools,
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-delivery {
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-preview-tools {
   background: transparent;
   border-top: 0;
   border-bottom: 0;
 }
-/* 画面框本身不再是卡片：它退成白纸面里的一个区域，靠留白界定，不再叠第二层底与投影。 */
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-monitor {
+  --monitor-inset: clamp(12px, 2cqi, 22px);
+  container-type: size; padding: 0; margin: 0;
+  background: var(--panel); overflow: hidden; border-radius: 0;
+}
+#pane-flow .fw-monitor .fw-tl-slot { padding: 0; }
+/* 视频按素材比例居中，画外留白使用编辑器底色。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
-  background: transparent;
-  border-radius: 0;
-  box-shadow: none;
-  margin: 0;
-  padding: 8px 12px;
+  margin: 0 var(--monitor-inset);
+  padding: 0;
+  background: color-mix(in srgb, var(--tx) 4.2%, var(--panel));
+  border-radius: 10px;
   overflow: hidden;
 }
-/* 视频保留自己的黑底，圆角比外卡小一档 —— 外 20px、内嵌画面 14px，
-   两个圆角同尺寸时看起来像两张等大的卡片贴在一起。 */
+body.wb-fullscreen-active #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
+  margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--fw-ink);
+}
+#pane-flow .fw-canvas .wb-topbar { padding-inline: 14px; }
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-dl {
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg);
+  border: 0; border-radius: 7px; height: 28px; padding-inline: 12px; box-shadow: none;
+}
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-dl:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fm-nav-active-bg) 88%, var(--fm-nav-active-fg));
+}
+#pane-flow .wb-a2.wb-studio .fw-mon-visual > div.fw-mon-notice {
+  --tx3: #c9c9d1;
+  --warn: #ffce89;
+  --acc-tx: #b4b2ff;
+  --acc: #b4b2ff;
+  padding: 3px 16px 5px;
+  background: var(--fw-ink);
+  line-height: 18px;
+}
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual .fw-stage,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual video,
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 14px; }
-/* 舞台自己有 --stage-bg 灰底，会盖住白纸面 —— 退回透明，
-   让白色卡片成为承托画面的一层。 */
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 0; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage {
   container-type: size;
+  position: relative;
   align-items: center;
   justify-content: center;
   background: transparent;
@@ -79,18 +93,27 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin {
   width: min(100cqw, calc(100cqh * var(--wb-video-ratio, 1.7778)));
   height: auto; aspect-ratio: var(--wb-video-ratio, 1.7778);
-  flex: none; min-height: 0; overflow: hidden; border-radius: 10px;
-  background: #101216;
+  flex: none; min-height: 0; overflow: hidden; border-radius: 8px;
+  background: var(--stage-bg, #101216);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tx, #fff) 9%, transparent);
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin:fullscreen {
-  width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0;
+  width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0; box-shadow: none;
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-stage-label {
-  position: absolute; top: 20px; left: 20px; z-index: 4;
-  padding: 6px 10px; border-radius: 6px;
-  background: rgb(20 22 27 / .78); color: #fff;
-  font-size: 11px; font-weight: 600; pointer-events: none;
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage[data-stage-enter] {
+  animation: wb-stage-fade-in 180ms ease-out both;
 }
+@keyframes wb-stage-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage[data-stage-enter] {
+    animation: none;
+  }
+}
+/* 「画面预览」角标已删除：它压在画面内容上（试片自带的版本号、烧录时间码、标题都会被挡），
+   而「看的是哪一版、来自实时还是成片」顶栏的版本胶囊与实时 / 成片开关已经说清，同一信息只留一处。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-toolbar {
   position: relative; z-index: 5; flex: 0 0 auto; height: auto; min-height: 0;
   display: flex; flex-direction: column; align-items: stretch;
@@ -188,17 +211,507 @@
 #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-agent-result > button:hover { background: var(--hover); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-agent-result > button svg { margin: 0; }
 html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-agent-result {
-  border: 1.5px solid var(--line2); background: var(--raised); backdrop-filter: none; box-shadow: 2px 2px 0 var(--line2);
+  border: 1px solid var(--line2); background: var(--surf); backdrop-filter: none; box-shadow: var(--fm-shadow-card);
 }
 @media (prefers-reduced-motion: reduce) {
   #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-agent-result { animation: none; }
 }
 
-/* 成片画面：共享播放条浮在画面底部，悬停或键盘聚焦时出现（取代 Video.js 皮肤控件） */
+/* 成片画面：画面内不再放播放条（R5 F4-4），播放 / 音量在时间线顶栏 */
 .wb-stage-film { position: relative; }
-.wb-stage-film > .wb-stage-transport {
-  position: absolute; right: 8px; bottom: 8px; left: 8px; z-index: 3;
-  opacity: 0; transition: opacity .18s var(--fm-ease, ease);
+
+/* 空项目保留取景区域，首个动作直接聚焦工作台里的输入框。 */
+#pane-flow .wb-a2.wb-studio .fw-monitor .fw-mon-visual:has(.wb-waiting-stage, .wb-framing, .wb-awaiting-stage) {
+  padding: 0; background: transparent; border: 0; box-shadow: none;
 }
-.wb-stage-film:hover > .wb-stage-transport,
-.wb-stage-film > .wb-stage-transport:focus-within { opacity: 1; }
+#pane-flow .wb-a2.wb-studio .fw-monitor .wb-waiting-stage:not(.wb-progress-stage, .wb-awaiting-stage) {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: var(--fm-radius-card);
+}
+/* 兜底空舞台（无 framing 传入时）：保留克制四角取景框与适当字阶 */
+#pane-flow .wb-a2.wb-studio .fw-monitor .wb-waiting-stage[data-starting] {
+  isolation: isolate;
+}
+.wb-waiting-stage[data-starting]::before {
+  content: ''; position: absolute; inset: 7%; pointer-events: none; z-index: -1;
+  border: 1px solid color-mix(in srgb, var(--tx3) 45%, transparent);
+  mask: linear-gradient(to right, black 22px, transparent 22px calc(100% - 22px), black 0),
+        linear-gradient(to bottom, black 22px, transparent 22px calc(100% - 22px), black 0);
+  mask-composite: intersect;
+}
+.wb-first-frame {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 14px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--tx2);
+}
+#pane-flow .wb-a2.wb-studio .wb-waiting-stage[data-starting] h2 {
+  max-width: 78%;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  text-align: center;
+}
+@container (height < 360px) { .wb-first-frame { display: none; } }
+#pane-flow .wb-a2.wb-studio .fw-monitor .wb-waiting-symbol {
+  width: 46px; height: 46px; margin: 0 0 16px; transform: none;
+}
+#pane-flow .wb-a2.wb-studio .fw-monitor .wb-start-brief {
+  min-height: var(--fm-control-sm); padding-inline: 16px; gap: 8px;
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); font-size: var(--fm-text-sub);
+}
+#pane-flow .wb-a2.wb-studio .fw-monitor .wb-start-brief:hover { opacity: .88; }
+
+/* 待确认提问卡居中舞台卡片：克制留白、柔边高光、不与右侧表单视觉抢戏 */
+#pane-flow .wb-a2.wb-studio .wb-question-card {
+  margin: 0 auto;
+  width: min(368px, calc(100% - 32px));
+  padding: 24px 24px 20px;
+  border-radius: var(--fm-radius-panel);
+  border: 1px solid var(--line);
+  background: var(--raised);
+  box-shadow: var(--fm-shadow-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+#pane-flow .wb-a2.wb-studio .wb-question-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warn) 32%, var(--line));
+  background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 16px;
+}
+#pane-flow .wb-a2.wb-studio .wb-question-card h2 {
+  margin: 2px 0 0;
+  color: var(--tx);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  line-height: 1.45;
+}
+#pane-flow .wb-a2.wb-studio .wb-question-card p {
+  margin: 0;
+  max-width: 280px;
+  color: var(--tx2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+#pane-flow .wb-a2.wb-studio .wb-question-cta {
+  margin-top: 6px;
+  height: 32px;
+  padding-inline: 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: var(--panel);
+  color: var(--tx);
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+#pane-flow .wb-a2.wb-studio .wb-question-cta:hover {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--tx) 20%, var(--line));
+}
+
+/* 工作流画布同样的点阵仅在画面外。辅助线和安全区都以真实画幅为准。 */
+.wb-framing {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+  color: var(--tx);
+}
+.wb-framing-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--panel2) 65%, var(--panel));
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--tx3) 17%, transparent) .75px, transparent 1px);
+  background-size: 20px 20px;
+  background-position: center;
+  border: 1px solid var(--line);
+  border-radius: var(--fm-radius-card);
+}
+.wb-framing-header, .wb-framing-heading, .wb-framing-tools, .wb-framing-formats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-framing-header {
+  padding: 12px 16px 0;
+  color: var(--tx2);
+}
+.wb-framing-heading {
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.wb-framing-save { white-space: nowrap; }
+.wb-framing-save button { color: inherit; }
+.wb-framing .wb-framing-guide-btn {
+  height: 28px;
+  padding-inline: 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--tx2);
+  font-size: 12px;
+  gap: 6px;
+}
+.wb-framing .wb-framing-guide-btn[aria-pressed='true'] {
+  color: var(--tx);
+  background: var(--raised);
+  border-color: var(--line2);
+}
+.wb-framing .wb-framing-guide-btn:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+.wb-framing-space {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  padding: 16px clamp(16px, 5cqw, 54px) 30px;
+}
+.wb-framing-content {
+  --framing-gap: clamp(16px, 3.5cqh, 28px);
+  --framing-tools-h: 42px;
+  --framing-controls: calc(var(--framing-gap) + var(--framing-tools-h));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100cqw;
+  gap: var(--framing-gap);
+}
+.wb-framing-paper {
+  position: relative;
+  container: framing-paper / size;
+  border-radius: 8px;
+  background: var(--raised);
+  border: 1px solid var(--line2);
+  box-shadow: var(--fm-shadow-card);
+  overflow: hidden;
+  flex: none;
+  transition: border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.wb-framing-paper[data-busy] {
+  border-color: color-mix(in srgb, var(--acc) 36%, var(--line2));
+}
+.wb-framing-paper[data-busy][data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--warn) 42%, var(--line2));
+}
+.wb-framing-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(62% 56% at 50% 42%, color-mix(in srgb, var(--acc) 12%, transparent), transparent 72%),
+    linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--tx) 4.5%, transparent) 50%, transparent 78%);
+  background-size: 100% 100%, 220% 100%;
+}
+.wb-framing-paper[data-busy] .wb-framing-veil {
+  animation: wb-framing-shimmer 2.6s ease-in-out infinite;
+}
+.wb-framing-paper[data-tone='warn'] .wb-framing-veil {
+  background:
+    radial-gradient(62% 56% at 50% 42%, color-mix(in srgb, var(--warn) 14%, transparent), transparent 72%),
+    linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--warn) 6%, transparent) 50%, transparent 78%);
+  background-size: 100% 100%, 220% 100%;
+}
+@keyframes wb-framing-shimmer {
+  0% { background-position: 0 0, 140% 0; }
+  100% { background-position: 0 0, -40% 0; }
+}
+.wb-framing-busy-copy {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px clamp(16px, 6%, 48px);
+  text-align: center;
+}
+.wb-framing-busy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--acc) 32%, var(--line));
+  background: color-mix(in srgb, var(--acc) 10%, var(--panel));
+  color: var(--acc-fg, var(--acc));
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 16px;
+}
+.wb-framing-busy-badge[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--line));
+  background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+  color: var(--warn);
+}
+.wb-framing-busy-detail {
+  margin: 0;
+  max-width: min(440px, 88%);
+  color: var(--tx2);
+  font-size: 12.5px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.wb-framing-busy-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(420px, 88%);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel2) 86%, var(--raised));
+  color: var(--tx3);
+  font-size: 11px;
+  line-height: 16px;
+}
+.wb-framing-busy-tool code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.wb-framing-tools[data-locked] {
+  opacity: 0.62;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-framing-veil { animation: none; }
+}
+.wb-framing-paper[data-guides]::before,
+.wb-framing-paper[data-guides]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border: solid color-mix(in srgb, var(--tx3) 20%, transparent);
+}
+.wb-framing-paper[data-guides]::before { inset: 0 33.3333%; border-width: 0 1px; }
+.wb-framing-paper[data-guides]::after { inset: 33.3333% 0; border-width: 1px 0; }
+.wb-framing-safe {
+  position: absolute;
+  inset: 7.5%;
+  border: 1px dashed color-mix(in srgb, var(--tx3) 23%, transparent);
+  pointer-events: none;
+}
+.wb-framing-safe::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid color-mix(in srgb, var(--tx2) 54%, transparent);
+  mask: linear-gradient(to right, black 12px, transparent 12px calc(100% - 12px), black 0),
+        linear-gradient(to bottom, black 12px, transparent 12px calc(100% - 12px), black 0);
+  mask-composite: intersect;
+}
+.wb-framing-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.wb-framing-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 42px;
+  margin-bottom: 2px;
+}
+.wb-framing-mark::before, .wb-framing-mark > span {
+  grid-area: 1 / 1;
+  width: 44px;
+  height: 32px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+}
+.wb-framing-mark::before {
+  content: '';
+  background: var(--panel);
+  transform: translate(-4px, -3px) rotate(-12deg);
+}
+.wb-framing-mark > span {
+  display: grid;
+  place-items: center;
+  transform: translate(3px, 3px) rotate(5deg);
+  color: var(--acc-tx);
+  background: color-mix(in srgb, var(--acc) 12%, var(--raised));
+  border-color: color-mix(in srgb, var(--acc) 40%, var(--line2));
+}
+.wb-framing-title {
+  color: var(--tx);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.wb-framing .wb-write-brief {
+  height: 32px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--tx);
+  padding-inline: 15px 10px;
+  gap: 6px;
+  font-size: 13px;
+}
+.wb-framing .wb-write-brief:hover:not(:disabled) {
+  background: var(--sel);
+  border-color: var(--acc);
+  color: var(--acc-tx);
+}
+/* 画幅和规格共用一个工具条。长读数和竖画幅均使用画布可用宽度。 */
+.wb-framing-tools {
+  flex: none;
+  justify-content: center;
+  height: var(--framing-tools-h);
+  max-width: 100%;
+  padding: 4px;
+  gap: 6px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: var(--fm-shadow-card);
+  font-variant-numeric: tabular-nums;
+}
+.wb-framing-formats { flex: none; gap: 2px; }
+.wb-framing .wb-spec-trigger, .wb-framing-formats button {
+  height: 32px;
+  padding-inline: 12px;
+  gap: 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tx2);
+}
+.wb-framing .wb-spec-trigger { min-width: 0; }
+.wb-framing-spec { overflow: hidden; text-overflow: ellipsis; }
+.wb-framing-tools::before {
+  content: '';
+  width: 1px;
+  height: 18px;
+  order: 1;
+  background: var(--line2);
+}
+.wb-framing .wb-spec-trigger { order: 2; }
+.wb-framing .wb-spec-trigger:is(:hover:not(:disabled), [aria-expanded='true']),
+.wb-framing-formats button:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+.wb-framing-formats i { flex: none; height: 14px; border: 1.5px solid currentColor; border-radius: 2px; }
+.wb-framing-formats button:first-child i { height: 10px; }
+.wb-framing-formats button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tx) 10%, var(--raised));
+  color: var(--tx);
+}
+.wb-framing-formats button[aria-pressed='true'] i { color: var(--acc-tx); background: var(--sel); }
+@container (width < 570px) {
+  .wb-framing-formats button span { display: none; }
+  .wb-framing .wb-spec-trigger, .wb-framing-formats button { padding-inline: 8px; gap: 5px; }
+}
+@container (width < 434px) {
+  .wb-framing-content { --framing-tools-h: 78px; }
+  .wb-framing-tools { flex-direction: column; gap: 4px; border-radius: var(--fm-radius-card); }
+  .wb-framing-tools::before { display: none; }
+  .wb-framing .wb-spec-trigger { max-width: 100%; }
+}
+@container framing-paper (height < 335px) or (width < 475px) {
+  .wb-framing-placeholder { gap: 8px; }
+  .wb-framing-title { font-size: 14px; }
+}
+@container framing-paper (height < 235px) or (width < 200px) {
+  .wb-framing-mark, .wb-framing-busy-detail, .wb-framing-busy-tool { display: none; }
+}
+@container framing-paper (height < 116px) or (width < 158px) {
+  .wb-framing-title { display: none; }
+  .wb-framing .wb-write-brief { padding-inline: 8px; }
+}
+.wb-picture-spec[data-slot=popover-content] {
+  border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float);
+  width: min(360px, calc(100vw - 24px)); max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto; font-size: 13px; border-radius: var(--fm-radius-card); background: var(--surf); color: var(--fg);
+}
+.wb-picture-spec .wb-spec-body { display: grid; gap: 12px; }
+.wb-spec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wb-spec-status { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.wb-spec-status[data-state='saved'] { color: var(--ok, var(--dim)); }
+.wb-spec-status[data-state='error'] { color: var(--bad); }
+.wb-picture-spec strong { font-size: 14px; }
+.wb-picture-spec p { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.6; }
+.wb-picture-spec p.wb-spec-error { color: var(--bad); }
+.wb-spec-row { display: grid; grid-template-columns: 98px 1fr; align-items: center; color: var(--dim); }
+.wb-spec-row input, .wb-spec-row button { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
+.wb-spec-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wb-spec-row input:focus-visible { border-color: var(--dim); box-shadow: none; }
+
+/* 触感纸面主题（tactile）同步校色：浓墨描边、纸雕硬影、暖金高亮 */
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-question-card {
+  border: 1.5px solid var(--line2);
+  box-shadow: var(--fm-shadow-card);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-question-pill {
+  border: 1.5px solid var(--line2);
+  background: var(--sel);
+  color: var(--tx);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-question-cta {
+  border: 1.5px solid var(--line2);
+  box-shadow: var(--fm-shadow-card);
+}
+html[data-theme='tactile'] .wb-framing-stage {
+  border: 1.5px solid var(--line2);
+}
+html[data-theme='tactile'] .wb-framing-paper {
+  border: 1.5px solid var(--line2);
+  box-shadow: 3px 3px 0 var(--line2);
+}
+html[data-theme='tactile'] .wb-framing-busy-badge {
+  border: 1.5px solid var(--line2);
+  background: var(--sel);
+  color: var(--tx);
+}
+html[data-theme='tactile'] .wb-framing .wb-framing-guide-btn[aria-pressed='true'] {
+  border: 1.5px solid var(--line2);
+  background: var(--sel);
+  color: var(--tx);
+}
+html[data-theme='tactile'] .wb-framing-tools,
+html[data-theme='tactile'] .wb-framing .wb-write-brief {
+  border: 1.5px solid var(--line2);
+  box-shadow: var(--fm-shadow-card);
+}
+html[data-theme='tactile'] .wb-picture-spec[data-slot=popover-content] {
+  border: 1.5px solid var(--line2);
+  box-shadow: var(--fm-shadow-float);
+}
+html[data-theme='tactile'] .wb-framing-formats button[aria-pressed='true'] {
+  background: var(--acc);
+  color: var(--on-accent);
+  border: 1px solid var(--line2);
+  box-shadow: none;
+}

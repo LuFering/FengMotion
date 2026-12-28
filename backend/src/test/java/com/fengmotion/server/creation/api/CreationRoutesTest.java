@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.workflow.api.WorkflowProjectController;
 
@@ -21,6 +22,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class CreationRoutesTest {
     @Autowired RequestMappingHandlerMapping mappings;
     @Autowired ObjectMapper json;
+    @Autowired CreationController creation;
+
+    @Test void synchronousCreationCannotBypassBotJobAdmission() throws Exception {
+        var request = json.readValue("""
+                {"sessionId":"session","userMessageId":"message","requestId":"request",
+                 "harness":"codex","outputMode":"draft","botDispatch":true}
+                """, CreateRequest.class);
+        var error = assertThrows(ApiException.class, () -> creation.create("project", request));
+        assertEquals("validation_error", error.getCode());
+        assertTrue(error.getMessage().contains("creation-jobs"));
+    }
 
     @Test void originalWorkflowUrlsRemainMappedOnceAfterSplittingControllers() {
         String base = "/api/projects/{projectId}/workflow";
@@ -31,7 +43,7 @@ class CreationRoutesTest {
         for (String path : new String[]{"creation-progress", "creation", "creation-rounds", "unsaved-replies", "preview-image-capability", "film"}) {
             expected.put("GET " + base + "/" + path, CreationController.class);
         }
-        for (String path : new String[]{"creation/{requestId}/sync-reply", "create", "render"}) {
+        for (String path : new String[]{"creation/{requestId}/sync-reply", "create"}) {
             expected.put("POST " + base + "/" + path, CreationController.class);
         }
         expected.put("POST /api/projects/{projectId}/creation-jobs", CreationJobController.class);

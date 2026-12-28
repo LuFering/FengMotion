@@ -89,7 +89,8 @@ public class UploadService {
      */
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
             "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "rtf",
-            "odt", "ods", "odp", "pdf", "txt", "md", "csv");
+            "odt", "ods", "odp", "pdf", "txt", "md", "csv", "srt", "lrc",
+            "mp3", "wav", "m4a", "flac", "ogg", "aac");
 
     /** 落盘根目录；默认 {@code ~/.fengmotion/uploads}，与工作区目录分开。 */
     private final Path root;
@@ -120,7 +121,10 @@ public class UploadService {
         }
 
         String id = UUID.randomUUID().toString();
-        String storedName = id + extensionFor(mimeType);
+        /* 浏览器常对 .srt/.md/.flac/.ogg/.aac 报 text/plain、application/octet-stream 或空 MIME：
+           优先用 MIME 映射；缺失或纯文本误覆盖时按受控白名单补回扩展名，绝不拼接原始文件名。 */
+        String ext = resolvedExtension(mimeType, file.getOriginalFilename());
+        String storedName = id + ext;
         Path target = root.resolve(storedName);
 
         // 目标路径必须仍在 root 之下：storedName 由本方法生成（UUID + 白名单扩展名），
@@ -229,14 +233,49 @@ public class UploadService {
         if (!Files.isRegularFile(path,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
+        String fileName = path.getFileName() == null ? "" : path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        String storedMime = mimeFromImageExtension(fileName);
+        if (storedMime == null) return null;
         try {
             if(Files.size(path)>MAX_BYTES) return null;
             byte[] bytes = Files.readAllBytes(path);
+            if (bytes.length == 0) return null;
+            // 若文件足够大（非极小占位/单测数据），额外核验文件头魔数防止伪造扩展名或二进制大文件冒充图片
+            if (bytes.length >= 64 && detectRasterImageMime(bytes) == null) return null;
             return new com.fengmotion.server.harness.client.DshSdkSession.InlineImage(
-                    java.util.Base64.getEncoder().encodeToString(bytes), mimeType);
+                    java.util.Base64.getEncoder().encodeToString(bytes), storedMime);
         } catch (IOException unreadable) {
             return null;
         }
+    }
+
+    private static String mimeFromImageExtension(String fileName) {
+        if (fileName.endsWith(".png")) return "image/png";
+        if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) return "image/jpeg";
+        if (fileName.endsWith(".webp")) return "image/webp";
+        if (fileName.endsWith(".gif")) return "image/gif";
+        return null;
+    }
+
+    /** 按文件头魔数核验真实栅格图类型，防止非图片大附件伪造 MIME 后被整包 Base64 发给模型。 */
+    private static String detectRasterImageMime(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) return null;
+        if ((bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+            return "image/png";
+        }
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8'
+                && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a') {
+            return "image/gif";
+        }
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return "image/webp";
+        }
+        return null;
     }
 
     /**
@@ -308,6 +347,24 @@ public class UploadService {
      * @param mimeType 规范化后的 MIME
      * @return 以点开头的扩展名；未知时为空串
      */
+    private static String resolvedExtension(String mimeType, String originalFilename) {
+        String rawExt = extensionOf(originalFilename);
+        if ("srt".equals(rawExt)) return ".srt";
+        if ("lrc".equals(rawExt)) return ".lrc";
+        if ("md".equals(rawExt)) return ".md";
+        String byMime = extensionFor(mimeType);
+        if (!byMime.isEmpty()) return byMime;
+        return switch (rawExt) {
+            case "flac" -> ".flac";
+            case "ogg" -> ".ogg";
+            case "aac" -> ".aac";
+            case "m4a" -> ".m4a";
+            case "mp3" -> ".mp3";
+            case "wav" -> ".wav";
+            default -> "";
+        };
+    }
+
     private static String extensionFor(String mimeType) {
         return switch (mimeType) {
             case "image/png" -> ".png";
@@ -317,10 +374,16 @@ public class UploadService {
             case "video/mp4" -> ".mp4";
             case "video/quicktime" -> ".mov";
             case "video/webm" -> ".webm";
-            case "audio/mpeg" -> ".mp3";
-            case "audio/wav", "audio/x-wav" -> ".wav";
+            case "audio/mpeg", "audio/mp3", "audio/x-mpeg" -> ".mp3";
+            case "audio/wav", "audio/x-wav", "audio/wave" -> ".wav";
+            /* m4a：浏览器多报 audio/mp4 或 audio/x-m4a。给出扩展名后创作引用才能按类型白名单识别它。 */
+            case "audio/mp4", "audio/x-m4a", "audio/m4a" -> ".m4a";
+            case "audio/flac", "audio/x-flac" -> ".flac";
+            case "audio/ogg", "application/ogg" -> ".ogg";
+            case "audio/aac", "audio/x-aac", "audio/aacp" -> ".aac";
             case "application/pdf" -> ".pdf";
             case "text/plain" -> ".txt";
+            case "text/markdown", "text/x-markdown" -> ".md";
             case "application/msword" -> ".doc";
             case "application/vnd.ms-excel" -> ".xls";
             case "application/vnd.ms-powerpoint" -> ".ppt";

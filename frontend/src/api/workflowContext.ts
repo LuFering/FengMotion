@@ -1,3 +1,4 @@
+import type { ChatMessageDiagnostic } from './types/chat'
 /**
  * 项目 × workflow-v0.1.1 创作上下文。
  *
@@ -13,6 +14,43 @@
 import type { HttpClient } from './http'
 import { renderWorktree } from './sourceRender'
 import type { AgentReference } from './studioApi'
+import type { ChatMessageToolCall } from './types/chat'
+import type { ChatReasoningSegment } from './types/stream'
+
+export interface CreationProgressDiagnostic {
+  kind: ChatMessageDiagnostic['kind']
+  detail?: string
+}
+
+export interface CreationProgressSnapshot {
+  requestId: string | null
+  text: string
+  toolCalls?: ChatMessageToolCall[]
+  reasoningSegments?: ChatReasoningSegment[]
+  activeActivity?: string | null
+  activeToolName?: string | null
+  activeToolArgs?: string | null
+  diagnostics?: { kind: string; detail?: string | null }[]
+  activeDiagnosticKind?: string | null
+  activeDiagnosticDetail?: string | null
+}
+
+export interface CreationProgressStreamEvent {
+  type: 'snapshot' | 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'diagnostic' | 'done'
+  requestId: string | null
+  snapshot?: CreationProgressSnapshot | null
+  delta?: string | null
+  textOffset?: number | null
+  order?: number | null
+  toolCall?: ChatMessageToolCall | null
+  callId?: string | null
+  isError?: boolean | null
+  activeActivity?: string | null
+  activeToolName?: string | null
+  activeToolArgs?: string | null
+  diagnosticKind?: string | null
+  diagnosticDetail?: string | null
+}
 
 export interface UnsavedReplyItem {
   requestId: string
@@ -71,11 +109,14 @@ export interface CreationState {
 export type OriginalIntegrity = 'ok' | 'suspect' | 'unknown'
 
 /** 工作稿文件允许的名称（B1） */
+/** 工作流面板编辑的两份导演工作稿。 */
 export type WorkflowDraftName = 'lookdev-brief' | 'film-plan'
+/** 接口开放的全部工作稿：另含 `decisions`（关键决定，Bot「采用到项目」追加用）。 */
+export type ProjectDraftName = WorkflowDraftName | 'decisions'
 
 /** 工作稿（GET /workflow/drafts、GET/PUT /workflow/drafts/{name}） */
 export interface WorkflowDraft {
-  name: WorkflowDraftName
+  name: ProjectDraftName
   file: string
   exists: boolean
   /** 列表接口为 null */
@@ -124,41 +165,10 @@ export interface WorkflowContextInitResult {
   note: string | null
 }
 
-/* 长任务的超时预算。
-   这两个操作背后是 agent 创作与 Chromium 渲染，不是普通请求；
-   用统一默认值会把「正在正常工作」误判成「请求超时」。
-   数值与后端 fengmotion.remotion.project-timeout-seconds 对齐并留出余量。 */
-const CREATE_TIMEOUT_MS = 25 * 60 * 1000
+/* 长任务不设前端总时长硬上限（0 表示关闭 fetch 超时定时器，由后端正常结束或用户手动取消）。 */
+const CREATE_TIMEOUT_MS = 0
 
 /** 项目工程配置状态。 */
-/**
- * 项目里真实存在的产物。
- *
- * <p>与 `data/workbenchArtifacts` 的示例数据不同：这里是后端读项目目录得到的，
- * 打开哪个项目就列哪个目录的文件。空数组表示「还没有产物」，
- * 界面要如实显示，不要填占位。</p>
- */
-export interface ProjectArtifacts {
-  /** 项目目录 */
-  directory: string
-  /** 文档型产物（md / json 等） */
-  documents: {
-    name: string
-    /** prompt / correction / decision / plan / lookdev / quality / config / qa / other */
-    kind: string
-    path: string
-    sizeBytes: number
-    modifiedAt: string
-  }[]
-  /** 渲染出的视频 */
-  renders: {
-    name: string
-    path: string
-    sizeBytes: number
-    modifiedAt: string
-  }[]
-}
-
 export interface FilmProjectState {
   projectId: string
   /** 是否已有可渲染的工程（film.config.json 合法且入口存在） */
@@ -167,10 +177,45 @@ export interface FilmProjectState {
   compositionId: string | null
   /** 参与渲染的源码文件 */
   sourceFiles: string[] | null
+  latestSource?: { file: string; updatedAt: string } | null
 }
 
 /** agent 创作 + 渲染结果。 */
+/**
+ * 创作任务的结构化修改范围（契约 frontend-cross-module §12.2）。
+ * 与元素目标 `target` 并存；时间单位毫秒，`region` 为视频像素坐标（已去留黑与缩放）。
+ */
+export interface CreationScope {
+  kind: 'timeRange' | 'region' | 'frame' | 'trackClip' | 'annotations'
+  items?: Array<{ instruction: string; scope: CreationScope }>
+  /** 仅限 annotations 下的实时画面区域，轨道选区沿用 timeRange.liveDurationMs。 */
+  live?: { liveDurationMs: number }
+  clip?: { origin: 'live' | 'film'; trackId: string; trackName: string; clipId: string; clipName: string }
+  baseVersion: number
+  timeRange?: { startMs: number; endMs: number; liveDurationMs?: number }
+  /** 截帧所在的播放头时间（region / frame 必填） */
+  atMs?: number
+  region?: { x: number; y: number; width: number; height: number }
+  frameWidth?: number
+  frameHeight?: number
+}
+
+/** 创作任务对上传音视频或字幕的解析摘要。结果不等于成片已采用字幕。 */
+export interface UploadSpeech {
+  status: 'ok' | 'no_speech' | 'no_audio' | 'capability_unavailable' | 'failed'
+  source: 'asr' | 'user-srt'
+  reason?: string | null
+  captionCount?: number | null
+  sentenceCount?: number | null
+}
+
 export interface FilmCreateResult {
+  /** 后端原样回显的实际执行范围（契约 §12.2）；旧后端没有该字段 */
+  scope?: CreationScope | null
+  /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能不出现 */
+  skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
+  /** 只提问轮次的方向样帧（契约 skills.md §5）；图片按 requestId + id 读取 */
+  sketches?: { id: string; label: string; description?: string }[] | null
   /**
    * 结果状态。
    *
@@ -200,6 +245,7 @@ export interface FilmCreateResult {
     path: string | null
     startMs: number | null
     endMs: number | null
+    speech?: UploadSpeech | null
   }[]
   /**
    * 本次创作请求 ID（后端回显）。
@@ -207,6 +253,8 @@ export interface FilmCreateResult {
    * <p>用于把结果挂到「实际发起这次修改的请求」上，而不是靠时间或顺序猜。</p>
    */
   requestId?: string | null
+  /** 后端原子落库后的权威助手消息 ID（供前端直接消费，免去重复 POST 补写） */
+  assistantMessageId?: string | null
   /**
    * 触发本次创作的用户消息 ID（后端回显）。
    *
@@ -218,6 +266,7 @@ export interface FilmCreateResult {
 
 /** 项目工程渲染结果。 */
 export interface FilmRenderResult {
+  sourceHash?: string
   artifactPath: string
   version: number
   entry: string
@@ -227,6 +276,27 @@ export interface FilmRenderResult {
   height: number
   fps: number
   renderMs: number
+}
+
+/** 提交修改意见的可选参数：传入稳定的 per-attempt clientRequestId 供服务端幂等去重。 */
+export interface RecordCorrectionOptions {
+  clientRequestId?: string
+}
+
+let activeCorrectionClientRequestId: string | undefined
+
+/**
+ * 在同步调用 `recordCorrection` 期间附着本次尝试的 `clientRequestId`，
+ * 让真实 HTTP 客户端在请求体与请求头中携带同一幂等标识，同时保持双参调用签名兼容。
+ */
+export function withCorrectionClientRequestId<T>(clientRequestId: string, fn: () => T): T {
+  const previous = activeCorrectionClientRequestId
+  activeCorrectionClientRequestId = clientRequestId
+  try {
+    return fn()
+  } finally {
+    activeCorrectionClientRequestId = previous
+  }
 }
 
 export interface WorkflowContextResource {
@@ -260,14 +330,6 @@ export interface WorkflowContextResource {
   film(projectId: string): Promise<FilmProjectState>
 
   /**
-   * 读取项目里真实存在的产物。
-   *
-   * @param projectId 项目 ID
-   * @returns 文档与渲染产物；都为空表示这个项目还没有产物
-   */
-  artifacts(projectId: string): Promise<ProjectArtifacts>
-
-  /**
    * 渲染项目工程。
    *
    * <p>渲染的是 agent 写在项目里的 Remotion 源码，不是场景 props。
@@ -287,9 +349,10 @@ export interface WorkflowContextResource {
    *
    * @param projectId 项目 ID
    * @param text 修改意见原话
+   * @param options 可选客户端请求标识（重试同一次尝试时复用）
    * @returns 记录后的上下文状态
    */
-  recordCorrection(projectId: string, text: string): Promise<WorkflowContextState>
+  recordCorrection(projectId: string, text: string, options?: RecordCorrectionOptions): Promise<WorkflowContextState>
 
   /**
    * 让 agent 改工程并渲染出新版本（一步完成）。
@@ -302,7 +365,7 @@ export interface WorkflowContextResource {
    * @returns agent 说明与渲染结果
    */
   creation(projectId: string, requestId?: string): Promise<CreationState | null>
-  creationProgress(projectId: string, sessionId: string): Promise<{ requestId: string | null; text: string }>
+  creationProgress(projectId: string, sessionId: string): Promise<CreationProgressSnapshot>
   /**
    * 按「项目 + 会话」列出该会话真实发生过的创作轮次。
    *
@@ -317,11 +380,9 @@ export interface WorkflowContextResource {
   /** B1：列出两份工作稿文件状态 */
   listDrafts(projectId: string): Promise<WorkflowDraft[]>
   /** B1：读取单份工作稿内容与 sha256 */
-  getDraft(projectId: string, name: WorkflowDraftName): Promise<WorkflowDraft>
+  getDraft(projectId: string, name: ProjectDraftName): Promise<WorkflowDraft>
   /** B1：原子保存工作稿（并发冲突或任务运行中时后端返回 409） */
-  saveDraft(projectId: string, name: WorkflowDraftName, body: { content: string; baseSha256: string | null }): Promise<WorkflowDraft>
-  /** B2 可选：当 originalIntegrity 为 suspect 时由用户确认修复原文 */
-  repairOriginal(projectId: string, body: { content: string; baseSha256: string }): Promise<WorkflowContextState>
+  saveDraft(projectId: string, name: ProjectDraftName, body: { content: string; baseSha256: string | null }): Promise<WorkflowDraft>
 }
 
 /**
@@ -350,16 +411,19 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
       return http.get<FilmProjectState>(`${base(projectId)}/film`)
     },
 
-    artifacts(projectId) {
-      return http.get<ProjectArtifacts>(`${base(projectId)}/artifacts`)
-    },
-
     renderFilm(projectId, prompt) {
       return renderWorktree(http, projectId, prompt ?? '')
     },
 
-    recordCorrection(projectId, text) {
-      return http.post<WorkflowContextState>(`${base(projectId)}/corrections`, { text })
+    recordCorrection(projectId, text, options) {
+      const clientRequestId = options?.clientRequestId ?? activeCorrectionClientRequestId
+      return http.post<WorkflowContextState>(
+        `${base(projectId)}/corrections`,
+        clientRequestId ? { text, clientRequestId } : { text },
+        clientRequestId
+          ? { idempotencyKey: clientRequestId, headers: { 'X-Client-Request-Id': clientRequestId } }
+          : {},
+      )
     },
 
     creation(projectId, requestId) {
@@ -368,7 +432,7 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
     },
 
     creationProgress(projectId, sessionId) {
-      return http.get<{ requestId: string | null; text: string }>(`${base(projectId)}/creation-progress?sessionId=${encodeURIComponent(sessionId)}`)
+      return http.get<CreationProgressSnapshot>(`${base(projectId)}/creation-progress?sessionId=${encodeURIComponent(sessionId)}`)
     },
 
     creationRounds(projectId, sessionId) {
@@ -421,8 +485,5 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
       return http.put<WorkflowDraft>(`${base(projectId)}/drafts/${encodeURIComponent(name)}`, body)
     },
 
-    repairOriginal(projectId, body) {
-      return http.post<WorkflowContextState>(`${base(projectId)}/original/repair`, body)
-    },
   }
 }

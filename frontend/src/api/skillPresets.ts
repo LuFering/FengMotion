@@ -220,6 +220,7 @@ export interface ApplyPresetResult {
   guide: 'written' | 'replaced' | 'unchanged' | string
   guideBackup: string | null
   componentsCopied: number
+  supportFilesCopied: number
   drafts: ApplyPresetDraftAction[]
   warnings: string[]
 }
@@ -249,7 +250,7 @@ export function isEndpointMissing(err: unknown): boolean {
   return err instanceof ApiError && (err.httpStatus === 404 || err.httpStatus === 405) && !err.message && !err.details
 }
 
-const IMPORT_TIMEOUT_MS = 120_000
+const IMPORT_TIMEOUT_MS = 300_000
 const MAPPING_TIMEOUT_MS = 130_000
 
 /** 落地失败是不是因为视频类型已经不是启用状态（归档）。后端码不在契约码表里，原码在 details.rawCode。 */
@@ -361,7 +362,7 @@ function normalizePreset(raw: WorkflowPreset): WorkflowPreset {
 
 export function createSkillPresetsResource(http: HttpClient) {
   return {
-    /** 导入 GitHub skill 包（静态清点，不执行包内脚本） */
+    /** 导入 GitHub skill 包（下载、解压与静态清点最多等待 5 分钟，不执行包内脚本） */
     importSkillPackage(body: { repository: string; ref?: string; path?: string }): Promise<ImportSkillPackageResponse> {
       return http.post<ImportSkillPackageResponse>('/skill-packages/import', body, {
         timeoutMs: IMPORT_TIMEOUT_MS,

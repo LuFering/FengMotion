@@ -82,6 +82,11 @@ public class SqliteAssetRepository implements AssetRepository {
     }
 
     @Override
+    public List<Asset> findByIds(List<String> ids) {
+        return ids.isEmpty() ? List.of() : assets.findByIds(ids).stream().map(this::toAsset).toList();
+    }
+
+    @Override
     public Optional<Asset> findByHash(String contentHash) {
         return Optional.ofNullable(assets.findByHash(contentHash)).map(this::toAsset);
     }

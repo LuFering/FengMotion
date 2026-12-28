@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import type { ChatMessageDiagnostic } from '@/api/types/chat'
+import { useCallback, useState } from 'react'
 import type { ChatMessageToolCall, ChatReasoningSegment, ChatStreamStatus } from '@/api/contracts'
 import { appendReasoningSegment, applyTextDelta, updateTurnTools } from '@/features/chat/model/assistantTurn'
 
 export interface ChatMessage {
+  /** 用户只读消息的发送模式，服务端回读后用于安全重试。 */
+  mode?: 'ask'
   id: string
   role: 'user' | 'ai'
   text: string
@@ -37,7 +40,9 @@ export interface ChatMessage {
    * 本轮的过程诊断（压缩 / token 上限 / 重试）。
    * 与 failed 分开：诊断不表示失败，只表示「这次为什么可能不对劲」。
    */
-  diagnostics?: { kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'; detail?: string }[]
+  diagnostics?: { kind: ChatMessageDiagnostic['kind']; detail?: string }[]
+  /** 历史里这一轮的出片结论（落库形态，与 render 帧同形）；没有就不挂成片卡。 */
+  render?: import('@/api/types/chat').ChatMessageRender
   /**
    * 这条回复交付的文件（present 工具）。
    *
@@ -76,6 +81,8 @@ export interface ChatMessage {
   streaming?: boolean
   /** 流失败或中断的原因。有值 = 这条回复没有完成，界面不得当作成功 */
   failed?: string
+  /** 用户中途停止：已输出的内容保留，界面标「已停止」，没跑完的工具步骤标「已停止」 */
+  stopped?: boolean
 }
 
 let sequence = 0
@@ -184,7 +191,7 @@ export function useChat() {
   /** 追加一条过程诊断；同 kind 只保留最后一条，避免重试刷屏。 */
   const addAiDiagnostic = (
     messageId: string,
-    kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted',
+    kind: ChatMessageDiagnostic['kind'],
     detail?: string,
   ) => {
     setMessages((items) => items.map((m) => {
@@ -232,8 +239,26 @@ export function useChat() {
   }
   const failAiMessage = (messageId: string, note: string) => {
     setMessages((items) => items.map((m) => (
-      m.id === messageId ? { ...m, streaming: false, failed: note } : m
+      m.id === messageId ? { ...m, streaming: false, failed: note?.trim() || '回复未完成，请重试。' } : m
     )))
+  }
+  /* 用户停止：保留已输出的内容并标记已停止。什么都还没输出的空占位直接撤掉。 */
+  /* 引用稳定（只用函数式 setMessages）：useReplyStreamState 的阶段 effect 把它列为依赖，
+     每次渲染换新函数会让那个 effect 每帧重跑、反复清 pending。 */
+  const stopAiMessage = useCallback((messageId: string) => {
+    setMessages((items) => items.flatMap((m) => {
+      if (m.id !== messageId) return [m]
+      const empty = !m.text && !m.thinking && !(m.executedTools?.length)
+      return empty ? [] : [{ ...m, streaming: false, stopped: true }]
+    }))
+  }, [])
+  /* 结束流式态但不标失败：实时缓冲过期、要改读已保存的历史时用。空占位直接撤掉。 */
+  const settleAiMessage = (messageId: string) => {
+    setMessages((items) => items.flatMap((m) => {
+      if (m.id !== messageId) return [m]
+      const empty = !m.text && !m.thinking && !(m.executedTools?.length)
+      return empty ? [] : [{ ...m, streaming: false }]
+    }))
   }
   /* 丢弃一条还没说完的消息：流被中断（切会话 / 卸载 / 重挂载）时用。
      不丢的话，重挂载会另起一条，用户就会看到两条半截回复。 */
@@ -249,7 +274,7 @@ export function useChat() {
   }
   return {
     messages, draft, setDraft, addUserMessage, setMessageTaskId, addAiMessage, appendMessage, clearChat,
-    replaceMessages, startAiMessage, appendAiText, appendAiReasoning, setAiTodos, recordToolCall, addAiDiagnostic, finishAiMessage, failAiMessage, removeMessage,
+    replaceMessages, startAiMessage, appendAiText, appendAiReasoning, setAiTodos, recordToolCall, addAiDiagnostic, finishAiMessage, failAiMessage, stopAiMessage, settleAiMessage, removeMessage,
   }
 }
 

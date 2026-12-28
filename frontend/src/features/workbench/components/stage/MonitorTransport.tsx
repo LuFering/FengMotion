@@ -1,0 +1,217 @@
+import type { PreviewRenderControl } from '../../hooks/stage/usePreviewRender'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
+import type * as React from 'react'
+import { useRef, useState } from 'react'
+import { Input } from '@/shared/ui/input'
+import { parsePlaybackTime } from '@/features/workbench/model/timeRange'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { adjacentCut } from '@/features/workbench/model/timelineGroups'
+import { adjacentFrame, playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
+
+export interface MonitorTransportProps {
+  renderPlay?: PreviewRenderControl
+  onScrub?: (seconds: number) => void
+  onScrubEnd?: () => void
+  locator?: React.ReactNode
+  immersive: boolean
+  onToggleImmersive: () => void
+  timelineOpen?: boolean
+  onToggleTimeline?: () => void
+  repeat: boolean
+  onToggleRepeat?: () => void
+  repeatDisabledReason?: string
+  cuts: number[]
+  playing: boolean
+  onToggle: () => void
+  muted?: boolean
+  onToggleMuted?: () => void
+  mutedDisabledReason?: string
+  currentTime: number
+  duration: number
+  fps?: number
+  disabled?: boolean
+  onSeek: (seconds: number) => void
+}
+
+export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek, onScrub, onScrubEnd, renderPlay }: MonitorTransportProps) {
+  const off = disabled || !Number.isFinite(duration) || duration <= 0
+  const [hoverTime, setHoverTime] = useState<number | null>(null)
+  const clockButton = useRef<HTMLButtonElement>(null)
+  const [entry, setEntry] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState(false)
+  const finishEntry = () => {
+    setEntry(null)
+    requestAnimationFrame(() => clockButton.current?.focus({ preventScroll: true }))
+  }
+  const ratio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
+  const frameRate = fps && fps > 0 && Number.isFinite(fps) ? fps : 0
+  const nextFrame = frameRate ? adjacentFrame(currentTime, 1, frameRate, duration) : null
+  const prevFrame = frameRate ? adjacentFrame(currentTime, -1, frameRate, duration) : null
+  const [clock, setClock] = usePlaybackPreference('clock')
+  const display = (seconds: number) => clock === 'frames' && frameRate ? Math.round(seconds * frameRate) + 'f'
+    : clock === 'seconds' ? seconds.toFixed(2) + 's' : playbackClock(seconds)
+  const previous = adjacentCut(cuts, currentTime, -1)
+  const next = adjacentCut(cuts, currentTime, 1)
+  const clamp = (seconds: number) => Math.min(duration, Math.max(0, seconds))
+  const seekFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (off || rect.width === 0) return
+    ;(onScrub ?? onSeek)(clamp(((event.clientX - rect.left) / rect.width) * duration))
+  }
+  const onScrubKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (off) return
+    const step = event.shiftKey ? 5 : 1
+    if (event.key === 'ArrowLeft') onSeek(clamp(currentTime - step))
+    else if (event.key === 'ArrowRight') onSeek(clamp(currentTime + step))
+    else if (event.key === 'Home') onSeek(0)
+    else if (event.key === 'End') onSeek(duration)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div className="fw-transport" data-disabled={off || undefined} data-timeline={timelineOpen && !immersive || undefined}>
+      <div
+        className="fw-transport-scrub"
+        role="slider"
+        tabIndex={off ? -1 : 0}
+        aria-label="播放进度"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration * 10) / 10}
+        aria-valuenow={Math.round(currentTime * 10) / 10}
+        aria-disabled={off || undefined}
+        onPointerDown={(event) => { if (off || event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); seekFromPointer(event) }}
+        onPointerMove={(event) => {
+          if (off) return
+          const rect = event.currentTarget.getBoundingClientRect()
+          if (rect.width > 0) setHoverTime(clamp((event.clientX - rect.left) * duration / rect.width))
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) seekFromPointer(event)
+        }}
+        onLostPointerCapture={onScrubEnd}
+        onPointerLeave={() => setHoverTime(null)}
+        onPointerCancel={() => setHoverTime(null)}
+        onKeyDown={onScrubKey}
+      >
+        <i style={{ width: `${ratio * 100}%` }} />
+        {!off && hoverTime !== null && <span className="fw-cut-hover" aria-hidden="true"
+          style={{ left: `clamp(72px, ${hoverTime * 100 / duration}%, calc(100% - 72px))` }}>
+          {display(hoverTime)}
+        </span>}
+      </div>
+      <div className="fw-transport-position">
+      <div className="fw-transport-readout num" title="当前时间 / 总时长">
+        {entry === null || off ? (
+          <Button ref={clockButton} className="fw-clock" size="sm" variant="ghost" type="button" disabled={off}
+                  title="输入时间定位，支持秒数或分:秒" aria-label={`定位到时间，当前 ${playbackClock(currentTime)}`}
+                  onClick={() => {
+                    if (playing) onToggle()
+                    setInvalid(false)
+                    setEntry(playbackClock(currentTime))
+                  }}>
+            {display(currentTime)}
+          </Button>
+        ) : (
+          <>
+            <Input autoFocus className="fw-clock" value={entry} aria-label="输入时间，秒数或分秒" aria-invalid={invalid}
+                   onFocus={(event) => event.currentTarget.select()} onBlur={() => setEntry(null)}
+                   onChange={(event) => { setEntry(event.target.value); setInvalid(false) }}
+                   onKeyDown={(event) => {
+                     event.stopPropagation()
+                     if (event.nativeEvent.isComposing) return
+                     if (event.key === 'Escape') finishEntry()
+                     if (event.key !== 'Enter') return
+                     event.preventDefault()
+                     const time = parsePlaybackTime(entry, duration)
+                     if (time === null) { setInvalid(true); return }
+                     onSeek(time)
+                     finishEntry()
+                   }} />
+            {invalid && <small role="alert">请输入 0 到 {playbackClock(duration)} 之间的时间</small>}
+          </>
+        )}
+      </div>
+      <Button variant="ghost" size="sm" className="fw-duration" aria-label="切换时间显示格式"
+              title="切换时间码、秒数与帧数" onClick={() => setClock(clock === 'timecode' ? 'seconds' : clock === 'seconds' && frameRate ? 'frames' : 'timecode')}>
+        {display(duration)}
+      </Button>
+      <span className="fw-transport-audio" role="group" aria-label="播放选项">
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn"
+                disabled={off || !onToggleRepeat} aria-pressed={onToggleRepeat ? repeat : false}
+                aria-label="循环整片"
+                title={onToggleRepeat ? (repeat ? '停止循环整片' : '循环整片') : (repeatDisabledReason ?? '当前模式暂不支持循环整片')}
+                onClick={onToggleRepeat}>
+          <UiIcon icon={SemIcons.repeat} size="sm" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn"
+                disabled={off || !onToggleMuted} aria-pressed={onToggleMuted ? muted : false}
+                aria-label={onToggleMuted && muted ? '取消静音' : '静音'}
+                title={onToggleMuted ? (muted ? '取消静音' : '静音') : (mutedDisabledReason ?? '当前模式暂不支持静音控制')}
+                onClick={onToggleMuted}>
+          <UiIcon icon={onToggleMuted && muted ? SemIcons.mute : SemIcons.volume} size="sm" />
+        </Button>
+      </span>
+      </div>
+      <div className="fw-transport-ctrls" role="group" aria-label="播放控制">
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || previous === null}
+                aria-label="上一个切点" title="上一个切点" onClick={() => previous !== null && onSeek(previous)}>
+          <UiIcon icon={SemIcons.skipBack} size="sm" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || prevFrame === null || prevFrame >= currentTime}
+                aria-label="上一帧" title="上一帧" onClick={() => prevFrame !== null && onSeek(prevFrame)}>
+          <UiIcon icon={SemIcons.chevronLeft} size="sm" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-play" disabled={off}
+                data-playing={playing || undefined}
+                aria-label={playing ? '暂停' : '播放'} title={`${playing ? '暂停' : '播放'} (空格)`} onClick={onToggle}>
+          <UiIcon icon={playing ? SemIcons.pause : SemIcons.play} size="md" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || nextFrame === null || nextFrame <= currentTime}
+                aria-label="下一帧" title="下一帧" onClick={() => nextFrame !== null && onSeek(nextFrame)}>
+          <UiIcon icon={SemIcons.chevronRight} size="sm" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || next === null}
+                aria-label="下一个切点" title="下一个切点" onClick={() => next !== null && onSeek(next)}>
+          <UiIcon icon={SemIcons.skipForward} size="sm" />
+        </Button>
+      </div>
+      <div className="fw-transport-side">
+        {renderPlay && <ProxyStatus control={renderPlay} />}
+        {locator}
+        {!immersive && onToggleTimeline && (
+          <Button type="button" variant="ghost" size="sm" className="fw-transport-btn fw-timeline-toggle"
+                  aria-expanded={timelineOpen} onClick={onToggleTimeline}
+                  aria-label={timelineOpen ? '收起时间线' : '展开时间线'} title={timelineOpen ? '收起时间线' : '展开时间线'}>
+            <UiIcon icon={timelineOpen ? SemIcons.chevronDown : SemIcons.chevronUp} size="sm" />
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn fw-fullscreen-toggle" aria-pressed={immersive}
+                aria-label={immersive ? '退出全屏' : '全屏'} title={immersive ? '退出全屏 (Esc)' : '全屏'} onClick={onToggleImmersive}>
+          <UiIcon icon={immersive ? SemIcons.fullscreenExit : SemIcons.fullscreen} size="sm" />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function ProxyStatus({ control }: { control: PreviewRenderControl }) {
+  const { rendering, video, disabled, failed, progressPercent, trigger } = control
+  const progress = Math.min(100, Math.max(0, progressPercent ?? 0))
+  const label = disabled ? '开启自动流畅预览' : failed ? '代理缓存失败，点击重试'
+    : rendering ? `流畅代理缓存中 ${progress}%，点击取消` : video ? '流畅代理已就绪，点击关闭' : '自动流畅预览已开启，点击关闭'
+  return (
+    <HintTooltip label={label} side="top">
+      <Button type="button" variant="ghost" size="icon-xs" className="fw-transport-render-play"
+              aria-label={label} aria-pressed={!disabled} onClick={trigger}
+              data-active={!!video || undefined} data-rendering={rendering || undefined}>
+        {rendering ? (
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="10" cy="10" r="8" opacity=".22" />
+            <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${progress} 100`} transform="rotate(-90 10 10)" />
+            <path d="M7 7l6 6m0-6-6 6" />
+          </svg>
+        ) : <UiIcon icon={failed ? SemIcons.refresh : video ? SemIcons.check : SemIcons.sparkles} size="xs" />}
+      </Button>
+    </HintTooltip>
+  )
+}

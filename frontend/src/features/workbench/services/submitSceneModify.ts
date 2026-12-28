@@ -146,16 +146,9 @@ export async function submitSceneModify(
   }
   setRealModifyError('')
   updatePendingSubmission(null)
-  // 审阅记录只包含真实提交的目标与文字，不把本地需求、引用或保留条件当成发送记录。
-  review.record({
-    ...derived,
-    scope: useScene ? 'scene' : 'project',
-    sceneIds: useScene ? derived.sceneIds : [],
-    references: (derived.references ?? []).filter((ref) => ref.role === 'target' && (ref.kind === 'project' || (useScene && ref.kind === 'scene'))),
-    constraints: { preserveCamera: false, preserveCaptions: false, limitToSelection: useScene, reuseExistingComponents: false },
-  }, { includeBrief: false })
 
-  // 真实落盘至前端 chat，带有确定性 ID、taskId 与 target 引用
+  // 替换预写入的本地条目，补齐 taskId，避免同一 userMsgId 重复追加
+  chat.removeMessage(userMsgId)
   chat.appendMessage({
     id: userMsgId,
     role: 'user',

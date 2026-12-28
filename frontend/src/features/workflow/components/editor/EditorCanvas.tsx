@@ -1,23 +1,36 @@
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import { useState } from 'react'
 import type * as React from 'react'
-import { defForNode, pfDefaultParams, GATE_DEFS, STRUCTURED_STAGES } from '@/features/workflow/model/workflowTemplates'
+import { defForNode, pfDefaultParams, PF_NODE_DEFS, GATE_DEFS, STRUCTURED_STAGES } from '@/features/workflow/model/workflowTemplates'
+import { NODE_COPY, type FmNode } from '@/features/workflow/model/editorNodes'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Menu01, ReverseLeft, ReverseRight, Grid01, ChevronLeft, Minus, Maximize01, Dataflow04 } from '@untitledui/icons'
-import { canvasLayout } from '@/features/workflow/model/graphLayout'
-import { ReactFlow, Background, BackgroundVariant, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
-import { nodeTypes, ConnectMenuView } from '@/features/workflow/components/WorkflowNodes'
-import { ReworkEdge } from '@/features/workflow/components/editor/ReworkEdge'
-
-const edgeTypes = { rework: ReworkEdge }
+import { spatialLayout, type SpatialLayoutMode } from '@/features/workflow/model/graphLayout'
+import { MiniMap, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
+import { ConnectMenuView, type ConnectCandidate } from '@/features/workflow/components/WorkflowNodes'
+import { ProductionCanvas } from './ProductionCanvas'
+import type { Production } from '../../hooks/useProduction'
+import { canvasDuration, fitCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 import { useGraphEditing } from '@/features/workflow/hooks/editor/useGraphEditing'
 import { useDisplayedGraph } from '@/features/workflow/hooks/editor/useDisplayedGraph'
 import { useEditorHistory } from '@/features/workflow/hooks/editor/useEditorHistory'
-import type { FmNode } from '@/features/workflow/model/editorNodes'
+
+
+
+const LAYOUT_MODES: { mode: SpatialLayoutMode; label: string; title: string }[] = [
+  { mode: 'stage', label: '剧场', title: '剧场汇流：左扇形供料 → 中央主监视器 → 右双翼审片闭环' },
+  { mode: 'orbit', label: '多轨', title: '剪辑多轨：上供料轨 · 中制作交付轨 · 下审片反馈轨' },
+  { mode: 'layered', label: '分层', title: '经典拓扑分层：按依赖深度左至右排列' },
+]
+
+
 
 export interface EditorCanvasProps {
+  production: Production
+  onRework: (text: string) => void
+  onCopy: (text: string) => void
   activeStage: number | null
   addNode: ReturnType<typeof useGraphEditing>['addNode']
   compact: boolean
-  /** 正在拖的连线：端口类型与方向，用来把不能接的端口变暗 */
   linking: ReturnType<typeof useGraphEditing>['linking']
   connectCandidates: ReturnType<typeof useGraphEditing>['connectCandidates']
   connectMenu: ReturnType<typeof useGraphEditing>['connectMenu']
@@ -27,6 +40,8 @@ export interface EditorCanvasProps {
   focusStage: (index: number | null) => void
   isStructured: boolean
   isValidConnection: ReturnType<typeof useGraphEditing>['isValidConnection']
+  layoutMode: SpatialLayoutMode
+  setLayoutMode: React.Dispatch<React.SetStateAction<SpatialLayoutMode>>
   markDirty: ReturnType<typeof useEditorHistory>['markDirty']
   nodes: FmNode[]
   onConnect: ReturnType<typeof useGraphEditing>['onConnect']
@@ -51,28 +66,117 @@ export interface EditorCanvasProps {
   zoom: number
 }
 
-/** 工作流编辑器的画布：拖入节点、连线与删除、撤销重做、整理与缩放；空画布时给出起步提示，连线拖到空白处时弹出可接节点菜单。 */
-export function EditorCanvas({ activeStage, addNode, compact, linking, connectCandidates, connectMenu, displayedNodes, edges, flow, focusStage, isStructured, isValidConnection, markDirty, nodes, onConnect, onConnectEnd, onConnectStart, panelOpen, pickConnectCandidate, redo, redoStack, setCompact, setConnectMenu, setEdges, setLeftTab, setNodes, setPanelOpen, setRunNotice, setZoom, undo, undoStack, visibleEdges, wrapRef, zoom }: EditorCanvasProps) {
-  const tidy = () => {
+/**
+ * 全幅无界画布：整块内容区 100% 是无限编排画布，所有操作收敛为悬浮微控件；
+ * 支持三种空间编排形态切换、双击空白处原地添加节点、拖线智能磁吸与按需小地图。
+ */
+export function EditorCanvas({ production, onRework, onCopy,
+  activeStage,
+  addNode,
+  compact,
+  linking,
+  connectCandidates,
+  connectMenu,
+  displayedNodes,
+  edges,
+  flow,
+  focusStage,
+  isStructured,
+  isValidConnection,
+  layoutMode,
+  setLayoutMode,
+  markDirty,
+  nodes,
+  onConnect,
+  onConnectEnd,
+  onConnectStart,
+  panelOpen,
+  pickConnectCandidate,
+  redo,
+  redoStack,
+  setCompact,
+  setConnectMenu,
+  setEdges,
+  setLeftTab,
+  setNodes,
+  setPanelOpen,
+  setRunNotice,
+  setZoom,
+  undo,
+  undoStack,
+  visibleEdges,
+  wrapRef,
+  zoom,
+}: EditorCanvasProps) {
+  const [minimapOpen, setMinimapOpen] = useState(false)
+  const [quickAdd, setQuickAdd] = useState<{ x: number; y: number; flowPos: { x: number; y: number } } | null>(null)
+
+  const applyLayout = (mode: SpatialLayoutMode) => {
+    setLayoutMode(mode)
     markDirty()
     if (isStructured) {
       setNodes((prev) => prev.map((n) => {
         if (n.type === 'lane') return { ...n, position: { x: 0, y: Number(n.data.params.stage) * 350 }, style: { width: 1240, height: 300 } }
-        if (n.parentId) { const peers = prev.filter((p) => p.parentId === n.parentId); return { ...n, position: { x: 24 + peers.findIndex((p) => p.id === n.id) * 300, y: 64 } } }
-        if (n.data.defType === 'gate') { const stage = GATE_DEFS[String(n.data.params.gate)]?.afterStage ?? 0; return { ...n, position: { x: 944, y: stage * 350 + 64 } } }
+        if (n.parentId) {
+          const peers = prev.filter((p) => p.parentId === n.parentId)
+          return { ...n, position: { x: 24 + peers.findIndex((p) => p.id === n.id) * 300, y: 64 } }
+        }
+        if (n.data.defType === 'gate') {
+          const stage = GATE_DEFS[String(n.data.params.gate)]?.afterStage ?? 0
+          return { ...n, position: { x: 944, y: stage * 350 + 64 } }
+        }
         return n
       }))
     } else {
       setNodes((prev) => {
-        const positions = canvasLayout(prev.map((n) => ({ id: n.id, type: n.data.defType, height: n.measured?.height })), edges.filter((e) => e.id !== '__rework-hint__'))
-        return prev.map((n) => ({ ...n, position: positions[n.id] }))
+        const positions = spatialLayout(
+          prev.map((n) => ({ id: n.id, type: n.data.defType, height: n.measured?.height })),
+          edges.filter((e) => e.id !== '__rework-hint__'),
+          mode,
+        )
+        return prev.map((n) => ({ ...n, position: positions[n.id] ?? n.position }))
       })
     }
-    window.setTimeout(() => { void flow.fitView({ padding: 0.18, minZoom: 0.2, maxZoom: 1, duration: 200 }) }, 80)
+    window.setTimeout(() => { void fitCanvas(flow, wrapRef.current, { duration: canvasDuration() }) }, 60)
   }
+
+  const quickAddCandidates: ConnectCandidate[] = PF_NODE_DEFS.map((d) => ({
+    key: `quick:${d.type}`,
+    defType: d.type,
+    label: NODE_COPY[d.type]?.title ?? d.label,
+    sub: NODE_COPY[d.type]?.description ?? d.description,
+    portId: d.type,
+    params: pfDefaultParams(d.type),
+  }))
+
   return (
-    <div className="wfe-canvas" ref={wrapRef} data-compact={compact || undefined} data-linking={linking?.portType} data-linking-from={linking?.handleType}
-      onDragOver={(e) => { if (Array.from(e.dataTransfer.types).includes('application/fengmotion-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
+    <div
+      className="wfe-canvas"
+      ref={wrapRef}
+      data-compact={compact || undefined}
+      data-layout={layoutMode}
+      data-linking={linking?.portType}
+      data-linking-from={linking?.handleType}
+      onDoubleClick={(e) => {
+        if (isStructured) return
+        const target = e.target as HTMLElement | null
+        if (!target?.closest('.react-flow__pane')) return
+        const rect = wrapRef.current?.getBoundingClientRect()
+        if (!rect) return
+        const x = Math.min(Math.max(16, e.clientX - rect.left), Math.max(16, rect.width - 260))
+        const y = Math.min(Math.max(60, e.clientY - rect.top), Math.max(60, rect.height - 320))
+        setQuickAdd({
+          x,
+          y,
+          flowPos: flow.screenToFlowPosition({ x: e.clientX - 110, y: e.clientY - 60 }),
+        })
+      }}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.types).includes('application/fengmotion-node')) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }
+      }}
       onDrop={(e) => {
         const raw = e.dataTransfer.getData('application/fengmotion-node')
         if (!raw) return
@@ -80,31 +184,110 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
         try {
           const value = JSON.parse(raw) as { type?: string; params?: Record<string, unknown> }
           if (!value.type || !defForNode({ type: value.type, params: value.params ?? {} })) return
-          addNode(value.type!, value.params ?? pfDefaultParams(value.type!), flow.screenToFlowPosition({ x: e.clientX - 25, y: e.clientY - 25 }))
+          addNode(value.type!, value.params ?? pfDefaultParams(value.type!), flow.screenToFlowPosition({ x: e.clientX - 110, y: e.clientY - 40 }))
           if (window.innerWidth < 1000) setPanelOpen(false)
-        } catch { setRunNotice('无法添加该节点，请从节点库重试。') }
-      }}>
-      {!panelOpen && <button type="button" className="wfe-panel-reopen" onClick={() => setPanelOpen(true)} title="展开侧栏" aria-label="展开工作流侧栏"><UiIcon icon={Menu01} size="md" /></button>}
-      {isStructured && activeStage !== null && <div className="wfe-stage-context"><span>阶段 {String(activeStage + 1).padStart(2, '0')} / 08</span><h2>{STRUCTURED_STAGES[activeStage].label}</h2><p>{STRUCTURED_STAGES[activeStage].question}</p><div><button type="button" aria-label="上个阶段" disabled={activeStage === 0} onClick={() => focusStage(activeStage - 1)}><UiIcon icon={ChevronLeft} size="sm" /></button><button type="button" aria-label="下个阶段" disabled={activeStage === 7} onClick={() => focusStage(activeStage + 1)}><UiIcon icon={SemIcons.expand} size="sm" /></button></div></div>}
-      {/* 画布工具集中在底部一条：添加 · 撤销重做 · 整理 · 缩放 · 适应。快捷键表在顶栏「更多」里，不常驻提示。 */}
+        } catch {
+          setRunNotice('无法添加该节点，请从节点库重试。')
+        }
+      }}
+    >
+      {/* 极轻画布中心光晕（无遮挡，纯背景氛围） */}
+
+      {isStructured && activeStage !== null && (
+        <div className="wfe-stage-context">
+          <span>阶段 {String(activeStage + 1).padStart(2, '0')} / 08</span>
+          <h2>{STRUCTURED_STAGES[activeStage].label}</h2>
+          <p>{STRUCTURED_STAGES[activeStage].question}</p>
+          <div>
+            <button type="button" aria-label="上个阶段" disabled={activeStage === 0} onClick={() => focusStage(activeStage - 1)}>
+              <UiIcon icon={SemIcons.chevronLeft} size="sm" />
+            </button>
+            <button type="button" aria-label="下个阶段" disabled={activeStage === 7} onClick={() => focusStage(activeStage + 1)}>
+              <UiIcon icon={SemIcons.expand} size="sm" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 底部悬浮微坞：添加节点 · 撤销重做 · 空间编排形态 · 整理 · 缩放适应 · 小地图 */}
       <div className="wfe-dock" role="toolbar" aria-label="画布工具">
-        <button type="button" className="wfe-dock-add" onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}><UiIcon icon={SemIcons.plus} size="sm" />添加节点</button>
-        <i />
-        <button type="button" onClick={undo} disabled={!undoStack.current.length} title="撤销（Ctrl+Z）" aria-label="撤销"><UiIcon icon={ReverseLeft} size="sm" /></button>
-        <button type="button" onClick={redo} disabled={!redoStack.current.length} title="重做（Ctrl+Shift+Z）" aria-label="重做"><UiIcon icon={ReverseRight} size="sm" /></button>
-        <button type="button" onClick={tidy} title="自动整理节点位置" aria-label="整理"><UiIcon icon={Grid01} size="sm" /></button>
-        <i />
-        <button type="button" onClick={() => { void flow.zoomOut({ duration: 150 }) }} aria-label="缩小" title="缩小"><UiIcon icon={Minus} size="sm" /></button>
-        <button type="button" className="wfe-dock-zoom" onClick={() => { void flow.zoomTo(1, { duration: 150 }) }} title="恢复 100%">{Math.round(zoom * 100)}%</button>
-        <button type="button" onClick={() => { void flow.zoomIn({ duration: 150 }) }} aria-label="放大" title="放大"><UiIcon icon={SemIcons.plus} size="sm" /></button>
-        <button type="button" onClick={() => { void flow.fitView({ padding: 0.16, minZoom: 0.2, maxZoom: 1, duration: 200 }) }} title="适应画布（F）" aria-label="适应画布"><UiIcon icon={Maximize01} size="sm" /></button>
+        <button
+          type="button"
+          className="wfe-dock-add"
+          data-active={panelOpen || undefined}
+          aria-pressed={panelOpen}
+          onClick={() => {
+            setPanelOpen((v) => !v)
+            if (!panelOpen) setLeftTab(isStructured ? 'stages' : 'nodes')
+          }}
+          title="添加节点或资源（/，或双击画布空白处）"
+          aria-label="添加节点"
+        >
+          <UiIcon icon={SemIcons.plus} size="sm" />
+          <span>节点</span>
+        </button>
+        <i aria-hidden="true" />
+        <button type="button" onClick={undo} disabled={!undoStack.current.length} title="撤销（Ctrl+Z）" aria-label="撤销">
+          <UiIcon icon={SemIcons.undo} size="sm" />
+        </button>
+        <button type="button" onClick={redo} disabled={!redoStack.current.length} title="重做（Ctrl+Shift+Z）" aria-label="重做">
+          <UiIcon icon={SemIcons.redo} size="sm" />
+        </button>
+        {!isStructured && (
+          <>
+            <i aria-hidden="true" />
+            <MenuSelect label="" ariaLabel="画布布局" value={layoutMode}
+              options={LAYOUT_MODES.map(({ mode, label }) => ({ value: mode, label }))}
+              onChange={value => applyLayout(value as SpatialLayoutMode)} />
+          </>
+        )}
+        <button type="button" onClick={() => applyLayout(layoutMode)} title="按当前形态整理节点位置" aria-label="整理">
+          <UiIcon icon={SemIcons.grid} size="sm" />
+        </button>
+        <i aria-hidden="true" />
+        <button type="button" onClick={() => { void flow.zoomOut({ duration: canvasDuration('micro') }) }} aria-label="缩小" title="缩小">
+          <UiIcon icon={SemIcons.minus} size="sm" />
+        </button>
+        <button type="button" className="wfe-dock-zoom" onClick={() => { void flow.zoomTo(1, { duration: canvasDuration('micro') }) }} title="恢复 100%">
+          {Math.round(zoom * 100)}%
+        </button>
+        <button type="button" onClick={() => { void flow.zoomIn({ duration: canvasDuration('micro') }) }} aria-label="放大" title="放大">
+          <UiIcon icon={SemIcons.plus} size="sm" />
+        </button>
+        <button type="button" onClick={() => { void fitCanvas(flow, wrapRef.current, { duration: canvasDuration() }) }} title="适应画布（F）" aria-label="适应画布">
+          <UiIcon icon={SemIcons.maximize} size="sm" />
+        </button>
+        <i aria-hidden="true" />
+        <button
+          type="button"
+          data-active={minimapOpen || undefined}
+          aria-pressed={minimapOpen}
+          onClick={() => setMinimapOpen((v) => !v)}
+          title="切换画布小地图"
+          aria-label="画布小地图"
+        >
+          <UiIcon icon={SemIcons.scan} size="sm" />
+        </button>
       </div>
-      {nodes.length === 0 && <div className="wfe-empty-canvas"><UiIcon icon={Dataflow04} size="xl" /><h2>从第一个节点开始</h2><p>从左侧节点库拖进来，再把输出连到下一个节点的输入。</p><button type="button" className="wfe-btn" onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}><UiIcon icon={SemIcons.plus} size="sm" />添加节点</button></div>}
-      <ReactFlow
+
+      {nodes.length === 0 && (
+        <div className="wfe-empty-canvas">
+          <UiIcon icon={SemIcons.workflow} size="xl" />
+          <h2>从第一个节点开始</h2>
+          <p>双击画布空白处，或点底部「+ 节点」拖入创作节点并连接数据流。</p>
+          <button
+            type="button"
+            className="wfe-btn is-primary"
+            onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}
+          >
+            <UiIcon icon={SemIcons.plus} size="sm" />添加节点
+          </button>
+        </div>
+      )}
+
+      <ProductionCanvas production={production} onRework={onRework} onCopy={onCopy}
         nodes={displayedNodes}
         edges={visibleEdges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
         onNodeDragStart={() => markDirty()}
         onMove={(_, vp) => { setCompact(vp.zoom < 0.55); setZoom(Math.round(vp.zoom * 100) / 100) }}
         onNodesChange={(changes) => {
@@ -146,16 +329,30 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
         onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}
         deleteKeyCode={['Backspace', 'Delete']}
-        minZoom={0.2}
-        maxZoom={1.6}
-        onPaneClick={() => setNodes((prev) => prev.map((n) => ({ ...n, selected: false })))}
+        zoomOnDoubleClick={false}
+        minZoom={0.22}
+        maxZoom={1.65}
+        onPaneClick={() => {
+          setQuickAdd(null)
+          setNodes((prev) => prev.map((n) => ({ ...n, selected: false })))
+          setEdges((prev) => prev.map((e) => ({ ...e, selected: false })))
+        }}
         proOptions={{ hideAttribution: true }}
         colorMode="system"
-        ariaLabelConfig={{ "node.a11yDescription.default": '拖动节点调整位置，按 Delete 删除。', "edge.a11yDescription.default": '连接节点的输入与输出。' }}
+        ariaLabelConfig={{ 'node.a11yDescription.default': '拖动节点调整位置，按 Delete 删除。', 'edge.a11yDescription.default': '连接节点的输入与输出。' }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} bgColor="var(--canvas)" />
+        {minimapOpen && (
+          <MiniMap
+            className="wfe-minimap"
+            pannable
+            zoomable
+            nodeStrokeWidth={2}
+            nodeColor={(n) => (n.data?.defType === 'create' ? 'var(--acc)' : 'color-mix(in srgb, var(--tx) 28%, transparent)')}
+            maskColor="color-mix(in srgb, var(--canvas) 72%, transparent)"
+          />
+        )}
+      </ProductionCanvas>
 
-      </ReactFlow>
       {connectMenu && (
         <ConnectMenuView
           x={connectMenu.x}
@@ -165,6 +362,20 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
           candidates={connectCandidates}
           onPick={pickConnectCandidate}
           onClose={() => setConnectMenu(null)}
+        />
+      )}
+
+      {quickAdd && (
+        <ConnectMenuView
+          x={quickAdd.x}
+          y={quickAdd.y}
+          heading="在此处添加节点"
+          candidates={quickAddCandidates}
+          onPick={(c) => {
+            addNode(c.defType, c.params, quickAdd.flowPos)
+            setQuickAdd(null)
+          }}
+          onClose={() => setQuickAdd(null)}
         />
       )}
     </div>

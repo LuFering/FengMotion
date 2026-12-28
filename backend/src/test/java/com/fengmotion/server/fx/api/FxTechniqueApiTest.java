@@ -44,7 +44,7 @@ class FxTechniqueApiTest {
         importer.importBuiltin(false);
         mvc.perform(get("/api/fx-techniques").param("limit", "100"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(5))
+                .andExpect(jsonPath("$.total").value(11))
                 .andExpect(jsonPath("$.items").isArray());
     }
 
@@ -68,12 +68,13 @@ class FxTechniqueApiTest {
         importer.importBuiltin(false);
         mvc.perform(get("/api/fx-techniques/facets"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(5))
+                .andExpect(jsonPath("$.total").value(11))
                 .andExpect(jsonPath("$.categories.camera").value(2))
-                .andExpect(jsonPath("$.categories.particles").value(1))
-                .andExpect(jsonPath("$.categories.typography").value(1))
+                .andExpect(jsonPath("$.categories.particles").value(2))
+                .andExpect(jsonPath("$.categories.typography").value(3))
                 // 数据里没有的分类也要出现，计数为 0
-                .andExpect(jsonPath("$.categories.lighting").value(0));
+                .andExpect(jsonPath("$.categories.lighting").value(1))
+                .andExpect(jsonPath("$.categories.stylize").value(0));
     }
 
     @Test

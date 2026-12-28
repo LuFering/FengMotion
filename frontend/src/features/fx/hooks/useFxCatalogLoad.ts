@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useEffect } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { listTechniques, importLegacyFavorites, loadUserState } from '@/features/fx/services/fxApiService'
 import { loadLibState, LIB_KEY, type FxLibState } from '@/features/fx/model/fxLibraryStore'
 import type { FxTechnique } from '@/features/fx/model/fxTechniques'
@@ -13,6 +13,8 @@ export interface UseFxCatalogLoadArgs {
 
 /** 进入技法库时载入技法目录和用户的收藏、最近浏览，并维护加载中与读取失败状态。 */
 export function useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, setTechniques }: UseFxCatalogLoadArgs) {
+  const [attempt, setAttempt] = useState(0)
+  const reload = useCallback(() => { setCatalogLoading(true); setCatalogError(null); setAttempt(n => n + 1) }, [setCatalogLoading, setCatalogError])
   /* 首次加载：拉技法目录与用户状态。
      旧版收藏存在 localStorage，先批量推到服务端再清空本地标记 ——
      用户收藏过的技法不该因为换存储而消失。 */
@@ -42,7 +44,7 @@ export function useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, s
         setLib({ favorites: [...state.favorited], recent: state.recent })
       } catch (error) {
         if (!alive) return
-        setCatalogError(error instanceof Error ? error.message : '读取技法库失败')
+        setCatalogError(error instanceof Error && error.message ? error.message : '读取特效库失败')
       } finally {
         if (alive) setCatalogLoading(false)
       }
@@ -50,6 +52,6 @@ export function useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, s
     return () => {
       alive = false
     }
-  }, [])
-  return {  }
+  }, [attempt, setCatalogError, setCatalogLoading, setLib, setTechniques])
+  return { reload }
 }

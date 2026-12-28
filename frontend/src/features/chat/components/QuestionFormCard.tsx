@@ -17,9 +17,8 @@
  * 看不出「单选还是多选」。整行 + 选择框把这三件事一起解决。
  */
 import { useMemo, useState } from 'react'
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { Send01 } from '@untitledui/icons'
-import { formatFormAnswers as formatAnswersFor, type QuestionForm } from '@/features/chat/model/questionForm'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { formatFormAnswers as formatAnswersFor, parseFormAnswers, type QuestionForm } from '@/features/chat/model/questionForm'
 import '@/features/chat/styles/components/question-form.css'
 
 /**
@@ -31,14 +30,24 @@ export function QuestionFormCard({
   form,
   onSubmit,
   interactive,
+  answered = false,
+  answerMessage,
   submitLabel,
+  revealKey,
 }: {
   form: QuestionForm
   onSubmit: (message: string) => void
   interactive: boolean
+  /** 用户已经答过（下一条用户消息就是答案）：显示「已回答」，不再提示「已经过去了」 */
+  answered?: boolean
+  /** 历史真实答案；仅展示已答内容，不把问题选项当成用户选择。 */
+  answerMessage?: string | null
   submitLabel?: (form: QuestionForm) => string
+  /** 同一轮表单的稳定身份：任务占位换成存档消息时不重复定位。 */
+  revealKey?: string
 }) {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
+  const saved = answered ? parseFormAnswers(answerMessage) : null
 
   /* 必填项都填了才能提交。checkbox 视为空数组也算未填。 */
   const missing = useMemo(
@@ -61,19 +70,32 @@ export function QuestionFormCard({
     })
 
   /* 已回答题数：给顶部一个「3 / 5」的进度，长表单里让人知道还剩多少。 */
-  const answered = form.questions.filter((q) => {
+  const answeredCount = form.questions.filter((q) => {
     const v = answers[q.id]
     if (Array.isArray(v)) return v.length > 0
     return typeof v === 'string' && v.trim().length > 0
   }).length
 
+  /* 已回答：整张表单压成一行「✓ 你的选择」+ 答案标签（对照 T3 Code 已决卡片收起）；问题原文放在悬停提示里 */
+  if (answered) return (
+    <div className="qf-answered" role="group" aria-label={`${form.title}（已回答）`}>
+      <span className="qf-answered-head">已选</span>
+      {saved
+        ? saved.filter((item) => !item.skipped).map((item, index) => (
+          <span key={index} className="qf-answered-chip" title={`${item.label}：${item.value}`}>{item.value.replace(/（推荐）$/, '')}</span>
+        ))
+        : <span className="qf-answered-note">已在后续消息中确认方向</span>}
+    </div>
+  )
+
   return (
-    <div className="qf" role="group" aria-label={form.title}>
+    <div className="qf" role="group" aria-label={form.title}
+         data-question-form={revealKey ?? form.id} data-question-form-interactive={interactive || undefined}>
       <div className="qf-head">
         <span className="qf-title">{form.title}</span>
         {form.questions.length > 1 && (
           <span className="qf-progress num" aria-live="polite">
-            {answered}/{form.questions.length}
+            {answeredCount}/{form.questions.length}
           </span>
         )}
       </div>
@@ -151,11 +173,21 @@ export function QuestionFormCard({
           title={missing.length > 0 ? `还差 ${missing.length} 项必填` : undefined}
         >
           {submitLabel ? submitLabel(form) : (form.submitLabel ?? '提交')}
-          <UiIcon icon={Send01} size="xs" aria-hidden="true" />
+          <UiIcon icon={SemIcons.send} size="xs" />
         </button>
+        {interactive && (
+          <button
+            type="button"
+            className="qf-skip"
+            onClick={() => onSubmit(formatAnswersFor(form, {}))}
+            title="跳过此提问卡，由 AI 按推荐方案继续"
+          >
+            跳过并按推荐继续
+          </button>
+        )}
         {/* 提示说清「为什么不能提交」。只在真挡路时出现，不占常驻位置。 */}
         {!interactive ? (
-          <span className="qf-hint">这条提问已经过去了</span>
+          <span className="qf-hint">{answered ? '已回答' : '这条提问已经过去了'}</span>
         ) : missing.length > 0 ? (
           <span className="qf-hint">还差 {missing.length} 项必填</span>
         ) : null}

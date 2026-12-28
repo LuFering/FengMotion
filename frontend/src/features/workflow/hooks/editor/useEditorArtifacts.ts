@@ -1,12 +1,16 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
+import type { useEditorRun } from './useEditorRun'
 import type * as React from 'react'
+import { toast } from '@/shared/lib/toast'
 import { readJson, FX_OUTBOX_KEY, REF_CONSUMED_KEY, type FxIntent } from '@/features/workflow/model/editorStorage'
 import { pfDefaultParams } from '@/features/workflow/model/workflowTemplates'
 import { REFERENCE_SEGMENTS, REFERENCE_VIDEOS } from '@/features/reference/model/referenceLibrary'
-import { useState, useMemo } from 'react'
+import { connectedRender, deliveryAction, readableRender, sameProduction, workflowArtifactMedia } from '../../services/workflow/renderEvidence'
+import { useState, useEffect, useMemo } from 'react'
 import { retryFailedProjectRun, resumeProjectRun, deliverProjectRun, workflowService, type WfArtifact, type WorkflowRun, type WorkflowDef } from '@/features/workflow/services/workflowService'
-import { workflowArtifactMedia } from '@/features/workflow/services/workflowGraph'
 import { runMatchesDefinition } from '@/features/workflow/services/workflowPresentation'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
+import { roomForRunLog } from '@/features/workflow/hooks/editor/canvasFrame'
 import type { TaskEvent } from '@/api/studioApi'
 import type { EditorInnerProps } from '@/features/workflow/WorkflowEditor'
 
@@ -15,12 +19,12 @@ export interface UseEditorArtifactsArgs {
   dirty: boolean
   lastRun: WorkflowRun | null
   nodes: FmNode[]
-  runHandle: React.RefObject<{ cancel: () => void } | null>
+  snapshot: () => WorkflowDef | null
+  canResume: ReturnType<typeof useEditorRun>['canResume']
+  observeRun: ReturnType<typeof useEditorRun>['observeRun']
   running: boolean
   setActiveRunLabel: React.Dispatch<React.SetStateAction<string>>
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>
-  setDrawerTab: React.Dispatch<React.SetStateAction<'events' | 'outputs' | 'artifacts' | 'history'>>
-  setLastRun: React.Dispatch<React.SetStateAction<WorkflowRun | null>>
   setLiveEvents: React.Dispatch<React.SetStateAction<TaskEvent[]>>
   setNodes: React.Dispatch<React.SetStateAction<FmNode[]>>
   setPendingTick: React.Dispatch<React.SetStateAction<number>>
@@ -35,7 +39,7 @@ export interface UseEditorArtifactsArgs {
  * 工作流编辑器的待接入资源与运行产物：把技法意向、参考片段接入画布节点，下载产物，继续、重试或交付已保存的项目运行；
  * 并判断上次运行是否与当前版本匹配、给出最近一次的渲染信息。
  */
-export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, running, setActiveRunLabel, setDrawerOpen, setDrawerTab, setLastRun, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId }: UseEditorArtifactsArgs) {
+export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, canResume, observeRun, running, setActiveRunLabel, setDrawerOpen, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId }: UseEditorArtifactsArgs) {
   /* 待处理资源 */
   const addFxIntent = (intent: FxIntent) => {
     const capNode = nodes.find((n) => n.data.defType === 'capability')
@@ -84,7 +88,7 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, 
     if (downloading) return
     setDownloading(true)
     try {
-      const media = workflowArtifactMedia(a)
+      const media = workflowArtifactMedia(a, lastRun)
       if (!a.demo && !media) throw new Error('产物没有可读取的文件地址。')
       let blob: Blob
       if (media) {
@@ -99,57 +103,63 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, 
       link.download = a.demo ? (a.filename.endsWith('.json') ? a.filename : `${a.filename}.json`) : a.filename
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 30000)
-      setRunNotice(media ? '已获取产物，已发起下载。' : '已发起记录下载。')
-    } catch (error) { setRunNotice(error instanceof Error ? error.message : '下载失败，请重试。') }
+      setRunNotice('')
+      toast(media ? '已获取产物，已发起下载。' : '已发起记录下载。')
+    } catch (error) { setRunNotice(errorMessage(error, '下载失败，请重试。')) }
     finally { setDownloading(false) }
   }
 
   const goReview = () => {
     if (workflow?.projectId) window.postMessage({ type: 'fm-nav', id: 'production', projectId: workflow.projectId }, '*')
   }
-  const resumeSavedRun = (retry=false) => {
-    if(!lastRun || running || dirty)return
-    setRunning(true);setActiveRunLabel(`继续项目运行 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen(true)
-    const handle=(retry?retryFailedProjectRun:resumeProjectRun)(lastRun,{onEvent:e=>setLiveEvents(prev=>[...prev,e]),onNodeStatus:(id,status)=>setNodes(prev=>prev.map(n=>n.id===id?{...n,data:{...n.data,status}}:n))})
-    runHandle.current=handle
-    void handle.done.then(run=>{setLastRun(run);setRunning(false);runHandle.current=null;setDrawerTab('artifacts')})
+  const continueRun = (intent: 'resume' | 'retry' | 'deliver') => {
+    if (!lastRun || running || dirty || !canResume()) return
+    const callbacks: Parameters<typeof resumeProjectRun>[1] = {
+      projectId: workflow?.projectId ?? undefined,
+      onEvent: e => setLiveEvents(prev => [...prev, e]),
+      onNodeStatus: (id, status) => setNodes(prev => prev.map(n => n.id === id ? { ...n, data: { ...n.data, status } } : n)),
+    }
+    const deliver = intent === 'deliver'
+    try {
+      setLiveEvents([])
+      const handle = deliver
+        ? deliverProjectRun(lastRun, workflowService.getWorkflow(lastRun.workflowId), callbacks)
+        : (intent === 'retry' ? retryFailedProjectRun : resumeProjectRun)(lastRun, callbacks)
+      setRunNotice('')
+      // 接回只会推送尚未结束的节点，前序状态沿用已记录的快照。
+      setNodes(prev => prev.map(n => n.type === 'fm' ? {
+        ...n, data: { ...n.data, status: lastRun.nodeStatus[n.id] ?? 'idle' },
+      } : n))
+      setRunning(true)
+      setActiveRunLabel((deliver ? '按最新审片继续交付' : '继续项目运行') + ' · 工作流 v' + lastRun.revision)
+      setDrawerOpen(open => deliver || open || roomForRunLog())
+      observeRun(handle, 'artifacts')
+    } catch (error) {
+      setRunNotice(errorMessage(error, deliver ? '无法继续交付，请重试。' : '无法继续运行，请重试。'))
+    }
   }
-
+  const resumeSavedRun = (retry = false) => continueRun(retry ? 'retry' : 'resume')
   /* 审片通过后从这里交付：读当前保存的审片结论，不重新渲染。 */
-  const deliverSavedRun = () => {
-    if(!lastRun || running || dirty)return
-    let handle:ReturnType<typeof deliverProjectRun>
-    try{
-      handle=deliverProjectRun(lastRun,workflowService.getWorkflow(lastRun.workflowId),{onEvent:e=>setLiveEvents(prev=>[...prev,e]),onNodeStatus:(id,status)=>setNodes(prev=>prev.map(n=>n.id===id?{...n,data:{...n.data,status}}:n))})
-    }catch(error){setRunNotice(error instanceof Error?error.message:'无法继续交付');return}
-    setRunNotice('');setRunning(true);setActiveRunLabel(`按最新审片继续交付 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen(true)
-    runHandle.current=handle
-    void handle.done.then(run=>{setLastRun(run);setRunning(false);runHandle.current=null;setDrawerTab('events')})
-  }
-  const awaitingDelivery = lastRun?.status === 'awaiting_info' && Object.values(lastRun.nodeIO ?? {}).some((io) => io.outputs?.status === 'awaiting_review')
-
-  const runMatches = runMatchesDefinition(lastRun, workflow, dirty)
-
-  const latestRenderInfo = useMemo(() => {
-    if (!lastRun || !runMatches) return null
-    const renderArt = lastRun.artifacts.find((a) => a.kind === 'render' && !a.demo)
-    if (renderArt) {
-      try {
-        const parsed = JSON.parse(renderArt.content) as { version?: number; artifactPath?: string; runId?: string }
-        return {
-          version: parsed.version ?? null,
-          artifactPath: parsed.artifactPath ?? null,
-          runId: parsed.runId ?? lastRun.id,
-        }
-      } catch {
-        return { version: null, artifactPath: null, runId: lastRun.id }
-      }
-    }
-    const createNode = nodes.find((n) => n.data.defType === 'create')
-    if (createNode && lastRun.nodeStatus[createNode.id] === 'completed') {
-      return { version: null, artifactPath: null, runId: lastRun.id }
-    }
-    return null
-  }, [lastRun, runMatches, nodes])
+  const deliverSavedRun = () => continueRun('deliver')
+  const current = snapshot()
+  const awaitingDelivery = lastRun && current ? deliveryAction(lastRun, current) : null
+  const runMatches = lastRun?.definition && lastRun.executionMode === 'project'
+    ? !!current && sameProduction(lastRun, current)
+    : runMatchesDefinition(lastRun, workflow, dirty)
+  const node = nodes.find(n => n.selected)
+  const render = !running && current && lastRun && node && ['review', 'delivery'].includes(node.data.defType)
+    ? connectedRender(lastRun, current, node.id) : null
+  const projectId = lastRun?.projectId
+  const check = useMemo(() => ({ projectId, render }), [projectId, render])
+  const [verified, setVerified] = useState<typeof check | null>(null)
+  useEffect(() => {
+    if (!projectId || !render) return
+    const controller = new AbortController()
+    void readableRender(projectId, render, controller.signal).then(ok => {
+      if (!controller.signal.aborted) setVerified(ok ? check : null)
+    })
+    return () => controller.abort()
+  }, [projectId, render, check])
+  const latestRenderInfo = verified === check ? render : null
   return { runMatches, resumeSavedRun, awaitingDelivery, deliverSavedRun, goReview, addFxIntent, addRefSegment, latestRenderInfo, downloading, downloadArtifact }
 }

@@ -53,6 +53,12 @@ public class LivePreviewLauncher {
             var command=new java.util.ArrayList<>(List.of(node, script.toString(), "--project", root.toString(),
                     "--entry", config.entry(), "--composition", config.compositionId(),
                     "--node-modules", modules.toString(), "--host", "127.0.0.1", "--port", "0", "--read-only", Boolean.toString(readOnly)));
+            /* 动效组件包与最终渲染同源：remotion 目录下的 kit/；脚本自己也会按安装/开发态目录回退查找。 */
+            Path kit = kitRoot();
+            if(kit!=null) {
+                command.add("--kit-root");
+                command.add(kit.toString());
+            }
             if(config.shotTimeline()!=null) {
                 command.add("--shot-assembly");
                 command.add(RenderRuntimePaths.script(remotionDirectory,"shot-assembly.mjs").toString());
@@ -133,6 +139,16 @@ public class LivePreviewLauncher {
             if (Files.isRegularFile(script)) return script;
         }
         throw LivePreviewProcess.unavailable("找不到实时预览脚本，请配置 fengmotion.live-preview.project-dir");
+    }
+
+    /** remotion 目录下的 kit/（含 resolve.mjs）；找不到返回 null，由预览脚本自行回退。 */
+    private Path kitRoot() {
+        try {
+            Path kit = RenderRuntimePaths.script(remotionDirectory, "render-project.mjs").getParent().resolve("kit");
+            return Files.isRegularFile(kit.resolve("resolve.mjs")) ? kit.toAbsolutePath().normalize() : null;
+        } catch (com.fengmotion.server.common.ApiException missing) {
+            return null;
+        }
     }
 
     private Path modules(Path script) {

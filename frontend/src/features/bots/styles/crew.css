@@ -1,0 +1,78 @@
+.bt-crew-card, .bt-crew-form, .bt-crew-panel[data-slot] {
+  min-width: 0; font-size: 13px; line-height: 1.55; color: var(--tx); overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums; text-align: left;
+}
+.bt-crew-panel[data-slot] {
+  width: min(316px, calc(100vw - 24px)); padding: 14px; overflow: auto;
+  max-height: min(540px, var(--radix-popover-content-available-height)); background: var(--fm-island);
+  border: 1px solid var(--line); border-radius: var(--fm-radius-panel, 14px);
+}
+.bt-crew-form > * + * { margin-top: 8px; }
+.bt-crew-form > :is(small, label, strong) { display: block; }
+.bt-crew-form label { display: flex; align-items: center; justify-content: space-between; }
+.bt-crew-form label input { width: 90px; }
+.bt-crew-form :is(input, textarea) { font-size: 13px; }
+.bt-crew-form textarea { max-height: 140px; }
+.bt-crew-card {
+  display: grid; gap: 6px; padding: 11px 12px; margin: 8px 0; border: 1px solid var(--line);
+  border-radius: var(--fm-radius-ctl, 9px); background: var(--fm-island);
+}
+.bt-crew-line, .bt-crew-actions, .bt-crew-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.bt-crew-card .bt-crew-actions:empty { display: none; }
+.bt-crew-state { margin-left: auto; }
+.bt-crew-card p { margin: 0; white-space: pre-wrap; }
+.bt-crew-card summary, .bt-crew-form summary { cursor: pointer; color: var(--acc-fg, var(--acc)); }
+.bt-crew-card small, .bt-crew-form small, .bt-crew-state { font-size: 11px; color: var(--tx2); }
+.bt-crew-diff { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; white-space: pre-wrap; margin-block: 6px; }
+.bt-crew-diff span { color: var(--tx2); }
+.bt-crew-actions button { max-width: 100%; height: auto; min-height: 26px; white-space: normal; }
+.bt-crew-trigger[data-slot] { display: inline-flex; position: relative; flex: none; height: 26px; padding: 0 2px; gap: 5px; }
+.bt-crew-trigger .fm-dot { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 1px var(--fm-island); }
+.bt-crew-trigger .bt-member-face { width: 22px; height: 22px; }
+.bt-crew-card [role="alert"], .bt-crew-form [role="alert"] { color: var(--warn); }
+.bt-crew-images { display: flex; align-items: center; gap: 4px; }
+.bt-crew-images img { min-width: 0; max-width: 100%; flex: 1; border-radius: 4px; }
+.bt-crew-form[open] { padding-block: 8px; }
+.bt-crew-actions .bt-crew-trigger[data-slot] { padding-inline: 6px; }
+.bt-crew-preflight { display: flex; align-items: center; justify-content: space-between; margin: 10px 4px; font-size: 12px; }
+
+/* 轨道图标独立保留，只有明确指派或连接时才组成胶囊。 */
+.bt-crew-trigger[data-slot][data-link] {
+  display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 2px 3px 2px 5px;
+  color: var(--tx2); border: 1px solid var(--line); border-radius: 99px; background: var(--fm-island);
+}
+.bt-crew-trigger[data-link] .wb-tl-gutter-icon.is-sub { margin-left: 0; }
+.bt-crew-trigger[data-link] :is(.bt-member-face, .bt-avatar) { width: 20px; height: 20px; }
+#pane-flow .wb-a2 :is(.wb-tl-group-label, .wb-tl-lane-label):has(.bt-crew-trigger[data-link]) {
+  gap: 4px; padding-inline: 4px;
+}
+.wb-tl:has(.bt-crew-trigger[data-link]) { --wb-tl-gutter: clamp(176px, 19cqi, 198px); }
+@container (width < 530px) {
+  .wb-tl:has(.bt-crew-trigger[data-link]) { --wb-tl-gutter: 148px; }
+}
+.bt-crew-trigger[data-link] .bt-link-symbol { width: 13px; height: 13px; color: var(--tx3); }
+.bt-crew-trigger[data-link] .fm-dot { width: 7px; height: 7px; top: -1px; right: 0; }
+.bt-crew-trigger[data-link="running"] .bt-link-symbol { color: var(--acc-fg, var(--acc)); }
+.bt-crew-trigger[data-link="waiting"] .fm-dot { background: var(--warn); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion="true"]) .bt-crew-trigger[data-link="running"] .bt-link-symbol {
+    animation: bt-link-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes bt-link-pulse { 50% { opacity: .44; transform: scale(.9); } }
+.bt-connection { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bt-connection small { display: block; color: var(--tx2); }
+.bt-connection + .bt-crew-form { margin-top: 12px; }
+.bt-linked-count[data-slot], .bt-connect-track[data-slot] { color: var(--tx2); min-width: 0; gap: 2px; padding-inline: 3px; }
+.bt-connect-track[data-slot] { width: 0; opacity: 0; padding: 0; margin-right: -8px; overflow: hidden; }
+:is(.wb-tl-group-head-row, .wb-tl-lane-row):is(:hover, :focus-within) .bt-connect-track[data-slot],
+.bt-connect-track[data-slot][data-state="open"] { width: 22px; margin-right: -2px; opacity: 1; }
+:is(.wb-tl-group-label, .wb-tl-lane-label):has(.bt-crew-trigger[data-link]) .wb-tl-head-count { display: none; }
+@media (hover: none) { .bt-connect-track[data-slot] { width: 22px; opacity: 1; margin-right: -2px; } }
+.bt-mention { max-height: 116px; overflow: auto; padding: 4px 8px; }
+.bt-mention [data-slot="button"] { max-width: 100%; }
+.bt-mention [data-slot="button"] > span { overflow: hidden; text-overflow: ellipsis; }
+.bt-preview-text { max-height: 132px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tx); }
+.bt-crew-card > * { min-width: 0; }
+.bt-crew-card .bt-copy-body { max-width: 100%; overflow: auto; }
+.bt-crew-card .bt-copy-body[data-folded] { overflow-y: hidden; }

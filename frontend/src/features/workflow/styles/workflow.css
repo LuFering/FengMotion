@@ -5,34 +5,18 @@
    ═══════════════════════════════════════════════════════════════ */
 
 .wfl {
-  --wf-bg: #000000;
-  --wf-bg-glow: radial-gradient(1100px 520px at 50% 18%, #0b0d12 0%, #000000 62%);
-  --panel: #16171d;
-  --panel2: #101116;
-  --raised: #23242d;
-  --line: rgba(255, 255, 255, 0.06);
-  --line2: #34353f;
-  --tx: #edeef3;
-  --tx2: #a4a7b1;
-  --tx3: #62646e;
-  --acc: #3B8CF8;
-  --acc-ink: #ffffff;
-  --acc-tx: #8AB4FF;
-  --sel: rgba(59, 140, 248, 0.16);
-  --hover: rgba(255, 255, 255, 0.04);
+  --wf-bg: var(--surf);
+  --wf-bg-glow: none;
   --ok: #4caf7d;
   --warn: #f5b83d;
   --bad: #d0695f;
   --danger: var(--bad);
-  --canvas: #0a0b0e;
+  --canvas: #101116;
   --grid-dot: rgba(255, 255, 255, 0.13);
   --scrim: rgba(5, 5, 8, 0.42);
   --shadow-base: 0 3px 10px rgba(0, 0, 0, 0.18);
   --shadow-mid: 0 12px 32px rgba(0, 0, 0, 0.3);
   --shadow-control: 0 1px 4px rgba(0, 0, 0, 0.25);
-  --r-panel: var(--fm-radius-panel);
-  --r-ctl: var(--fm-radius-ctl);
-  --r-card: var(--fm-radius-card);
   --eo: cubic-bezier(0.23, 1, 0.32, 1);
   /* 旧变量名 → V3 token：工作流样式里还有大量 --fg / --dim / --surf / --hole 的引用，
      让它们指向同一套值（与工作台 #pane-flow 的做法相同），不再各自取应用调色板 */
@@ -53,84 +37,58 @@
 }
 
 html[data-theme='light'] .wfl {
-  --wf-bg: #e0e2e9;
-  --wf-bg-glow: radial-gradient(1100px 520px at 50% 18%, #eef0f5 0%, #e0e2e9 62%);
-  --panel: #fcfcfd;
-  --panel2: #eef0f4;
-  --raised: #ffffff;
-  --line: rgba(25, 25, 50, 0.06);
-  --line2: #cdcdd6;
-  --tx: #191a20;
-  --tx2: #5b5e66;
-  --tx3: #7a7d86;
-  --acc: #2F6FE4;
-  --acc-ink: #ffffff;
-  --acc-tx: #1E5BBF;
-  --sel: rgba(47, 111, 228, 0.1);
-  --hover: rgba(25, 25, 50, 0.035);
-  --canvas: #e8eaef;
-  --grid-dot: rgba(25, 25, 50, 0.16);
-  --scrim: rgba(20, 20, 40, 0.3);
-  --shadow-base: 0 3px 10px rgba(30, 30, 60, 0.08);
-  --shadow-mid: 0 12px 30px rgba(30, 30, 60, 0.12);
-  --shadow-control: 0 1px 4px rgba(30, 30, 60, 0.10);
-  --ok: #2e7d32;
-  --warn: #b7791f;
-  --bad: #b4433e;
-  --cat-input: #2f6fe4;
-  --cat-make: #7650d6;
-  --cat-review: #c07f12;
-  --cat-deliver: #2e8a4f;
-  --cat-doc: #7d8290;
-  --cat-gate: #c07f12;
+  --wf-bg: var(--surf);
+  --wf-bg-glow: none;
+  --canvas: #F4F4F5;
+  --grid-dot: rgba(0, 0, 0, 0.12);
+  --scrim: rgba(0, 0, 0, 0.22);
+  --shadow-base: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --shadow-mid: 0 12px 32px rgba(0, 0, 0, 0.11);
+  --shadow-control: 0 1px 3px rgba(0, 0, 0, 0.07);
+  --ok: #1F8A4C;
+  --warn: #B26B00;
+  --bad: #C23A22;
+  --acc-d: #27272A;
+  --cat-input: #2563EB;
+  --cat-make: #6E49D8;
+  --cat-review: #B26B00;
+  --cat-deliver: #1F8A4C;
+  --cat-doc: #71717A;
+  --cat-gate: #B26B00;
 }
 
 html[data-theme='tactile'] .wfl {
-  --wf-bg: #e6e1d5;
-  --wf-bg-glow: linear-gradient(160deg, #efece3, #dcd8cc);
-  --panel: #eae6da;
-  --panel2: #ddd8c9;
-  --raised: #f4f1e8;
-  --line: rgba(34, 35, 31, 0.16);
-  --line2: #22231f;
-  --tx: #22231f;
-  --tx2: #55534a;
-  --tx3: #7a7666;
-  --acc: #f7c948;
-  --acc-ink: #22231f;
-  --acc-tx: #7a5b00;
-  --sel: rgba(247, 201, 72, 0.40);
-  --hover: rgba(34, 35, 31, 0.05);
-  --canvas: #d8d2c0;
-  --grid-dot: rgba(34, 35, 31, 0.22);
+  --wf-bg: var(--surf);
+  --wf-bg-glow: none;
+  --canvas: #f3efe4;
+  --grid-dot: rgba(34, 35, 31, 0.16);
   --ok: #2e7d32;
   --warn: #8a5a00;
   --bad: #a33d32;
   --shadow-control: 2px 2px 0 #22231f;
-  --acc-d: #e3b32c;
-  --cat-input: #2c5fb8;
-  --cat-make: #6b3fa8;
-  --cat-review: #a56a00;
+  --acc-d: #d9a92b;
+  --cat-input: #22231f;
+  --cat-make: #5c4632;
+  --cat-review: #8a5a00;
   --cat-deliver: #2e7d32;
-  --cat-doc: #6f6b5d;
-  --cat-gate: #a56a00;
+  --cat-doc: #605c50;
+  --cat-gate: #8a5a00;
   --scrim: rgba(34, 35, 31, 0.22);
   --shadow-base: 2px 2px 0 #22231f;
-  --shadow-mid: 5px 5px 0 #22231f;
-  --r-panel: 20px;
+  --shadow-mid: 4px 4px 0 #22231f;
 }
 
-.hm-main:has(.wfl) { margin: 0 0 0 var(--hm-sidebar, 68px) !important; padding: 0 !important; }
-.hm-content:has(.wfl) { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+.hm-main:has(.wfl) { height: 100%; min-height: 0; overflow: hidden; margin: 0 0 0 var(--hm-sidebar, 0px) !important; padding: 0 !important; }
+.hm-content:has(.wfl) { height: 100%; min-height: 0; margin: 0 !important; padding: 0 !important; max-width: none !important; }
 
 .wfl {
   position: relative;
   display: flex;
   width: 100%;
-  height: 100vh;
+  height: 100%;
   padding: 0;
   overflow: hidden;
-  background: var(--wf-bg-glow), var(--wf-bg);
+  background: var(--wf-bg);
   color: var(--tx);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -142,7 +100,8 @@ html[data-theme='tactile'] .wfl {
 .wfl button, .wfl input, .wfl select, .wfl textarea { font: inherit; color: inherit; }
 .wfl :where(button) { cursor: pointer; background: none; border: 0; padding: 0; }
 .wfl button:active { transform: scale(0.97); }
-.wfl :where(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+/* 共享搜索框的输入框不画自己的焦点环：焦点由 .fm-searchfield 容器表达（见 workflow-controls.css），避免双层环 */
+.wfl :where(button, input, select, textarea, a):not(.fm-searchfield-input):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 .wfl .num { font-variant-numeric: tabular-nums; }
 .wfh-spacer, .wfe-spacer { flex: 1; }
 
@@ -237,8 +196,9 @@ html[data-theme='tactile'] .wfl {
 .wfe-canvas .react-flow__controls { box-shadow: var(--shadow-base); border-radius: 10px; overflow: hidden; }
 .wfe-canvas .react-flow__controls-button { background: var(--panel); border-bottom: 1px solid var(--line); fill: var(--tx2); width: 26px; height: 26px; }
 .wfe-canvas .react-flow__controls-button:hover { background: var(--hover); }
-.wfe-canvas .react-flow__minimap { background: #1c1c21; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.wfe-canvas .react-flow__minimap-node { fill: #8a8d98; stroke: #3a3b44; }
+/* 小地图跟随主题：原先写死 #1c1c21，浅色 / 触感画布上是一块黑砖 */
+.wfe-canvas .react-flow__minimap { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.wfe-canvas .react-flow__minimap-node { fill: var(--tx3); stroke: var(--line2); }
 .wfe-canvas .react-flow__edge.selected .react-flow__edge-path { stroke: var(--acc); stroke-width: 2px; }
 .wfe-canvas .react-flow__edge:hover .react-flow__edge-path { stroke-width: 2px; }
 .wfe-canvas .react-flow__handle { width: 8px; height: 8px; border: 2px solid var(--canvas); transition: width 0.12s var(--eo), height 0.12s var(--eo); }

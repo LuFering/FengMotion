@@ -1,3 +1,4 @@
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { useEffect, useRef, useState } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'
 import { SceneComposition } from './SceneComposition'
@@ -94,8 +95,8 @@ export function NativeScenePreview({
   return (
     <div ref={host} className="se-native-host">
       {error ? (
-        <div className="se-message" role="alert">
-          {error}
+        <div className="se-message">
+          <ErrorState title="场景预览加载失败" body={error} />
         </div>
       ) : (
         resolved && (
@@ -117,18 +118,30 @@ export function NativeScenePreview({
             <div className="se-layer-overlay">
               {document.layers
                 .filter((l) => l.visible && l.kind !== 'audio' && time >= l.start && time < l.end)
-                .map((layer) => (
+                .map((layer) => {
+                  /* 选框按画布边界裁切：图层伸出画布时，框只画画布内的部分，四条边都看得见。
+                     旋转或缩放的图层仍按原框绘制，由画布层的 overflow 裁掉。 */
+                  const x = valueAt(layer, 'x', time), y = valueAt(layer, 'y', time)
+                  const rot = valueAt(layer, 'rotation', time), zoom = valueAt(layer, 'scale', time)
+                  const plain = rot === 0 && zoom === 1
+                  const left = plain ? Math.max(0, x) : x
+                  const top = plain ? Math.max(0, y) : y
+                  const right = plain ? Math.min(document.width, x + layer.width) : x + layer.width
+                  const bottom = plain ? Math.min(document.height, y + layer.height) : y + layer.height
+                  const clipped = x < 0 || y < 0 || x + layer.width > document.width || y + layer.height > document.height
+                  return (
                   <button
                     key={layer.id}
                     type="button"
                     aria-label={`选择图层：${layer.name}`}
                     data-selected={selected === layer.id}
+                    data-clipped={clipped || undefined}
                     style={{
-                      left: valueAt(layer, 'x', time) * scale,
-                      top: valueAt(layer, 'y', time) * scale,
-                      width: layer.width * scale,
-                      height: layer.height * scale,
-                      transform: `rotate(${valueAt(layer, 'rotation', time)}deg) scale(${valueAt(layer, 'scale', time)})`,
+                      left: left * scale,
+                      top: top * scale,
+                      width: Math.max(0, right - left) * scale,
+                      height: Math.max(0, bottom - top) * scale,
+                      transform: plain ? undefined : `rotate(${rot}deg) scale(${zoom})`,
                       opacity: valueAt(layer, 'opacity', time),
                       transformOrigin: `${layer.transformOriginX}% ${layer.transformOriginY}%`,
                     }}
@@ -172,10 +185,12 @@ export function NativeScenePreview({
                       <span>
                         {layer.name}
                         {layer.locked ? ' · 已锁定' : ''}
+                        {clipped ? ' · 部分在画布外' : ''}
                       </span>
                     )}
                   </button>
-                ))}
+                  )
+                })}
             </div>
           </div>
         )

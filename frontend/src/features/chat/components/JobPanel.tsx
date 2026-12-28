@@ -57,11 +57,13 @@ function fmtElapsed(ms: number): string {
 export function JobPanel({ jobs, onDismiss }: { jobs: JobView[]; onDismiss: (jobId: string) => void }) {
   /* 每 200ms 推进一次「跑了多久」。只在有 running 任务时才设计时器 ——
      没有任务在跑时不该空转（这个组件在对话页常驻）。 */
-  const [, tick] = useState(0)
+  /* 「此刻」放在 state 里由定时器推进，渲染期不直接调用 Date.now()（渲染必须是纯的）。
+     挂载时的初值可能早于任务开始，fmtElapsed 会把负数夹到 0，下一拍（≤200ms）即校正。 */
+  const [now, setNow] = useState(() => Date.now())
   const hasRunning = jobs.some((j) => j.status === 'running')
   useEffect(() => {
     if (!hasRunning) return
-    const id = window.setInterval(() => tick((n) => n + 1), 200)
+    const id = window.setInterval(() => setNow(Date.now()), 200)
     return () => window.clearInterval(id)
   }, [hasRunning])
 
@@ -87,7 +89,7 @@ export function JobPanel({ jobs, onDismiss }: { jobs: JobView[]; onDismiss: (job
     <div className="jobp" role="status" aria-live="polite">
       {jobs.map((j) => {
         const running = j.status === 'running'
-        const elapsed = running ? Date.now() - j.startedAt : (j.durationMs ?? 0)
+        const elapsed = running ? now - j.startedAt : (j.durationMs ?? 0)
         return (
           <div key={j.jobId} className="jobp-row" data-status={j.status}>
             <span className="jobp-icon" aria-hidden="true">

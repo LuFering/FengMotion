@@ -161,30 +161,29 @@
   padding: 0 11px;
   border-radius: var(--r-ctl);
 }
-.mya-dock-del-pop {
-  min-width: 260px;
-  padding: 11px 12px;
-  font-size: 12px;
-  line-height: 1.5;
+/* 删除跨页素材需要明确的确认范围。以对话框容纳完整文案并让取消成为默认焦点。 */
+.mya-dock-del-pop[data-slot="dialog-content"] {
+  width: min(440px, calc(100vw - 32px)); max-width: none; gap: 10px;
+  padding: 22px; border-radius: var(--fm-radius-ctl); color: var(--fg); background: var(--surf);
+  max-height: calc(100dvh - 24px); overflow-y: auto;
 }
-.mya-dock-del-pop p { margin: 0 0 9px; color: var(--tx); }
-.mya-dock-del-acts {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
+.mya-dock-del-pop .mya-dock-del-acts button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px;
+  border-color: transparent; box-shadow: none;
 }
-.mya-dock-del-acts button {
-  height: 26px;
-  padding: 0 11px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-ctl);
-  background: var(--panel2);
-  color: var(--tx2);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
+html[data-theme="tactile"] .mya-dock-del-pop .mya-dock-del-acts button:focus-visible {
+  outline-color: var(--fg);
 }
-.mya-dock-del-acts button:hover { color: var(--tx); }
+.mya-dock-del-pop [data-slot="dialog-title"] { font-size: 17px; line-height: 1.35; letter-spacing: -.015em; }
+.mya-dock-del-pop [data-slot="dialog-description"] { margin: 0; color: var(--dim); line-height: 1.7; font-size: 13px; overflow-wrap: anywhere; }
+.mya-dock-del-pop [data-slot="dialog-description"] span { display: block; }
+.mya-dock-del-pop .mya-dock-del-hidden { color: var(--fg); }
+.mya-dock-del-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.mya-dock-del-acts button { height: 33px; font-size: 13px; border-radius: 9px; }
+@media (max-width: 440px) {
+  .mya-dock-del-pop[data-slot="dialog-content"] { padding: 17px; }
+  .mya-dock-del-acts { display: grid; grid-template-columns: 1fr; }
+}
 
 html[data-theme="tactile"] .mya-pickbar { border: 2px solid #22231f; box-shadow: 3px 3px 0 #22231f; }
 html[data-theme="tactile"] .mya-pickbtn { border-color: #22231f; }

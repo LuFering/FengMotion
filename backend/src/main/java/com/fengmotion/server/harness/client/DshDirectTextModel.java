@@ -71,21 +71,18 @@ public class DshDirectTextModel {
             }
             JsonNode result = mapper.readTree(resultFile.toFile());
             if (result.has("error")) {
-                String error = result.path("error").asText("BRIDGE_FAILURE");
-                String code = result.path("code").asText("");
+                String error = com.fengmotion.server.common.ProcessOutput.redact(result.path("error").asText("BRIDGE_FAILURE"));
+                String code = com.fengmotion.server.common.ProcessOutput.redact(result.path("code").asText(""));
                 throw new IOException("DSH_DIRECT_" + error + (code.isEmpty() ? "" : " (" + code + ")"));
             }
             if (!result.has("text") || !result.get("text").isTextual()) throw new IOException("DSH_DIRECT_INVALID_RESPONSE");
             return new Result(result.get("text").asText(), result.get("usage"));
         } finally {
-            if (process != null) {
-                process.destroy();
-                if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly();
-            }
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             try (var files = Files.list(dir)) {
                 for (Path path : files.toList()) Files.deleteIfExists(path);
-            }
-            Files.deleteIfExists(dir);
+            } catch (IOException ignored) { }
+            try { Files.deleteIfExists(dir); } catch (IOException ignored) { }
         }
     }
 }

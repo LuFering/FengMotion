@@ -17,9 +17,7 @@ parser.add_argument('--whole-project', action='store_true')
 parser.add_argument('--verify-deletion', action='store_true')
 parser.add_argument('--verify-frame', action='store_true')
 parser.add_argument('--verify-chat', action='store_true')
-parser.add_argument('--verify-jobs', action='store_true')
 parser.add_argument('--verify-legacy', action='store_true')
-parser.add_argument('--verify-shots', action='store_true')
 parser.add_argument('--verify-data-lease', action='store_true')
 parser.add_argument('--verify-history', action='store_true')
 parser.add_argument('--verify-upload', action='store_true')
@@ -124,12 +122,8 @@ with (output / 'server.log').open('w') as log:
             arguments.append('--verify-frame')
         if options.verify_chat:
             arguments.append('--verify-chat')
-        if options.verify_jobs:
-            arguments.append('--verify-jobs')
         if options.verify_legacy:
             arguments.append('--verify-legacy')
-        if options.verify_shots:
-            arguments.append('--verify-shots')
         if options.verify_history:
             arguments.append('--verify-history')
         if options.verify_import:

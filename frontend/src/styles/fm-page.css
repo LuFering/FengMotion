@@ -110,9 +110,11 @@
 .fm-searchfield-clear {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  /* 热区 24px（图标仍 12px）：18px 低于常见点击下限 */
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin: -3px -3px -3px 0;
   padding: 0;
   border: 0;
   border-radius: var(--fm-radius-ctl);
@@ -121,6 +123,7 @@
   cursor: pointer;
 }
 .fm-searchfield-clear:hover { background: var(--hole); color: var(--fg) }
+.fm-searchfield-clear:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; color: var(--fg) }
 .fm-searchfield-clear .ui-icon { width: 12px; height: 12px }
 
 .fm-searchfield-kbd {

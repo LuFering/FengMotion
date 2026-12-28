@@ -1,40 +1,34 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import type { LiveAiSubmit } from '@/api/sourceRender'
-import { resolveSourceTarget } from '@/features/workbench/services/worktreeClient'
-import { ArrowUp, ChevronDown, Code02, Copy01, DotsHorizontal, FlipBackward, LayersTwo01, Stars02, Type01, XClose } from '@untitledui/icons'
+import { TrackCrew } from '@/features/bots/components/TrackCrew'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { AnnotationActions } from '../../../model/annotation'
+import { AnnotationBar } from '../AnnotationBar'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
-import type { LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
+import { Button } from '@/shared/ui/button'
+import { layerClipFor, type LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
 import {
   fieldState, hexOf, joinUnit, levelName, pxOf, shortSrc, splitUnit, styleTarget, styleTargetFor, textTarget, toTimecode, type FieldState, type StyleTarget,
 } from '@/features/workbench/model/liveEdit'
 import { ColorField, ParamRow, ScrubNumber, Segmented, Slider } from '@/features/workbench/components/stage/live-edit/fields'
 import '@/features/workbench/styles/workbench/live-edit.css'
 
-export type DrawerId = 'layers' | 'text' | 'type' | 'color' | 'ai' | 'more'
+export type DrawerId = 'layers' | 'text' | 'type' | 'color' | 'more'
 
-/** 工具条与选中框之间、与画面边缘之间的距离 */
-const GAP = 8
-
-/**
- * 实时画面里选中元素后贴在选中框旁边的微型工具条，点一项展开它的抽屉（第二级），
- * 「更多」抽屉里的几块再按需展开（第三级）。
- *
- * <p>挂在工作台 #pane-flow 里（fixed 定位），直接用工作台的颜色、圆角、阴影和主题。
- * 能改的值来自预览服务读出的源码字面量；拖动只改画面，松手写回源码（见 useLivePreview.commitEdit）。</p>
- */
-export function LiveEditBar({ live, drawer, setDrawer, onAskAi, busy }: {
+export function LiveEditBar({ live, drawer, setDrawer, annotation, busy }: {
   live: LivePreview
   drawer: DrawerId | null
   setDrawer: (d: DrawerId | null) => void
-  onAskAi: LiveAiSubmit
+  annotation: AnnotationActions
   busy: boolean
 }) {
   const sel = live.selection
-  const host = typeof document !== 'undefined' ? document.getElementById('pane-flow') ?? document.body : null
-  if (!sel || !host) return null
-  return createPortal(<Bar live={live} drawer={drawer} setDrawer={setDrawer} onAskAi={onAskAi} busy={busy} />, host)
+  if (!sel) return null
+  const identity = sel.kind === 'element'
+    ? [sel.element.chain[0]?.src, sel.element.level, sel.element.frame, sel.anchor]
+    : [sel.frame, sel.rect]
+  return <Bar key={JSON.stringify([annotation.key, ...identity])} live={live} drawer={drawer}
+    setDrawer={setDrawer} annotation={annotation} busy={busy} />
 }
 
 function Tip({ text, children }: { text: string; children: ReactNode }) {
@@ -46,168 +40,187 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
   )
 }
 
-function Bar({ live, drawer, setDrawer, onAskAi, busy }: Parameters<typeof LiveEditBar>[0]) {
+function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof LiveEditBar>[0]) {
   const sel = live.selection!
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null)
   const el = sel.kind === 'element' ? sel.element : null
-  const stale = Boolean(sel.stale) || live.commit.pending
-
-  /* 摆位置：优先选中框上方，放不下放下方；抽屉朝远离元素的一侧展开；不出实时画面 */
-  const box = sel.box
-  useLayoutEffect(() => {
-    const node = ref.current
-    if (!node) return
-    const place = () => {
-      const frame = live.frameRect()
-      const bounds = frame ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth, height: window.innerHeight }
-      const bar = node.querySelector('.lve-bar') as HTMLElement | null
-      const w = node.offsetWidth
-      const barH = bar?.offsetHeight ?? 32
-      const totalH = node.offsetHeight
-      const left = Math.min(Math.max(bounds.left + GAP, box.left), Math.max(bounds.left + GAP, bounds.right - w - GAP))
-      const spaceAbove = box.top - GAP - (bounds.top + GAP)
-      const spaceBelow = bounds.bottom - GAP - (box.top + box.height + GAP)
-      /* 整组（工具条 + 抽屉）放得进上方就放上方、抽屉朝上开；放不进就整组挪到元素下方、抽屉朝下开；
-         两边都放不下时选空间大的一侧贴边 —— 无论哪种，工具条都不压在元素上 */
-      if (totalH <= spaceAbove) setPos({ left, top: box.top - GAP - totalH, up: true })
-      else if (totalH <= spaceBelow) setPos({ left, top: box.top + box.height + GAP, up: false })
-      else if (spaceAbove >= spaceBelow && barH <= spaceAbove) setPos({ left, top: Math.max(bounds.top + GAP, box.top - GAP - totalH), up: true })
-      else setPos({ left, top: Math.min(box.top + box.height + GAP, Math.max(bounds.top + GAP, bounds.bottom - GAP - totalH)), up: false })
+  const stale = Boolean(sel.stale) || live.commit.pending || live.reloading
+  const state = live.worktree
+  const disabled = busy || stale || Boolean(state?.operationBusy)
+  const previewResetRef = useRef(live.previewReset)
+  useEffect(() => {
+    previewResetRef.current = live.previewReset
+  })
+  const prevDrawerRef = useRef<DrawerId | null>(drawer)
+  useEffect(() => {
+    if (prevDrawerRef.current && prevDrawerRef.current !== drawer) {
+      previewResetRef.current()
     }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(node)
-    window.addEventListener('resize', place)
-    return () => { observer.disconnect(); window.removeEventListener('resize', place) }
-  }, [box.left, box.top, box.width, box.height, live, drawer])
-
-  /* Esc：先收抽屉，再取消选中 */
-  useLayoutEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      const editing = (e.target as HTMLElement | null)?.closest?.('textarea, input')
-      if (editing) return
-      if (drawer) setDrawer(null)
-      else live.clearSelection()
+    prevDrawerRef.current = drawer
+  }, [drawer])
+  const selectionStale = Boolean(sel.stale)
+  useEffect(() => {
+    if (selectionStale) previewResetRef.current()
+  }, [selectionStale])
+  const prevDisabledRef = useRef(disabled)
+  useEffect(() => {
+    if (disabled && !prevDisabledRef.current) previewResetRef.current()
+    prevDisabledRef.current = disabled
+  }, [disabled])
+  useEffect(() => () => {
+    previewResetRef.current()
+  }, [])
+  const stage = live.frameRect()
+  const rect = sel.kind === 'region' ? sel.rect : sel.element.rect
+  const frame = sel.kind === 'region' ? sel.frame : sel.element.frame
+  const box = sel.kind === 'region' && stage ? {
+    left: stage.left + rect.x * stage.width, top: stage.top + rect.y * stage.height,
+    width: rect.w * stage.width, height: rect.h * stage.height,
+  } : sel.box
+  const focusNote = () => {
+    live.previewReset()
+    setDrawer(null)
+    document.querySelector<HTMLTextAreaElement>('.wb-annotation-input textarea')?.focus()
+  }
+  const toggle = (id: DrawerId) => {
+    if (drawer === id) {
+      live.previewReset()
+      setDrawer(null)
+      return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [drawer, setDrawer, live])
-
-  const toggle = (id: DrawerId) => setDrawer(drawer === id ? null : id)
-  const textT = el ? textTarget(el) : null
-  const styleT = el ? styleTarget(el) : null
-  const name = el ? levelName(el.chain, el.level, el.text) : '框选区域'
-  const fontPx = el ? pxOf(el.style.fontSize) : null
-  const fs = fieldState(el ? styleTargetFor(el, 'fontSize') : null, 'fontSize')
+    if (drawer) live.previewReset()
+    setDrawer(id)
+  }
+  const activeHitRegion = el?.level === 0 ? el.hitRegion : undefined
+  const textT = el && !activeHitRegion ? textTarget(el) : null
+  const styleT = el && !activeHitRegion ? styleTarget(el) : null
+  const hit = el?.level === 0 && el.overlap ? el.overlap.items[el.overlap.index] : undefined
+  const name = el ? activeHitRegion?.label ?? hit?.name ?? levelName(el.chain, el.level, el.text) : '框选区域'
+  const fontPx = el && !activeHitRegion ? pxOf(el.style.fontSize) : null
+  const fs = fieldState(el && !activeHitRegion ? styleTargetFor(el, 'fontSize') : null, 'fontSize')
   const fontValue = fs.mode === 'literal' ? splitUnit(fs.value)?.n ?? fontPx : fontPx
-  const colorHex = el ? hexOf(el.style.color) : null
-  const hasText = Boolean(el?.text)
+  const colorHex = el && !activeHitRegion ? hexOf(el.style.color) : null
+  const hasText = Boolean(el?.text && !activeHitRegion)
+  const clip = el && layerClipFor(live.tracks, el.chain.slice(el.level).map(item => item.src), live.time, el.sequence, live.clipSeqIds)
+  const role = !el ? 'review' : (activeHitRegion?.kind === 'text' || hasText || el.sequence?.fmNativeKind === 'text') ? 'subtitle' : 'visual'
+
+  const selected = el?.chain[el.level]
+  const editable = textT ?? styleT
+  const src = editable?.src ?? selected?.src
+  const fileHash = editable?.fileHash ?? selected?.source?.fileHash
+  const label = el?.text && el.text !== name ? name + ' · ' + el.text.slice(0, 36) : name
+  const time = toTimecode(frame, live.fps)
+  const source = el && src && fileHash && state?.sourceHash && state.projectId === live.projectId ? {
+    src, fileHash, projectId: state.projectId, baseVersion: state.version, sourceHash: state.sourceHash,
+    description: [label, el.sequence?.name, time, '位置 ' + Math.round(rect.x * 100) + '% / ' + Math.round(rect.y * 100) + '%'].filter(Boolean).join(' · '),
+  } : undefined
 
   return (
-    <div ref={ref} className="lve" data-up={pos?.up || undefined} data-stale={stale || undefined}
-         style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}
-         onPointerDown={(e) => e.stopPropagation()}>
-      <div className="lve-bar" role="toolbar" aria-label={`${name} 的编辑工具`}>
+    <AnnotationBar actions={annotation} target={{ label, rect, source }} time={time}
+      anchor={{ left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }}
+      stage={stage} disabled={disabled} close={() => { live.previewReset(); live.clearSelection() }}
+      expanded={Boolean(drawer)} collapse={() => { live.previewReset(); setDrawer(null) }} tools={<>
+        <TrackCrew name={label} role={role} text={el?.text} disabled={disabled} dispatchTrackId={clip?.trackId}
+          selection={{ frame, atSeconds: frame / live.fps, clipId: clip?.clipId, rect, src, sourceHash: state?.sourceHash }} />
+        {!el && <span className="wb-annotation-label"><UiIcon icon={SemIcons.scan} size="xs" />{name}</span>}
         {el && (
           <Tip text="选择层级">
-            <button type="button" className="lve-btn lve-name" aria-pressed={drawer === 'layers'} onClick={() => toggle('layers')}>
-              <UiIcon icon={LayersTwo01} size="xs" />
+            <Button type="button" variant="ghost" size="xs" className="lve-btn lve-name" aria-pressed={drawer === 'layers'} onClick={() => toggle('layers')}>
+              <UiIcon icon={SemIcons.layers} size="xs" />
               <span>{name}</span>
-              <UiIcon icon={ChevronDown} size="xs" className="lve-caret" />
-            </button>
+              <UiIcon icon={SemIcons.chevronDown} size="xs" className="lve-caret" />
+            </Button>
           </Tip>
         )}
         {el && <i className="lve-sep" aria-hidden="true" />}
         {textT && (
           <Tip text={`文字 · ${textT.label}`}>
-            <button type="button" className="lve-btn" aria-label="编辑文字" aria-pressed={drawer === 'text'} onClick={() => toggle('text')}>
-              <UiIcon icon={Type01} size="xs" />
-            </button>
+            <Button type="button" variant="ghost" size="icon-xs" className="lve-btn" aria-label="编辑文字" aria-pressed={drawer === 'text'} onClick={() => toggle('text')}>
+              <UiIcon icon={SemIcons.text} size="xs" />
+            </Button>
           </Tip>
         )}
         {el && hasText && (
           <Tip text="字号与排版">
-            <button type="button" className="lve-btn lve-val" aria-label="字号与排版" aria-pressed={drawer === 'type'} onClick={() => toggle('type')}>
+            <Button type="button" variant="ghost" size="xs" className="lve-btn lve-val" aria-label="字号与排版" aria-pressed={drawer === 'type'} onClick={() => toggle('type')}>
               <span className="lve-glyph">Aa</span>
               {fontValue != null && <span className="num">{Number(fontValue.toFixed(1))}</span>}
-            </button>
+            </Button>
           </Tip>
         )}
         {el && (hasText || styleT) && (
           <Tip text="颜色">
-            <button type="button" className="lve-btn" aria-label="颜色" aria-pressed={drawer === 'color'} onClick={() => toggle('color')}>
+            <Button type="button" variant="ghost" size="xs" className="lve-btn" aria-label="颜色" aria-pressed={drawer === 'color'} onClick={() => toggle('color')}>
               <i className="lve-dot" style={{ background: el.style.color }} />
               {colorHex && <span className="num lve-hexmini">{colorHex.slice(1)}</span>}
-            </button>
+            </Button>
           </Tip>
         )}
         {el && <i className="lve-sep" aria-hidden="true" />}
-        <Tip text="交给 AI">
-          <button type="button" className="lve-btn lve-ai" aria-label="交给 AI" aria-pressed={drawer === 'ai'} onClick={() => toggle('ai')}>
-            <UiIcon icon={Stars02} size="xs" />
-          </button>
-        </Tip>
         {el && (
           <Tip text="详情">
-            <button type="button" className="lve-btn" aria-label="详情" aria-pressed={drawer === 'more'} onClick={() => toggle('more')}>
-              <UiIcon icon={DotsHorizontal} size="xs" />
-            </button>
+            <Button type="button" variant="ghost" size="icon-xs" className="lve-btn" aria-label="详情" aria-pressed={drawer === 'more'} onClick={() => toggle('more')}>
+              <UiIcon icon={SemIcons.more} size="xs" />
+            </Button>
           </Tip>
         )}
         {live.edits > 0 && (
           <Tip text="撤销上一处修改（⌘Z）">
-            <button type="button" className="lve-btn" aria-label="撤销" disabled={stale} onClick={live.undo}>
-              <UiIcon icon={FlipBackward} size="xs" />
-            </button>
+            <Button type="button" variant="ghost" size="icon-xs" className="lve-btn" aria-label="撤销" disabled={disabled} onClick={() => { live.undo() }}>
+              <UiIcon icon={SemIcons.undo} size="xs" />
+            </Button>
           </Tip>
         )}
-        <Tip text="取消选中（Esc）">
-          <button type="button" className="lve-btn lve-x" aria-label="取消选中" onClick={live.clearSelection}>
-            <UiIcon icon={XClose} size="xs" />
-          </button>
-        </Tip>
-        {stale && <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" aria-label="正在写回源码" />}
-      </div>
-
+        {stale && <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" label="正在写回源码" />}
+      </>}>
       {live.commit.error && (
-        <div className="lve-msg" role="alert">
-          <span>{live.commit.error.message}</span>
-          <button type="button" onClick={live.dismissCommitError} aria-label="知道了"><UiIcon icon={XClose} size="xs" /></button>
-        </div>
+        <NoticeBanner className="lve-msg" tone="error" title="写回失败" body={live.commit.error.message}
+          dismiss={{ label: '知道了', onClick: live.dismissCommitError }} />
       )}
 
       {drawer && (
         <div className="lve-drawer" key={drawer}>
-          {drawer === 'layers' && el && <LayersDrawer live={live} />}
-          {drawer === 'text' && textT && <TextDrawer live={live} target={textT} disabled={stale} />}
-          {drawer === 'type' && el && <TypeDrawer live={live} disabled={stale} onAi={() => setDrawer('ai')} />}
-          {drawer === 'color' && el && <ColorDrawer live={live} disabled={stale} onAi={() => setDrawer('ai')} />}
-          {drawer === 'ai' && <AiDrawer live={live} onAskAi={onAskAi} busy={busy} />}
+          {drawer === 'layers' && el && <LayersDrawer live={live} disabled={disabled} />}
+          {drawer === 'text' && textT && <TextDrawer live={live} target={textT} disabled={disabled} />}
+          {drawer === 'type' && el && <TypeDrawer live={live} disabled={disabled} onAi={focusNote} />}
+          {drawer === 'color' && el && <ColorDrawer live={live} disabled={disabled} onAi={focusNote} />}
           {drawer === 'more' && el && <MoreDrawer live={live} />}
         </div>
       )}
-    </div>
+    </AnnotationBar>
   )
 }
 
 /* ── 第二级：层级 ── */
-function LayersDrawer({ live }: { live: LivePreview }) {
+function LayersDrawer({ live, disabled }: { live: LivePreview; disabled: boolean }) {
   const el = live.selection?.kind === 'element' ? live.selection.element : null
   if (!el) return null
   const rows = el.chain.map((item, i) => ({ item, i })).reverse()
   return (
     <>
+      {el.overlap && el.overlap.items.length > 1 && <>
+        <div className="lve-head">此处遮挡 <span>前 → 后</span></div>
+        <div className="lve-list" role="listbox" aria-label="此处遮挡顺序">
+          {el.overlap.items.map((item, index) => (
+            <Button key={index} type="button" variant="ghost" size="xs" role="option" className="lve-item"
+                    aria-selected={el.level === 0 && index === el.overlap?.index} disabled={disabled}
+                    onClick={() => live.selectOverlap(el.overlap!.token, index)}>
+              <span className="lve-depth num">{index + 1}</span>
+              <span className="lve-item-name">{item.name}</span>
+              <span className="lve-item-src num">{shortSrc(item.src)}</span>
+            </Button>
+          ))}
+        </div>
+      </>}
       <div className="lve-head">层级 <span>外 → 内</span></div>
       <div className="lve-list" role="listbox" aria-label="组件层级">
         {rows.map(({ item, i }) => (
-          <button key={i} type="button" role="option" aria-selected={i === el.level} className="lve-item"
+          <Button key={i} type="button" variant="ghost" size="xs" role="option" aria-selected={i === el.level} className="lve-item"
+                  disabled={disabled}
                   style={{ paddingLeft: 8 + Math.min(rows.length - 1 - rows.findIndex((r) => r.i === i), 6) * 8 }}
                   onClick={() => live.selectLevel(i)}>
             <span className="lve-item-name">{item.name}</span>
             <span className="lve-item-src num">{shortSrc(item.src)}</span>
-          </button>
+          </Button>
         ))}
       </div>
     </>
@@ -218,7 +231,12 @@ function LayersDrawer({ live }: { live: LivePreview }) {
 function TextDrawer({ live, target, disabled }: { live: LivePreview; target: NonNullable<ReturnType<typeof textTarget>>; disabled: boolean }) {
   const [text, setText] = useState(target.value)
   const changed = text !== target.value
-  const apply = () => { if (changed) live.commitEdit({ src: target.src, path: target.path, value: text, expect: target.value, fileHash: target.fileHash }) }
+  const { setAdjusting } = live
+  useEffect(() => {
+    setAdjusting(changed)
+    return () => setAdjusting(false)
+  }, [changed, setAdjusting])
+  const apply = () => { if (!disabled && changed) live.commitEdit({ src: target.src, path: target.path, value: text, expect: target.value, fileHash: target.fileHash }) }
   return (
     <>
       <div className="lve-head">文字 <span>{target.label}</span></div>
@@ -227,8 +245,8 @@ function TextDrawer({ live, target, disabled }: { live: LivePreview; target: Non
                 onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); apply() } }} />
       <div className="lve-actions">
         <span className="lve-hint">⌘↵ 应用 · 写回 {shortSrc(target.src)}</span>
-        <button type="button" className="lve-ghost" disabled={!changed || disabled} onClick={() => setText(target.value)}>还原</button>
-        <button type="button" className="lve-primary" disabled={!changed || disabled} onClick={apply}>应用</button>
+        <Button type="button" variant="ghost" size="xs" className="lve-ghost" disabled={!changed || disabled} onClick={() => setText(target.value)}>还原</Button>
+        <Button type="button" variant="default" size="xs" className="lve-primary" disabled={!changed || disabled} onClick={apply}>应用</Button>
       </div>
     </>
   )
@@ -239,11 +257,11 @@ function ExprNote({ state, onFix, onAi }: { state: FieldState; onFix?: () => voi
   if (state.mode === 'expr') return (
     <span className="lve-expr">
       <code>{state.code}</code>
-      {onFix && <button type="button" onClick={onFix}>只改这一处</button>}
-      {onAi && <button type="button" onClick={onAi}>交给 AI</button>}
+      {onFix && <Button type="button" variant="ghost" size="xs" onClick={onFix}>只改这一处</Button>}
+      {onAi && <Button type="button" variant="ghost" size="xs" onClick={onAi}>交给 AI</Button>}
     </span>
   )
-  if (state.mode === 'none') return <span className="lve-expr">源码里没有可写的位置{onAi && <button type="button" onClick={onAi}>交给 AI</button>}</span>
+  if (state.mode === 'none') return <span className="lve-expr">源码里没有可写的位置{onAi && <Button type="button" variant="ghost" size="xs" onClick={onAi}>交给 AI</Button>}</span>
   return null
 }
 
@@ -267,7 +285,7 @@ function StyleNumber({ live, el, prop, label, computed, range, disabled, onAi }:
   const toValue = (v: number) => joinUnit(v, unit, original ?? (unit ? '' : null))
   const preview = (v: number) => { if (target) live.previewStyle(target.level, prop, toValue(v)) }
   const commit = (v: number) => {
-    if (!target) return
+    if (disabled || !target) return
     const value = toValue(v)
     if (state.mode === 'literal') live.commitEdit({ src: target.src, path: ['style', prop], value, expect: state.value, fileHash: target.fileHash })
     else if (state.mode === 'insert') live.commitEdit({ src: target.src, path: ['style', prop], value, expect: null, fileHash: target.fileHash })
@@ -276,9 +294,9 @@ function StyleNumber({ live, el, prop, label, computed, range, disabled, onAi }:
   return (
     <ParamRow label={label} disabled={!editable}
               note={state.mode === 'expr' && !fixed ? <ExprNote state={state} onFix={() => setFixed(true)} onAi={onAi} /> : state.mode === 'none' || !target ? <ExprNote state={{ mode: 'none' }} onAi={onAi} /> : null}>
-      <Slider label={label} value={n} min={Math.min(r.min, n)} max={Math.max(r.max, n)} step={r.step} disabled={disabled || !editable} onInput={preview} onCommit={commit} />
+      <Slider label={label} value={n} min={Math.min(r.min, n)} max={Math.max(r.max, n)} step={r.step} disabled={disabled || !editable} onInput={preview} onCommit={commit} onCancel={live.previewReset} />
       <ScrubNumber label={label} value={n} min={Math.min(r.min, n)} max={Math.max(r.max, n)} step={r.step} unit={unit || (prop === 'fontSize' ? 'px' : undefined)}
-                   disabled={disabled || !editable} onInput={preview} onCommit={commit} />
+                   disabled={disabled || !editable} onInput={preview} onCommit={commit} onCancel={live.previewReset} />
     </ParamRow>
   )
 }
@@ -298,7 +316,7 @@ function TypeDrawer({ live, disabled, onAi }: { live: LivePreview; disabled: boo
   const weightValue = weight.mode === 'literal' ? Number(weight.value) : Number(el.style.fontWeight) || 400
   const weightEditable = Boolean(weightTarget) && weight.mode !== 'none' && weight.mode !== 'expr'
   const commitWeight = (w: number) => {
-    if (!weightTarget) return
+    if (disabled || !weightTarget) return
     if (weight.mode === 'literal') live.commitEdit({ src: weightTarget.src, path: ['style', 'fontWeight'], value: typeof weight.value === 'string' ? String(w) : w, expect: weight.value, fileHash: weightTarget.fileHash })
     else live.commitEdit({ src: weightTarget.src, path: ['style', 'fontWeight'], value: w, expect: null, fileHash: weightTarget.fileHash })
   }
@@ -344,7 +362,7 @@ function ColorRow({ live, target, prop, label, computed, disabled, onAi }: { liv
   const value = literal ?? hexOf(computed) ?? computed
   const editable = Boolean(target) && (state.mode === 'literal' || state.mode === 'insert' || (state.mode === 'expr' && fixed))
   const commit = (hex: string) => {
-    if (!target) return
+    if (disabled || !target) return
     if (state.mode === 'literal') live.commitEdit({ src: target.src, path: ['style', prop], value: hex, expect: state.value, fileHash: target.fileHash })
     else if (state.mode === 'insert') live.commitEdit({ src: target.src, path: ['style', prop], value: hex, expect: null, fileHash: target.fileHash })
     else if (state.mode === 'expr') live.commitEdit({ src: target.src, path: ['style', prop], value: hex, expect: null, expectCode: state.code, fileHash: target.fileHash })
@@ -353,60 +371,8 @@ function ColorRow({ live, target, prop, label, computed, disabled, onAi }: { liv
     <ParamRow label={label} disabled={!editable}
               note={state.mode === 'expr' && !fixed ? <ExprNote state={state} onFix={() => setFixed(true)} onAi={onAi} /> : state.mode === 'none' || !target ? <ExprNote state={{ mode: 'none' }} onAi={onAi} /> : null}>
       <ColorField label={label} value={value} disabled={disabled || !editable}
-                  onInput={(hex) => { if (target) live.previewStyle(target.level, prop, hex) }} onCommit={commit} />
+                  onInput={(hex) => { if (target) live.previewStyle(target.level, prop, hex) }} onCommit={commit} onCancel={live.previewReset} />
     </ParamRow>
-  )
-}
-
-/* ── 第二级：交给 AI ── */
-function AiDrawer({ live, onAskAi, busy }: { live: LivePreview; onAskAi: LiveAiSubmit; busy: boolean }) {
-  const sel = live.selection!
-  const [ask, setAsk] = useState('')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState('')
-  const el = sel.kind === 'element' ? sel.element : null
-  const fps = live.fps
-  const pct = (n: number) => `${Math.round(n * 100)}%`
-  const textT = el ? textTarget(el) : null
-  const where = el
-    ? [
-        `画面元素「${levelName(el.chain, el.level, el.text)}」`,
-        el.chain[el.level]?.src ? `源码 ${el.chain[el.level]!.src}` : null,
-        textT ? `文字来自 ${textT.src} 的 ${textT.path[0] === '#children' ? '元素内文字' : textT.path[0]}「${textT.value}」` : el.text ? `当前文字「${el.text.slice(0, 120)}」` : null,
-        el.sequence ? `所在片段 ${el.sequence.name}（${toTimecode(el.sequence.from, fps)}–${toTimecode(el.sequence.from + el.sequence.duration, fps)}）` : `第 ${el.frame} 帧`,
-      ].filter(Boolean).join('，')
-    : sel.kind === 'region' ? `画面 ${toTimecode(sel.frame, fps)} 的框选区域（x ${pct(sel.rect.x)}、y ${pct(sel.rect.y)}、宽 ${pct(sel.rect.w)}、高 ${pct(sel.rect.h)}）` : ''
-  const send = async () => {
-    const text = ask.trim()
-    if (!text || sending || busy) return
-    setSending(true)
-    setError('')
-    try {
-      const selected = el?.chain[el.level]
-      const editable = textT ?? (el ? styleTarget(el) : null)
-      const src = editable?.src ?? selected?.src
-      const fileHash = editable?.fileHash ?? selected?.source?.fileHash
-      if (el && (!src || !fileHash)) throw new Error('源码位置尚未读取完整，请重新选择该元素')
-      const target = src && fileHash ? await resolveSourceTarget(live.projectId, src, fileHash) : undefined
-      const ok = await onAskAi(`修改${where}。要求：${text}`, target)
-      if (ok) live.clearSelection()
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '无法确认源码目标，请重新选择') }
-    finally { setSending(false) }
-  }
-  return (
-    <>
-      <div className="lve-head">交给 AI <span>{el ? `${levelName(el.chain, el.level, el.text)} · ${shortSrc(el.chain[el.level]?.src)}` : '框选区域'}</span></div>
-      {error && <p className="lve-hint" role="alert">{error}</p>}
-      <div className="lve-ask">
-        <textarea value={ask} rows={2} placeholder="告诉 AI 怎么改…" autoFocus disabled={sending}
-                  onChange={(e) => setAsk(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
-        <button type="button" aria-label="交给 AI" disabled={!ask.trim() || sending || busy} onClick={() => void send()}>
-          {sending ? <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" /> : <UiIcon icon={ArrowUp} size="xs" />}
-        </button>
-      </div>
-      <p className="lve-hint">源码位置和所在片段会一起交过去；{busy ? '有任务正在进行，稍后再发' : '回车发送，Shift+回车换行'}</p>
-    </>
   )
 }
 
@@ -414,9 +380,9 @@ function AiDrawer({ live, onAskAi, busy }: { live: LivePreview; onAskAi: LiveAiS
 function MoreSection({ title, value, children, open, onToggle }: { id: string; title: string; value: ReactNode; children: ReactNode; open: boolean; onToggle: () => void }) {
   return (
     <div className="lve-sec" data-open={open || undefined}>
-      <button type="button" className="lve-sec-head" aria-expanded={open} onClick={onToggle}>
-        <span>{title}</span><span className="lve-sec-v">{value}</span><UiIcon icon={ChevronDown} size="xs" className="lve-caret" />
-      </button>
+      <Button type="button" variant="ghost" size="xs" className="lve-sec-head" aria-expanded={open} onClick={onToggle}>
+        <span>{title}</span><span className="lve-sec-v">{value}</span><UiIcon icon={SemIcons.chevronDown} size="xs" className="lve-caret" />
+      </Button>
       {open && <div className="lve-sec-body">{children}</div>}
     </div>
   )
@@ -445,7 +411,7 @@ function MoreDrawer({ live }: { live: LivePreview }) {
             <div><dt>当前</dt><dd className="num">{toTimecode(el.frame, fps)} · 第 {el.frame} 帧</dd></div>
           </dl>
         ) : <p className="lve-hint">不在任何片段里 · 第 {el.frame} 帧</p>}
-        {el.sequence && <button type="button" className="lve-ghost lve-wide" onClick={() => live.seekFrame(el.sequence!.from)}>跳到片段开头</button>}
+        {el.sequence && <Button type="button" variant="ghost" size="xs" className="lve-ghost lve-wide" onClick={() => live.seekFrame(el.sequence!.from)}>跳到片段开头</Button>}
       </MoreSection>
       <MoreSection id="box" open={open === 'box'} onToggle={() => toggle('box')} title="位置" value={<span className="num">{pct(el.rect.x)}, {pct(el.rect.y)}</span>}>
         <dl className="lve-dl lve-grid">
@@ -457,12 +423,12 @@ function MoreDrawer({ live }: { live: LivePreview }) {
       </MoreSection>
       <MoreSection id="src" open={open === 'src'} onToggle={() => toggle('src')} title="源码" value={<span className="num">{shortSrc(src)}</span>}>
         <dl className="lve-dl">
-          <div><dt>位置</dt><dd><button type="button" className="lve-link num" onClick={copy}>{src}<UiIcon icon={copied ? SemIcons.check : Copy01} size="xs" /></button></dd></div>
+          <div><dt>位置</dt><dd><Button type="button" variant="ghost" size="xs" className="lve-link num" onClick={copy}>{src}<UiIcon icon={copied ? SemIcons.check : SemIcons.copy} size="xs" /></Button></dd></div>
           {textT && textT.src !== src && <div><dt>文字</dt><dd className="num">{textT.label} · {shortSrc(textT.src)}</dd></div>}
           <div><dt>标签</dt><dd className="num">&lt;{el.tag}&gt;</dd></div>
         </dl>
       </MoreSection>
-      <MoreSection id="css" open={open === 'css'} onToggle={() => toggle('css')} title="计算样式" value={<UiIcon icon={Code02} size="xs" />}>
+      <MoreSection id="css" open={open === 'css'} onToggle={() => toggle('css')} title="计算样式" value={<UiIcon icon={SemIcons.code} size="xs" />}>
         <dl className="lve-dl">
           <div><dt>字体</dt><dd>{el.style.fontFamily.split(',')[0].replace(/"/g, '')}</dd></div>
           <div><dt>字号</dt><dd className="num">{el.style.fontSize} · {el.style.fontWeight}</dd></div>

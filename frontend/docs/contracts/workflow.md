@@ -1,6 +1,8 @@
 # 契约 · 工作流（WorkflowDefinition / WorkflowRun）
 
 状态：**待评审冻结**。类型：`WorkflowDefinition`、`WorkflowSummary`、`WorkflowTemplate`、`WorkflowRun`。
+
+> **已移除（2026-12-24）**：§4 的全部端点（`/workflows`、`/workflow-templates`、`/workflow-runs`）及前端客户端 `src/api/workflows.ts` 已删除，后端未实现这些端点；本文仅作历史设计记录。替代：项目技能步骤运行见 [skill-workflow.md](skill-workflow.md)，项目创作上下文见 [workflow-project.md](workflow-project.md)，制作与出片见 [workbench-source.md](workbench-source.md)。
 口径：定义是配置，运行是实例；同一份定义可被多次运行，每次运行各自留结果快照。
 
 ## 1. 边界
@@ -10,6 +12,8 @@
 - 工作流定义 ≠ 创作任务：定义可复用，任务是一次具体制作。
 
 ## 2. WorkflowDefinition
+
+**现行本机文档兼容（2026-12-27）**　下表是原协议草案。实际读取 `local-documents` 的 `workflow` 命名空间时，历史记录可能只有 `id`、`name`、`projectId` 及技能来源，缺少 `data.updatedAt` 和画布修订号。工作台与工作流库将时间未知的记录排在有时间的记录之后，缺失修订号时不展示版本号。读取时不回填当前时间，不改写绑定。[技能台账](skill-workflow.md)仍需核对明确的技能接入修订。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -41,7 +45,7 @@
 - 运行记录 `definitionVersion`；定义后续变更不回写历史运行。
 - 删除有运行记录的定义 → 归档（`status=archived`），不物理删除。
 
-## 4. 端点
+## 4. 端点（已移除，2026-12-24）
 
 ### 4.1 定义
 

@@ -38,6 +38,8 @@ public record FxTechniqueResponse(
         String previewImageUrl,
         String previewVideoUrl,
         String previewCaption,
+        /** 没有封面时的原因（如缺依赖、出静帧失败）；有封面或原因未知时为 null。 */
+        String previewNote,
         List<String> related,
         List<String> alternatives,
         boolean featured,
@@ -54,6 +56,10 @@ public record FxTechniqueResponse(
         String attribution,
         String sourcePath,
         String importedAt,
+        /** 条目类型：component 组件特效 / shot 镜头 / style 创作风格。 */
+        String kind,
+        /** 细分类中文名；没有映射时为来源原名。 */
+        String subcategoryLabel,
         UserStateResponse userState) {
 
     /** 参数。 */

@@ -1,6 +1,7 @@
-import type * as React from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button } from '@/shared/ui/button'
 import { TopBarIconButton } from '@/features/workbench/components/topbar/TopBarIconButton'
-import { MediaIcon } from '@/shared/icons/MediaIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuCheckboxItem } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
@@ -8,128 +9,129 @@ import type { OverlayGuidesState } from '@/features/workbench/components/Workben
 
 export interface TopBarToolsProps {
   aiModifyTargetCapability: CapabilityResult | undefined
-  guidesMenuOpen: boolean
-  isAnyMenuOpen: boolean
-  isGuidesActive: boolean
   onReferenceFrame: () => void
-  onSaveFrame: () => void
+  capturing: boolean
+  onSaveFrame: () => void | Promise<void>
+  /** 实时模式下保存当前帧的可选回调（如调用 live.capture(live.frame) 并下载 PNG） */
+  onSaveLiveFrame?: () => void | Promise<void>
+  liveFrame: boolean
   onToggleOverlayGuide: (key: keyof OverlayGuidesState) => void
-  onTogglePanel: () => void
+  onToggleImmersive: () => void
   overlayGuides: OverlayGuidesState
-  panelOpen: boolean
+  immersive: boolean
+  hasTransport: boolean
   previewReady: boolean
-  setGuidesMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
-  /** 存帧按钮的状态；null = 收进了「更多」菜单（窄面板） */
-  saveFrame: { disabled: boolean; reason: string } | null
+  children?: ReactNode
 }
 
-/**
- * 工作台顶栏的画面工具组：画面元素列表、引用当前帧、保存当前帧、辅助显示开关和工作台全屏切换。
- *
- * <p>原来的「框选区域」按钮已去掉：暂停后直接在画面上拖拽就是框选，点击就是点选元素，不用先切模式。</p>
- */
-export function TopBarTools({ aiModifyTargetCapability, guidesMenuOpen, isAnyMenuOpen, isGuidesActive, onReferenceFrame, onSaveFrame, onToggleOverlayGuide, onTogglePanel, overlayGuides, panelOpen, previewReady, setGuidesMenuOpen, saveFrame }: TopBarToolsProps) {
+/** 画面工具只在打开面板时挂载。 */
+export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, capturing, onSaveFrame, onSaveLiveFrame, liveFrame, onToggleOverlayGuide, onToggleImmersive, overlayGuides, immersive, hasTransport, previewReady, children }: TopBarToolsProps) {
+  const [guidesMenuOpen, setGuidesMenuOpen] = useState(false)
+  const [savingLiveFrame, setSavingLiveFrame] = useState(false)
+  const mountedRef = useRef(true)
+  useEffect(() => () => { mountedRef.current = false }, [])
+
+  const isGuidesActive = overlayGuides.safeArea || overlayGuides.thirds || overlayGuides.mediaFacts
+  const saveFrame = liveFrame
+    ? onSaveLiveFrame
+      ? {
+          disabled: !previewReady || savingLiveFrame || capturing,
+          reason: savingLiveFrame || capturing ? '正在截取当前帧…' : '画面还在加载',
+        }
+      : { disabled: true, reason: '实时画面由工程渲染，切到成片后才能截帧' }
+    : { disabled: !previewReady, reason: '画面还在加载' }
+  const handleSaveFrame = () => {
+    if (liveFrame) {
+      if (!onSaveLiveFrame || savingLiveFrame) return
+      setSavingLiveFrame(true)
+      Promise.resolve(onSaveLiveFrame()).finally(() => {
+        if (mountedRef.current) setSavingLiveFrame(false)
+      })
+      return
+    }
+    onSaveFrame()
+  }
+  const targetBlocked = Boolean(aiModifyTargetCapability && !aiModifyTargetCapability.allowed)
+  const targetReason = targetBlocked ? aiModifyTargetCapability?.reason || '当前画面不能作为修改目标' : '画面还在加载'
+  const canTarget = previewReady && !targetBlocked && !capturing
   return (
-    <div className="wb-topbar-tools">
-
-      {/* 引用当前帧：Vidstack comment 图标 */}
-      <TopBarIconButton
-        icon={<MediaIcon name="comment" size={18} />}
-        label="引用当前帧到对话"
-        tooltip="引用当前帧到对话"
-        disabled={!previewReady || Boolean(aiModifyTargetCapability && !aiModifyTargetCapability.allowed)}
-        disabledReason={aiModifyTargetCapability && !aiModifyTargetCapability.allowed ? aiModifyTargetCapability.reason : '画面还在加载'}
-        onClick={onReferenceFrame}
-        suppressTooltip={isAnyMenuOpen}
-      />
-
-      {/* 保存当前帧 */}
-      {saveFrame && (
+    <div className="wb-topbar-stage-tools" role="toolbar" aria-label="画面工具">
+      <div className="wb-topbar-tool-group" role="group" aria-label="设为修改目标">
         <TopBarIconButton
-          icon={<MediaIcon name="camera" size={18} />}
-          label="保存当前画面帧 (PNG)"
-          tooltip="保存当前画面帧 (PNG)"
+          icon={<UiIcon icon={SemIcons.frameRef} size="md" />}
+          label={capturing ? '正在截取当前帧' : '引用当前帧'}
+          text={capturing ? '取帧中' : '引用当前帧'}
+          tooltip={capturing ? '正在截取当前帧…' : '引用画面：截下播放头这一帧，作为本轮修改目标'}
+          disabled={!canTarget}
+          disabledReason={capturing ? '正在截取当前帧…' : targetReason}
+          onClick={onReferenceFrame}
+          suppressTooltip={guidesMenuOpen}
+        />
+        <TopBarIconButton
+          icon={<UiIcon icon={SemIcons.camera} size="md" />}
+          label="保存当前帧 (PNG)"
+          text={savingLiveFrame ? '保存中' : '保存当前帧'}
+          tooltip={savingLiveFrame ? '正在保存当前帧…' : '截帧：把当前帧存成 PNG 图片'}
           disabled={saveFrame.disabled}
           disabledReason={saveFrame.reason}
-          onClick={onSaveFrame}
-          suppressTooltip={isAnyMenuOpen}
+          onClick={handleSaveFrame}
+          suppressTooltip={guidesMenuOpen}
         />
-      )}
+      </div>
 
-      {/* 极简细分隔线 */}
-      <span className="wb-topbar-divider" aria-hidden="true" />
+      <div className="wb-topbar-tool-group" role="group" aria-label="查看画面">
+        <DropdownMenu open={guidesMenuOpen} onOpenChange={setGuidesMenuOpen}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className={`wb-topbar-icon-btn wb-topbar-guides-btn ${isGuidesActive ? 'wb-topbar-icon-btn-active' : ''}`.trim()}
+                  disabled={!previewReady}
+                  aria-label="辅助线（三分线、安全区、规格）"
+                >
+                  <UiIcon icon={SemIcons.thirdsGuides} size="md" />
+                  {isGuidesActive && <span className="wb-topbar-active-dot" aria-hidden="true" />}
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            {!guidesMenuOpen && (
+              <TooltipContent side="bottom" sideOffset={6}>
+                {previewReady ? '辅助线（三分线、安全区、规格）' : '画面还在加载'}
+              </TooltipContent>
+            )}
+          </Tooltip>
 
-      {/* 辅助显示 ▾：Vidstack 规制 thirdsGrid 图标，微状态点提示 */}
-      <DropdownMenu open={guidesMenuOpen} onOpenChange={setGuidesMenuOpen}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={`wb-topbar-icon-btn wb-topbar-guides-btn ${isGuidesActive ? 'wb-topbar-icon-btn-active' : ''}`}
-                disabled={!previewReady}
-                aria-label="画面辅助查看（三分线、安全区、规格）"
-              >
-                <MediaIcon name="thirdsGrid" size={18} />
-                {isGuidesActive && (
-                  <span
-                    className="wb-topbar-active-dot"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          {!isAnyMenuOpen && (
-            <TooltipContent side="bottom" sideOffset={6}>
-              画面辅助查看（三分线、安全区、规格）
-            </TooltipContent>
-          )}
-        </Tooltip>
+          <DropdownMenuContent align="end" className="wb-topbar-menu">
+            <DropdownMenuLabel className="wb-topbar-menu-label">画面辅助显示</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem checked={overlayGuides.thirds} onCheckedChange={() => onToggleOverlayGuide('thirds')} className="wb-topbar-menu-check-item">
+              <span>三分构图网格线</span>
+              <span className="wb-topbar-check-state">{overlayGuides.thirds ? '开' : '关'}</span>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={overlayGuides.safeArea} onCheckedChange={() => onToggleOverlayGuide('safeArea')} className="wb-topbar-menu-check-item">
+              <span>安全区 (90% 动作 / 80% 标题)</span>
+              <span className="wb-topbar-check-state">{overlayGuides.safeArea ? '开' : '关'}</span>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={overlayGuides.mediaFacts} onCheckedChange={() => onToggleOverlayGuide('mediaFacts')} className="wb-topbar-menu-check-item">
+              <span>画面规格信息浮层</span>
+              <span className="wb-topbar-check-state">{overlayGuides.mediaFacts ? '开' : '关'}</span>
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
-        <DropdownMenuContent align="start" className="wb-topbar-menu">
-          <DropdownMenuLabel className="wb-topbar-menu-label">
-            画面辅助显示
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            checked={overlayGuides.thirds}
-            onCheckedChange={() => onToggleOverlayGuide('thirds')}
-            className="wb-topbar-menu-check-item"
-          >
-            三分构图网格线
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem
-            checked={overlayGuides.safeArea}
-            onCheckedChange={() => onToggleOverlayGuide('safeArea')}
-            className="wb-topbar-menu-check-item"
-          >
-            安全区 (90% 动作 / 80% 标题)
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem
-            checked={overlayGuides.mediaFacts}
-            onCheckedChange={() => onToggleOverlayGuide('mediaFacts')}
-            className="wb-topbar-menu-check-item"
-          >
-            画面规格信息浮层
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* 工作台全屏：Vidstack fullscreen / fullscreenExit 图标 */}
-      <TopBarIconButton
-        icon={
-          <MediaIcon
-            name={panelOpen ? 'fullscreen' : 'fullscreenExit'}
-            size={18}
-          />
-        }
-        label={panelOpen ? '工作台全屏' : '退出工作台全屏'}
-        tooltip={panelOpen ? '进入工作台全屏 (Esc 退出)' : '退出工作台全屏 (Esc)'}
-        active={!panelOpen}
-        onClick={onTogglePanel}
-        suppressTooltip={isAnyMenuOpen}
-      />
+        {!hasTransport && <TopBarIconButton
+          icon={<UiIcon icon={immersive ? SemIcons.fullscreenExit : SemIcons.fullscreen} size="md" />}
+          label={immersive ? '退出全屏' : '全屏'}
+          tooltip={immersive ? '退出全屏 (Esc)' : '全屏查看画面（Esc 退出）'}
+          active={immersive}
+          onClick={onToggleImmersive}
+          suppressTooltip={guidesMenuOpen}
+        />}
+        {children}
+      </div>
     </div>
   )
 }

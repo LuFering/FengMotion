@@ -95,9 +95,17 @@ class DshTurnReaderTest {
     }
 
     @Test
+    void zeroTimeoutAllowsWaitingForIdle() throws Exception {
+        when(transport.pollNotification()).thenReturn(idle());
+        reader.read(listener, Duration.ZERO, null, null);
+        verify(listener).onIdle();
+    }
+
+    @Test
     void respectsHardDeadline() {
+        when(transport.isAlive()).thenReturn(true);
         var failure = assertThrows(IOException.class,
-                () -> reader.read(listener, Duration.ZERO, null, null));
+                () -> reader.read(listener, Duration.ofMillis(5), null, null));
         assertTrue(failure.getMessage().contains("等待 Agent 完成超时"));
     }
 }

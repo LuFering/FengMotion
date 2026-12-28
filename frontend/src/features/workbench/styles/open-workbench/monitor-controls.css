@@ -72,3 +72,110 @@
   display: block; height: 100%;
   border-radius: 999px; background: var(--acc);
 }
+
+#pane-flow .wb-a2 .fw-canvas {
+  --fw-ink: var(--fm-monitor);
+  --fw-deck: color-mix(in srgb, var(--fw-ink) 95%, var(--on-media));
+  --fw-transport-accent: var(--fm-playhead);
+}
+/* 收起时间线与全屏时，单独展示完整播控。 */
+#pane-flow .wb-a2 .fw-transport {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; position: relative; height: 64px; z-index: 3;
+  padding: 8px var(--monitor-inset) 0; color: var(--tx2); background: var(--panel);
+}
+.fw-transport-ctrls, .fw-transport-side, .fw-transport-readout, .fw-transport-audio {
+  display: flex; align-items: center; flex: none;
+}
+.fw-transport-position { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.fw-transport-audio {
+  gap: 2px; margin-left: 10px; padding-left: 10px;
+  border-left: 1px solid var(--fm-divider, var(--line));
+  background: transparent;
+}
+.fw-transport-side { justify-self: end; gap: 2px; }
+/* 去胶囊化极简播控组：靠留白、字重与中心主播放键建立视觉锚点 */
+.fw-transport-ctrls {
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn {
+  width: 28px; height: 28px; border-radius: 7px; color: var(--tx2); padding: 0; background: transparent;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn[aria-expanded='true'] { background: transparent; color: var(--tx2); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn[aria-pressed=true] { color: var(--acc-tx); background: var(--sel); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play {
+  margin: 0 5px; width: 34px; height: 34px;
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .14);
+  transition: transform 120ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-play:active:not(:disabled) { transform: scale(.94); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play:is(:hover, [data-playing]) { background: var(--acc); color: var(--acc-ink); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-render-play {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; width: 24px; margin-left: 5px; padding: 0; justify-content: center;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--tx2);
+  font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-render-play:hover:not(:disabled) {
+  background: var(--hover); color: var(--tx); border-color: color-mix(in srgb, var(--tx3) 45%, var(--line));
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-render-play:is([data-active], [data-rendering]) {
+  background: var(--sel); color: var(--acc-tx); border-color: color-mix(in srgb, var(--acc) 45%, transparent);
+}
+#pane-flow .wb-a2 .fw-transport button:disabled { opacity: .28; }
+#pane-flow .wb-a2 .fw-transport :is(button, [role=slider]):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+#pane-flow .wb-a2 .fw-transport .fw-clock, .fw-duration {
+  font: 500 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#pane-flow .wb-a2 .fw-transport .fw-clock {
+  height: 24px; padding-inline: 2px; color: var(--tx); font-size: 14px; font-weight: 600;
+  border-radius: 5px; background: transparent;
+}
+#pane-flow .wb-a2 .fw-transport button.fw-clock:hover { background: var(--sel); color: var(--acc-tx); }
+#pane-flow .wb-a2 .fw-transport input.fw-clock { width: 76px; border: 1px solid var(--acc); background: var(--panel); }
+#pane-flow .wb-a2 .fw-transport input.fw-clock[aria-invalid=true] { border-color: var(--bad); }
+.fw-transport-readout small {
+  position: absolute; bottom: 100%; left: 12px; z-index: 5; padding: 7px 10px;
+  border-radius: 6px; color: var(--bad); background: var(--raised); font-size: 12px;
+}
+.fw-duration { color: var(--tx3); }
+.fw-duration::before { content: '/'; margin-right: 7px; color: var(--tx3); }
+.fw-transport-scrub {
+  position: absolute; inset-inline: var(--monitor-inset); top: -4px; height: 22px;
+  cursor: pointer; touch-action: none; border-radius: 5px;
+}
+.fw-transport-scrub::before, .fw-transport-scrub i {
+  content: ''; position: absolute; top: 10px; left: 0; right: 0; height: 3px;
+  background: color-mix(in srgb, var(--tx3) 28%, var(--panel)); border-radius: 4px;
+}
+.fw-transport-scrub i { background: var(--fw-transport-accent); }
+.fw-transport-scrub i::after {
+  content: ''; position: absolute; right: -4px; top: -2px; width: 8px; height: 8px;
+  z-index: 1; border-radius: 50%; opacity: 0; background: var(--fw-transport-accent); box-shadow: 0 0 0 1.5px var(--panel);
+}
+.fw-transport-scrub:is(:hover, :focus-visible) i::after { transform: scale(1.25); opacity: 1; }
+.fw-transport[data-disabled] .fw-transport-scrub { opacity: .5; cursor: default; }
+.fw-cut-hover {
+  position: absolute; bottom: 25px; z-index: 6; display: flex; align-items: center; gap: 7px;
+  transform: translateX(-50%); padding: 5px 8px; max-width: 144px; border-radius: 6px;
+  color: var(--on-media); background: var(--fw-ink); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
+}
+@container (width < 895px) {
+  .fw-duration { display: none; }
+  .fw-transport-side, .fw-transport-ctrls { gap: 1px; }
+}
+@container (width < 587px) {
+  #pane-flow .wb-a2 .fw-transport { height: 58px; padding-inline: 8px; }
+  #pane-flow .wb-a2 .fw-transport .fw-transport-btn { width: 23px; }
+  #pane-flow .wb-a2 .fw-transport .fw-transport-play { width: 32px; height: 32px; margin-inline: 3px; }
+  #pane-flow .wb-a2 .fw-transport .fw-transport-render-play { width: 26px; padding: 0; justify-content: center; }
+  #pane-flow .wb-a2 .fw-transport .fw-clock { font-size: 12px; }
+}

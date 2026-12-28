@@ -1,5 +1,7 @@
 package com.fengmotion.server.preset.api;
 
+import com.fengmotion.server.harness.client.NativeHarnesses.Selection;
+
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -20,7 +22,7 @@ public class MappingJobController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public MappingJob submit(@PathVariable String packageId, @RequestBody(required = false) Request request) {
         if (request == null) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "缺少 skillPath");
-        return jobs.submit(packageId, request.skillPath());
+        return jobs.submit(packageId, request.skillPath(), request.engine());
     }
 
     @GetMapping("/skill-packages/{packageId}/mapping-jobs")
@@ -34,5 +36,5 @@ public class MappingJobController {
     @PostMapping("/mapping-jobs/{jobId}/cancel")
     public MappingJob cancel(@PathVariable String jobId) { return jobs.cancel(jobId); }
 
-    public record Request(String skillPath) { }
+    public record Request(String skillPath, Selection engine) { }
 }

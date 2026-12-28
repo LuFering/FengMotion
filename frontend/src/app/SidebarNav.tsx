@@ -1,25 +1,31 @@
 import { useState, type ReactNode } from 'react'
-import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, type NavNode, type ViewId } from '@/shared/navigation/views'
+import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, navOwnerOf, type NavNode, type ViewId } from '@/shared/navigation/views'
 import { NavChevron, NavGlyph } from '@/shared/icons/NavGlyph'
+import { toast } from '@/shared/lib/toast'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import type { Settings } from '@/features/settings/model/settings-model'
 
 /**
- * 侧栏导航 —— 树形，一级项可点击展开/收缩。
- *
- * 与 paba 的差异：paba 是扁平的（一级项 + 一个静态标签）。
- * 这里一级项自带 chevron，点击切换子项显隐。
- *
- * 收起态（68px 图标轨）不显示 chevron 与子项 —— 与 paba 一致。
+ * 侧栏导航：
+ * - 紧凑 32px 行高、8px 圆角、13px 清晰字号与 16px 线性图标
+ * - 当前项采用高对比实心胶囊（深色反白 / 浅色深墨 / 纸感暖金墨线）
+ * - 展开态文字已清晰可见，鼠标悬停不弹出提示；仅 48px 收缩图标轨统一展示精致微浮提示标签
  */
 
 export function SidebarNav({
-  current, onNavigate, onOpenLibrary,
+  current, onNavigate, onOpenLibrary, libraryOpen = false, projectCount = 0, collapsed = false,
 }: {
   current: ViewId
   onNavigate: (id: ViewId) => void
-  /** 打开「更多」抽屉（三个库的入口） */
   onOpenLibrary: () => void
+  libraryOpen?: boolean
+  projectCount?: number
+  collapsed?: boolean
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED))
+  const owner = navOwnerOf(current)
 
   const toggle = (label: string) =>
     setExpanded((prev) => {
@@ -39,133 +45,193 @@ export function SidebarNav({
               node={node}
               current={current}
               open={expanded.has(node.label)}
+              collapsed={collapsed}
               onToggle={() => toggle(node.label)}
               onNavigate={onNavigate}
             />
           )
         }
 
-        /* 库入口：不是跳转，点开抽屉选具体哪个库。
-           三个库当前所在的页面就在这一项上高亮。 */
         if (node.library) {
-          const inLibrary = LIBRARY_VIEWS.some((v) => v.id === current)
+          const inLibrary = owner === '__library'
+          const curLibraryLabel = inLibrary ? LIBRARY_VIEWS.find((v) => v.id === current)?.label : undefined
           return (
-            <button
+            <HintTooltip
               key={node.label}
-              type="button"
-              className="nav-leaf nav-library"
-              aria-current={inLibrary ? 'page' : undefined}
-              aria-haspopup="dialog"
-              aria-label="更多：特效库、参考片库、我的素材"
-              onClick={onOpenLibrary}
+              enabled={collapsed}
+              label={node.label}
+              meta={curLibraryLabel}
             >
-              <NavGlyph name={node.icon} />
-              <span className="hm-nav-text">{node.label}</span>
-              {/* 当前所在库的名字，让"更多"不只是个省略号 */}
-              {inLibrary && (
-                <span className="nav-library-cur">
-                  {LIBRARY_VIEWS.find((v) => v.id === current)?.label}
-                </span>
-              )}
-            </button>
+              <Button
+                variant="ghost"
+                type="button"
+                className="nav-leaf nav-library"
+                aria-current={inLibrary ? 'page' : undefined}
+                aria-haspopup="dialog"
+                aria-expanded={libraryOpen}
+                aria-label={inLibrary
+                  ? `资源库：当前在${curLibraryLabel ?? ''}；${LIBRARY_VIEWS.map((v) => v.label).join('、')}`
+                  : `资源库：${LIBRARY_VIEWS.map((v) => v.label).join('、')}`}
+                onClick={onOpenLibrary}
+              >
+                <NavGlyph name={node.icon} active={inLibrary} />
+                <span className="hm-nav-text">{node.label}</span>
+                {curLibraryLabel && (
+                  <span className="nav-library-cur">
+                    {curLibraryLabel}
+                  </span>
+                )}
+              </Button>
+            </HintTooltip>
           )
         }
 
-        /* 占位项：还没开发。渲染成按钮，点了给提示，不跳转到空页面。 */
         if (node.placeholder) {
           return (
-            <button
+            <HintTooltip
               key={node.label}
-              type="button"
-              className="nav-leaf nav-placeholder"
-              data-soon="true"
-              title={`${node.label}（开发中）`}
-              onClick={() => window.dispatchEvent(new CustomEvent('fm-toast', { detail: `${node.label}正在开发中` }))}
+              enabled={collapsed}
+              label={node.label}
+              meta="规划中"
             >
-              <NavGlyph name={node.icon} />
-              <span className="hm-nav-text">{node.label}</span>
-            </button>
+              <button
+                type="button"
+                className="nav-leaf nav-placeholder"
+                data-soon="true"
+                aria-label={`${node.label}（规划中）`}
+                onClick={() => toast(`${node.label}功能规划中，暂未开放`)}
+              >
+                <NavGlyph name={node.icon} />
+                <span className="hm-nav-text">{node.label}</span>
+                <span className="nav-soon-tag" aria-hidden="true">规划中</span>
+              </button>
+            </HintTooltip>
           )
         }
 
+        const isActive = owner === node.id
+        const showCount = node.id === 'conversation' && projectCount > 0
         return (
-          <a
+          <HintTooltip
             key={node.id}
-            href={`#${node.id}`}
-            className="nav-leaf"
-            aria-current={current === node.id ? 'page' : undefined}
-            onClick={(e) => { e.preventDefault(); onNavigate(node.id as ViewId) }}
+            enabled={collapsed}
+            label={node.label}
+            meta={showCount ? projectCount : undefined}
           >
-            <NavGlyph name={node.icon} />
-            <span className="hm-nav-text">{node.label}</span>
-          </a>
+            <a
+              href={`#${node.id}`}
+              className="nav-leaf"
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={showCount ? `${node.label}（${projectCount} 个项目）` : node.label}
+              onClick={(e) => { e.preventDefault(); onNavigate(node.id as ViewId) }}
+            >
+              <NavGlyph name={node.icon} active={isActive} />
+              <span className="hm-nav-text">{node.label}</span>
+              {showCount && <span className="hm-nav-badge" aria-hidden="true">{projectCount}</span>}
+            </a>
+          </HintTooltip>
         )
       })}
     </nav>
   )
 }
 
-/** 侧栏底部：待发送 + 设置入口（paba 的 .hm-sidebar-bottom）*/
+/**
+ * 侧栏底部极简固定区（待发送 + 设置）。
+ * 展开态无悬停提示，仅 48px 收缩图标轨统一启用微浮提示标签。
+ */
 export function SidebarFooter({
-  onOpenSettings, pendingSlot,
+  onOpenSettings, pendingSlot, returnToCreation, collapsed = false,
 }: {
   onOpenSettings: () => void
-  /** 「待发送」入口：放在底部工具区最上面 ——
-   *  它是常驻功能入口，和设置一样属于"随时要用"的一类，
-   *  不该混在页面导航（首页/工作流/素材库…）里。 */
   pendingSlot?: ReactNode
+  returnToCreation?: { label: string; onReturn: () => void }
+  collapsed?: boolean
+  /** 保留向后兼容的可选参数，主题切换由顶栏统一承载 */
+  theme?: Settings['theme']
+  onChangeTheme?: (next: Settings['theme']) => void
 }) {
   return (
     <div className="hm-sidebar-bottom">
-      {pendingSlot}
-      <button type="button" className="nav-parent" onClick={onOpenSettings}>
-        <NavGlyph name="settings" />
-        <span className="hm-nav-text">设置</span>
-      </button>
+      {returnToCreation && (
+        <HintTooltip enabled={collapsed} label="返回创作" meta={returnToCreation.label}>
+          <Button
+            variant="ghost"
+            className="hm-rail-footer-btn nav-return"
+            onClick={returnToCreation.onReturn}
+            aria-label={`返回创作：${returnToCreation.label}`}
+          >
+            <UiIcon icon={SemIcons.back} size="md" />
+            <span className="hm-nav-text">返回创作</span>
+          </Button>
+        </HintTooltip>
+      )}
+
+      {pendingSlot && (
+        <div className="hm-rail-foot-row hm-rail-pending-row">
+          {pendingSlot}
+        </div>
+      )}
+
+      <HintTooltip enabled={collapsed} label="设置" kbd={['Ctrl', ',']}>
+        <Button
+          variant="ghost"
+          type="button"
+          className="hm-rail-footer-btn hm-rail-settings-btn"
+          aria-label="设置"
+          onClick={onOpenSettings}
+        >
+          <NavGlyph name="settings" active={false} />
+          <span className="hm-nav-text">设置</span>
+        </Button>
+      </HintTooltip>
     </div>
   )
 }
 
 function NavGroup({
-  node, current, open, onToggle, onNavigate,
+  node, current, open, collapsed = false, onToggle, onNavigate,
 }: {
   node: NavNode
   current: ViewId
   open: boolean
+  collapsed?: boolean
   onToggle: () => void
   onNavigate: (id: ViewId) => void
 }) {
-  const hasActive = node.children!.some((c) => c.id === current)
+  const children = node.children ?? []
+  const hasActiveChild = children.some((c) => c.id === current)
 
   return (
-    <div className="nav-group" data-open={open || undefined}>
-      <button
-        type="button"
-        className="nav-parent"
-        aria-expanded={open}
-        data-active={hasActive || undefined}
-        onClick={onToggle}
-      >
-        <NavGlyph name={node.icon} />
-        <span className="hm-nav-text">{node.label}</span>
-        <NavChevron className="nav-chevron ui-icon" />
-      </button>
+    <div className="nav-group" data-open={open ? 'true' : 'false'}>
+      <HintTooltip enabled={collapsed} label={node.label}>
+        <Button
+          variant="ghost"
+          type="button"
+          className="nav-parent"
+          aria-expanded={open}
+          aria-label={node.label}
+          data-active={hasActiveChild ? 'true' : undefined}
+          onClick={onToggle}
+        >
+          <NavGlyph name={node.icon} active={hasActiveChild} />
+          <span className="hm-nav-text">{node.label}</span>
+          <NavChevron />
+        </Button>
+      </HintTooltip>
 
-      {open && (
-        <div className="nav-children">
-          {node.children!.map((child) => (
-            <a
-              key={child.id}
-              href={`#${child.id}`}
-              aria-current={current === child.id ? 'page' : undefined}
-              onClick={(e) => { e.preventDefault(); onNavigate(child.id) }}
-            >
-              <NavGlyph name={child.icon} />
-              <span className="hm-nav-text">{child.label}</span>
-            </a>
-          ))}
-        </div>
-      )}
+      <div className="nav-children" hidden={!open}>
+        {children.map((leaf) => (
+          <a
+            key={leaf.id}
+            href={`#${leaf.id}`}
+            aria-current={current === leaf.id ? 'page' : undefined}
+            onClick={(e) => { e.preventDefault(); onNavigate(leaf.id) }}
+          >
+            {leaf.label}
+          </a>
+        ))}
+      </div>
     </div>
   )
 }

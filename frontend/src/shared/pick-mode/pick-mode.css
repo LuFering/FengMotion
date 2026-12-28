@@ -27,7 +27,7 @@
   white-space: nowrap;
   transition: border-color .15s var(--eo, ease), color .15s var(--eo, ease);
 }
-.pk-btn.pk-btn:hover { border-color: var(--acc); color: var(--acc); }
+.pk-btn.pk-btn:hover { border-color: var(--acc); color: var(--acc-fg, var(--acc)); }
 .pk-ico { width: 14px; height: 14px; flex: none; }
 
 /* 卡片左上角的选中框：
@@ -55,6 +55,7 @@
 .pk-check[data-on] {
   background: var(--acc);
   border-color: var(--acc);
+  color: var(--acc-ink, var(--on-accent));
 }
 
 /* 底部确认条：浮在视口底部居中 */
@@ -68,8 +69,11 @@
   gap: 10px;
   padding: 9px 12px 9px 16px;
   border: 1px solid var(--line2);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--panel2, #101116) 94%, transparent);
+  border-radius: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  flex-wrap: wrap;
+  background: var(--panel2, var(--surf));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 24px 60px rgb(0 0 0 / .45);
@@ -97,7 +101,7 @@
   white-space: nowrap;
   padding: 4px 2px;
 }
-.pk-bar-all:hover { color: var(--acc); }
+.pk-bar-all:hover { color: var(--acc-fg, var(--acc)); }
 .pk-bar-sep { width: 1px; height: 18px; background: var(--line2); }
 .pk-bar-cancel {
   border: 0;
@@ -118,7 +122,7 @@
   border: 1px solid var(--acc);
   border-radius: 999px;
   background: var(--acc);
-  color: #fff;
+  color: var(--acc-ink, var(--on-accent));
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -137,4 +141,13 @@
 .fxc[data-pickmode] { cursor: pointer; }
 .fxc[data-pickmode][data-picked] {
   box-shadow: inset 0 0 0 2px var(--acc);
+}
+
+
+.pk-bar button:focus-visible, .pk-btn.pk-btn:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 3px; }
+@media (max-width: 650px) {
+  .pk-bar { bottom: 12px; gap: 6px; padding: 10px; justify-content: flex-end; }
+  .pk-bar .pk-bar-n { flex: 1 0 100%; white-space: normal; }
+  .pk-bar .pk-bar-sep { display: none; }
+  .pk-bar .pk-bar-ok { min-height: 34px; height: auto; white-space: normal; }
 }

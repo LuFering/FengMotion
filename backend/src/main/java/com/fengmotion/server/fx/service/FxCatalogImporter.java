@@ -175,7 +175,9 @@ public class FxCatalogImporter {
                 true,
                 // 内置目录没有外部来源：sourceKind 固定 builtin，其余留空。
                 // 不用「有链接就算外部」来推断类型 —— 内置条目将来也可能补链接。
-                "builtin", "", "", "", "", "", "", "", null);
+                "builtin", "", "", "", "", "", "", "", null,
+                /* 内置技法都是可复用的组件特效；细分类沿用中文分类名 */
+                com.fengmotion.server.fx.domain.FxStates.Kind.COMPONENT, "");
     }
 
     /**

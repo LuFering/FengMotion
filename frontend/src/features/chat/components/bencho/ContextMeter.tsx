@@ -1,44 +1,31 @@
-import { useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AnimatePresence, motion } from "motion/react";
+import { Button } from "@/shared/ui/button";
+import { SemIcons, UiIcon } from "@/shared/icons/UiIcon";
 import "./bencho-blocks.css";
-
-/* ══ Context meter ════════════════════════════════════════
-   A model's context window as a field of dots, one per thousand
-   tokens. Each kind of content fills its own band, column by column,
-   in its own strength of ink, and the empty room is a faint grid.
-   Point at a chip, or at any dot, and that kind lights while the rest
-   fall back, and the big number rolls to its share. Compact folds the
-   conversation down: its dots go out in a ripple from the far end,
-   the bands after it close up, and the count rolls down with them.
-
-   ── EVERY DOT IS AN INDEX ───────────────────────────────
-   Dot i belongs to whichever kind's running total it falls inside,
-   so a dot never moves: compacting changes which kind each index
-   belongs to, and the colour change is the animation. A delay that
-   grows along the indices that changed makes it a ripple rather
-   than a cut.
-
-   ── THE FIGURE POPS IN ──────────────────────────────────
-   The Price flow block's number pop-in, recycled: a digit that
-   changes rises a hair out of a 2px blur and lands a touch past
-   its mark, left to right 70ms apart — from below when the figure
-   grows, from above when it shrinks. Every digit is keyed by its
-   place and its value, so one that did not change never moves.
-
-   ══ 本文件的改动范围（其余与原版逐行一致）══════════════════
-   原版把五个档位和窗口写死在模块顶（KINDS / WINDOW / CHAT_COMPACT），
-   这里改成 props 传入，因为数据来自本项目后端的真实分档。
-   单位沿用原版语义：k 是「千 token」，所以窗口 200K 就是 windowK=200，
-   一个点仍然代表 1K —— 这样点阵的密度和原版一模一样。 */
 
 /** 一种内容类别。k 是该类的千 token 数（原版就是这么多）。 */
 export type Kind = { id: string; name: string; k: number };
 
 export type MeterStyle = "Field" | "Bar";
 
-const fmt = (k: number) => `${k.toFixed(1)}K`;
+const fmt = (k: number) => k < 1 ? String(Math.round(k * 1000)) : `${k.toFixed(1)}K`;
+
+function Elapsed({ startedAt }: { startedAt: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const update = () => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+  return <span className="ctx-elapsed" aria-hidden="true">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>;
+}
 
 function Roll({ text, up }: { text: string; up: boolean }) {
+  const reduced = useReducedMotion();
+  if (reduced) return <span className="ctx-roll" aria-hidden="true">{text}</span>;
   const chars = text.split("");
   /* places counted from the right, so a new leading digit does not
      shift the keys of the ones already there */
@@ -56,7 +43,7 @@ function Roll({ text, up }: { text: string; up: boolean }) {
                 initial={{ y: up ? "0.18em" : "-0.18em", opacity: 0, filter: "blur(2px)" }}
                 animate={{ y: "0em", opacity: 1, filter: "blur(0px)" }}
                 exit={{ opacity: 0, filter: "blur(2px)", transition: { duration: 0.16 } }}
-                transition={{ duration: 0.5, ease: [0.34, 1.45, 0.64, 1], delay: i * 0.07 }}
+                transition={{ duration: 0.18, ease: [0.22, 0.61, 0.36, 1], delay: i * 0.008 }}
               >
                 {c}
               </motion.span>
@@ -68,15 +55,9 @@ function Roll({ text, up }: { text: string; up: boolean }) {
   );
 }
 
-/* biggest first, as it stands before compacting: the order of the
-   field, the bar and the chips alike. Fixed, so Compact shrinks the
-   chat in place rather than reshuffling the bands */
 const orderFor = (kinds: Kind[]) =>
   kinds.map((_, i) => i).sort((a, b) => kinds[b].k - kinds[a].k);
 
-/* which kind each dot is, before and after compacting: running
-   totals, a dot per thousand. Both are fixed, so the dots that
-   differ between them — and so the ripple's delays — are too */
 const ownersFor = (sizes: number[], order: number[], windowK: number) => {
   const out: (number | null)[] = [];
   order.forEach((ci) => {
@@ -85,12 +66,6 @@ const ownersFor = (sizes: number[], order: number[], windowK: number) => {
   while (out.length < windowK) out.push(null);
   return out;
 };
-
-/* the whole ripple fits inside the compact sound's squeeze: every dot
-   that changes has started by RIPPLE ms, so the swap lands with the
-   knock at ~280 rather than trailing on for a second after it.
-   1 rather than 0 for the first, since 0 reads as "unchanged" */
-const RIPPLE = 220;
 
 /* the bar's corners: OUTER at its two ends, INNER where pieces meet */
 const OUTER = 6;
@@ -113,51 +88,56 @@ export function ContextMeter({
   kinds,
   /* 窗口大小（千 token）。一个点 = 1K，所以它就是点数。 */
   windowK = 200,
-  /* Compact 把对话压到多少千 token（原版是写死的 CHAT_COMPACT = 30.4） */
-  chatCompactK,
   /* a field of dots, or one stacked bar */
   style = "Bar",
   /* the five hues, or strengths of the ink */
   colour = "Colour",
+  /* 真实手动压缩入口（接入后端 /compact 接口后展示） */
+  onCompact,
+  compacting = false,
+  startedAt,
+  canCompact = true,
+  blockedReason,
+  result,
+  onReload,
+  /* 模型窗口上限是否已知（自定义代理模型常返回 null，为 false 时不伪造分母） */
+  windowKnown = true,
+  /* 是否已有实测 token 数据（老会话尚未记录 usage 时为 false，显示「—」并仍保留压缩按钮） */
+  hasData = true,
 }: {
   kinds: Kind[];
   windowK?: number;
-  chatCompactK?: number;
+  blockedReason?: string;
+  result?: { success: boolean; message: string } | null;
+  onReload?: () => void;
   style?: MeterStyle;
   colour?: "Colour" | "Mono";
+  onCompact?: () => void;
+  compacting?: boolean;
+  startedAt?: number;
+  canCompact?: boolean;
+  windowKnown?: boolean;
+  hasData?: boolean;
 }) {
-  /* 原版的「Compact」只是本地演示动画，并不会真的压缩对话；
-     本产品没有接压缩接口，按钮已去掉，压缩态恒为关（保留算式，接上接口时再打开） */
-  const compact = false;
+  const detailId = useId();
   const [hot, setHot] = useState<string | null>(null);
-
-  const CHAT_COMPACT = chatCompactK ?? (kinds.find((c) => c.id === "chat")?.k ?? 0) * 0.28;
-  const sizes = kinds.map((c) => (c.id === "chat" && compact ? CHAT_COMPACT : c.k));
+  const sizes = kinds.map(c => c.k);
   const used = sizes.reduce((a, b) => a + b, 0);
-
   const ORDER = orderFor(kinds);
-  const OWNERS = [
-    ownersFor(kinds.map((c) => c.k), ORDER, windowK),
-    ownersFor(kinds.map((c) => (c.id === "chat" ? CHAT_COMPACT : c.k)), ORDER, windowK),
-  ];
-  const FIRST = OWNERS[0].findIndex((o, i) => o !== OWNERS[1][i]);
-  const LAST = OWNERS[0].reduce<number>((l, o, i) => (o !== OWNERS[1][i] ? i : l), FIRST);
-  const DELAY = OWNERS[0].map((o, i) =>
-    o !== OWNERS[1][i] ? 1 + Math.round(((i - FIRST) / (LAST - FIRST || 1)) * RIPPLE) : 0,
-  );
-
-  const owner = OWNERS[compact ? 1 : 0];
-  const was = OWNERS[compact ? 0 : 1];
-  /* the swap only plays once Compact has been pressed: on first paint
-     there is nothing to swap from */
-  const moved = false;
-  /* the big number rolls toward whatever it is showing */
-  const hotKind = hot ? kinds.findIndex((c) => c.id === hot) : -1;
-  const target = hotKind >= 0 ? sizes[hotKind] : used;
-  /* which way the wheels turn: up for more, down for less */
-  const last = useRef(target);
-  const up = useRef(true);
-  if (target !== last.current) { up.current = target > last.current; last.current = target; }
+  const showCapacity = hasData && windowKnown && windowK > 0;
+  const failed = result && !result.success && !blockedReason;
+  const done = result?.success && !blockedReason;
+  // 重新加载期间保留焦点，原生 disabled 会触发失焦并关掉面板。
+  const action = compacting ? undefined : onReload ?? (canCompact ? onCompact : undefined);
+  const description = compacting ? "正在整理早期对话，收起面板不会中断。"
+    : blockedReason || result?.message || "将早期对话整理成摘要，保留聊天记录。";
+  // 突出分项时保持总量稳定，避免指针越过用量条时数字来回跳动。
+  const target = used;
+  /* 记上一值用 state 而不是 ref：渲染期不读写 ref。值变化时按「渲染期调整 state」
+     的写法同步更新（React 会在提交前立即重渲染），本次渲染直接用算出的方向。 */
+  const [roll, setRoll] = useState({ last: target, up: true });
+  const rollUp = target !== roll.last ? target > roll.last : roll.up;
+  if (target !== roll.last) setRoll({ last: target, up: rollUp });
 
   const rows = Math.max(1, Math.ceil(windowK / COLS));
 
@@ -169,32 +149,28 @@ export function ContextMeter({
       onPointerLeave={() => setHot(null)}
     >
       <div className="ctx-head">
-        <span className="ctx-title">上下文</span>
+        <span className="ctx-title">上下文用量</span>
       </div>
       <div className="ctx-figure" aria-live="polite">
         <span className="ctx-num">
-          <span className="ctx-sr">{fmt(target)}</span>
-          <Roll text={fmt(target)} up={up.current} />
+          {hasData ? (
+            <>
+              <span className="ctx-sr">{fmt(target)}</span>
+              <Roll text={fmt(target)} up={rollUp} />
+            </>
+          ) : (
+            <span>—</span>
+          )}
         </span>
-        <span className="ctx-of">{hotKind >= 0 ? kinds[hotKind].name : `/ ${windowK}K`}</span>
+        <span className="ctx-of">
+          {!hasData ? "暂无用量数据" : windowKnown ? `/ ${windowK}K token` : "token · 容量未知"}
+        </span>
+        {showCapacity && <span className="ctx-percent">已用 {Math.min(100, Math.round(used / windowK * 100))}%</span>}
       </div>
-      {style === "Bar" ? (
-        /* the bar: one segment per kind, as wide as its share, and the
-           room left as a faint tail. Compact eases the chat's width */
-        /* leaving the field, not the card, is what puts the total back */
-        /* ── COMPACT SQUEEZES, IT DOES NOT RESHUFFLE ──────────
-           The order is the uncompacted one, biggest first, and it
-           never changes: re-sorting made the chat and the files
-           cross each other mid-move. The widths are real flex-grow
-           transitions rather than a layout scale, so the corners
-           stay true every frame; the chat gives a squeeze as it
-           folds, and a softer one runs down the bar after it.
-           `data-wave` flips a/b on every press, which is what
-           restarts the keyframes. */
+      {!showCapacity ? null : style === "Bar" ? (
         <div
           className="ctx-bar"
           aria-hidden="true"
-          data-wave={moved ? (compact ? "a" : "b") : undefined}
           onPointerLeave={() => setHot(null)}
         >
           {ORDER.map((ci, n) => {
@@ -210,8 +186,6 @@ export function ContextMeter({
                 style={{
                   flexGrow: sizes[ci],
                   ...corners(n === 0, false),
-                  "--ctx-wave": `${n * 55}ms`,
-                  "--ctx-give": c.id === "chat" ? 0.78 : 0.93,
                 } as React.CSSProperties}
                 onPointerEnter={() => setHot(c.id)}
               />
@@ -227,9 +201,6 @@ export function ContextMeter({
       ) : (
         <div
           className="ctx-grid"
-          /* the field gives under the press as the bar does, its
-             floor on the sound's knock */
-          data-wave={moved ? (compact ? "a" : "b") : undefined}
           style={{
             /* fixed tracks, not fractions: a fraction lands each column on
                its own sub-pixel, and neighbouring squares round to
@@ -241,42 +212,51 @@ export function ContextMeter({
           aria-hidden="true"
           onPointerLeave={() => setHot(null)}
         >
-          {owner.map((o, i) => (
+          {ownersFor(sizes, ORDER, windowK).map((o, i) => (
             <i
-              /* a dot that changes kind is a new element, so its swap
-                 animation starts again; the rest keep theirs */
-              key={moved && DELAY[i] ? `${i}${compact ? "+" : "-"}` : i}
+              key={i}
               className="ctx-dot"
               data-kind={o === null ? undefined : kinds[o].id}
-              data-swap={moved && DELAY[i] ? (o === null ? "drain" : "fill") : undefined}
               data-dim={hot !== null && (o === null || kinds[o].id !== hot) || undefined}
-              style={DELAY[i] ? ({
-                transitionDelay: `${DELAY[i]}ms`,
-                animationDelay: `${DELAY[i]}ms`,
-                "--was": was[i] === null ? "var(--ctx-empty)" : `var(--k-${kinds[was[i]!].id})`,
-                "--now": o === null ? "var(--ctx-empty)" : `var(--k-${kinds[o].id})`,
-              } as React.CSSProperties) : undefined}
               onPointerEnter={() => setHot(o === null ? null : kinds[o].id)}
             />
           ))}
         </div>
       )}
-      <div className="ctx-chips" onPointerLeave={() => setHot(null)}>
-        {ORDER.map((ci) => kinds[ci]).map((c) => (
-          <button
-            key={c.id}
+      {ORDER.length > 1 && (
+        <div className="ctx-chips" onPointerLeave={() => setHot(null)}>
+          {ORDER.map(ci => kinds[ci]).map(c => (
+            <div className="ctx-chip" key={c.id} data-on={hot === c.id || undefined} onPointerEnter={() => setHot(c.id)}>
+              <i className="ctx-swatch" data-kind={c.id} />
+              {c.name}
+              <span>{fmt(c.k)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {onCompact && (
+        <div className="ctx-action">
+          <div id={detailId} role="status" className="ctx-detail" data-error={failed || undefined}>
+            {done && <UiIcon icon={SemIcons.success} size="sm" />}
+            {failed && <UiIcon icon={SemIcons.warning} size="sm" />}
+            {description}
+          </div>
+          <Button
             type="button"
-            className="ctx-chip"
-            data-on={hot === c.id || undefined}
-            onPointerEnter={() => setHot(c.id)}
-            onFocus={() => setHot(c.id)}
-            onBlur={() => setHot(null)}
+            size="sm"
+            className="ctx-act"
+            data-done={done || undefined}
+            aria-describedby={detailId}
+            aria-busy={compacting}
+            aria-disabled={!action}
+            onClick={action}
           >
-            <i className="ctx-swatch" data-kind={c.id} />
-            {c.name}
-          </button>
-        ))}
-      </div>
+            <UiIcon className={!compacting && !onReload && !failed ? "ctx-fold" : undefined} icon={compacting ? SemIcons.loading : onReload || failed ? SemIcons.refresh : SemIcons.compactContext} size="md" />
+            {compacting ? "正在压缩…" : onReload ? "重新加载" : failed ? "重试压缩" : done ? "再次压缩" : "压缩上下文"}
+            {compacting && startedAt ? <Elapsed startedAt={startedAt} /> : null}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

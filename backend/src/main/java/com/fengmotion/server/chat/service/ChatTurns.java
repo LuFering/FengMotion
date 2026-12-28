@@ -212,9 +212,17 @@ public class ChatTurns {
     }
 
     private synchronized void trimCompletedReplay() {
-        latest.values().stream().filter(Turn::isDone)
-                .sorted(java.util.Comparator.comparingLong(Turn::finishedAt).reversed()).skip(32)
-                .forEach(Turn::expireReplay);
+        var completed = latest.entrySet().stream()
+                .filter(e -> e.getValue().isDone())
+                .sorted(java.util.Comparator.<Map.Entry<String, Turn>>comparingLong(e -> e.getValue().finishedAt()).reversed())
+                .toList();
+        for (int i = 32; i < completed.size(); i++) {
+            completed.get(i).getValue().expireReplay();
+            // 超过 64 个历史会话时顺带从 latest 淘汰已结束条目，防止长期运行无界增长
+            if (i >= 64) {
+                latest.remove(completed.get(i).getKey(), completed.get(i).getValue());
+            }
+        }
     }
 
     /**

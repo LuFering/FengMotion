@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type * as React from 'react'
-import { formatClock, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
+import { formatClock, formatClockRange, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
 
 /** 刻度步长候选（秒）：取第一个能让标签不超过 10 个的 */
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
@@ -153,7 +153,7 @@ export function RefTimeline({ total, pos, segments, currentId, onSeek, onSelect,
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onSelect(s.id)}
               aria-pressed={on}
-              aria-label={`片段 ${s.index + 1}，${formatClock(r.start)} 到 ${formatClock(r.end)}`}
+              aria-label={`片段 ${s.index + 1}，${formatClockRange(r.start, r.end, ' 到 ')}`}
             >
               <span className="rfc-tl-lb"><span className="rfc-tl-word">片段 </span>{s.index + 1}</span>
             </button>

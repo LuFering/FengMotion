@@ -68,11 +68,48 @@ public class ApiExceptionHandler {
         return error(HttpStatus.PAYLOAD_TOO_LARGE,"upload_too_large","上传文件超过大小限制");
     }
 
+    /** 浏览器拖动视频 Range 或页面切换主动断开连接：属正常流媒体行为，不再按未预期错误打 ERROR 栈。 */
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public ResponseEntity<Void> clientDisconnected(org.springframework.web.context.request.async.AsyncRequestNotUsableException ex) {
+        log.debug("客户端已断开响应流：{}", ex.getMessage());
+        return null;
+    }
+
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String,Object>> unexpected(Exception ex) {
+    public ResponseEntity<Map<String,Object>> unexpected(Exception ex, jakarta.servlet.http.HttpServletResponse response) {
+        if (isClientAbort(ex) || isSseAsyncError(ex, response)) {
+            log.debug("客户端中断连接或 SSE 异步状态已失效：{}", ex.getMessage());
+            return null;
+        }
         String id=newRequestId();
         log.error("未预期后端错误 requestId={}",id,ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR,"internal_error","服务内部错误，请按请求标识核对日志",id);
+    }
+
+    private static boolean isSseAsyncError(Throwable error, jakarta.servlet.http.HttpServletResponse response) {
+        String contentType = response == null ? null : response.getContentType();
+        boolean isSse = contentType != null && contentType.contains("text/event-stream");
+        for (Throwable cur = error; cur != null; cur = cur.getCause()) {
+            String msg = cur.getMessage();
+            if (cur instanceof IllegalStateException && msg != null
+                    && (msg.contains("Cannot start async") || msg.contains("AsyncContext"))) {
+                return true;
+            }
+        }
+        return isSse;
+    }
+
+    private static boolean isClientAbort(Throwable error) {
+        for (Throwable cur = error; cur != null; cur = cur.getCause()) {
+            String name = cur.getClass().getSimpleName();
+            if ("ClientAbortException".equals(name) || "AsyncRequestNotUsableException".equals(name)) return true;
+            String msg = cur.getMessage();
+            if (cur instanceof java.io.IOException && msg != null
+                    && (msg.contains("Broken pipe") || msg.contains("Connection reset") || msg.contains("连接被对方重置") || msg.contains("断开的管道"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)

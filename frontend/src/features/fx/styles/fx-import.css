@@ -93,25 +93,11 @@
   color: var(--dim);
 }
 .fxi-summary b { color: var(--fg); font-weight: 600; }
-.fxi-chips { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.fxi-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 4px;
-  background: var(--hole);
-  color: var(--dim);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-.fxi-chip b { color: var(--fg); font-weight: 600; }
 .fxi-selectall {
   border: 0;
   background: none;
   padding: 0;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   font: inherit;
   font-size: 11px;
   cursor: pointer;
@@ -130,8 +116,6 @@
 }
 .fxi-item + .fxi-item { border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); border-radius: 0; }
 .fxi-item:hover { background: var(--hole); }
-.fxi-item[data-skip] { opacity: .55; cursor: default; }
-.fxi-item[data-skip]:hover { background: none; }
 
 .fxi-item-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
 .fxi-item-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -146,32 +130,13 @@
   color: var(--dim);
   background: var(--hole);
 }
-.fxi-tag[data-kind='add'] { color: var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.fxi-tag[data-kind='add'] { color: var(--acc-fg, var(--acc)); background: color-mix(in srgb, var(--acc) 10%, transparent); }
 .fxi-tag[data-kind='update'] { color: var(--warn-tx, #9a6b00); background: color-mix(in srgb, var(--warn, #d9a300) 14%, transparent); }
 .fxi-item-desc { font-size: 11.5px; line-height: 1.6; color: var(--dim); }
 .fxi-item-src { font-size: 10.5px; line-height: 1.6; color: var(--ph); overflow-wrap: anywhere; }
 
 /* ── 空态 / 加载 / 错误 ───────────────────────────────────── */
-.fxi-note {
-  margin-top: 16px;
-  padding: 22px 18px;
-  border: 1px dashed var(--line);
-  border-radius: 10px;
-  text-align: center;
-  font-size: 11.5px;
-  line-height: 1.8;
-  color: var(--ph);
-}
-.fxi-note b { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 550; color: var(--dim); }
-.fxi-error {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bad, #d64545) 9%, transparent);
-  color: var(--bad-tx, #a12f2f);
-  font-size: 11.5px;
-  line-height: 1.7;
-}
+.fxi-error { margin-top: 14px; }
 .fxi-loading { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 11.5px; color: var(--dim); }
 .fxi-spin {
   width: 13px;
@@ -195,22 +160,6 @@
 }
 .fxi-foot-n { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .fxi-foot .fxi-spacer { flex: 1 1 auto; }
-.fxi-btn {
-  height: 32px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surf);
-  color: var(--fg);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.fxi-btn:hover { border-color: color-mix(in srgb, var(--fg) 22%, var(--line)); }
-.fxi-btn[data-primary] { border-color: transparent; background: var(--acc); color: #fff; font-weight: 600; }
-.fxi-btn[data-primary]:disabled { opacity: .45; cursor: not-allowed; }
-.fxi-btn:disabled { opacity: .5; cursor: not-allowed; }
 
 @media (max-width: 720px) {
   .fxi-dlg { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); }
@@ -221,7 +170,66 @@
   .fxi-go { width: 100%; }
 }
 
-/* 识别规则：输入提示下方两条要点，左对齐、无框（原 .fxi-note 居中虚线框像空状态） */
-.fxi-rules { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
-.fxi-rules li { position: relative; padding-left: 12px; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
-.fxi-rules li::before { content: ''; position: absolute; left: 2px; top: .7em; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .7; }
+
+/* ═══ 导入来源全过程打磨（2026-11-25）═══════════════════════════
+   截图核对的问题：40 位 commit 当分支名显示；每行四个标签（新增 / 目录 / 文件类型）噪音大，
+   「导入为」紧贴标签而不是靠右；未选行压到 55% 像被禁用；只有小勾选框能点；
+   识别前底栏就挂着一个灰掉的「导入」。 */
+
+/* 识别前：可识别的三种文件，左列等宽文件名 */
+.fxi-types { margin: 14px 0 0; display: grid; gap: 6px; }
+.fxi-types > div { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: baseline; }
+.fxi-types dt { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: var(--fg); }
+.fxi-types dd { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
+.fxi-types-note { margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.6; color: var(--ph); }
+
+/* 识别按钮：识别后降为次要（描边），地址改了之后回到主色提示该重新识别 */
+.fxi-go .fxi-spin { border-color: rgb(255 255 255 / .35); border-top-color: #fff; }
+.fxi-go[data-secondary] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
+.fxi-go[data-secondary]:hover { opacity: 1; background: var(--hole); }
+
+/* 结果头：仓库名 + 分支胶囊 · 计数 · 全选 */
+.fxi-summary { flex-wrap: wrap; row-gap: 4px; }
+.fxi-repo { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.fxi-branch { height: 18px; padding: 0 6px; border-radius: 4px; background: var(--hole); font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; line-height: 18px; color: var(--dim); }
+.fxi-counts { color: var(--dim); font-variant-numeric: tabular-nums; }
+.fxi-counts b { color: var(--fg); font-weight: 600; }
+.fxi-summary .fxi-selectall { margin-left: auto; height: 24px; padding: 0 8px; border-radius: 6px; }
+.fxi-summary .fxi-selectall:hover:not(:disabled) { text-decoration: none; background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.fxi-summary .fxi-selectall:disabled { opacity: .45; cursor: default; }
+
+/* 行：整行可点；选中行轻底色，未选只是稍淡，不像禁用 */
+.fxi-item { align-items: flex-start; padding: 10px 10px; user-select: none; }
+.fxi-item + .fxi-item { border-radius: 0; }
+.fxi-item > span:first-child { padding-top: 1px; }
+.fxi-item:not([data-on]) .fxi-item-name { color: color-mix(in srgb, var(--fg) 78%, transparent); }
+.fxi-item[data-on] { background: color-mix(in srgb, var(--acc) 6%, transparent); }
+.fxi-item[data-on]:hover { background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.fxi-item[data-dup] { cursor: default; opacity: .6; }
+.fxi-item[data-dup]:hover { background: none; }
+.fxi-item-top { gap: 6px; }
+.fxi-cat { flex: none; font-size: 11px; color: var(--ph); }
+.fxi-cat::before { content: '·'; margin-right: 6px; }
+.fxi-tag[data-kind='dup'],
+.fxi-tag[data-kind='role'] { color: var(--dim); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+/* 演示 / 入口的白话说明：与描述同字号、更淡，一行截断（第九轮 N-FE-C） */
+.fxi-item-note { font-size: 11px; line-height: 1.5; color: var(--ph); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fxi-item-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fxi-item-src { display: flex; gap: 6px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+.fxi-item-src em { flex: none; font-style: normal; color: var(--dim); }
+/* 导入为：固定靠右，和名称首行对齐 */
+.fxi-kind { flex: none; margin-left: auto; margin-top: -4px; }
+
+/* 识别中骨架：与结果行同版式 */
+.fxi-skel { cursor: default; }
+.fxi-skel:hover { background: none; }
+.fxi-skel .fxi-item-main { gap: 8px; padding-top: 3px; }
+.fxi-skel-box { flex: none; width: 16px; height: 16px; border-radius: 4px; background: var(--hole); }
+
+/* 底栏：左侧状态文字随阶段变化；警告时用强调色 */
+.fxi-foot-n { display: inline-flex; align-items: center; gap: 7px; }
+.fxi-foot-n[data-warn] { color: var(--warn, #d9a300); }
+.fxi-foot .fxi-spin { width: 12px; height: 12px; }
+.fxi-result[data-stale] .fxi-list { opacity: .5; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { .fxi-spin { animation-duration: 2.4s; } }

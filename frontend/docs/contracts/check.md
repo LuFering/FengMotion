@@ -1,6 +1,8 @@
 # 契约 · 检查（CheckRun / CheckFinding）
 
 状态：**待评审冻结**。类型：`CheckRun`、`CheckFinding`、`CheckEvidence`、`CheckRunDetail`、`CheckConclusion`。
+
+> **已移除（2026-12-24）**：§4 的全部端点（`/checks`、`/check-findings`、`/renders/{renderId}/checks`）及前端客户端 `src/api/checks.ts` 已删除，后端未实现这些端点，`checkExecution` 能力仍未接入；本文仅作历史设计记录。版本审阅记录只剩只读的 `GET /projects/{projectId}/scene/versions/{version}/reviews`，见 [backend-source-tools.md](backend-source-tools.md)。
 口径依据：页面职责合同 §1.1/§1.2；同一数据源须同时被 06 期检查页与工作台任务页签消费。
 
 ## 1. 边界与铁律
@@ -56,7 +58,7 @@
 
 **CheckEvidence**：`kind`（`frame`/`screenshot`/`log`/`metric`）、`ref`（产物 ID 或存储路径）、`timecodeMs?`、`note?`。证据是原始材料，不是结论摘要；没有证据的叙事类结论视为无效结论。
 
-## 4. 端点
+## 4. 端点（已移除，2026-12-24）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

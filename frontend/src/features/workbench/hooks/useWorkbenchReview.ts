@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import type { TaskRequest } from '@/api/studioApi'
 import { newReviewId, readWorkbenchReview, saveWorkbenchReview, type WorkbenchReviewState } from '@/features/workbench/services/workbenchReviewService'
 
+/** 工作台的创作要求（原始需求 / 修正 / 保留说明），存本机。 */
 export function useWorkbenchReview(projectId: string, original: string) {
   const [state, setState] = useState(() => readWorkbenchReview(projectId))
   const stateRef = useRef(state)
@@ -21,45 +21,6 @@ export function useWorkbenchReview(projectId: string, original: string) {
     },
     setOriginal(original: string) { commit((s) => ({ ...s, original: original.trim() })) },
     setKeepNotes(keepNotes: string) { commit((s) => ({ ...s, keepNotes: keepNotes.trim() })) },
-    record(request: TaskRequest, options?: {
-      includeBrief?: boolean
-      baseVersion?: number
-      baseVisualId?: string
-      baseOrigin?: 'scene' | 'workflow' | 'editor'
-      resultVersion?: number
-      resultVisualId?: string
-      resultOrigin?: 'scene' | 'workflow' | 'editor'
-      resultSummary?: string
-    }) {
-      const id = newReviewId()
-      const snapshot = structuredClone({ ...request, feedbackId: id, ...(options?.includeBrief === false ? {} : { creativeBrief: brief }) })
-      commit((s) => ({
-        ...s,
-        opinions: [
-          {
-            id,
-            createdAt: new Date().toISOString(),
-            request: snapshot,
-            status: 'open',
-            ...(options?.baseVersion !== undefined ? { baseVersion: options.baseVersion } : {}),
-            ...(options?.baseVisualId ? { baseVisualId: options.baseVisualId } : {}),
-            ...(options?.baseOrigin ? { baseOrigin: options.baseOrigin } : {}),
-            ...(options?.resultVersion !== undefined ? { resultVersion: options.resultVersion } : {}),
-            ...(options?.resultVisualId ? { resultVisualId: options.resultVisualId } : {}),
-            ...(options?.resultOrigin ? { resultOrigin: options.resultOrigin } : {}),
-            ...(options?.resultSummary ? { resultSummary: options.resultSummary } : {}),
-          },
-          ...s.opinions,
-        ],
-      }))
-      return snapshot
-    },
-    resolve(id: string, reviewedVisualId?: string) {
-      commit((s) => ({ ...s, opinions: s.opinions.map((o) => o.id === id ? { ...o, status: 'resolved', resolvedAt: new Date().toISOString(), reviewedVisualId } : o) }))
-    },
-    reopen(id: string) {
-      commit((s) => ({ ...s, opinions: s.opinions.map((o) => o.id === id ? { ...o, status: 'open', resolvedAt: undefined, reviewedVisualId: undefined } : o) }))
-    },
   }
 }
 export type WorkbenchReview = ReturnType<typeof useWorkbenchReview>

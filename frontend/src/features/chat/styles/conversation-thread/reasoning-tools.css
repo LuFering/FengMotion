@@ -31,7 +31,7 @@
 }
 
 .cv3-changes td code {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -47,14 +47,14 @@
 
 /* 一轮结束后执行过程收成的这一行（dsh 的 TurnProcessNode：一行、底边 0.5px、数字等宽对齐）。
    比正文弱一档；悬停时文字变深、箭头出现反馈，不加底色块。 */
+/* 一轮结束后的过程折叠行（对照 T3 Code「Worked for …」）：一行、弱色、细底线；点开回看全部过程 */
 .cv3-process-toggle {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
-  margin: 0 0 10px;
-  padding: 0 2px;
+  min-height: 28px;
+  padding: 0 0 6px;
   border: 0;
   border-bottom: 0.5px solid var(--line);
   background: transparent;
@@ -68,8 +68,19 @@
 .cv3-process-toggle:hover,
 .cv3-process-toggle[aria-expanded="true"] { color: var(--fg); }
 .cv3-process-toggle:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 6px; }
-.cv3-process-title { font-weight: 500; }
+.cv3-process-title { font-weight: 500; font-variant-numeric: tabular-nums; }
+.cv3-process-title[data-state="failed"] { color: var(--bad); }
 .cv3-process-meta { font-variant-numeric: tabular-nums; }
+.cv3-process-meta::before, .cv3-process-failed::before { content: "·"; margin-inline-end: 8px; opacity: .6; }
 .cv3-process-failed { color: var(--bad); font-variant-numeric: tabular-nums; }
-.cv3-process-caret { margin-inline-start: auto; width: 16px; height: 16px; flex: none; transition: transform .16s cubic-bezier(.4, 0, .2, 1); }
-.cv3-process-caret.is-open { transform: rotate(180deg); }
+.cv3-process-skill {
+  margin-inline-start: 2px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--acc) 14%, transparent);
+  color: var(--acc-tx, #8AB4FF);
+  font-size: 11px;
+  line-height: 18px;
+}
+.cv3-process-caret { width: 14px; height: 14px; flex: none; transition: transform .16s cubic-bezier(.4, 0, .2, 1); }
+.cv3-process-caret.is-open { transform: rotate(90deg); }

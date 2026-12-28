@@ -73,7 +73,7 @@ class ProjectWorktreeApiTest {
                 .andExpect(jsonPath("$.dirty").isEmpty());
         mvc.perform(get("/api/projects/missing/source/state")).andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"));
-        for (String endpoint : java.util.List.of("render-jobs", "creation-jobs", "workbench-jobs", "tasks")) {
+        for (String endpoint : java.util.List.of("render-jobs", "creation-jobs", "tasks")) {
             mvc.perform(get("/api/projects/missing/" + endpoint)).andExpect(status().isNotFound());
         }
     }

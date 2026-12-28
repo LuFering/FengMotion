@@ -14,7 +14,10 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TEXT,
     archived INTEGER NOT NULL DEFAULT 0,
     archived_at TEXT,
-    etag TEXT
+    etag TEXT,
+    width INTEGER,
+    height INTEGER,
+    fps REAL
 );
 
 -- 保存属于项目的对话会话。deleted_at 非空表示会话已软删除：
@@ -63,6 +66,10 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     usage_json TEXT,
     deliverables_json TEXT,
     reasoning_segments_json TEXT,
+    status TEXT,
+    diagnostics_json TEXT,
+    render_json TEXT,
+    mode TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (session_id) REFERENCES chat_sessions(id),
     UNIQUE (session_id, seq)
@@ -173,6 +180,40 @@ CREATE TABLE IF NOT EXISTS project_scene_versions (
 CREATE INDEX IF NOT EXISTS idx_scene_versions_project_version
     ON project_scene_versions(project_id, version DESC);
 
+-- 项目当前轨道：轨在项目创建时就存在，随编辑变化；出片只是把当前状态定格存档。
+CREATE TABLE IF NOT EXISTS project_tracks (
+    project_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'project',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    PRIMARY KEY (project_id, track_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_tracks_order
+    ON project_tracks(project_id, ordinal);
+
+-- 轨道上的片段：属于项目当前状态，不是某一版成片的结果。
+CREATE TABLE IF NOT EXISTS project_track_clips (
+    project_id TEXT NOT NULL,
+    clip_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    start_ms INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (project_id, track_id) REFERENCES project_tracks(project_id, track_id),
+    PRIMARY KEY (project_id, clip_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_track_clips_track
+    ON project_track_clips(project_id, track_id, start_ms);
+
 
 -- 任务事件：状态迁移的唯一可观察出口。
 -- seq 在任务内严格递增，客户端据此断线重连时补发（Last-Event-ID）。
@@ -235,6 +276,7 @@ CREATE TABLE IF NOT EXISTS assets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_assets_folder ON assets(folder_id);
+CREATE INDEX IF NOT EXISTS idx_assets_created_id ON assets(created_at DESC, id ASC);
 -- idx_assets_project 不在这里建：本文件启动时先于 DatabaseMigration 执行，旧库的 assets 表
 -- 还没有 project_id 列，在这里建索引会让启动失败。索引由 DatabaseMigration 补列后再建。
 CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);
@@ -333,7 +375,10 @@ CREATE TABLE IF NOT EXISTS fx_techniques (
     attribution TEXT NOT NULL DEFAULT '',
     -- 本地源码位置（相对 capabilities 根或绝对路径）；没有源码为空串。
     source_path TEXT NOT NULL DEFAULT '',
-    imported_at TEXT
+    imported_at TEXT,
+    -- 条目类型 component / shot / style 与细分类中文名，按 fx/sources.yml 写入
+    kind TEXT NOT NULL DEFAULT 'component',
+    subcategory_label TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_fx_techniques_category ON fx_techniques(category);

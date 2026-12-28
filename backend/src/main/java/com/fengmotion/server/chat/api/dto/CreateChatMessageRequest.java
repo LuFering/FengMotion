@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param references  结构化引用；可为空
  * @param attachments 附件元信息；可为空
  * @param constraints 直接下达的修改约束；服务端原样保存，暂不参与逻辑
+ * @param mode        发送模式：{@code "ask"} 为只提问（这一轮强制只读）；缺省或 {@code "edit"} 为修改工程
  */
 public record CreateChatMessageRequest(
         String text,
@@ -19,7 +20,13 @@ public record CreateChatMessageRequest(
         JsonNode attachments,
         JsonNode constraints,
         String role,
-        String taskId) {
+        String taskId,
+        String mode) {
+
+    public CreateChatMessageRequest(String text, JsonNode references, JsonNode attachments, JsonNode constraints,
+                                    String role, String taskId) {
+        this(text, references, attachments, constraints, role, taskId, null);
+    }
 
     public CreateChatMessageRequest(String text, JsonNode references, JsonNode attachments, JsonNode constraints) {
         this(text, references, attachments, constraints, null, null);

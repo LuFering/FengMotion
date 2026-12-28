@@ -12,13 +12,13 @@ export function sha256Text(text) {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-function walk(dir, out, root) {
+function walk(dir, out) {
   if (!fs.existsSync(dir)) return;
   for (const name of fs.readdirSync(dir).sort()) {
     if (EXCLUDE_DIRS.has(name)) continue;
     const p = path.join(dir, name);
     const st = fs.statSync(p);
-    if (st.isDirectory()) walk(p, out, root);
+    if (st.isDirectory()) walk(p, out);
     else if (st.isFile()) out.push(p);
   }
 }
@@ -62,7 +62,7 @@ export function computeBuildManifest({ root, configPath, config }) {
   }
   const collected = [];
   for (const dir of runtimeRoots) {
-    if (dir) walk(dir, collected, base);
+    if (dir) walk(dir, collected);
   }
   for (const p of collected) files.add(p);
 

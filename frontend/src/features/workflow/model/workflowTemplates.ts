@@ -12,7 +12,7 @@
  *   工作稿（lookdev-brief.md · film-plan.md）落盘为项目文件，不在画布连线里。
  */
 import { STORYBOARD } from '@/demo/productionData'
-import { canvasLayout } from '@/features/workflow/model/graphLayout'
+import { spatialLayout } from '@/features/workflow/model/graphLayout'
 import { BUILTIN_ASSETS } from '@/features/assets/model/myAssets'
 
 export const WORKFLOW_SCHEMA_VERSION = 2
@@ -233,10 +233,10 @@ function artifactDef(k: ArtifactKindDef): WfNodeDef {
 
 export const GATE_DEFS: Record<string, { label: string; question: string; afterStage: number }> = {
   ref: { label: '参考门', question: '参考的使用边界成立吗？', afterStage: 2 },
-  A: { label: 'Gate A · 方向验证', question: '视觉语言成立吗？', afterStage: 3 },
-  B: { label: 'Gate B · 场景布局', question: '场景布局成立吗？', afterStage: 4 },
-  C: { label: 'Gate C · 运动验收', question: '运动成立吗？（仅 production）', afterStage: 5 },
-  D: { label: 'Gate D · 终审', question: '成片真的成立吗？', afterStage: 7 },
+  A: { label: '检查点 A · 方向验证', question: '视觉语言成立吗？', afterStage: 3 },
+  B: { label: '检查点 B · 场景布局', question: '场景布局成立吗？', afterStage: 4 },
+  C: { label: '检查点 C · 运动验收', question: '运动成立吗？（仅 production）', afterStage: 5 },
+  D: { label: '检查点 D · 终审', question: '成片真的成立吗？', afterStage: 7 },
 }
 
 const gateDef = (gate: string): WfNodeDef => ({
@@ -267,7 +267,11 @@ export function defForNode(
     return GATE_DEFS[g] ? gateDef(g) : undefined
   }
   if (node.type === 'lane') {
-    return { type: 'lane', label: '阶段泳道', group: '泳道', description: '', inputs: [], outputs: [] }
+    return { type: 'lane', label: '阶段', group: '阶段', description: '', inputs: [], outputs: [] }
+  }
+  if (node.type === 'skill-step') {
+    return { type: 'skill-step', label: String(node.params.title || '技能步骤'), group: '来源技能',
+      description: String(node.params.instruction || ''), inputs: [], outputs: [] }
   }
   const active = WF_NODE_DEFS.find((d) => d.type === node.type && !d.artifactKind)
   if (active) return active
@@ -356,9 +360,9 @@ export function promptFirstGraph(presetId: string): WfGraph {
     })
     edges.push({ id: 'e3', source: 'n-refs', sourcePort: 'refs', target: 'n-create', targetPort: 'refs' })
   }
-  /* 初始位置按连线分层排（输入一列 → 制作 → 审片 → 交付），四列在常用窗口里一屏放得下 */
-  const positions = canvasLayout(nodes, edges)
-  for (const n of nodes) n.position = { x: 60 + positions[n.id].x, y: 120 + positions[n.id].y }
+  /* 初始位置采用「剧场汇流」空间编排（左供料扇形 → 中央大监视器舞台 → 右交付/审片双翼闭环） */
+  const positions = spatialLayout(nodes, edges, 'stage')
+  for (const n of nodes) n.position = { x: 60 + positions[n.id].x, y: 100 + positions[n.id].y }
   return { nodes, edges }
 }
 

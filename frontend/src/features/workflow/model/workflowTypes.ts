@@ -3,7 +3,44 @@ import { type NodeIO } from '@/features/workflow/services/workflowExecution'
 import type { AgentReference, AgentTask, ChangeSet, TaskEvent, TaskStatus } from '@/api/studioApi'
 import { type WfEdgeInstance, type WfNodeInstance, type WfPath, type WorkflowLegacyDrafts, type WorkflowPresetMeta } from '@/features/workflow/model/workflowTemplates'
 
+export interface SourceSkillMeta {
+  builtin?: boolean
+  name: string
+  source: string
+  commitSha: string
+  skillPath: string
+  packageId: string
+}
+
+export type ProductionRole = 'director' | import('@/features/bots/model/projectTasks').CrewRole
+export interface ProductionMember {
+  botId: string
+  role: ProductionRole
+  name?: string
+  engine?: import('@/features/harness/hooks/useHarnessSelection').HarnessSelection
+}
+export interface ProductionStation {
+  id: string
+  side: 'before' | 'after'
+  member?: ProductionMember
+  position?: { x: number; y: number }
+  maxChars?: number
+  confirmation?: { projectId: string; sourceHash: string; version: number }
+}
+export interface ProductionPlan {
+  stations: ProductionStation[]
+  members: Record<string, ProductionMember>
+  extracted?: boolean
+  templateId?: string
+  brief?: string
+  slots?: string[]
+}
+
 export interface WorkflowDef {
+  production?: ProductionPlan
+  /** 仅保留在这次运行快照，不能写入项目默认。 */
+  omitDefaultSkill?: boolean
+  definitionKind?: 'skill-reference'
   id: string
   name: string
   description: string
@@ -16,6 +53,19 @@ export interface WorkflowDef {
   /** 若从后端启用的 skill 预设新建，保存其 presetId 与来源快照 */
   skillPresetId?: string | null
   skillPresetMeta?: WorkflowPresetMeta
+  /** 直接以完整源技能创建；不要求先生成模型摘要映射。 */
+  sourceSkillId?: string
+  sourceSkillMeta?: SourceSkillMeta
+  /** Reviewed connection notes are pinned; library edits never change an existing workflow silently. */
+  sourceIntegrationRevision?: number
+  /** Source steps are executed by the step service, not the generic graph executor. */
+  sourceGraphMode?: 'steps-v1'
+  /**
+   * 步骤画布（`steps-v1`）上用户拖出来的卡片位置，key 是接入说明里的步骤 id。
+   * 只是显示位置：不参与执行顺序，也不改变后端对步骤先后的检查。
+   * 字段由主线程接线（WorkflowDef / saveWorkflow）；这里先声明以便步骤画布读取与保存。
+   */
+  sourceStepPositions?: Record<string, { x: number; y: number }>
   createdAt: string
   updatedAt: string
   nodes: WfNodeInstance[]

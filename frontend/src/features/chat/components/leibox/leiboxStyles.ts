@@ -1,10 +1,5 @@
-/**
- * 注入 LeiBox 输入框 Shadow DOM 的主题样式：三种主题适配与高度/圆角精修。
- *
- * <p>从 LeiBoxComposer 的挂载 effect 里原样搬出；showContextRing 为 false 时额外隐藏上下文圆圈。
- * 字符串内容（含缩进）与原先逐字一致。</p>
- */
-export function composerThemeCss(showContextRing: boolean | undefined): string {
+/** 注入 Shadow DOM 的主题和工作台适配规则。用量晚于输入框到达时通过 data-show-context 切换。 */
+export function composerThemeCss(): string {
   return `
           /* ── 紧凑型外框与圆角恢复：由方形改回优雅流线型大圆角卡片，大幅压缩上下高度 ── */
           [data-message-composer-surface] {
@@ -18,7 +13,9 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           /* ── 压缩输入区域最小高度：从 60px 缩为 36px ── */
           textarea.composer-textarea {
             min-height: 36px !important;
-            height: 36px !important;
+            max-height: var(--lbx-input-max-height, 300px) !important;
+            /* 宿主可给更小高度；不能沿用引擎按 300px 判断后的 overflow:hidden。 */
+            overflow-y: auto !important;
             line-height: 20px !important;
             font-size: 13px !important;
             padding: 0 !important;
@@ -31,12 +28,43 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             font-size: 13px !important;
           }
 
+          /* 文字由镜像层绘制，textarea 仅接收输入/选择；主题不可把两层同时染色。
+             使用同一排版参数，自动高度由组件内测量维护，避免长句两行重叠与裁切。 */
+          [data-theme] textarea.composer-textarea,
+          [data-theme] textarea.composer-textarea::placeholder {
+            color: transparent !important;
+            -webkit-text-fill-color: transparent !important;
+            caret-color: var(--theme-fg, currentColor);
+          }
+          [data-message-composer-content] {
+            color: var(--theme-fg, inherit);
+            padding: 0 !important;
+            max-height: var(--lbx-input-max-height, 300px) !important;
+          }
+          textarea.composer-textarea--empty {
+            height: var(--lbx-empty-height, 60px) !important;
+          }
+          [data-message-composer-surface] .composer-toolbar {
+            margin-top: var(--lbx-toolbar-gap, 10px) !important;
+          }
+          [data-message-composer-content] > span[data-fm-placeholder] {
+            color: var(--lbx-placeholder, var(--theme-text-secondary)) !important;
+          }
+
           /* ── 底部操作工具行（加号、权限、模型、发送）微调紧凑 ── */
           [data-message-composer-surface] .composer-footer,
           [data-message-composer-surface] .mt-2.flex.items-center,
           [data-message-composer-surface] div:has(> button[aria-label="发送消息"]),
           [data-message-composer-surface] div:has(> button[aria-label="Stop"]) {
             margin-top: 4px !important;
+          }
+
+          /* 切主题的那一拍禁用过渡（对应外层 html.theme-switching，见 useLeiBoxMount syncTheme） */
+          [data-theme-switching],
+          [data-theme-switching] *,
+          [data-theme-switching] *::before,
+          [data-theme-switching] *::after {
+            transition: none !important;
           }
 
           /* ── 主题模式 1：深色模式（dark） ── */
@@ -51,13 +79,6 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-theme="dark"] [data-message-composer-surface]:focus-within {
             border-color: var(--lbx-surface-focus-line, rgba(59, 140, 248, 0.45)) !important;
             box-shadow: var(--lbx-surface-shadow-focus, 0 6px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(59, 140, 248, 0.25)) !important;
-          }
-          [data-theme="dark"] textarea.composer-textarea {
-            color: #ededed !important;
-          }
-          [data-theme="dark"] textarea.composer-textarea::placeholder,
-          [data-theme="dark"] .composer-textarea--empty {
-            color: #6e6e6e !important;
           }
           /* 占位文字高亮层深色适配 */
           [data-theme="dark"] .text-gray-400,
@@ -84,7 +105,9 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-theme="dark"] button:has(span.sr-only):not([aria-label*="添加"]):not([aria-label*="发送"]):hover {
             color: #ededed !important;
           }
-          /* 发送按钮深色禁用态 */
+          /* 发送按钮深色禁用态。引擎实际的 aria-label 是「发送」，原先只写「发送消息」从未命中，
+             深色下禁用态是浅灰底配深灰箭头（约 1.6:1）。两种标签都认。 */
+          [data-theme="dark"] button[aria-label="发送"]:disabled,
           [data-theme="dark"] button[aria-label="发送消息"]:disabled {
             background: rgba(255, 255, 255, 0.08) !important;
             color: rgba(255, 255, 255, 0.25) !important;
@@ -92,7 +115,7 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
 
           /* ── 主题模式 2：触感/纸感模式（tactile） ── */
           [data-theme="tactile"] [data-message-composer-surface] {
-            background: var(--lbx-surface, #ddd8c9) !important;
+            background: var(--lbx-surface, #faf8f1) !important;
             color: #22231f !important;
             border: var(--lbx-surface-border, 1px solid rgba(34, 35, 31, 0.18)) !important;
             box-shadow: var(--lbx-surface-shadow, 0 2px 8px rgba(34, 35, 31, 0.08)) !important;
@@ -100,12 +123,6 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-theme="tactile"] [data-message-composer-surface]:focus-within {
             border-color: var(--lbx-surface-focus-line, rgba(217, 169, 43, 0.6)) !important;
             box-shadow: var(--lbx-surface-shadow-focus, 0 4px 12px rgba(34, 35, 31, 0.12)) !important;
-          }
-          [data-theme="tactile"] textarea.composer-textarea {
-            color: #22231f !important;
-          }
-          [data-theme="tactile"] textarea.composer-textarea::placeholder {
-            color: #8a8676 !important;
           }
           [data-theme="tactile"] button[aria-label*="添加"],
           [data-theme="tactile"] button[aria-label*="Add"],
@@ -123,9 +140,94 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             border: var(--lbx-surface-border, 0 solid #e5e7eb) !important;
             box-shadow: var(--lbx-surface-shadow, 0 8px 24px rgba(31, 38, 48, 0.09)) !important;
           }
+          /* 浅色 / 触感的发送禁用态：引擎默认是墨色 22% 底配近白箭头，箭头几乎看不见；改为淡底配半透明墨色箭头 */
+          [data-theme="light"] button[aria-label="发送"]:disabled,
+          [data-theme="light"] button[aria-label="发送消息"]:disabled {
+            background: rgba(31, 41, 55, 0.08) !important;
+            color: rgba(31, 41, 55, 0.38) !important;
+          }
+          [data-theme="tactile"] button[aria-label="发送"]:disabled,
+          [data-theme="tactile"] button[aria-label="发送消息"]:disabled {
+            background: rgba(34, 35, 31, 0.08) !important;
+            color: rgba(34, 35, 31, 0.40) !important;
+          }
           [data-theme="light"] [data-message-composer-surface]:focus-within {
             border-color: var(--lbx-surface-focus-line, #e5e7eb) !important;
             box-shadow: var(--lbx-surface-shadow-focus, 0 10px 30px rgba(31, 38, 48, 0.13)) !important;
+          }
+
+          /* ── Shadow DOM 内悬浮注释（HoverCard / Tooltip）1:1 对齐全站 .fm-tooltip 体系（浅/深/纸三主题）──
+             portal 挂在 ShadowRoot 顶层，用 :host([data-theme]) 命中；
+             同步覆盖官方 .rounded-xl（19.2px 药丸）与 .ui-menu-surface 内缩 outline，保持与 .fm-tooltip 像素一致。 */
+          [data-slot="hover-card-content"],
+          [data-slot="tooltip-content"],
+          [data-spring-tone="hint"] {
+            box-sizing: border-box !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 7px !important;
+            max-width: 260px !important;
+            min-height: 28px !important;
+            padding: 5px 10px !important;
+            border-radius: 8px !important;
+            border: 1px solid rgba(0, 0, 0, 0.09) !important;
+            outline: none !important;
+            background: rgba(255, 255, 255, 0.96) !important;
+            color: #141416 !important;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.05) !important;
+            backdrop-filter: blur(12px) !important;
+            -webkit-backdrop-filter: blur(12px) !important;
+            font-family: var(--font-sans, "Geist Variable", -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif) !important;
+            font-size: 12px !important;
+            font-weight: 520 !important;
+            line-height: 1.3 !important;
+            letter-spacing: -0.005em !important;
+            white-space: nowrap !important;
+            pointer-events: none !important;
+            user-select: none !important;
+          }
+          [data-slot="hover-card-content"] > [data-spring-shell],
+          [data-slot="tooltip-content"] > [data-spring-shell],
+          [data-spring-tone="hint"] > [data-spring-shell] {
+            outline: none !important;
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          [data-slot="hover-card-content"] *,
+          [data-slot="tooltip-content"] *,
+          [data-spring-tone="hint"] * {
+            color: inherit !important;
+            font: inherit !important;
+            letter-spacing: inherit !important;
+          }
+          :host([data-theme="dark"]) [data-slot="hover-card-content"],
+          :host([data-theme="dark"]) [data-slot="tooltip-content"],
+          :host([data-theme="dark"]) [data-spring-tone="hint"],
+          [data-theme="dark"] [data-slot="hover-card-content"],
+          [data-theme="dark"] [data-slot="tooltip-content"],
+          [data-theme="dark"] [data-spring-tone="hint"] {
+            border-color: rgba(255, 255, 255, 0.13) !important;
+            background: rgba(24, 24, 28, 0.94) !important;
+            color: #f4f4f6 !important;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.54), 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+          }
+          :host([data-theme="tactile"]) [data-slot="hover-card-content"],
+          :host([data-theme="tactile"]) [data-slot="tooltip-content"],
+          :host([data-theme="tactile"]) [data-spring-tone="hint"],
+          [data-theme="tactile"] [data-slot="hover-card-content"],
+          [data-theme="tactile"] [data-slot="tooltip-content"],
+          [data-theme="tactile"] [data-spring-tone="hint"] {
+            border: 1.5px solid #22231f !important;
+            border-radius: 9px !important;
+            background: #faf8f1 !important;
+            color: #22231f !important;
+            box-shadow: 2.5px 2.5px 0 #22231f !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            font-weight: 560 !important;
           }
 
           /* ── 弹出菜单（权限菜单与添加菜单）在所有主题下均有实色背景 ── */
@@ -137,7 +239,7 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
           }
           [data-theme="tactile"] .morph-menu-content {
-            background: #eae6da !important;
+            background: #faf8f1 !important;
             color: #22231f !important;
             border: 1px solid rgba(34, 35, 31, 0.18) !important;
             box-shadow: 0 8px 24px rgba(34, 35, 31, 0.15) !important;
@@ -149,7 +251,47 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1) !important;
           }
 
-          ${showContextRing ? '' : '.composer-model-tools > div:has(button[aria-label^="Context"]) { display: none !important; }'}
+          /* 先留足添加、占用与发送的可点击宽度，只缩短中间的模型名。 */
+          .original-composer-container[data-workbench] .composer-toolbar,
+          .original-composer-container[data-workbench] .composer-model-tools { gap: 4px !important; }
+          .original-composer-container[data-workbench] .composer-primary-tools { min-width: 32px !important; }
+          .original-composer-container[data-workbench] .composer-model-tools { flex-shrink: 1 !important; min-width: 0 !important; }
+          .original-composer-container[data-workbench] .composer-model-tools div:has(.fm-model-trigger) { min-width: 0 !important; }
+          .original-composer-container[data-workbench] .composer-model-tools .fm-model-trigger { min-width: 0 !important; }
+          .original-composer-container:not([data-show-context]) .composer-model-tools > div:has(button[aria-label^="Context"]) { display: none !important; }
+          /* 宿主可选择单行布局，原有输入镜像、工具菜单与发送逻辑共用。 */
+          @container inline-composer (min-width: 0px) {
+            [data-message-composer-surface] > div {
+              display: grid !important;
+              grid-template-columns: 32px minmax(0, 1fr) auto;
+              gap: 10px;
+              align-items: end;
+              padding: 11px 12px !important;
+            }
+            [data-message-composer-surface] > div > :has(> textarea.composer-textarea) {
+              grid-area: 1 / 2;
+              align-self: center;
+              min-width: 0;
+            }
+            [data-message-composer-surface] .composer-toolbar { display: contents !important; }
+            .composer-primary-tools { grid-area: 1 / 1; }
+            .composer-model-tools { grid-area: 1 / 3; }
+            /* 引擎写入的内联高度至少 60px，单行模式按实际行数自适应。 */
+            textarea.composer-textarea { display: block; field-sizing: content; height: auto !important; }
+            [data-message-composer-surface] :is(textarea.composer-textarea, [data-message-composer-content]) {
+              min-height: 20px !important;
+            }
+            .fm-model-trigger { max-width: 142px !important; }
+            .fm-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          }
+          :host([data-fm-reduce-motion]) *, :host([data-fm-reduce-motion]) *::before, :host([data-fm-reduce-motion]) *::after {
+            animation-duration: .01ms !important;
+            animation-delay: 0s !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: .01ms !important;
+            transition-delay: 0s !important;
+            scroll-behavior: auto !important;
+          }
         `
 }
 
@@ -182,6 +324,8 @@ export const PILL_CSS = `
   mask-composite: exclude;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--lbx-engine-color, #4D6BFE) 90%, transparent))
           drop-shadow(0 0 11px color-mix(in srgb, var(--lbx-engine-color, #4D6BFE) 60%, transparent));
+}
+[aria-busy="true"] .lbx-hz-glow-ring {
   animation: lbx-hz-spin-cw 2.8s linear infinite;
 }
 @keyframes lbx-hz-spin-cw { to { --lbx-hz-spin: 360deg; } }
@@ -193,6 +337,14 @@ export const PILL_CSS = `
   border-color:color-mix(in srgb,var(--lbx-engine-color) 28%,var(--theme-border,#e5e7eb)) !important;
   box-shadow:0 0 8px color-mix(in srgb,var(--lbx-engine-color) 18%,transparent) !important;
 }
+/* 方形模型按钮（窄输入框里只显示 logo）：引擎打包样式写死 #fff 底 / #d8dbe2 描边 / #f7f8fa 悬停，
+   上面那条 :not(.fm-model-square) 管不到它，深色和触感下是一块白方块。改为跟随 syncTheme 写入的主题变量。 */
+.fm-model-square {
+  background:var(--theme-elevated,#fff) !important;
+  border-color:var(--theme-border,#d8dbe2) !important;
+  box-shadow:none !important;
+}
+.fm-model-square:hover:not(:disabled) { background:var(--theme-hover,#f7f8fa) !important; }
 .fm-model-trigger:focus-visible { outline-color:var(--lbx-engine-color) !important; }
 /* 角度在主文档注册，光沿胶囊边缘顺时针绕行。 */
 .fm-model-trigger::after {
@@ -202,8 +354,86 @@ export const PILL_CSS = `
 @keyframes lbx-model-flow { from { --lbx-model-angle: 0deg; } to { --lbx-model-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .fm-model-trigger::after { animation: none !important; } }
 
+/* 引擎清单探测中（LeiBoxComposer 给 composer 挂 data-harness-loading）：模型按钮显示骨架扫光，
+   不显示引擎自带的占位 ✦。::after 已被流光描边占用，扫光改用背景渐变；节奏与 fm-components.css
+   的 fmShimmer 一致（1.4s）。shadow DOM 里引用不到文档级 @keyframes，所以这里单独定义一份。
+   多加一层 .original-composer-container，优先级才能压过上面的悬停规则。 */
+.original-composer-container[data-harness-loading] .fm-model-trigger,
+.original-composer-container[data-harness-loading] .fm-model-square {
+  pointer-events:none;
+  /* 按钮自带 transition-colors：不关掉的话，描边会停在过渡起点的浅蓝色（实测 400ms 后仍是 rgb(204,226,249)） */
+  transition:none !important;
+  border-color:transparent !important;
+  box-shadow:none !important;
+  background:linear-gradient(100deg,
+    var(--theme-hover,#f1f2f4) 30%,
+    color-mix(in srgb,currentColor 9%,var(--theme-hover,#f1f2f4)) 50%,
+    var(--theme-hover,#f1f2f4) 70%) !important;
+  background-size:250% 100% !important;
+  animation:lbx-model-skel 1.4s ease-in-out infinite;
+}
+.original-composer-container[data-harness-loading] .fm-model-trigger > *,
+.original-composer-container[data-harness-loading] .fm-model-square > * { visibility:hidden; }
+.original-composer-container[data-harness-loading] .fm-model-trigger::after,
+.original-composer-container[data-harness-loading] .fm-model-square::after { display:none !important; }
+@keyframes lbx-model-skel { from { background-position:100% 0; } to { background-position:0% 0; } }
+
+/* 引擎不可用（LeiBoxComposer 挂 data-engine-status，状态词放在 --lbx-engine-status）：
+   官方胶囊只会写「选择模型」，看不出原因。这里把模型名换成状态词（未接入 / 配置有误 / 状态未知），
+   用警示色描边、停掉流光，强度短标也藏起来 —— 引擎不可用时强度没有意义。
+   读屏仍读官方 aria-label；可见文字由宿主的 title 与输入框旁的「去设置」入口补充。 */
+.original-composer-container[data-engine-status] .fm-model-trigger:not(.fm-model-square) {
+  border-color:color-mix(in srgb,#d08a2c 55%,var(--theme-border,#e5e7eb)) !important;
+  background:color-mix(in srgb,#d08a2c 8%,var(--theme-bg,#fff)) !important;
+  box-shadow:none !important;
+}
+.original-composer-container[data-engine-status] .fm-model-trigger::after { display:none !important; }
+.original-composer-container[data-engine-status] .fm-model-name { font-size:0 !important; }
+.original-composer-container[data-engine-status] .fm-model-name::before {
+  content:var(--lbx-engine-status);
+  font-size:12px;
+  color:color-mix(in srgb,#d08a2c 85%,var(--theme-fg,#1f2937));
+}
+.original-composer-container[data-engine-status] .fm-model-name + span { display:none !important; }
+.original-composer-container[data-workbench] .fm-model-square {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.original-composer-container[data-workbench] .fm-model-square:hover:not(:disabled) {
+  background: var(--theme-hover) !important;
+}
+.original-composer-container[data-workbench] .fm-model-square::after { display: none !important; }
+.original-composer-container[data-workbench][data-engine-status] .fm-model-square {
+  border-color: color-mix(in srgb, #d08a2c 55%, var(--theme-border, #e5e7eb)) !important;
+  background: color-mix(in srgb, #d08a2c 10%, transparent) !important;
+}
+.original-composer-container[data-workbench] .fm-model-trigger:not(.fm-model-square) {
+  min-width:0 !important;
+  max-width:var(--lbx-model-limit, 122px) !important;
+  padding-inline:5px !important;
+  gap:4px !important;
+  border-color:transparent !important;
+  border-radius:6px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.original-composer-container[data-workbench] .fm-model-trigger:not(.fm-model-square):hover { background:var(--theme-hover) !important; }
+.original-composer-container[data-workbench] .fm-model-trigger::after { display:none !important; }
+.original-composer-container[data-workbench] .fm-model-name { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.original-composer-container[data-workbench] .fm-model-name + span { display:none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .original-composer-container[data-harness-loading] .fm-model-trigger,
+  .original-composer-container[data-harness-loading] .fm-model-square { animation:none; }
+}
+
 .lbx-hz-panel { overflow: hidden; padding: 6px 0; }
-.lbx-hz-track { display: flex; width: 200%; transition: transform 320ms cubic-bezier(0.19, 1, 0.22, 1); }
+.lbx-hz-track { display: flex; width: 200%; transition: transform var(--fm-dur-panel, 220ms) var(--fm-ease, ease); }
 .lbx-hz-panel[data-pane="model"] .lbx-hz-track { transform: translateX(-50%); }
 .lbx-hz-page { width: 50%; flex-shrink: 0; padding: 0 10px; }
 .lbx-hz-row {

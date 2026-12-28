@@ -1,9 +1,10 @@
+import type { ProjectSettings, ProjectWorkState } from '@/api/contracts'
 import { PRODUCTION_FACTS } from '@/demo/productionData'
 
 /**
  * 项目目录 —— 一级界面的数据源。
  *
- * ⚠️ 现在磁盘上**只有一个真实项目**（/home/lufering/video-cut/token）。
+ * ⚠️ 现在磁盘上**只有一个真实项目**（`<项目根>/token`）。
  *    所以这里不编假项目：一个真项目 + 一个「新建」入口。
  *    将来接后端时，把这个数组换成 API 返回值即可（结构不变）。
  *
@@ -47,6 +48,9 @@ export interface ProjectSummary {
   genome?: string
   /** 目标时长（秒）—— planned 项目还没有成片 */
   targetDuration?: number
+  settings?: ProjectSettings
+  /** 后端真实派生状态（与人工 stage 解耦） */
+  workState?: ProjectWorkState
 }
 
 export const STAGE_LABEL: Record<ProjectStage, string> = {
@@ -59,7 +63,7 @@ export const STAGE_LABEL: Record<ProjectStage, string> = {
 
 export const PROJECTS: ProjectSummary[] = [
   {
-    id: PRODUCTION_FACTS.activeFilmClipsSource ? 'token' : 'token',
+    id: 'token',
     name: 'Token 科普视频',
     tagline: '黄仁勋两小时反复提的那个词，到底是什么',
     stage: 'done',
@@ -70,13 +74,11 @@ export const PROJECTS: ProjectSummary[] = [
     segments: PRODUCTION_FACTS.storyboardSegments,
     compositions: PRODUCTION_FACTS.compositions,
     cover: './frames/film/s01.jpg',
-    path: '/home/lufering/video-cut/token',
+    /* 演示兜底项不写本机路径：真实路径（`<项目根>/token`）只从后端 GET /projects 读取 */
+    path: '',
     updatedAt: '2026-10-08T04:49:00',
   },
 ]
-
-/** 磁盘上的真实项目根目录 —— 新建项目时用它拼默认路径 */
-export const PROJECTS_ROOT = '/home/lufering/video-cut'
 
 /** 汇总数字给一级页头的统计用 */
 export function catalogStats(list: ProjectSummary[]) {

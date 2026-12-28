@@ -1,18 +1,19 @@
 import '@/features/assets/styles/myassets/page-chrome.css'
 import { useRef, useState } from 'react'
-import { type MediaType, type MyAsset } from '@/features/assets/model/myAssets'
-import { type FolderRow } from '@/features/assets/services/assetApiService'
-import { type MigrationReport } from '@/features/assets/services/assetMigration'
+import { type MyAsset } from '@/features/assets/model/myAssets'
 import { Icon } from '@/features/assets/components/AssetIcon'
-import { type SortKey } from '@/features/assets/model/assetDisplay'
+import { useAssetNavigation } from './hooks/useAssetNavigation'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 import { AssetInspector } from '@/features/assets/components/AssetInspector'
 import { AssetCanvas } from '@/features/assets/components/AssetCanvas'
 import { AssetsToolbar } from '@/features/assets/components/AssetsToolbar'
 import './styles/myassets/library.css'
 import './styles/myassets/library-polish.css'
-import { AssetsHeader } from '@/features/assets/components/AssetsHeader'
-import { type NodeId, type ProjectOption, type TreeEntry, nodeLabel } from '@/features/assets/model/assetTree'
-import { useAssetActions } from '@/features/assets/hooks/useAssetActions'
+import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
+import type { ViewId } from '@/shared/navigation/views'
+import { type ProjectOption, type TreeEntry, nodeLabel } from '@/features/assets/model/assetTree'
+import { summarizeBatchSelection, useAssetActions } from '@/features/assets/hooks/useAssetActions'
 import { useAssetImport } from '@/features/assets/hooks/useAssetImport'
 import { useAssetMigration } from '@/features/assets/hooks/useAssetMigration'
 import { useAssetCollections } from '@/features/assets/hooks/useAssetCollections'
@@ -21,6 +22,8 @@ import { useAssetThumbs } from '@/features/assets/hooks/useAssetThumbs'
 import { useAssetLoad } from '@/features/assets/hooks/useAssetLoad'
 import { useAssetPendingPick } from '@/features/assets/hooks/useAssetPendingPick'
 import { AssetsOrgPanel } from '@/features/assets/components/AssetsOrgPanel'
+import { importDestination } from './model/assetDestination'
+import { AssetImportStatus } from '@/features/assets/components/AssetImportStatus'
 
 const NO_PROJECTS: ProjectOption[] = []
 
@@ -28,34 +31,41 @@ const NO_PROJECTS: ProjectOption[] = []
  * @param projects         项目列表（来自项目接口），用于「项目」分组与移至项目
  * @param currentProjectId 从项目里打开时的当前项目；默认就停在这个项目的分类上
  */
-export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
+export function Assets({
+  projects = NO_PROJECTS,
+  currentProjectId = null,
+  onSwitchLibrary,
+  onBack,
+  backLabel,
+}: {
   projects?: ProjectOption[]
   currentProjectId?: string | null
+  onSwitchLibrary?: (id: ViewId) => void
+  onBack?: () => void
+  backLabel?: string
 } = {}) {
-  const [assets, setAssets] = useState<MyAsset[]>([])
-  const [folders, setFolders] = useState<FolderRow[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
-  const [legacyPending, setLegacyPending] = useState(false)
-  const [migration, setMigration] = useState<MigrationReport | null>(null)
   const [migrating, setMigrating] = useState(false)
   const [migrationDone, setMigrationDone] = useState(0)
-  const [loadVersion, setLoadVersion] = useState(0)
-  const [node, setNode] = useState<NodeId>(() => (currentProjectId ? `proj:${currentProjectId}` : 'all'))
-  const [typeFilter, setTypeFilter] = useState<MediaType | 'all'>('all')
+  const { node, setNode, typeFilter, setTypeFilter, search, setSearch, sortKey, setSortKey,
+    viewMode, setViewMode, query, goToPage, storageKey } = useAssetNavigation(currentProjectId)
   const [pop, setPop] = useState<'type' | 'sort' | null>(null)
-  const [orgOpen, setOrgOpen] = useState(() => window.innerWidth > 1100)
-  const [search, setSearch] = useState('')
-  const [sortKey, setSortKey] = useState<SortKey>('recent')
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
+  /* 对齐原型 shots/library.png：分类收进顶栏范围下拉弹层，默认不常驻占左栏宽度 */
+  const [orgOpen, setOrgOpen] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [detailId, setDetailId] = useState<string | null>(null)
   const [hoveredVideo, setHoveredVideo] = useState<string | null>(null)
-  const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [renaming, setRenaming] = useState<MyAsset | null>(null)
   const [tagText, setTagText] = useState('')
   const [dockPop, setDockPop] = useState<'folder' | 'project' | 'tag' | 'delete' | null>(null)
   const [dockTagText, setDockTagText] = useState('')
+
+  const { assets, setAssets, folders, setFolders, folderFailure, retryFolders, legacyPending, setLegacyPending,
+    migration, setMigration, loadVersion, setLoadVersion, snapshot, busy, loading, loadError, visible } =
+    useAssetLoad(query, selected, detailId)
+  const detail = assets.find(asset => asset.id === detailId)
+  const page = snapshot?.data
+  const { counts, countsState: orgState, typeCounts, projectList, tagList, retry: retryOrg } =
+    useAssetCollections(orgOpen, projects, page, loadVersion)
 
   const { setPickMode, enterPick, pickMode, addToPending, pending, exitPick, confirmPick } =
     useAssetPendingPick({ assets, selected, setDetailId, setSelected })
@@ -64,29 +74,9 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
   const dragDepth = useRef(0)
   const ownDrag = useRef(false)
 
-  useAssetLoad({
-    loadVersion,
-    setAssets,
-    setFolders,
-    setLegacyPending,
-    setLoadError,
-    setLoading,
-    setMigration,
-  })
+  const thumbs = useAssetThumbs(assets)
 
-  useAssetThumbs({ assets, setThumbs })
-
-  useAssetEscape({ detailId, dockPop, setDockPop, setDetailId, setPickMode, setPop, setRenaming, setSelected })
-
-  const { visible, counts, typeCounts, projectList, tagList, detail } = useAssetCollections({
-    assets,
-    detailId,
-    node,
-    projects,
-    search,
-    sortKey,
-    typeFilter,
-  })
+  useAssetEscape({ orgOpen, setOrgOpen, detailId, dockPop, setDockPop, setDetailId, setPickMode, setPop, setRenaming, setSelected })
 
   const { runMigration } = useAssetMigration({
     migrating,
@@ -164,28 +154,25 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
     { id: 'refs:none', label: '未被引用', icon: 'link', count: counts.refsNone },
   ]
   const activeLabel = nodeLabel(node, folders, projects)
+  const importFolderId = node.startsWith('folder:') ? node.slice(7) : null
+  const importProjectId = node.startsWith('proj:') ? node.slice(5) : null
+  const importTarget = importDestination({ folderId: importFolderId, projectId: importProjectId }, folders, projects)
+  const scopeHint = importProjectId ? (importProjectId === currentProjectId ? '当前项目素材' : '项目素材') : '全局素材库'
+  const initialUnavailable = !page && (loading || loadError)
   const countsState = loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
 
-  const renderNav = (t: TreeEntry) => (
-    <button
-      key={t.id}
-      type="button"
-      className="mya-org-row"
-      data-on={node === t.id || undefined}
-      aria-pressed={node === t.id}
-      onClick={() => setNode(t.id)}
-    >
-      <Icon name={t.icon} />
-      <span className="mya-org-label">{t.label}</span>
-      {t.badge && <i className="mya-org-badge">{t.badge}</i>}
-      <em>{countsState === 'loading' || countsState === 'unknown' ? '—' : t.count}</em>
-    </button>
-  )
+  const retryInitial = () => {
+    setLoadVersion((v) => v + 1)
+    if (folderFailure) retryFolders()
+  }
 
   const allVisibleSelected =
     visible.length > 0 && visible.every((a) => selected.has(a.id))
   const selectedIds = [...selected]
   const selectedRefAssets = assets.filter((a) => selected.has(a.id) && a.refs.length > 0)
+  /* 批量删除前先算清楚：选择集里有几项被当前文件夹 / 筛选 / 搜索藏住了（#22） */
+  const batch = summarizeBatchSelection(selected, new Set(visible.map((a) => a.id)))
+  const batchHidden = batch.hiddenCount > 0
 
   const closeDock = () => {
     setDockPop(null)
@@ -195,46 +182,85 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
   }
 
   return (
-    <div className="mya mya-library" data-selecting={pickMode || selected.size > 0 || undefined}>
-      <AssetsHeader inputRef={inputRef} search={search} setSearch={setSearch} importing={importing} />
+    <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
+      <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+        importAction={initialUnavailable ? undefined : { label: importing ? '导入中…' : '导入素材', disabled: importing,
+          title: importTarget ? '导入到 ' + importTarget : undefined, onClick: () => inputRef.current?.click() }} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
       <div className="mya-body">
-        {orgOpen && (
-          <AssetsOrgPanel
-            coreNodes={coreNodes}
-            countsState={countsState}
-            counts={counts}
-            createNewFolder={createNewFolder}
-            folders={folders}
-            node={node}
-            projectNodes={projectNodes}
-            removeExistingFolder={removeExistingFolder}
-            renameExistingFolder={renameExistingFolder}
-            renderNav={renderNav}
-            setNode={setNode}
-            setOrgOpen={setOrgOpen}
-            smartNodes={smartNodes}
-            sourceNodes={sourceNodes}
-            tagList={tagList}
-          />
-        )}
-
         <div className="mya-main">
-          <AssetsToolbar activeLabel={activeLabel} visibleCount={visible.length} typeCounts={typeCounts}
-            typeFilter={typeFilter} setTypeFilter={setTypeFilter} sortKey={sortKey} setSortKey={setSortKey}
-            viewMode={viewMode} setViewMode={setViewMode} orgOpen={orgOpen} toggleOrg={() => setOrgOpen(true)}
-            pickMode={pickMode} togglePick={pickMode ? exitPick : enterPick}
-            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()} clearFilter={clearFilter} countsState={countsState} />
-          {importState && <div className="mya-import-status" role="status" data-error={importState.failed.length > 0 || undefined}>
-            <Icon name={importing ? 'loader-circle' : importState.failed.length ? 'circle-alert' : 'check'} />
-            <div><strong>{importing ? `正在导入 ${importState.index} / ${importState.total}` : `已入库 ${importState.done} 项${importState.failed.length ? ` · ${importState.failed.length} 项失败` : ''}`}</strong>
-              {importing ? <span>{importState.name}</span> : importState.failed.length > 0 && <span>{importState.failed.map(f => `${f.name}：${f.error}`).join('；')}</span>}
-            </div>
-            {!importing && importState.failed.length > 0 && <button className="mya-toolbtn" onClick={retryImport}>重试失败项</button>}
-            {!importing && <button className="mya-iconbtn" aria-label="关闭导入结果" onClick={dismissImport}><Icon name="x" /></button>}
+          {!initialUnavailable && <AssetsToolbar
+            activeLabel={activeLabel}
+            scopeHint={scopeHint}
+            visibleCount={page?.total ?? 0}
+            typeCounts={typeCounts}
+            typeFilter={typeFilter}
+            setTypeFilter={setTypeFilter}
+            sortKey={sortKey}
+            setSortKey={setSortKey}
+            viewMode={viewMode}
+            setViewMode={setViewMode}
+            orgOpen={orgOpen}
+            toggleOrg={() => setOrgOpen((v) => !v)}
+            pickMode={pickMode}
+            togglePick={pickMode ? exitPick : enterPick}
+            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()}
+            clearFilter={clearFilter}
+            countsState={countsState}
+            search={search}
+            setSearch={setSearch}
+            orgSlot={
+              orgOpen ? (
+                <>
+                  <div className="mya-org-backdrop" onClick={() => setOrgOpen(false)} />
+                  <div className="mya-org-popover">
+                    <AssetsOrgPanel
+                      coreNodes={coreNodes}
+                      countsState={orgState}
+                      onRetry={retryOrg}
+                      counts={counts}
+                      createNewFolder={createNewFolder}
+                      folders={folders}
+                      node={node}
+                      projectNodes={projectNodes}
+                      removeExistingFolder={removeExistingFolder}
+                      renameExistingFolder={renameExistingFolder}
+                      renderNav={(t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className="mya-org-row"
+                          data-on={node === t.id || undefined}
+                          aria-pressed={node === t.id}
+                          onClick={() => {
+                            setNode(t.id)
+                            setOrgOpen(false)
+                          }}
+                        >
+                          <Icon name={t.icon} />
+                          <span className="mya-org-label">{t.label}</span>
+                          {t.badge && <i className="mya-org-badge">{t.badge}</i>}
+                          <em>{orgState !== 'ready' ? '—' : t.count}</em>
+                        </button>
+                      )}
+                      setNode={setNode}
+                      setOrgOpen={setOrgOpen}
+                      smartNodes={smartNodes}
+                      sourceNodes={sourceNodes}
+                      tagList={tagList}
+                    />
+                  </div>
+                </>
+              ) : null
+            }
+          />}
+          {!initialUnavailable && folderFailure && <div className="mya-page-warning" role="alert">
+            <Icon name="circle-alert" />文件夹暂时无法读取
+            <Button type="button" variant="ghost" size="sm" onClick={retryFolders}>重新读取</Button>
           </div>}
-          {(pop || dockPop) && (
+          {importState && <AssetImportStatus state={importState} importing={importing} folders={folders} projects={projects} onRetry={retryImport} onDismiss={dismissImport} />}
+          {(pop || (dockPop && dockPop !== 'delete')) && (
             <div
               className="mya-popshade"
               onClick={() => {
@@ -246,7 +272,11 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
 
           <AssetCanvas
             addToPending={addToPending}
-            assets={assets}
+            page={page}
+            onPage={goToPage}
+            storageKey={storageKey}
+            position={JSON.stringify([snapshot?.query, viewMode])}
+            busy={busy}
             clearFilter={clearFilter}
             detailId={detailId}
             hoveredVideo={hoveredVideo}
@@ -259,6 +289,7 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
             migrationDone={migrationDone}
             node={node}
             scopeLabel={activeLabel}
+            search={search}
             onShowAll={() => setNode('all')}
             onGridKeys={onGridKeys}
             openDetail={openDetail}
@@ -268,6 +299,7 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
             selected={selected}
             setHoveredVideo={setHoveredVideo}
             setLoadVersion={setLoadVersion}
+            onRetryInitial={retryInitial}
             sortKey={sortKey}
             thumbs={thumbs}
             toggleFav={toggleFav}
@@ -311,13 +343,17 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
           <button
             type="button"
             className="mya-pickbar-all"
-            onClick={() =>
-              setSelected(
-                allVisibleSelected ? new Set() : new Set(visible.map((a) => a.id)),
-              )
-            }
+            disabled={!visible.length || busy || loadError}
+            onClick={() => setSelected(previous => {
+              const next = new Set(previous)
+              for (const item of visible) {
+                if (allVisibleSelected) next.delete(item.id)
+                else next.add(item.id)
+              }
+              return next
+            })}
           >
-            {allVisibleSelected ? '取消全选' : `全选当前 (${visible.length})`}
+            {allVisibleSelected ? '取消本页全选' : '全选本页 (' + visible.length + ')'}
           </button>
 
           {selected.size > 0 && (
@@ -450,9 +486,7 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
               <button
                 type="button"
                 onClick={() => {
-                  for (const a of assets) {
-                    if (selected.has(a.id) && !a.tags.includes('★')) toggleFav(a)
-                  }
+                  batchAddTag(selectedIds, '★')
                 }}
               >
                 <Icon name="star" />
@@ -463,43 +497,38 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
                 <span>导出清单</span>
               </button>
 
-              <div className="mya-dock-wrap">
-                <button
-                  type="button"
-                  className="mya-danger"
-                  data-on={dockPop === 'delete' || undefined}
-                  onClick={() => setDockPop(dockPop === 'delete' ? null : 'delete')}
-                >
-                  <Icon name="trash-2" />
-                  <span>删除</span>
-                </button>
-                {dockPop === 'delete' && (
-                  <div className="mya-dock-pop mya-dock-del-pop" role="alert">
-                    {selectedRefAssets.length > 0 ? (
-                      <p>
-                        其中 {selectedRefAssets.length} 项仍被引用（如「{selectedRefAssets[0].name}」），服务端会保留被引用项，仅删除未引用项。
-                      </p>
-                    ) : (
-                      <p>永久删除已选的 {selected.size} 项素材？此操作不可恢复。</p>
+              <Dialog open={dockPop === 'delete'} onOpenChange={open => setDockPop(open ? 'delete' : null)}>
+                <DialogTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm" className="mya-danger" disabled={busy || loadError}>
+                    <Icon name="trash-2" /><span>删除</span>
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="mya-dock-del-pop" showCloseButton={false}>
+                  <DialogTitle>永久删除 {batch.total} 项素材？</DialogTitle>
+                  <DialogDescription>
+                    {batchHidden && <span className="mya-dock-del-hidden">
+                      已选 {batch.total} 项（其中 {batch.hiddenCount} 项不在当前页或已被筛选隐藏）。
+                    </span>}
+                    {selectedRefAssets.length > 0 && <span>仍被引用的 {selectedRefAssets.length} 项会保留，包括「{selectedRefAssets[0].name}」。</span>}
+                    删除后无法恢复。
+                  </DialogDescription>
+                  <div className="mya-dock-del-acts">
+                    <Button type="button" variant="ghost" onClick={() => setDockPop(null)}>取消</Button>
+                    {batchHidden && batch.visibleCount > 0 && (
+                      <Button type="button" variant="outline" onClick={() => {
+                        setDockPop(null)
+                        doDelete(batch.visibleSelected, true)
+                      }}>仅删除本页的 {batch.visibleCount} 项</Button>
                     )}
-                    <div className="mya-dock-del-acts">
-                      <button type="button" onClick={() => setDockPop(null)}>
-                        取消
-                      </button>
-                      <button
-                        type="button"
-                        className="mya-danger-fill"
-                        onClick={() => {
-                          setDockPop(null)
-                          doDelete(selectedIds, true)
-                        }}
-                      >
-                        确认删除
-                      </button>
-                    </div>
+                    <Button type="button" variant="destructive" onClick={() => {
+                      setDockPop(null)
+                      doDelete(selectedIds, true)
+                    }}>
+                      {batchHidden ? `确认删除全部 ${batch.total} 项` : '确认删除'}
+                    </Button>
                   </div>
-                )}
-              </div>
+                </DialogContent>
+              </Dialog>
             </>
           )}
 

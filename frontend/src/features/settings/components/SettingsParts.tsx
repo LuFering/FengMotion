@@ -1,10 +1,16 @@
+import { Button } from '@/shared/ui/button'
+import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
-
+/** 历史雪碧图名 → 统一 UiIcon（SettingsAi / SettingsAppearance 共用） */
 export function Icon({ name, className = 'ui-icon' }: { name: string; className?: string }) {
+  const resolved = resolveSpriteIcon(name)
   return (
-    <svg className={className} aria-hidden="true">
-      <use href={`./assets/paba-icons.svg#${name}`} />
-    </svg>
+    <UiIcon
+      icon={resolved.icon}
+      size="sm"
+      fill={resolved.filled ? 'currentColor' : undefined}
+      className={className}
+    />
   )
 }
 
@@ -18,7 +24,7 @@ export function Seg({ value, options, onChange, ariaLabel }: {
   return (
     <div className="ch-tabs" role="radiogroup" aria-label={ariaLabel}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio"
+        <Button variant="ghost" key={o.value} type="button" role="radio"
                 aria-checked={value === o.value}
                 tabIndex={value === o.value ? 0 : -1}
                 onKeyDown={(event) => {
@@ -32,15 +38,42 @@ export function Seg({ value, options, onChange, ariaLabel }: {
                 }}
                 onClick={() => onChange(o.value)}>
           {o.label}
-        </button>
+        </Button>
       ))}
     </div>
   )
 }
 
+export function SettingsGroup({
+  title,
+  badge,
+  description,
+  children,
+  className,
+}: {
+  title?: React.ReactNode
+  badge?: React.ReactNode
+  description?: React.ReactNode
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`set-group-wrap${className ? ` ${className}` : ''}`}>
+      {title && (
+        <header className="set-group-legend">
+          <span>{title}</span>
+          {badge && <small className="set-group-legend-badge">{badge}</small>}
+        </header>
+      )}
+      {description && <p className="set-group-desc">{description}</p>}
+      <div className="set-group">{children}</div>
+    </section>
+  )
+}
+
 export function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="set-row">
+    <div className="set-row" data-settings-row="">
       <div className="set-row-label">
         <b>{label}</b>
         {hint && <em>{hint}</em>}

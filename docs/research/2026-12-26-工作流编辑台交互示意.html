@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>工作流编辑台 · 交互示意</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --font-sans: system-ui, sans-serif;
+        --font-mono: ui-monospace, monospace;
+        --background: Canvas;
+        --foreground: CanvasText;
+        --secondary: color-mix(in srgb, CanvasText 5%, Canvas);
+        --border: color-mix(in srgb, CanvasText 15%, Canvas);
+        --muted-foreground: color-mix(in srgb, CanvasText 66%, Canvas);
+        --success: light-dark(#147556, #7bd9af);
+        --ring: Highlight;
+        --card: Canvas;
+        --radius: 12px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 920px;
+        font: 13px/1.55 var(--font-sans);
+        color: var(--foreground);
+      }
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        border: 1px solid transparent;
+        border-radius: 7px;
+        padding: 6px 10px;
+        background: transparent;
+        cursor: pointer;
+      }
+      button:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+      }
+      button:hover {
+        background: var(--secondary);
+      }
+      .bar,
+      .title,
+      .line,
+      .head,
+      .modes,
+      .tags {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .bar,
+      .head,
+      .line {
+        justify-content: space-between;
+      }
+      .bar {
+        gap: 6px;
+        flex-wrap: wrap;
+        margin: 1px 0 13px;
+      }
+      .modes {
+        background: var(--secondary);
+        padding: 3px;
+        border-radius: 9px;
+        gap: 2px;
+      }
+      .modes button {
+        font-size: 12px;
+        padding: 5px 10px;
+      }
+      .modes [aria-pressed='true'] {
+        background: var(--card);
+        border-color: var(--border);
+        font-weight: 650;
+      }
+      .sub,
+      small,
+      .num {
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      small {
+        display: block;
+      }
+      .title strong {
+        font-size: 15px;
+        letter-spacing: 0.02em;
+      }
+      .head {
+        padding: 0 1px 12px;
+        flex-wrap: wrap;
+      }
+      .title svg,
+      .mini svg {
+        width: 17px;
+        height: 17px;
+        flex-shrink: 0;
+      }
+      .mini {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
+        gap: 10px;
+      }
+      .zone,
+      aside {
+        padding: 16px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        min-width: 0;
+      }
+      .zone {
+        background: color-mix(in srgb, var(--secondary) 48%, transparent);
+      }
+      .num {
+        font: 11px var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .zone .line {
+        margin-bottom: 11px;
+      }
+      .zone b,
+      .mini {
+        font-weight: 550;
+      }
+      .stage {
+        display: flex;
+        text-align: left;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        background: var(--card);
+        border-color: var(--border);
+        padding: 10px 12px;
+        position: relative;
+        min-height: 54px;
+      }
+      .stage + .stage {
+        margin-top: 16px;
+      }
+      .stage + .stage:before {
+        content: '';
+        position: absolute;
+        left: 24px;
+        bottom: 100%;
+        width: 1px;
+        height: 17px;
+        background: var(--border);
+      }
+      .stage[aria-pressed='true'] {
+        border-color: var(--foreground);
+        box-shadow: 0 0 0 0.5px var(--foreground);
+      }
+      .stage .seq {
+        width: 25px;
+        height: 25px;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        border-radius: 50%;
+        background: var(--secondary);
+        font: 12px var(--font-mono);
+      }
+      .stage[aria-pressed='true'] .seq {
+        background: var(--foreground);
+        color: var(--background);
+      }
+      .status {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        margin-left: auto;
+      }
+      .stage[aria-pressed='true'] .status {
+        color: var(--foreground);
+        font-weight: 550;
+      }
+      .stage.done .seq {
+        color: var(--success);
+        background: color-mix(in srgb, var(--success) 12%, var(--card));
+      }
+      .stage strong {
+        font-weight: 550;
+      }
+      .doc {
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--secondary);
+        padding: 10px;
+        margin: 12px 0;
+      }
+      .doc b {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 3px;
+      }
+      h3,
+      p {
+        margin: 0;
+      }
+      h3 {
+        font-size: 17px;
+        margin: 4px 0;
+      }
+      p {
+        font-size: 12px;
+        line-height: 1.65;
+        color: var(--muted-foreground);
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+      }
+      aside .body {
+        flex: 1;
+      }
+      label {
+        font-size: 12px;
+      }
+      textarea {
+        display: block;
+        resize: vertical;
+        width: 100%;
+        min-height: 56px;
+        padding: 8px 10px;
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        margin: 5px 0 12px;
+        font-size: 12px;
+      }
+      .go {
+        width: 100%;
+        background: var(--foreground);
+        color: var(--background);
+        font-weight: 600;
+        padding: 8px;
+      }
+      .go:hover {
+        background: var(--foreground);
+        opacity: 0.85;
+      }
+      .foot {
+        margin-top: 12px;
+        font-size: 12px;
+      }
+      .foot b {
+        font-weight: 600;
+      }
+      .foot span {
+        color: var(--muted-foreground);
+      }
+      .notice {
+        font-size: 12px;
+        color: var(--foreground);
+        margin-top: 8px;
+      }
+      .tip {
+        margin-top: 11px;
+      }
+      .label {
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .ic {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .detail {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        margin-bottom: 7px;
+      }
+      .detail:empty {
+        display: none;
+      }
+      @media (max-width: 570px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .stage {
+          min-height: 40px;
+          padding: 6px 9px;
+        }
+        .stage + .stage {
+          margin-top: 8px;
+        }
+        .stage + .stage:before {
+          height: 9px;
+          left: 21px;
+        }
+        .zone,
+        aside {
+          padding: 13px;
+        }
+        .head {
+          gap: 4px;
+        }
+        .modes button {
+          padding: 5px 8px;
+        }
+        .zone .line {
+          margin-bottom: 8px;
+        }
+        .title strong {
+          font-size: 14px;
+        }
+        .title {
+          gap: 6px;
+        }
+        .tip {
+          margin-top: 8px;
+        }
+        .stage .seq {
+          width: 23px;
+          height: 23px;
+        }
+        .bar {
+          margin-bottom: 10px;
+        }
+        .doc {
+          margin: 8px 0;
+        }
+      }
+      @media (min-width: 950px) {
+        main {
+          margin-top: 32px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="bar">
+        <div class="modes" aria-label="切换方案场景">
+          <button aria-pressed="true">技能步骤</button><button aria-pressed="false">自由画布</button
+          ><button aria-pressed="false">未关联</button>
+        </div>
+        <span class="sub">方案示意 · 示例数据</span>
+      </div>
+      <div class="head">
+        <div class="title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="7" height="7" rx="2" />
+            <rect x="14" y="14" width="7" height="7" rx="2" />
+            <path d="M7 10v5a3 3 0 0 0 3 3h4M14 6h7m-3-3 3 3-3 3" /></svg
+          ><strong id="name"></strong><span class="sub" id="saved"></span>
+        </div>
+        <span class="mini"
+          ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11H3Z" /></svg
+          ><span id="project"></span
+        ></span>
+      </div>
+      <div class="layout">
+        <section class="zone">
+          <div class="line"><b id="mode"></b><span class="num" id="progress"></span></div>
+          <div id="map"></div>
+          <small class="tip" id="hint"></small>
+        </section>
+        <aside aria-live="polite">
+          <div class="body" id="info"></div>
+          <div id="scope" class="detail"></div>
+          <button class="go" id="action"></button>
+          <p id="note" class="notice" role="status"></p>
+        </aside>
+      </div>
+      <div id="foot" class="foot"></div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        modes = [...document.querySelectorAll('.modes button')]
+      let mode = 0,
+        sel = 1
+      const drafts = {}
+      const models = [
+        [
+          '确定方向',
+          '已完成',
+          '创作简报 · 1 份',
+          '跟随末班电车，从老街进入江边的夜色。',
+          '查看创作简报',
+          '简报节选 · 沿江而行，末班车经过旧街与桥洞，尾灯逐渐消失。',
+        ],
+        [
+          '编排镜头',
+          '当前步骤',
+          '上一步 · 创作简报',
+          '跟随末班电车，从老街进入江边的夜色。',
+          '开始这一步',
+          '只会提交「编排镜头」。完成后展示成果，等待你决定下一步。',
+        ],
+        [
+          '制作画面',
+          '待开始',
+          '需先完成编排镜头',
+          '此步骤将读取上一环节产出的镜头安排。',
+          '定位当前步骤',
+          '',
+        ],
+        [
+          '合成短片',
+          '待开始',
+          '需先完成制作画面',
+          '合成完成后，还会检查工程是否具备出片条件。',
+          '定位当前步骤',
+          '',
+        ],
+      ]
+      const graph = [
+        ['创作需求', '已填写', '项目原话', '从老街出发，跟随末班电车驶向江边。', '查看制作输入', ''],
+        [
+          '制作与渲染',
+          '待制作',
+          '制作输入 · 创作需求',
+          '从老街出发，跟随末班电车驶向江边。',
+          '制作并渲染',
+          '整图会调用所选模型、修改项目并渲染。完成后等待你审片。',
+        ],
+        [
+          '审片与修改',
+          '等待成片',
+          '还没有可审片的渲染版本',
+          '演示记录不能用于审片。渲染完成后可查看版本、勾选检查项。',
+          '返回制作节点',
+          '',
+        ],
+        [
+          '交付',
+          '等待审片',
+          '还没有可交付的版本',
+          '交付会沿用本次审片的成片，不重新渲染。',
+          '查看审片条件',
+          '',
+        ],
+      ]
+      function show() {
+        const free = mode !== 0,
+          linked = mode !== 2
+        const list = free ? graph : models
+        const row = list[sel]
+        modes.forEach((b, i) => b.setAttribute('aria-pressed', String(i === mode)))
+        $('name').textContent = free ? '短片自由创作' : '城市短片制作'
+        $('saved').textContent = mode === 0 && drafts['0-1'] ? '有未发要求' : '已保存'
+        $('project').textContent = linked ? '江畔夜行' : '未关联项目'
+        $('mode').textContent = free ? '画布 · 节点顺序' : '固定步骤'
+        $('progress').textContent = free ? '4 个节点' : '1 / 4 已完成'
+        $('map').innerHTML = list
+          .map(
+            (r, i) =>
+              '<button class="stage ' +
+              (!i ? 'done' : '') +
+              '" aria-pressed="' +
+              (i === sel) +
+              '"><span class="seq">' +
+              (!i ? '✓' : '0' + (i + 1)) +
+              '</span><strong>' +
+              r[0] +
+              '</strong><span class="status">' +
+              (!linked && i === 1 ? '仅演示' : r[1]) +
+              '</span></button>',
+          )
+          .join('')
+        ;[...$('map').children].forEach(
+          (b, i) =>
+            (b.onclick = () => {
+              sel = i
+              show()
+              $('map').children[i].focus({ preventScroll: true })
+            }),
+        )
+        $('hint').textContent = free
+          ? '点击节点查看输入或下一步条件。'
+          : '可点选查看成果，执行顺序由技能决定。'
+        const key = mode + '-' + sel
+        const input = !free && sel === 1
+        const demo = !linked && sel === 1
+        $('info').innerHTML =
+          '<span class="sub">' +
+          (free ? '节点详情' : '第 ' + (sel + 1) + ' 步') +
+          ' · ' +
+          (demo ? '仅演示' : row[1]) +
+          '</span><h3>' +
+          row[0] +
+          '</h3><div class="doc"><b>' +
+          row[2] +
+          '</b><p>' +
+          row[3] +
+          '</p></div>' +
+          (input
+            ? '<label>本步补充要求（选填）<textarea rows="2" placeholder="例如，开头多留一秒环境声"></textarea></label>'
+            : demo
+              ? '<p>演示只生成快照。关联制作项目后才能调用模型、生成成片。</p>'
+              : free && sel === 1
+                ? '<p>整图运行会修改当前项目，并生成一个新的渲染版本。</p>'
+                : '')
+        if (input) {
+          const el = document.querySelector('textarea')
+          el.value = drafts[key] || ''
+          el.oninput = () => {
+            drafts[key] = el.value
+            $('saved').textContent = el.value ? '有未发要求' : '已保存'
+          }
+        }
+        $('scope').textContent =
+          sel !== 1
+            ? ''
+            : !linked
+              ? '关联不会替换项目默认技能'
+              : free
+                ? '示例引擎 · 仅本次不用技能'
+                : '示例引擎 · 只执行当前步骤'
+        $('action').textContent = demo ? '关联制作项目' : row[4]
+        $('note').textContent = ''
+        $('action').onclick = () => {
+          if (demo) {
+            mode = 1
+            show()
+          } else if (!row[5]) {
+            sel = free && sel === 3 ? 2 : 1
+            show()
+          } else $('note').textContent = '示意 · ' + row[5] + ' 无实际提交。'
+        }
+        $('foot').innerHTML =
+          '<b>' +
+          (!linked ? '演示范围' : free ? '审片依据' : '执行范围') +
+          '</b>　<span>' +
+          (!linked
+            ? '只预览流程，不写项目，也不生成审片版本。'
+            : free
+              ? '只接受当前项目的真实渲染，检查项不影响结果归属。'
+              : '完成后停在成果页，不自动启动下一步或出片。') +
+          '</span>'
+      }
+      modes.forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            mode = i
+            sel = 1
+            show()
+          }),
+      )
+      show()
+    </script>
+  </body>
+</html>

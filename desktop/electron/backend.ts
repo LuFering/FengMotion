@@ -12,10 +12,30 @@
  * 「端口冲突」直接变成「应用打不开」，而用户完全无法自己解决。</p>
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readdirSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { applyPathEntries, planHarnessLaunch } from './harness-cli'
+
+/** 跨平台按进程树/进程组终止后端及其衍生的 Remotion / Node / Chromium / DSH 子进程，杜绝退出残留孤儿。 */
+function killProcessTree(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
+  const pid = child.pid
+  if (!pid) return
+  if (process.platform === 'win32') {
+    if (signal === 'SIGKILL') {
+      execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => undefined)
+      return
+    }
+    try { child.kill(signal) } catch { /* 进程可能已退出 */ }
+    return
+  }
+  try {
+    process.kill(-pid, signal)
+  } catch {
+    try { child.kill(signal) } catch { /* 进程可能已退出 */ }
+  }
+}
 
 /** 后端进程句柄与它实际监听的地址。 */
 export interface BackendHandle {
@@ -31,6 +51,7 @@ export interface BackendHandle {
 
 /** 启动参数。 */
 export interface StartOptions {
+  launch?: { args: string[]; env: NodeJS.ProcessEnv; proxyPort?: number }
   /** 应用资源根目录（打包后是 process.resourcesPath，开发态是仓库根） */
   resourcesRoot: string
   /** 用户数据目录：数据库与附件都放这里 */
@@ -39,6 +60,8 @@ export interface StartOptions {
   logFile?: string
   /** 是否是打包后的应用（决定是否用 Electron 自带 Chromium 作为渲染浏览器） */
   packaged?: boolean
+  /** 后端在运行中意外退出时通知主进程触发自恢复 */
+  onUnexpectedExit?: (code: number | null, signal: NodeJS.Signals | null) => void
 }
 
 /**
@@ -216,41 +239,26 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   }
 
-  /* dsh 可执行文件。
-     application.yml 里写的是裸命令 dsh，依赖服务进程的 PATH。
-     但从桌面图标启动时 PATH 通常不含 ~/.local/bin（实测确认），
-     于是 agent 找不到 dsh，用户看到「Agent 未接入」却不知道原因。
-     这里显式探测几个常见安装位置再传进去；都没有就不传，
-     让后端按原逻辑报「未接入」—— 不编一个不存在的路径。 */
-  const harnessArgs: string[] = []
-  const dshCandidates = process.platform === 'win32'
-    ? [
-        path.join(process.env.APPDATA ?? '', 'npm', 'dsh.cmd'),
-        path.join(process.env.APPDATA ?? '', 'npm', 'dsh.exe'),
-        path.join(process.env.USERPROFILE ?? '', '.local', 'bin', 'dsh.exe'),
-        path.join(process.env.USERPROFILE ?? '', '.local', 'bin', 'dsh.cmd'),
-      ]
-    : [
-        path.join(process.env.HOME ?? '', '.local', 'bin', 'dsh'),
-        '/opt/homebrew/bin/dsh',
-        '/usr/local/bin/dsh',
-        '/usr/bin/dsh',
-      ]
-  const dshBin = dshCandidates.find((candidate) => candidate && existsSync(candidate))
-  if (dshBin) {
-    harnessArgs.push(`--fengmotion.harness.bin=${dshBin}`)
-  } else {
-    console.warn('[backend] 未找到 dsh，Agent 将不可用；可用 fengmotion.harness.bin 手动指定')
-  }
+  /* 引擎 CLI（dsh / codex / claude / opencode）与 Node 依赖的发现。
+     application.yml 里写的是裸命令名，依赖服务进程的 PATH。
+     但从桌面图标启动时 PATH 通常不含 ~/.local/bin、Homebrew、nvm 等目录（实测确认），
+     于是后端找不到引擎，用户看到「未安装」却不知道原因。
+     这里只做文件探测：把确实放有引擎命令的常见目录补进 PATH，
+     用户显式配置过的引擎保持不动；都没有就如实记一笔，让后端按原逻辑报「未安装」——
+     不编一个不存在的路径。 */
+  const harness = planHarnessLaunch({ env: process.env })
+  for (const note of harness.notes) console.log(note)
+  for (const warning of harness.warnings) console.warn(warning)
+  const harnessArgs: string[] = [...harness.args]
 
   /* ffmpeg/ffprobe：素材缩略图与音视频元数据。
      打包后 must 用 resources 里那份 —— 目标机不一定装了 ffmpeg，
      而部署环境（比如别人的 Mac）PATH 里通常没有它。
      找不到就什么都不传，后端退回系统 PATH；再找不到就走失败降级（无缩略图，导入照常）。 */
   const ffmpegArgs: string[] = []
-  // 显式构造子进程环境：只在确实要注入 LD_LIBRARY_PATH 时才改，
+  // 显式构造子进程环境：只在确实要补 PATH 或注入 LD_LIBRARY_PATH 时才改，
   // 其余情况保持继承，避免把外部环境的意外变量带进后端。
-  const env: NodeJS.ProcessEnv = { ...process.env }
+  const env: NodeJS.ProcessEnv = applyPathEntries(process.env, harness.pathEntries)
   const ffmpegDir = path.join(options.resourcesRoot, 'ffmpeg')
   const ffmpegBin = path.join(ffmpegDir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
   const ffprobeBin = path.join(ffmpegDir, process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe')
@@ -267,14 +275,19 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     console.warn(`[backend] 未找到打包的 ffmpeg：${ffmpegBin}（素材缩略图将不可用）`)
   }
 
-  /* dsh 是 node 脚本（#!/usr/bin/env node），它所在目录要能被 PATH 找到；
-     桌面启动时 PATH 可能不含 ~/.local/bin，补进去不影响其它命令解析顺序。 */
-  if (dshBin) {
-    const dshDir = path.dirname(dshBin)
-    const existingPath = env.PATH ?? ''
-    if (!existingPath.split(path.delimiter).includes(dshDir)) {
-      env.PATH = existingPath ? `${dshDir}${path.delimiter}${existingPath}` : dshDir
-    }
+  /* 本地离线转写工具：打包态在 resources/asr，开发态在后端仓库的 tools/asr。
+     不传的话后端按 user.dir 猜，安装后猜不到，资源清单会如实写「转写工具缺失」。
+     node 沿用 fengmotion.remotion.node；模型由后端按需下载到数据目录。 */
+  const asrArgs: string[] = []
+  {
+    const candidates = [
+      path.join(options.resourcesRoot, 'asr'),
+      // 开发态 resourcesRoot 就是后端仓库目录（见 main.ts）
+      path.join(options.resourcesRoot, 'tools', 'asr'),
+    ]
+    const found = candidates.find((directory) => existsSync(path.join(directory, 'transcribe.mjs')))
+    if (found) asrArgs.push(`--fengmotion.asr.tool-dir=${found}`)
+    else console.warn('[backend] 未找到转写工具（口播逐字字幕将不可用）')
   }
 
   /* 能力库海报（特效库卡片的预览图）由前端 dist/capability-assets 提供，
@@ -282,8 +295,18 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
      不传这个参数，后端就不挂静态映射，所有特效卡片预览变成 404「预览加载失败」。
      打包态 dist 与 resources 是兄弟目录；开发态 dist 在 frontend/dist。 */
   const capabilityAssetsArgs: string[] = []
+  // Knowledge source files must accompany the searchable index, not just its poster images.
+  const capabilitySourceArgs: string[] = []
+  {
+    const configured=process.env.FENGMOTION_CAPABILITIES_DIR
+    const candidates=[configured,path.join(options.resourcesRoot,'capabilities'),path.resolve(__dirname,'..','..','..','..','capabilities')].filter((p):p is string=>Boolean(p))
+    const found=candidates.find(p=>existsSync(p))
+    if(found)capabilitySourceArgs.push(`--fengmotion.retrieval.capabilities-dir=${path.resolve(found)}`)
+    else console.warn('[backend] 未找到能力库原文，检索原文读取将明确返回不可用')
+  }
   {
     const candidates = [
+      path.join(options.resourcesRoot, 'capability-assets'),
       path.join(options.resourcesRoot, '..', 'dist', 'capability-assets'),
       path.join(options.resourcesRoot, '..', '..', '..', 'frontend', 'dist', 'capability-assets'),
     ]
@@ -295,27 +318,35 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   }
 
+  const overrides = options.launch?.args ?? []
+  const overridden = new Set(overrides.map(value => value.split('=', 1)[0]))
+  const defaults = [...remotionArgs, ...workflowArgs, ...harnessArgs, ...ffmpegArgs, ...asrArgs]
   const child: ChildProcess = spawn(java, [
+    ...(options.launch?.proxyPort ? ['-Dhttps.proxyHost=127.0.0.1', '-Dhttps.proxyPort=' + options.launch.proxyPort] : []),
     '-jar', jar,
     `--server.port=${port}`,
     `--fengmotion.data-dir=${options.dataDir}`,
     ...capabilityAssetsArgs,
-    ...remotionArgs,
-    ...workflowArgs,
-    ...harnessArgs,
-    ...ffmpegArgs,
+    ...capabilitySourceArgs,
+    ...defaults.filter(value => !overridden.has(value.split('=', 1)[0])),
+    ...overrides,
   ], {
-    // 后端只需要本机回环，不需要继承 shell
+    // POSIX 下以独立进程组启动，退出/强杀时可用 -pid 一并清掉衍生子进程
+    detached: process.platform !== 'win32',
     stdio: ['ignore', logFd ?? 'ignore', logFd ?? 'ignore'],
     windowsHide: true,
-    env,
+    env: { ...env, ...options.launch?.env },
   })
 
   if (logFd !== undefined) closeSync(logFd)
 
   let stopped = false
+  let ready = false
   child.on('exit', (code, signal) => {
-    if (!stopped) console.warn(`[backend] 进程退出 code=${code} signal=${signal}`)
+    if (!stopped) {
+      console.warn(`[backend] 进程退出 code=${code} signal=${signal}`)
+      if (ready) options.onUnexpectedExit?.(code, signal)
+    }
   })
 
   /* 启动窗口给到 180 秒。实测数据：
@@ -328,10 +359,15 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   const startupTimeoutMs = 180_000
   const healthy = await waitForHealthy(apiBase, startupTimeoutMs)
   if (!healthy) {
-    console.error(`[backend] 启动超时（等待 ${startupTimeoutMs / 1000} 秒），终止进程`)
-    child.kill()
+    console.error(`[backend] 启动超时（等待 ${startupTimeoutMs / 1000} 秒），终止进程树`)
+    stopped = true
+    killProcessTree(child, 'SIGTERM')
+    setTimeout(() => {
+      if (child.exitCode === null) killProcessTree(child, 'SIGKILL')
+    }, 3000)
     return null
   }
+  ready = true
   console.log(`[backend] 就绪于 ${apiBase}`)
 
   return {
@@ -342,11 +378,11 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
       if (stopped) return
       stopped = true
       if (child.exitCode !== null) return
-      child.kill('SIGTERM')
-      // 给它 5 秒优雅退出（Spring 会关连接池、刷 SQLite），再强杀
+      killProcessTree(child, 'SIGTERM')
+      // 给它 5 秒优雅退出（Spring 会关连接池、刷 SQLite），再按进程组强杀
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
-          if (child.exitCode === null) child.kill('SIGKILL')
+          if (child.exitCode === null) killProcessTree(child, 'SIGKILL')
           resolve()
         }, 5000)
         child.once('exit', () => { clearTimeout(timer); resolve() })

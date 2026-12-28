@@ -39,6 +39,7 @@ class ProjectDraftCreationTest {
         when(agent.run(any(Path.class), any(), any(), isNull(), eq("project"), isNull(), eq("draft-request"), isNull()))
                 .thenAnswer(invocation -> {
                     assertTrue(((String) invocation.getArgument(1)).contains("仅修改工作稿"));
+                    assertTrue(((String) invocation.getArgument(1)).contains("## 真实多轨与改稿范围"));
                     Path candidate = invocation.getArgument(0);
                     assertNotEquals(root, candidate);
                     assertFalse(Files.exists(root.resolve("src/index.tsx")));
@@ -58,6 +59,7 @@ class ProjectDraftCreationTest {
         assertEquals("edited", states.read(root).state());
         verify(tasks).updateCompleted("draft-request", "edited", "edited", "标题已改短", null, null, false);
         verifyNoInteractions(renders);
+        verify(scenes).recordDraft("project");
         verify(scenes).find("project");
         verify(scenes, never()).commitWithSnapshot(any(), anyLong(), any(), any(), any(), any(), any(), any(), any());
         assertFalse(operations.isBusy("project"));

@@ -22,17 +22,6 @@
 @media (max-width: 900px) {
   .mya { padding: 10px; gap: 10px; }
   .mya-org { flex-basis: 176px; }
-  .mya-inspector {
-    position: fixed;
-    top: 12px;
-    right: 12px;
-    bottom: 12px;
-    z-index: 80;
-    width: calc(100vw - 24px);
-    max-width: 336px;
-    border-color: var(--line2);
-    box-shadow: var(--shadow-float);
-  }
 }
 
 /* ── 动效 / 焦点 / 减少动态 ─────────────────────────────────── */
@@ -54,30 +43,30 @@
 html[data-theme="tactile"] .mya button:active:not(:disabled) { transform: translateY(1.5px); }
 
 .mya button:focus-visible,
-.mya input:focus-visible,
+/* 搜索框的输入本身不画焦点环：焦点由外层 .fm-searchfield 描边表达，否则会出现两层环 */
+.mya input:not(.fm-searchfield-input):focus-visible,
 .mya select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-.mya input:focus-visible { outline-offset: 1px; }
+.mya input:not(.fm-searchfield-input):focus-visible { outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
   .mya *, .mya *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
-/* ── A2 Tactile：奶油纸面 + 硬阴影 + 墨线（对齐工作台触感主题） ── */
+/* ── Warm Folio 触感纸本（对齐 brand.css / theme-v3.css 共享值） ── */
 html[data-theme="tactile"] .mya {
-  --bg: #e6e1d5;
-  --bg-glow: linear-gradient(160deg, #efece3, #dcd8cc);
-  /* 覆盖 theme-v3.css：素材页触感单独加深过三级字与强调字、选中底略淡，
-     保证卡片元数据在奶油纸面上的对比；是否并回共享值待素材页那一批看画面再定 */
-  --tx3: #706c5e;
-  --acc-tx: #6b4e00;
-  --sel: rgba(247, 201, 72, .36);
-  --stage-bg: #b9bfa4;
-  --scrim: rgba(34, 35, 31, .22);
-  --overlay: rgba(247, 241, 226, .72);
-  --danger: #a33d32;
-  --shadow-base: 2px 2px 0 #22231f;
-  --shadow-hero: 5px 5px 0 #22231f, 0 0 0 2px #22231f;
-  --shadow-card-on: 3px 3px 0 #22231f;
-  --shadow-float: 8px 8px 0 #22231f;
-  --shadow-seg: 2px 2px 0 #22231f;
+  --bg: var(--surf);
+  --bg-glow: none;
+  /* 沿用 Warm Folio 共享文字 / 森林绿强调 / 暖麻舞台底，清除旧版荧光黄选中底与粗黑硬阴影 */
+  --tx3: #757063;
+  --acc-tx: #254B38;
+  --sel: rgba(47, 93, 70, .12);
+  --stage-bg: #E6DFCE;
+  --scrim: rgba(31, 30, 26, .22);
+  --overlay: rgba(250, 246, 236, .78);
+  --danger: var(--bad);
+  --shadow-base: var(--fm-shadow-card);
+  --shadow-hero: var(--fm-shadow-float);
+  --shadow-card-on: var(--fm-shadow-card);
+  --shadow-float: var(--fm-shadow-float);
+  --shadow-seg: var(--fm-shadow-card);
 }

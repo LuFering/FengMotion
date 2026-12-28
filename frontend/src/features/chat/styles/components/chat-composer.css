@@ -152,6 +152,9 @@
   -webkit-mask:
     radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
   mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+  transform: translate(-50%, -50%);
+}
+[aria-busy="true"] .cc-glow::before {
   animation: cc-spin 4.5s linear infinite;
 }
 
@@ -327,3 +330,14 @@
   align-items: center;
   gap: 8px;
 }
+
+/* 工程任务进行中输入框被锁（LeiBoxComposer 给宿主加 data-locked-by-task，官方组件转成 inert）。
+   发送键在 shadow DOM 里改不到，只降低输入框对比，保留用量浮窗的清晰度，让「现在点不了」一眼可见；
+   悬停仍有宿主 title「工程任务进行中，完成后可以继续输入」。对话页与工作台右栏共用。 */
+.lbx-host[data-locked-by-task] [data-motion-surface] {
+  opacity: .55;
+  cursor: not-allowed;
+  filter: saturate(.6);
+  transition: opacity .16s ease, filter .16s ease;
+}
+html[data-motion="reduce"] .lbx-host[data-locked-by-task] [data-motion-surface] { transition: none; }

@@ -1340,7 +1340,7 @@ export function formatTimecode(seconds: number): string {
  * 参考片库界面用的时间：`分:秒`，非整秒保留一位小数。已提到全站共享的 shared/lib/time.ts，
  * 这里转出以保留原有引用。不用上面的「分:秒:帧」—— `00:04:00` 读起来像 4 分钟。见 reference-library-ui 契约 §3。
  */
-export { formatClock, formatDuration } from '@/shared/lib/time'
+export { formatClock, formatClockRange, formatDuration } from '@/shared/lib/time'
 
 export function pendingFieldCount(segment: ReferenceSegment): number {
   return Object.values(segment.analysis).filter((a) => a.pending).length

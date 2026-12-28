@@ -26,7 +26,6 @@ const need = (cond, msg) => {
 };
 const isStr = (v) => typeof v === 'string' && v.trim().length > 0;
 const isArr = (v) => Array.isArray(v);
-const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 const read = (name) => {
   const p = path.join(dir, name);

@@ -22,6 +22,11 @@ export interface SequenceEntry {
   id: string
   name: string
   kind: SequenceKind
+  /** 仅供显示的离屏采样，不参与片段身份或清单写回。 */
+  thumbnail?: string
+  mediaName?: string
+  displayName?: string
+  audio?: import('../hooks/useAudioPeaks').AudioPeaksResult
   /** 在成片里的起始秒数。 */
   start: number
   /** 持续秒数，必须大于 0。 */
@@ -60,6 +65,7 @@ export interface SequenceManifest {
   artifactPath?: string
   detail?: 'sequences' | 'composition' | 'limited' | 'unavailable'
   recovered?: boolean
+  origin?: string
   fps: number
   durationSeconds: number
   tracks: SequenceTrack[]
@@ -129,10 +135,13 @@ export function parseSequenceManifest(input: unknown): SequenceManifest | null {
   }
   const sourceHash = typeof raw.sourceHash === 'string' && raw.sourceHash ? raw.sourceHash : undefined
   return { schemaVersion: 2, ...(sourceHash ? { sourceHash } : {}),
+    ...(typeof raw.origin === 'string' ? {origin: raw.origin} : {}),
     ...(raw.artifactPath ? { artifactPath: raw.artifactPath } : {}),
     ...(raw.detail ? { detail: raw.detail } : {}), ...(raw.recovered ? { recovered: true } : {}),
     fps: raw.fps, durationSeconds: raw.durationSeconds, tracks }
 }
+
+export const MEDIA_DURATION_TOLERANCE = 0.1
 
 /**
  * 判断清单是否描述的就是当前这条片子。
@@ -148,7 +157,7 @@ export function manifestMatches(
   if (manifest.artifactPath || media.artifactPath) {
     return !!manifest.artifactPath && manifest.artifactPath === media.artifactPath
       && (!media.sourceHash || manifest.sourceHash === media.sourceHash)
-      && Math.abs(manifest.durationSeconds - media.duration) <= 0.1
+      && Math.abs(manifest.durationSeconds - media.duration) <= MEDIA_DURATION_TOLERANCE
   }
-  return !!manifest.sourceHash && !!media.sourceHash && manifest.sourceHash === media.sourceHash && Math.abs(manifest.durationSeconds - media.duration) <= 0.1
+  return !!manifest.sourceHash && !!media.sourceHash && manifest.sourceHash === media.sourceHash && Math.abs(manifest.durationSeconds - media.duration) <= MEDIA_DURATION_TOLERANCE
 }

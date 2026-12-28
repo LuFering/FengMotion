@@ -184,14 +184,24 @@ public class ProjectPurgeService {
             Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    Files.deleteIfExists(file);
+                    try {
+                        Files.deleteIfExists(file);
+                    } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                        file.toFile().setWritable(true);
+                        Files.deleteIfExists(file);
+                    }
                     return FileVisitResult.CONTINUE;
                 }
 
                 @Override
                 public FileVisitResult postVisitDirectory(Path d, IOException exc) throws IOException {
                     if (exc != null) throw exc;
-                    Files.deleteIfExists(d);
+                    try {
+                        Files.deleteIfExists(d);
+                    } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                        d.toFile().setWritable(true);
+                        Files.deleteIfExists(d);
+                    }
                     return FileVisitResult.CONTINUE;
                 }
             });

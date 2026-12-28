@@ -49,6 +49,7 @@ export function assetFormatBadge(a: MyAsset): string {
     if (ext.length <= 6) return ext
   }
   const sub = a.mimeType.split('/')[1]?.split(';')[0]?.trim().toUpperCase()
+  if (sub === 'PLAIN') return 'TXT'
   if (sub && sub.length <= 8) return sub
   return MEDIA_LABEL[a.mediaType]
 }
@@ -66,6 +67,16 @@ function dims(a: MyAsset): string | null {
 /** 卡片第二行（不含格式铭牌）：尺寸 · 大小。时长贴在画面角上，这里不重复。 */
 export function cardSpec(a: MyAsset): string {
   return [dims(a), formatBytes(a.sizeBytes)].filter(Boolean).join(' · ')
+}
+
+/** 卡片同行的整行规格（对齐原型 cardSpec）：格式 · 尺寸 · 大小，如「MP4 · 1920×1080 · 18.4 MB」。 */
+export function assetCardSpec(a: MyAsset): string {
+  return [assetFormatBadge(a), cardSpec(a)].filter(Boolean).join(' · ')
+}
+
+/** 窄卡（宽 < 205px）的规格降级（对齐原型 cellHtml w < 205）：只留格式与大小。 */
+export function assetCardSpecNarrow(a: MyAsset): string {
+  return [assetFormatBadge(a), formatBytes(a.sizeBytes)].filter(Boolean).join(' · ')
 }
 
 /** 详情标题下的规格行：格式 · 尺寸 · 时长 · 大小，缺失项不写。 */

@@ -25,6 +25,34 @@ import java.time.Instant;
 class SqliteProjectRepositoryTest {
     @Autowired 
     private ProjectRepository projectRepository;
+    @Autowired private ProjectSceneRepository scenes;
+    @Autowired private ProjectDataRepository data;
+    @Autowired private org.apache.ibatis.session.SqlSession sqlSession;
+
+    private ProjectDataRepository.ProjectData current(String id) {
+        // 场景事务走 JDBC，跨请求读取时不会复用测试事务内的 MyBatis 一级缓存。
+        sqlSession.clearCache();
+        return data.findActiveById(id).orElseThrow();
+    }
+
+    @Test void draftAndFilmAdvanceTheStageAndLaterEditsOnlyRefreshTheTimestamp() {
+        String id = UUID.randomUUID().toString();
+        projectRepository.save(new Project(id, "测试", null, null, null, Instant.EPOCH));
+        assertEquals("idea", data.findActiveById(id).orElseThrow().stage());
+        scenes.recordDraft(id);
+        var draft = current(id);
+        assertEquals("draft", draft.stage());
+        assertTrue(Instant.parse(draft.updatedAt()).isAfter(Instant.EPOCH));
+        assertTrue(scenes.commitWithSnapshot(id, 0, null, null, "", "", "renders/v1.mp4", "task", null).isPresent());
+        var film = current(id);
+        assertEquals("done", film.stage());
+        assertTrue(Instant.parse(film.updatedAt()).isAfter(Instant.parse(draft.updatedAt())));
+        scenes.recordDraft(id);
+        var edited = current(id);
+        assertEquals("done", edited.stage());
+        assertTrue(Instant.parse(edited.updatedAt()).isAfter(Instant.parse(film.updatedAt())));
+        assertTrue(!edited.etag().equals(film.etag()));
+    }
 
     /** 验证完整项目可保存并按 ID 读取。 */
     @Test

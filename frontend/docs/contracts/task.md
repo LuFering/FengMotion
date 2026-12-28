@@ -1,6 +1,8 @@
 # 契约 · 任务协议（TaskRequest / AgentTask / TaskEvent / ChangeSet）
 
 状态：**待评审冻结**。类型：`TaskRequest`、`AgentTask`、`TaskEvent`、`ChangeSet`、`TaskStreamMessage`。
+
+> **已移除（2026-12-24）**：任务重试（§6.4）、变更集 `/tasks/{taskId}/changes` 与事件历史 `/tasks/{taskId}/events/history` 的前端客户端方法已删除；任务事件只走 SSE `GET /tasks/{taskId}/events` 与快照 `GET /tasks/{taskId}/events/snapshot`。
 定位：前端触发一切异步执行的唯一入口。视图只经 `studioApi` 调用，不直接拼装任务、不自行维护状态。
 
 ## 1. 边界
@@ -96,7 +98,7 @@
 |---|---|---|
 | GET | `/projects/{projectId}/tasks?status=&kind=&sort=created_desc` | `Page<AgentTask>` |
 | GET | `/tasks/{taskId}` | 任务详情 |
-| GET | `/tasks/{taskId}/changes` | `ChangeSet`；无变更返回 `files: []`，不是 404 |
+| GET | `/tasks/{taskId}/events/snapshot` | 事件快照（非流式，返回该任务全部事件） |
 
 ### 6.3 取消
 
@@ -106,7 +108,7 @@
 - 取消是**请求**不是保证：后端尽力停止，最终以 `cancelled` 事件为准；停止前产生的变更必须保留并如实汇报。
 - 取消不删除任务、不删除已产生的变更集。
 
-### 6.4 重试
+### 6.4 重试（已移除，2026-12-24）
 
 `POST /tasks/{taskId}/retry`：
 
@@ -153,7 +155,7 @@ data: {"type":"end","status":"completed"}
 
 - 重连带 `Last-Event-ID: <seq>`，服务端从 `seq+1` 继续；超过 200 条缺口先发 `snapshot`。
 - 终态后发 `end` 并关闭；连接断开**不得**被前端解释为完成。
-- 事件历史接口 `GET /tasks/{taskId}/events/history?afterSeq=&limit=` 用于 SSE 不可用时的轮询补齐。
+- 事件历史接口 `GET /tasks/{taskId}/events/history` 已移除（2026-12-24）；SSE 不可用时用快照 `GET /tasks/{taskId}/events/snapshot` 读取事件。
 
 ## 8. 类型扩展字段
 

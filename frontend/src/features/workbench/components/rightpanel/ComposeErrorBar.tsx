@@ -16,13 +16,13 @@ export function ComposeErrorBar({ adjustPendingConfirm, canConfirmWholeProject, 
       {(adjustPendingConfirm || canConfirmWholeProject) && (
         <button
           type="button"
-          className="px-2 py-0.5 text-xs rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 font-medium whitespace-nowrap"
+          className="px-2 py-0.5 text-xs rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)] font-medium whitespace-nowrap"
           onClick={onConfirmWholeProject}
         >
           确认整片修改
         </button>
       )}
-      <button type="button" onClick={onClearRealModifyError} title="关闭"><UiIcon icon={SemIcons.close} className="size-3" /></button>
+      <button type="button" onClick={onClearRealModifyError} title="关闭" aria-label="关闭"><UiIcon icon={SemIcons.close} size="xs" /></button>
     </div>
   )
 }

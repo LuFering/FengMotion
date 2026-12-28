@@ -1,4 +1,7 @@
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
+import { isSearchTool } from './toolDisplay'
 import { useEffect, useMemo, useState } from "react";
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
 import "@/features/chat/styles/web-search-trace.css";
 
 /* ══ Web search trace ═══════════════════════════════════════
@@ -9,8 +12,7 @@ import "@/features/chat/styles/web-search-trace.css";
    左侧一条钩子接进贯通的竖干；某一行查到来源，就在它下面再嵌一层
    子枝（同样的桥接 + 缩进 + 钩子）。
 
-   生长也是照它的三条动作来的：行高从 0 长出来、内容从下方 4px 浮上来
-   并去掉 6px 模糊、钩子描出来、竖干拉出来。
+   仅实时新增行绘制竖干和弯钩，历史和重新展开的记录直接排版。
 
    ── 只画真实发生过的事 ────────────────────────────────────
    没有内置示例步骤，也不按固定节奏假装往下播：每一行都来自 Agent
@@ -42,13 +44,6 @@ interface Step {
   done: boolean;
   failed: boolean;
   sources: SearchSource[];
-}
-
-/** 哪些工具算联网搜索。只认明确是搜索的，不把 read_page 这类读页算进来。 */
-export function isSearchTool(name: string): boolean {
-  const n = name.toLowerCase();
-  return n === "web_search" || n === "websearch" || n === "web-search"
-    || n === "search_web" || n === "search" || n.includes("web_search");
 }
 
 /**
@@ -103,14 +98,9 @@ function stepsOf(calls: SearchCall[], sources?: Record<string, SearchSource[]>):
     });
 }
 
-/** 放大镜：与头像同一套 18 单位画法 */
+/** 放大镜：与头像同一套画法，统一走 UiIcon */
 function LensIcon() {
-  return (
-    <svg viewBox="0 0 18 18" aria-hidden="true">
-      <circle cx="7.6" cy="7.6" r="5.4" />
-      <path d="M11.6 11.6 L15.4 15.4" />
-    </svg>
-  );
+  return <UiIcon icon={SemIcons.search} size="sm" />;
 }
 
 /**
@@ -179,7 +169,7 @@ function SourcesRow({ sources, reduce }: { sources: SearchSource[]; reduce: bool
         </span>
         {rest > 0 && shown === 0 && <span className="wst-more">+{rest}</span>}
         <span className="wst-caret" data-open={open || undefined} aria-hidden="true">
-          <svg viewBox="0 0 16 16"><path d="M4.5 6.5 L8 10 L11.5 6.5" /></svg>
+          <UiIcon icon={SemIcons.chevronRight} size="sm" />
         </span>
       </button>
 
@@ -234,19 +224,18 @@ function StepLine({ step, active }: { step: Step; active: boolean }) {
  * @param revealed 可选的已揭示行数；不传时按顺序自己揭示
  */
 export function WebSearchTrace({
-  calls, live, sources, revealed,
+  calls, live, sources, revealed, animate = true,
 }: {
   calls: SearchCall[];
   live: boolean;
+  animate?: boolean;
   sources?: Record<string, SearchSource[]>;
   revealed?: number;
 }) {
-  const reduce = useMemo(
-    () => typeof window !== "undefined"
-      && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-    [],
-  );
+  const reduce = useReducedMotion()
   const steps = useMemo(() => stepsOf(calls, sources), [calls, sources]);
+  const [initial, setInitial] = useState(animate && live && !reduce ? 0 : steps.length)
+  if ((!live || reduce) && initial !== steps.length) setInitial(steps.length)
 
   const controlled = revealed !== undefined;
   const [seen, setSeen] = useState(0);
@@ -298,7 +287,7 @@ export function WebSearchTrace({
           {/* 复用来源行那个 wst-caret：同一个箭头形状、同一条缓动，
               不另外引一个图标组件（两处箭头长得不一样会被看出来） */}
           <span className="wst-caret" data-open={!collapsed || undefined} aria-hidden="true">
-            <svg viewBox="0 0 16 16"><path d="M4.5 6.5 L8 10 L11.5 6.5" /></svg>
+            <UiIcon icon={SemIcons.chevronRight} size="sm" />
           </span>
         </button>
       )}
@@ -318,6 +307,7 @@ export function WebSearchTrace({
               <li
                 key={step.key}
                 className="wst-row"
+                data-enter={(live && !reduce && i >= initial) || undefined}
                 data-first={i === 0 || undefined}
                 data-last={last || undefined}
               >

@@ -1,6 +1,8 @@
 # 镜头候选稿契约
 
-状态：后端已实现版本化预览与确认提交（2026-11-20）。这是镜头装配工程的后端能力，前端只负责候选列表、预览播放器和确认/放弃操作。
+> **已移除（2026-12-24）**：镜头候选稿的预览、确认提交、放弃接口（`/api/projects/{projectId}/scene/versions/{version}/shot-candidates…`）及后台 `shot_preview` / `shot_commit` 作业已从后端和前端客户端删除，本文仅作历史记录。镜头源码修改改走工作稿修改（`creation-jobs`，`outputMode: draft`），见 [workbench-source.md](workbench-source.md)。
+
+移除前状态：后端曾实现版本化预览与确认提交（2026-11-20），前端只负责候选列表、预览播放器和确认/放弃操作。
 
 ## 生成候选预览
 

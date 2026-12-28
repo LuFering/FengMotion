@@ -9,7 +9,8 @@ import { paintFrame, type OrbTint } from './engine/core';
 import { scaleCounts, scaleRadii } from './engine/profiles';
 import { MODE_FRAMES } from './engine/registry';
 import { resolvePreset } from './presets';
-import { useReducedMotion, useResolvedDark } from './theme';
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
+import { useResolvedDark } from './theme';
 import { attachGravity } from './gravity';
 import type { ThinkingOrbProps } from './types';
 
@@ -58,19 +59,14 @@ export function ThinkingOrb({
   ...rest
 }: ThinkingOrbProps) {
   const ref = useRef<HTMLCanvasElement | null>(null);
-  const optsKey = optsOverride ? JSON.stringify(optsOverride) : '';
   const dark = useResolvedDark(theme, ref);
 
-  // Gravity attaches the canvas to the document-level tracker; compared by
-  // content so an inline options literal does not re-attach every render.
-  const gravityKey = gravity ? JSON.stringify(gravity) : '';
+  const reduced = useReducedMotion();
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || !gravity) return;
-    return attachGravity(canvas, gravity === true ? true : gravity);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gravityKey]);
-  const reduced = useReducedMotion();
+    if (!canvas || !gravity || reduced || paused) return;
+    return attachGravity(canvas, gravity);
+  }, [gravity, reduced, paused]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -147,10 +143,7 @@ export function ThinkingOrb({
       io?.disconnect();
       document.removeEventListener('visibilitychange', onVis);
     };
-    // the override object is compared by content, so an inline literal
-    // does not restart the loop every render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, size, dark, speed, paused, reduced, color, dots, dotSize, optsKey, customFrame]);
+  }, [state, size, dark, speed, paused, reduced, color, dots, dotSize, optsOverride, customFrame]);
 
   return (
     <canvas

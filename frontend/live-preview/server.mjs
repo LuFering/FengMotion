@@ -24,7 +24,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import annotateSource from './annotate.mjs'
-import { applyEdit, EditError, inspect } from './source-edit.mjs'
+import { applyEdit, EditError, sourceInspector } from './source-edit.mjs'
 import { withSourceWriteGuard } from './source-write-guard.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -73,13 +73,46 @@ for (const name of need) {
 }
 const esbuild = requireFrom('esbuild')
 const babel = requireFrom('@babel/core')
-const parser = requireFrom('@babel/parser')
+const parser = { parse: requireFrom('@babel/parser').parse, traverse: babel.traverse }
 
 /* 写回源码的令牌：只嵌在预览页里；预览页之外拿不到它（不发跨域许可，见下面的 HTTP 部分） */
 const token = randomBytes(16).toString('hex')
 
 const publicDir = path.join(projectRoot, 'public')
 const registryFile = path.join(here, 'harness', 'registry.ts')
+
+/* 动效组件包（@fengmotion/kit）：与最终渲染用同一份解析约定（remotion/kit/resolve.mjs）。
+   位置：--kit-root（后端传入）→ 安装态 resources/remotion/kit → 开发态 backend/remotion/kit。
+   找不到时不阻断预览，只有项目真的 import 了 kit 才报编译错误。 */
+const kitRoot = [opts['kit-root'], path.join(here, '..', 'remotion', 'kit'), path.join(here, '..', '..', 'backend', 'remotion', 'kit')]
+  .filter(Boolean).map((dir) => path.resolve(dir)).find((dir) => existsSync(path.join(dir, 'resolve.mjs')))
+const kitApi = kitRoot ? await import(pathToFileURL(path.join(kitRoot, 'resolve.mjs')).href) : null
+const windowLoader = kitRoot && path.join(kitRoot, '..', 'sequence-window.mjs')
+const captureSequenceWindow = windowLoader && existsSync(windowLoader)
+  ? (await import(pathToFileURL(windowLoader).href)).default : null
+
+/** 在和时长相同的登记点记录 JSX 位置。layout="none" 和未来帧都没有可查询的 DOM。
+ * Remotion 的 src 仍保留媒体 URL。没有匹配到已知版本时仍可通过当前帧的 DOM 补位置。 */
+function captureSequenceSource(source) {
+  const start = source.indexOf('var RegularSequenceRefForwardingFunction =')
+  const end = source.indexOf('const endThreshold =', start)
+  const block = source.slice(start, end)
+  if (start < 0 || end < 0 || !block.includes('...other') || !block.includes('children,')) return source
+  const annotation = `fmSource: other['data-fm-src'] ?? children?.props?.['data-fm-src'],
+    fmChildType: children?.type,`
+  return source.slice(0, start) + block.replaceAll('registerSequence({', 'registerSequence({ ' + annotation) + source.slice(end)
+}
+let kitEntryFile = null
+let kitError = kitApi ? null : '渲染运行时里找不到动效组件包（remotion/kit）'
+if (kitApi) {
+  try { kitEntryFile = kitApi.kitEntry(kitApi.projectKitVersion(projectRoot)) } catch (error) { kitError = error?.message ?? String(error) }
+}
+const kitResolver = {
+  name: 'fm-kit',
+  setup(build) {
+    build.onResolve({ filter: /^@fengmotion\/kit$/ }, () => (kitEntryFile ? { path: kitEntryFile } : { errors: [{ text: kitError }] }))
+  },
+}
 
 /* ── 打包插件 ─────────────────────────────────────────────── */
 
@@ -94,7 +127,12 @@ const remotionShim = {
       if (a.pluginData?.real) return undefined
       return { path: 'fm:remotion-shim', namespace: 'fm' }
     })
-    build.onResolve({ filter: /^fm-real-remotion$/ }, async (a) => {
+    build.onLoad({ filter: /[\\/]remotion[\\/]dist[\\/]esm[\\/]index\.mjs$/ }, async ({path: file}) => {
+      const source = await readFile(file, 'utf8')
+      return { contents: captureSequenceSource(captureSequenceWindow ? captureSequenceWindow(source) : source),
+        loader: 'js', resolveDir: path.dirname(file) }
+    })
+    build.onResolve({ filter: /^fm-real-remotion$/ }, async () => {
       const real = await build.resolve('remotion', { kind: 'import-statement', resolveDir: here, pluginData: { real: true } })
       return { path: real.path }
     })
@@ -195,7 +233,7 @@ const report = {
         outputs = next
         lastError = null
         buildVersion += 1
-        if (buildVersion > 1) broadcast('reload', { version: buildVersion })
+        broadcast('reload', { version: buildVersion })
       }
       firstBuild()
     })
@@ -219,16 +257,17 @@ const ctx = await esbuild.context({
   assetNames: 'assets/[name]-[hash]',
   publicPath: '/',
   logLevel: 'silent',
-  plugins: [remotionShim, annotate, report],
+  plugins: [kitResolver, remotionShim, annotate, report],
 })
 await ctx.watch()
 await firstBuildDone
 
 /* public/ 不在打包图里：文件换了也要让预览刷新 */
+let publicWatcher
 if (existsSync(publicDir)) {
   let timer
   try {
-    watch(publicDir, { recursive: true }, () => {
+    publicWatcher = watch(publicDir, { recursive: true }, () => {
       clearTimeout(timer)
       timer = setTimeout(() => broadcast('reload', { version: buildVersion, reason: 'public' }), 150)
     })
@@ -238,7 +277,7 @@ if (existsSync(publicDir)) {
 /* ── HTTP ─────────────────────────────────────────────────── */
 
 const TYPES = {
-  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.map': 'application/json',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.map': 'application/json',
   '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
@@ -246,15 +285,18 @@ const TYPES = {
 }
 const typeOf = (p) => TYPES[path.extname(p).toLowerCase()] ?? 'application/octet-stream'
 
+// 独立于工程构建。首轮编译失败、工程入口抛错时仍能报告错误和接收下一次成功构建。
+const eventsScript = await readFile(path.join(here, 'preview-events.mjs'))
 function page() {
   const css = outputs.has('/bundle.css') ? `<link rel="stylesheet" href="/bundle.css?v=${buildVersion}">` : ''
+  const bundle = outputs.has('/bundle.js') ? `<script type="module" src="/bundle.js?v=${buildVersion}"></script>` : ''
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>FengMotion 实时预览</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">${css}
 <script>window.remotion_staticBase = '/public'; window.__fmToken = ${JSON.stringify(token)};</script>
 <style>html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}</style>
 </head><body><div id="root"></div>
-<script type="module" src="/bundle.js?v=${buildVersion}"></script></body></html>`
+<script src="/preview-events.js" data-version="${buildVersion}"></script>${bundle}</body></html>`
 }
 
 function servePublic(req, res, rel) {
@@ -262,7 +304,15 @@ function servePublic(req, res, rel) {
   if (!file.startsWith(`${publicDir}${path.sep}`) || !localFile(file) || !statSync(file).isFile()) {
     res.writeHead(404).end(); return
   }
-  const size = statSync(file).size
+  // 原生影片在 opaque sandbox 中加载字体、模块与静态 JSON；只开放 public 文件读取，API 保持令牌/来源校验。
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  const { size, mtimeMs, mtime } = statSync(file)
+  res.setHeader('ETag', `W/"${size}-${mtimeMs}"`)
+  res.setHeader('Last-Modified', mtime.toUTCString())
+  if (req.method === 'HEAD') {
+    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes' }).end()
+    return
+  }
   const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '')
   if (range) {
     const start = range[1] ? Number(range[1]) : 0
@@ -346,11 +396,13 @@ async function apiNow(route, body) {
     for (const src of Array.isArray(body.srcs) ? body.srcs.slice(0, 40) : []) {
       try {
         const at = parseSrc(src)
-        if (!files.has(at.file)) files.set(at.file, await readSource(at.file))
-        const code = files.get(at.file)
-        if (code == null) { out[src] = null; continue }
-        const info = inspect(parser, code, at.line, at.column)
-        out[src] = info && { ...info, file: at.rel, fileHash: sourceFileHash(code) }
+        if (!files.has(at.file)) {
+          const code = await readSource(at.file)
+          files.set(at.file, { inspect: sourceInspector(parser, code), fileHash: sourceFileHash(code) })
+        }
+        const { inspect, fileHash } = files.get(at.file)
+        const info = inspect(at.line, at.column)
+        out[src] = info && { ...info, file: at.rel, fileHash }
       } catch { out[src] = null }
     }
     return { elements: out }
@@ -394,8 +446,8 @@ const server = http.createServer((req, res) => {
   let pathname
   try { pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname) }
   catch { res.writeHead(400).end(); return }
-  /* 不发任何跨域许可：预览页、打包结果、静态文件都只给 iframe 里这个同源页面用。
-     别的网页即使能嵌入预览页，也读不到页面内容，拿不到写回令牌。 */
+  /* 预览页、打包结果与 API 不发跨域许可，写回仍校验来源和令牌。
+     仅 public 静态资源供原生影片的隔离 iframe 读取（见 servePublic）。 */
   res.setHeader('Cache-Control', 'no-store')
   if (pathname.startsWith('/api/')) {
     const ownOrigin = `http://${req.headers.host}`
@@ -414,6 +466,9 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === '/' || pathname === '/index.html') {
     res.writeHead(200, { 'Content-Type': TYPES['.html'] }).end(page()); return
+  }
+  if (pathname === '/preview-events.js') {
+    res.writeHead(200, { 'Content-Type': TYPES['.js'] }).end(eventsScript); return
   }
   if (pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' })
@@ -443,7 +498,17 @@ server.listen(port, host, () => {
 /* SSE 保活：有的代理会掐掉长时间无数据的连接 */
 setInterval(() => { for (const res of clients) res.write(': ping\n\n') }, 25_000).unref()
 
-const stop = async () => { try { await ctx.dispose() } catch { /* 退出时不管 */ } process.exit(0) }
+let stopping = false
+const stop = async () => {
+  if (stopping) return
+  stopping = true
+  publicWatcher?.close()
+  server.close()
+  server.closeAllConnections?.()
+  try { await ctx.dispose() } catch (error) { log('关闭预览构建失败', error.message) }
+  // dispose 只释放构建上下文。关掉共享子进程，让 Node 处理退出事件后自行结束。
+  await esbuild.stop()
+}
 process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
 

@@ -27,7 +27,15 @@ export function isEquivalentSnapshot(a: TargetSnapshot | null, b: TargetSnapshot
   if (a.scope !== b.scope) return false
   if (a.intentAction !== b.intentAction) return false
   if (a.previewImage !== b.previewImage) return false
+  if (a.noteImages !== b.noteImages) {
+    const ids = Object.keys(a.noteImages ?? {})
+    if (ids.length !== Object.keys(b.noteImages ?? {}).length || ids.some(id => a.noteImages?.[id] !== b.noteImages?.[id])) return false
+  }
   if (a.label !== b.label) return false
+  if (JSON.stringify(a.timelineNotes) !== JSON.stringify(b.timelineNotes)) return false
+  if (a.liveRangeHash !== b.liveRangeHash) return false
+  if (JSON.stringify(a.sourceNotes) !== JSON.stringify(b.sourceNotes)) return false
+  if (JSON.stringify(a.annotation) !== JSON.stringify(b.annotation)) return false
   if (a.pinned !== b.pinned) return false
   const aSpan = a.rangeSpan
   const bSpan = b.rangeSpan

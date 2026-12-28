@@ -6,7 +6,17 @@ export const DIAGNOSTIC_LABEL: Record<string, string> = {
   'max-tokens': '本回合达到 token 上限，回复可能不完整',
   retry: '模型调用失败，正在重试',
   interrupted: '本轮被中断',
+  selection: '已确认模型参数',
+  permission: '操作未获授权',
+  session_reset: '引擎会话已重建',
 }
+
+/**
+ * 「已停止生成」的说明。停止是用户自己点的，不需要再处理，
+ * 所以渲染层按全等判断把它画成分隔线；其余 replyNote（失败、未完成、停止没送达等）仍用 Notice 块。
+ * 两处赋值（流状态 effect 与 SSE onStopped）都必须用这个常量，否则会退回 Notice。
+ */
+export const REPLY_STOPPED_NOTE = '已停止生成，已输出的内容已保留。'
 
 /* 相对时间（对齐 dsh time.ago：刚刚 / N分钟 / N小时 / N天 / N个月 / N年） */
 /**

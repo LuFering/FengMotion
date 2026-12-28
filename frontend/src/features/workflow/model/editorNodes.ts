@@ -1,5 +1,5 @@
 import { type Node } from '@xyflow/react'
-import { QUALITY_QUESTIONS, type GateEval, type WfNodeStatus } from '@/features/workflow/services/workflowService'
+import { QUALITY_QUESTIONS, type GateEval, type WorkflowRun, type WfNodeStatus } from '@/features/workflow/services/workflowService'
 import type { NodeCapability } from '@/features/workflow/services/workflowCapabilities'
 
 export type FmNodeData = {
@@ -9,8 +9,14 @@ export type FmNodeData = {
   gateEval?: GateEval | null
   laneSummary?: string
   onToggleLane?: () => void
+  onQuickRun?: () => void
+  preparation?: string
+  executionLabel?: string
   renderMode?: 'real' | 'demo'
   renderFile?: string
+  memberControl?: React.ReactNode
+  monitor?: { url: string; label: string }
+  reviewMatches?: boolean
   /** 这个节点在当前条件下怎么执行（services/workflowCapabilities.ts） */
   capability?: NodeCapability
 }
@@ -22,6 +28,21 @@ export const ARTIFACT_STATUS_LABEL: Record<string, string> = {
   draft: '草稿',
   candidate: '待确认',
   confirmed: '已确认',
+}
+
+export function reviewProgress(params: Record<string, unknown>) {
+  const checks = (params.checks as Record<string, boolean> | undefined) ?? {}
+  const custom = Array.isArray(params.customChecklist) ? params.customChecklist.map(String).filter(Boolean) : []
+  const allQuestions = Array.from(new Set([...custom, ...QUALITY_QUESTIONS]))
+  const doneCount = allQuestions.filter((question) => checks[question] === true).length
+  return { checks, allQuestions, doneCount }
+}
+
+export function creationModeLabel(mode: unknown) {
+  if (mode === 'production') return '正式'
+  if (mode === 'prototype') return '原型'
+  if (mode === 'demo') return '演示'
+  return mode == null || mode === 'sketch' ? '草稿' : ''
 }
 
 export function pfSummary(defType: string, p: Record<string, unknown>): string {
@@ -38,13 +59,12 @@ export function pfSummary(defType: string, p: Record<string, unknown>): string {
       return n ? `${n} 项能力候选（只检索）` : '未选择能力'
     }
     case 'create':
-      return `${String(p.mode ?? 'sketch')} · ${String(p.resolution ?? '1080p')}`
+      return '制作与渲染'
     case 'review': {
-      const checks = (p.checks as Record<string, boolean> | undefined) ?? {}
-      if (checks.done && !checks.rework) return '审片通过'
+      const { checks, allQuestions, doneCount } = reviewProgress(p)
+      if (checks.done && !checks.rework && p.reviewedVersion) return '已审片 · v' + String(p.reviewedVersion)
       if (checks.rework && !checks.done) return '需要修改 · 待返工'
-      const done = QUALITY_QUESTIONS.filter((q) => checks[q]).length
-      return `quality-bar 已确认 ${done}/${QUALITY_QUESTIONS.length}`
+      return `质量要求已确认 ${doneCount}/${allQuestions.length}`
     }
     case 'delivery':
       return String(p.notes ?? '').trim() ? String(p.notes).trim().slice(0, 42) : '等待审片通过后输出'
@@ -72,4 +92,44 @@ export const RUN_STATUS_TXT: Record<string, string> = {
   skipped: '已跳过',
   awaiting_info: '等待补充',
   cancelled: '已取消',
+}
+
+export function workflowRunStatus(run: WorkflowRun) {
+  if (run.status === 'awaiting_info' && Object.values(run.nodeIO ?? {}).some(io => io.outputs.status === 'awaiting_review')) {
+    return '待审片交付'
+  }
+  return RUN_STATUS_TXT[run.status] ?? run.status
+}
+
+/** 方向键微移选中的节点（与 React Flow 原生键盘步进一致：5px，Shift 20px）。 */
+export function nudgeSelectedNodes(nodes: FmNode[], key: string, shift = false): FmNode[] {
+  const step = shift ? 20 : 5
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
+  if (!dx && !dy) return nodes
+  let changed = false
+  const next = nodes.map((n) => {
+    if (!n.selected) return n
+    changed = true
+    return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+  })
+  return changed ? next : nodes
+}
+
+/** 折叠 / 展开一条泳道，并同步子节点显隐与泳道高度（纯函数，便于撤销与测试）。 */
+export function toggleLaneInNodes(nodes: FmNode[], laneId: string): FmNode[] {
+  const lane = nodes.find((n) => n.id === laneId)
+  if (!lane) return nodes
+  const collapsed = !lane.data.params.collapsed
+  return nodes.map((n) => {
+    if (n.id === laneId) {
+      return {
+        ...n,
+        data: { ...n.data, params: { ...n.data.params, collapsed } },
+        style: { ...n.style, height: collapsed ? 44 : 300 },
+      }
+    }
+    if (n.parentId === laneId) return { ...n, hidden: collapsed }
+    return n
+  })
 }

@@ -57,7 +57,18 @@ public class ProjectWorktreeService {
     }
 
     public static String fingerprint(Path root) {
-        String hash = ProjectSourceFingerprint.compute(root);
+        return requireHash(ProjectSourceFingerprint.compute(root));
+    }
+
+    static String fingerprintFresh(Path root) {
+        return requireHash(ProjectSourceFingerprint.computeFresh(root));
+    }
+
+    private static String requireHash(String hash) {
+        if (hash.startsWith(ProjectSourceFingerprint.INVALID_ENTRY)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "source_unreadable",
+                    hash.substring(ProjectSourceFingerprint.INVALID_ENTRY.length()));
+        }
         if (hash.startsWith("error:")) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "source_unreadable", "无法校验工作稿源码");
         }
@@ -65,5 +76,8 @@ public class ProjectWorktreeService {
     }
 
     public record State(String projectId, long version, String sourceHash, String renderedSourceHash,
-                        Boolean dirty, String status, boolean operationBusy, String artifactPath) { }
+                        Boolean dirty, String status, boolean operationBusy, String artifactPath) {
+        @com.fasterxml.jackson.annotation.JsonProperty("sourceTargetBatch")
+        public boolean sourceTargetBatch() { return true; }
+    }
 }

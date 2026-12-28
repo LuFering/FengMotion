@@ -76,6 +76,9 @@ class SourceRestoreCoordinationTest {
         assertEquals(3L, service.restore("project", 1L, 2L).version());
         assertEquals("historical source", Files.readString(root.resolve("src/index.tsx")));
         assertFalse(Files.exists(root.resolve(".fengmotion/source-write.lock")));
+        try (var backups = Files.list(root.resolve(".fengmotion/restore-backups"))) {
+            assertEquals(0, backups.count());
+        }
         assertFalse(operations.isBusy("project"));
     }
 

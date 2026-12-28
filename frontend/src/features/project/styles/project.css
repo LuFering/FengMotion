@@ -23,7 +23,7 @@
   background: var(--hole); color: var(--dim); font-size: 10.5px;
 }
 .pj-stage[data-s="done"] { color: var(--ok) }
-.pj-stage[data-s="editing"] { color: var(--acc) }
+.pj-stage[data-s="editing"] { color: var(--acc-fg, var(--acc)) }
 .pj-stage[data-s="rendering"] { color: var(--warn) }
 /* 演示新建：内存里有、磁盘上还没有 —— 虚线框如实标出来 */
 .pj-planned {
@@ -106,11 +106,11 @@
 .pj-entry[data-todo] > .ui-icon, .pj-entry[data-todo] > b { color: var(--dim) }
 .pj-entry[data-todo]:hover { border-color: var(--ht-edge); transform: none }
 .pj-entry:disabled { opacity: .55; cursor: default }
-.pj-entry > .ui-icon { grid-row: span 2; width: 18px; height: 18px; color: var(--acc) }
+.pj-entry > .ui-icon { grid-row: span 2; width: 18px; height: 18px; color: var(--acc-fg, var(--acc)) }
 .pj-entry > b { font-size: 13px; font-weight: 600 }
 .pj-entry > span { grid-column: 2; font-size: 11px; color: var(--dim) }
 .pj-entry > .pj-go { grid-row: span 2; width: 15px; height: 15px; color: var(--ph); justify-self: end }
-.pj-entry:hover:not(:disabled) > .pj-go { color: var(--acc) }
+.pj-entry:hover:not(:disabled) > .pj-go { color: var(--acc-fg, var(--acc)) }
 .pj-entry-work { grid-column: span 2 }
 .pj-todo {
   position: absolute; right: 38px; top: 50%; transform: translateY(-50%);
@@ -125,7 +125,7 @@
 .pj-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; font-size: 11.5px; color: var(--dim) }
 .pj-empty-go {
   padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: 0 0;
-  color: var(--acc); font: inherit; font-size: 11.5px; cursor: pointer;
+  color: var(--acc-fg, var(--acc)); font: inherit; font-size: 11.5px; cursor: pointer;
 }
 .pj-empty-go:hover:not(:disabled) { border-color: var(--acc) }
 .pj-empty-go:disabled { color: var(--ph); cursor: default }
@@ -137,11 +137,12 @@
 .pj-task > span { margin-left: auto; font-size: 10.5px; color: var(--dim) }
 
 .pj-notice {
-  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
-  max-width: 70vw; padding: 9px 14px;
-  border: 1px solid var(--ht-edge); border-radius: 10px;
+  position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+  z-index: 200;
+  max-width: min(460px, calc(100vw - 32px)); padding: 9px 15px;
+  border: 1px solid var(--ht-edge); border-radius: 12px;
   background: var(--ht-paper); color: var(--fg);
-  font: inherit; font-size: 11.5px; cursor: pointer; box-shadow: var(--ht-raised);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; box-shadow: var(--ht-raised);
 }
 
 /* ── 项目条：子视图顶上的上下文条 ───────────────────────────── */
@@ -157,7 +158,7 @@
 }
 .pj-bar-name { color: var(--fg); font-size: 13px; font-weight: 600 }
 .pj-bar-back:hover { color: var(--fg) }
-.pj-bar-name:hover { color: var(--acc) }
+.pj-bar-name:hover { color: var(--acc-fg, var(--acc)) }
 .pj-bar-back .ui-icon { width: 14px; height: 14px }
 .pj-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px }
 .pj-tabs > button {
@@ -230,7 +231,7 @@
   display: flex; align-items: center; gap: 9px;
   padding: 12px 14px; border-bottom: 1px solid var(--line);
 }
-.pj-modal-hd > .ui-icon { width: 16px; height: 16px; color: var(--acc) }
+.pj-modal-hd > .ui-icon { width: 16px; height: 16px; color: var(--acc-fg, var(--acc)) }
 .pj-modal-hd > h2 { margin: 0; font-size: 14px; font-weight: 600 }
 .pj-modal-body { display: flex; flex-direction: column; gap: 14px; padding: 14px }
 .pj-field { display: flex; flex-direction: column; gap: 6px }
@@ -242,17 +243,6 @@
   background: var(--ht-paper-back); color: var(--fg); font: inherit; font-size: 13px;
 }
 .pj-field input:focus-visible { outline: 0; border-color: var(--ht-ink) }
-.pj-genomes, .pj-durs { display: flex; flex-wrap: wrap; gap: 5px }
-.pj-genomes > button, .pj-durs > button {
-  padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: 0 0;
-  color: var(--dim); font: inherit; font-size: 11.5px; cursor: pointer;
-  transition: border-color .14s, color .14s, background-color .14s;
-}
-.pj-genomes > button:hover, .pj-durs > button:hover { color: var(--fg); border-color: var(--acc) }
-.pj-genomes > button[aria-pressed="true"], .pj-durs > button[aria-pressed="true"] {
-  background: var(--soft); border-color: var(--acc); color: var(--acc); font-weight: 600;
-}
-.pj-durs > button > b { font-weight: 600 }
 .pj-preview { margin: 0; font-size: 11px; color: var(--dim); overflow-wrap: anywhere }
 .pj-preview > em { font-style: normal; color: var(--ph) }
 .pj-demo {

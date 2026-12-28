@@ -27,12 +27,14 @@
   margin: 0 auto;
 }
 
-/* 间距只在这里定：提示类之间 8；一轮从用户消息开始，与上一轮隔 32；
-   用户消息到 AI 回复 20。子组件不再各自带上下外边距。 */
+/* 间距只在这里定：提示类之间 8；一轮从用户消息开始，与上一轮隔 24；
+   用户消息到 AI 回复 12。子组件不再各自带上下外边距。
+   2026-11-24 参考开源对话客户端 的时间线节奏收紧（原 32 / 20）：轮与轮靠留白分开，
+   一轮之内贴得更近，读起来是「一问一答」成组。 */
 .cv3-col > * { margin-top: 8px; }
 .cv3-col > :first-child { margin-top: 0; }
-.cv3-col > .cm-user-wrap { margin-top: 32px; }
-.cv3-col > .cv3-ai-block { margin-top: 20px; }
+.cv3-col > .cm-user-wrap { margin-top: 24px; }
+.cv3-col > .cv3-ai-block { margin-top: 12px; }
 .cv3-col > .cm-user-wrap:first-child,
 .cv3-col > .cv3-ai-block:first-child { margin-top: 0; }
 .cv3-col > .cv3-live-status { margin-top: 16px; }
@@ -49,3 +51,32 @@
 .cv3-col .cv3-ai-block > * { margin-block: 0; }
 /* 操作条紧跟正文：按钮本身有 28px 高的留白，不必再隔一整档 */
 .cv3-col .cv3-ai-block > .ai-actions { margin-top: -6px; }
+
+/* ── 用户气泡（只在对话页；工作台右栏沿用 chat-message.css 的默认）──
+   参考开源对话客户端：宽度上限 80%，描边是一圈内嵌 1px 细环而不是实线边框 ——
+   inset 阴影不占盒模型，加上去气泡尺寸不变。环色取前景色的 9%，
+   深色下是淡白、浅色 / 触感下是淡墨，三主题不用各写一档。
+   字号对齐前端规范的正文 13px。 */
+.cv3-col .cm-user {
+  max-width: min(calc(var(--cv-col, 748px) * 0.8), 80%);
+  padding: 9px 14px;
+  font-size: 13px;
+  line-height: 20px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent);
+}
+
+/* ── 时间戳：只在悬停或聚焦这一条时出现 ──────────────────────
+   最后一条回复的操作条是常显的，时间不跟着常显：它是查证用的信息，
+   不是每条都要盯着看。完整时间放在 title 里（见 ChatMessage）。 */
+.cv3-col .cm-time {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.cv3-col .cv3-ai-block:hover .cm-time,
+.cv3-col .cv3-ai-block:focus-within .cm-time {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv3-col .cm-time { transition: none; }
+}
+

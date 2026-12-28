@@ -15,11 +15,16 @@
  *     会真实失败（Agent 未接入、流中断），用户需要能重来
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01, ThumbsDown, ThumbsUp, VolumeMax, VolumeMin } from '@untitledui/icons'
-import { motion, useReducedMotion } from 'motion/react'
+import { motion } from 'motion/react'
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { MarkdownText } from './MarkdownText'
+import { FileKindIcon } from './FileKindIcon'
+import { parseFormAnswers, shortQuestionLabel } from '@/features/chat/model/questionForm'
+import { sketchChoiceDisplay } from '@/features/chat/model/sketchChoice'
+import { useCoalescedText } from '@/features/chat/hooks/reply/useCoalescedText'
 import '@/features/chat/styles/components/chat-message.css'
 
 export interface ChatMessageProps {
@@ -63,6 +68,7 @@ export interface ChatMessageProps {
   /** AI 消息头像槽（工作台用 EyeTracker，对话界面不传） */
   avatar?: ReactNode
   content?: ReactNode
+  bubbleLead?: ReactNode
 }
 
 /** 字节数 → "1.2 KB"。不显示时返回空串，调用方据此决定要不要渲染第二行 */
@@ -73,7 +79,68 @@ function fmtBytes(n?: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
+interface AttachmentViewModel {
+  name: string
+  kind?: 'image' | 'file'
+  url?: string
+  sizeBytes?: number
+}
+
+/**
+ * 单个附件：图片有地址时画预览，否则画文件小标签。
+ *
+ * 图片加载失败（历史附件已被清理、后端返回 404）时退回文件卡片，
+ * 不留一个破图标 —— 文件名和大小仍然是有用的信息。
+ */
+function AttachmentView({ attachment: a }: { attachment: AttachmentViewModel }) {
+  const [failed, setFailed] = useState(false)
+  if (a.kind === 'image' && a.url && !failed) {
+    return (
+      <img src={a.url} alt={a.name} className="cm-image" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    )
+  }
+  const size = fmtBytes(a.sizeBytes)
+  /* 小标签而不是 240px 大卡：类型图标 + 文件名 + 大小，一眼看出哪个是歌、哪个是歌词 */
+  return (
+    <span className="cm-file" title={size ? `${a.name} · ${size}` : a.name}>
+      <FileKindIcon name={a.name} size="sm" className="cm-file-icon" />
+      <span className="cm-file-name">{a.name}</span>
+      {size ? <span className="cm-file-meta">{size}</span> : null}
+    </span>
+  )
+}
+
+function ReferenceChip({ label }: { label: string }) {
+  return (
+    <span className="cm-file cm-ref" title={`引用：${label}`}>
+      <FileKindIcon name={label} size="sm" className="cm-file-icon" />
+      <span className="sr-only">引用：</span>
+      <span className="cm-file-name">{label}</span>
+    </span>
+  )
+}
+
 /* ── 相对时间（与左栏会话列表同一套口径）──────────────────── */
+
+/**
+ * 用户气泡正文。
+ *
+ * <p>提问卡答案（`[form answers — id]`）和样帧选择（`[sketch — id]`）都是带机器头的普通用户消息，
+ * 后端靠机器头认「已给方向」，所以原文不能改；只在气泡里换成人话：
+ * 答案显示成「已回答」+「节奏 → 再紧一点」列表，样帧选择去掉机器头。解析不了就照原文显示。</p>
+ */
+function UserBubble({ text, lead }: { text: string; lead?: ReactNode }) {
+  const answers = useMemo(() => parseFormAnswers(text), [text])
+  if (answers) {
+    return (
+      <div className="cm-user cm-user-answers" title={answers.map((a) => `${shortQuestionLabel(a.label)}：${a.skipped ? '跳过' : a.value}`).join('\n')}>
+        {lead}
+        {answers.filter((a) => !a.skipped).map((a) => a.value.replace(/（推荐）$/, '')).join(' · ')}
+      </div>
+    )
+  }
+  return <div className="cm-user">{lead}{text ? (sketchChoiceDisplay(text) ?? text) : null}</div>
+}
 
 function formatAgo(at: number): string {
   const sec = Math.max(0, Math.round((Date.now() - at) / 1000))
@@ -92,68 +159,14 @@ function formatAgo(at: number): string {
    碎片再变成完整单词时没有过渡，看起来是「卡一下」。
    行只挂载一次，所以不会重播也不会跳。 */
 
-const LINE_HIDDEN = { opacity: 0, filter: 'blur(5px)', y: 4 }
-const LINE_SHOWN = { opacity: 1, filter: 'blur(0px)', y: 0 }
-const LINE_TRANSITION = { duration: 0.42, ease: [0.22, 0.61, 0.36, 1] as const }
-
-/**
- * 把「目标文本」平滑地逐字追上来。
- *
- * <p>上游（模型网关）不是逐 token 到达的，而是每隔几百毫秒给一批 ——
- * 实测 342 个增量帧只落在 50 个时刻，其中一批就有 25 帧。直接渲染的话，
- * 每次到达都是一大段文字瞬间出现，看起来没有「正在输入」的过程。</p>
- *
- * <p>这里按帧推进：每帧最多补齐一个预算量，直到追平目标。
- * 内容本身一个字都不改，只是把「一次显示 200 字」摊成「几帧各显示一部分」。
- * 追平后立刻停止，不拖慢收尾。</p>
- *
- * @param target 已经收到的完整文本
- * @param enabled 关闭时（reduced-motion / 非流式）直接返回目标
- * @returns 当前应当显示的前缀
- */
-function useProgressiveText(target: string, enabled: boolean): string {
-  const [shown, setShown] = useState(enabled ? 0 : target.length)
-  const rafRef = useRef<number | null>(null)
-  /* 用 ref 记「当前已显示到哪」，让帧循环只依赖调度本身，
-     不因为 target 变化而反复重建 —— 重建会把已有的推进进度重置。 */
-  const shownRef = useRef(shown)
-  shownRef.current = shown
-
-  useEffect(() => {
-    if (!enabled) {
-      setShown(target.length)
-      return
-    }
-    if (shownRef.current >= target.length) return
-
-    const step = () => {
-      const cur = shownRef.current
-      if (cur >= target.length) {
-        /* 追平即停：不再排下一帧。
-           无条件下一次 requestAnimationFrame 会让循环永远跑下去，
-           流式结束后仍在空转（每帧一次 setState）。 */
-        rafRef.current = null
-        return
-      }
-      /* 落后越多补得越快：一次到达 25 帧时不至于拖成好几秒。 */
-      const take = Math.max(1, Math.ceil((target.length - cur) / 6))
-      setShown(Math.min(target.length, cur + take))
-      rafRef.current = requestAnimationFrame(step)
-    }
-    rafRef.current = requestAnimationFrame(step)
-
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-  }, [target, enabled])
-
-  /* 目标变短（例如被最终文本覆盖）时不能显示越界的前缀 */
-  return target.slice(0, Math.min(shown, target.length))
-}
+/* 2026-11-25：与对话页的块淡入一致，只动透明度、600ms（去掉模糊和位移）。 */
+const LINE_HIDDEN = { opacity: 0 }
+const LINE_SHOWN = { opacity: 1 }
+const LINE_TRANSITION = { duration: 0.6, ease: 'easeOut' as const }
 
 function StreamedLines({ text, animate }: { text: string; animate: boolean }) {
-  const visible = useProgressiveText(text, animate)
+  /* 与对话页同一套节奏：增量每 50ms 合并一次（见 useCoalescedText） */
+  const visible = useCoalescedText(text, animate)
   const lines = useMemo(() => visible.split('\n').filter((l) => l.trim() !== ''), [visible])
   return (
     <div className="cm-lines">
@@ -252,13 +265,18 @@ export function MessageActions({
 
   return (
     <div className={`cm-actions${hidden ? ' is-hidden' : ''}`}>
-      <ActionButton label={copied ? '已复制' : '复制这条回复'} onClick={copy}>
-        {copied ? <UiIcon icon={SemIcons.check} size="sm" /> : <UiIcon icon={SemIcons.copy} size="sm" />}
-      </ActionButton>
+      {/* 没有正文（只调用了工具就失败）时没东西可复制、可朗读：只留重试、时间和用量 */}
+      {text ? (
+        <>
+          <ActionButton label={copied ? '已复制' : '复制这条回复'} onClick={copy}>
+            {copied ? <UiIcon icon={SemIcons.check} size="sm" /> : <UiIcon icon={SemIcons.copy} size="sm" />}
+          </ActionButton>
 
-      <ActionButton label={speaking ? '停止朗读' : '朗读这条回复'} onClick={toggleSpeech}>
-        {speaking ? <UiIcon icon={VolumeMin} size="sm" /> : <UiIcon icon={VolumeMax} size="sm" />}
-      </ActionButton>
+          <ActionButton label={speaking ? '停止朗读' : '朗读这条回复'} onClick={toggleSpeech}>
+            {speaking ? <UiIcon icon={SemIcons.volumeLow} size="sm" /> : <UiIcon icon={SemIcons.volume} size="sm" />}
+          </ActionButton>
+        </>
+      ) : null}
 
       {/* 反馈：dsh 有独立的 message-feedback 面板，这里先给两个按钮。
           点过之后保持高亮 —— 让用户看得见「我评过了」，而不是点完没反应。 */}
@@ -268,13 +286,13 @@ export function MessageActions({
             label={voted === 'up' ? '已标记为好' : '这条回复有用'}
             onClick={() => { setVoted('up'); onFeedback('up') }}
           >
-            <UiIcon icon={ThumbsUp} size="sm" className={voted === 'up' ? 'cm-voted' : undefined} />
+            <UiIcon icon={SemIcons.thumbsUp} size="sm" className={voted === 'up' ? 'cm-voted' : undefined} />
           </ActionButton>
           <ActionButton
             label={voted === 'down' ? '已标记为差' : '这条回复没用'}
             onClick={() => { setVoted('down'); onFeedback('down') }}
           >
-            <UiIcon icon={ThumbsDown} size="sm" className={voted === 'down' ? 'cm-voted' : undefined} />
+            <UiIcon icon={SemIcons.thumbsDown} size="sm" className={voted === 'down' ? 'cm-voted' : undefined} />
           </ActionButton>
         </>
       ) : null}
@@ -286,7 +304,7 @@ export function MessageActions({
       ) : null}
 
       {at ? (
-        <time dateTime={new Date(at).toISOString()} className="cm-time">
+        <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN', { hour12: false })} className="cm-time">
           {formatAgo(at)}
         </time>
       ) : null}
@@ -313,47 +331,42 @@ export function ChatMessage({
   below,
   avatar,
   content,
+  bubbleLead,
 }: ChatMessageProps) {
-  const reduce = useReducedMotion() ?? false
-  if (!text && !attachments?.length && content == null) return null
+  const reduce = useReducedMotion()
+  const refs = referenceSummary?.filter((label) => !attachments?.some((a) => a.name === label)) ?? []
+  if (!text && !attachments?.length && !refs.length && content == null && bubbleLead == null) return null
 
   if (role === 'user') {
     return (
-      <div className="cm cm-user-wrap">
+      <div className="cm cm-user-wrap" data-row-kind="user">
         {/* 附件在气泡之上（dsh 的 userStack 是 gap 8px 的纵向栈）：
             图片走预览，其余走 240×64 文件卡片 */}
-        {attachments?.length ? (
+        {attachments?.length || refs.length ? (
           <div className="cm-attachments">
-            {attachments.map((a, i) =>
-              a.kind === 'image' && a.url ? (
-                <img key={`${a.name}-${i}`} src={a.url} alt={a.name} className="cm-image" />
-              ) : (
-                <span key={`${a.name}-${i}`} className="cm-file">
-                  <span className="cm-file-icon" aria-hidden>
-                    <UiIcon icon={File01} size="lg" />
-                  </span>
-                  <span className="cm-file-content">
-                    <span className="cm-file-name">{a.name}</span>
-                    {fmtBytes(a.sizeBytes) ? (
-                      <span className="cm-file-meta">{fmtBytes(a.sizeBytes)}</span>
-                    ) : null}
-                  </span>
-                </span>
-              ),
-            )}
+            {attachments?.map((a, i) => (
+              <AttachmentView key={`${a.name}-${i}`} attachment={a} />
+            ))}
+            {refs.map((label, i) => (
+              <ReferenceChip key={`${label}-${i}`} label={label} />
+            ))}
           </div>
         ) : null}
 
-        {referenceSummary?.length ? (
-          <div className="cm-refs">引用：{referenceSummary.join('、')}</div>
-        ) : null}
-
-        {text ? <div className="cm-user">{text}</div> : null}
-        {onEditResend && !streaming ? (
+        {text || bubbleLead != null ? <UserBubble text={text} lead={bubbleLead} /> : null}
+        {/* 用户消息也带时间：与回复一样只在悬停或聚焦时出现，完整时间放在 title 里 */}
+        {(onEditResend && !streaming) || at ? (
           <div className="cm-user-actions">
-            <ActionButton label="编辑并重发" onClick={() => onEditResend(text)}>
-              <UiIcon icon={SemIcons.refresh} size="xs" />
-            </ActionButton>
+            {at ? (
+              <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN', { hour12: false })} className="cm-time cm-user-time">
+                {formatAgo(at)}
+              </time>
+            ) : null}
+            {onEditResend && !streaming ? (
+              <ActionButton label="编辑并重发" onClick={() => onEditResend(text)}>
+                <UiIcon icon={SemIcons.refresh} size="xs" />
+              </ActionButton>
+            ) : null}
           </div>
         ) : null}
         {below}
@@ -372,9 +385,7 @@ export function ChatMessage({
         {stopped && !failed ? <p className="cm-stopped">已停止生成</p> : null}
         {demo && !streaming && !failed ? <p className="cm-note">演示回复 · 未连接 Agent</p> : null}
         {failed ? (
-          <p className="cm-failed" role="alert">
-            这条回复没有完成：{failed}
-          </p>
+          <NoticeBanner tone="error" title="这条回复没有完成" body={failed} />
         ) : null}
 
         <MessageActions text={text} at={at} hidden={streaming} onRetry={onRetry} onFeedback={onFeedback} />

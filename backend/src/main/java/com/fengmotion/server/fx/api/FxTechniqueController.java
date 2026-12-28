@@ -16,6 +16,7 @@ import com.fengmotion.server.common.Pagination;
 import com.fengmotion.server.fx.api.dto.FxTechniqueResponse;
 import com.fengmotion.server.fx.api.dto.FxTechniqueResponse.ParamResponse;
 import com.fengmotion.server.fx.api.dto.FxTechniqueResponse.UserStateResponse;
+import com.fengmotion.server.fx.service.preview.FxImportStills;
 import com.fengmotion.server.fx.domain.FxStates;
 import com.fengmotion.server.fx.domain.FxTechnique;
 import com.fengmotion.server.fx.service.FxTechniqueService;
@@ -36,9 +37,11 @@ import com.fengmotion.server.fx.store.FxTechniqueRepository.UserState;
 public class FxTechniqueController {
 
     private final FxTechniqueService service;
+    private final FxImportStills stills;
 
-    public FxTechniqueController(FxTechniqueService service) {
+    public FxTechniqueController(FxTechniqueService service, FxImportStills stills) {
         this.service = service;
+        this.stills = stills;
     }
 
     /**
@@ -124,7 +127,7 @@ public class FxTechniqueController {
         return ResponseEntity.status(HttpStatus.OK).body(toUserState(state));
     }
 
-    private static FxTechniqueResponse toResponse(FxTechnique t, UserState state) {
+    private FxTechniqueResponse toResponse(FxTechnique t, UserState state) {
         return new FxTechniqueResponse(
                 t.id(),
                 t.name(),
@@ -158,6 +161,8 @@ public class FxTechniqueController {
                 t.previewImageUrl(),
                 t.previewVideoUrl(),
                 t.previewCaption(),
+                // 只在没有封面时带原因；有封面说明后来出成功了，旧原因不再有意义。
+                blankToNull(t.previewImageUrl()) == null ? stills.skippedReason(t.id()).orElse(null) : null,
                 t.related(),
                 t.alternatives(),
                 t.featured(),
@@ -175,6 +180,8 @@ public class FxTechniqueController {
                 t.attribution(),
                 t.sourcePath(),
                 t.importedAt() == null ? null : t.importedAt().toString(),
+                (t.kind() == null ? FxStates.Kind.COMPONENT : t.kind()).wire(),
+                t.subcategoryLabel() == null ? "" : t.subcategoryLabel(),
                 toUserState(state));
     }
 

@@ -50,8 +50,54 @@
   word-break: break-word;
 }
 
+/* 提问卡答案：「已回答」小标题 + 一问一答列表（原文是带机器头的消息，只改显示） */
+.cm-answers-head {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dim);
+  margin-bottom: 4px;
+}
+
+.cm-answers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cm-answers-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.cm-answers-q {
+  flex: none;
+  max-width: 45%;
+  color: var(--dim);
+}
+
+.cm-answers-arrow {
+  flex: none;
+  color: var(--dim);
+}
+
+.cm-answers-v {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.cm-answers-row.is-skipped .cm-answers-v {
+  color: var(--dim);
+}
+
 .cm-user-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   opacity: 0;
   transition: opacity 150ms ease;
@@ -84,11 +130,12 @@
   gap: 4px;
 }
 
-/* 逐行生长用 */
+/* 逐行生长用。间距与 .md p 的 10px 段距一致：
+   流式结束换成 Markdown 时段落位置不变，不会整体往上收一截。 */
 .cm-lines {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .cm-line {
   margin: 0;
@@ -105,36 +152,7 @@
   margin: 0;
   font-size: 11px;
   line-height: 16px;
-  color: var(--ph);
-}
-
-.cm-failed {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--bad);
-}
-
-/* 补存重试：保存失败时唯一能自救的入口，必须显眼且可键盘到达 */
-.cm-failed-retry {
-  margin-left: 6px;
-  padding: 0 6px;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--bad);
-  background: transparent;
-  border: .5px solid currentColor;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.cm-failed-retry:hover {
-  background: var(--hover);
-}
-
-.cm-failed-retry:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 1px;
+  color: var(--hint, var(--tx3, var(--ph)));
 }
 
 /* ── 操作条 ────────────────────────────────────────────────────
@@ -166,24 +184,24 @@
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--ph);
+  color: var(--hint, var(--ph));
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease;
 }
 .cm-action:hover {
   background: var(--hole);
-  color: var(--dim);
+  color: var(--fg);
 }
 .cm-action:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--acc);
+  box-shadow: 0 0 0 2px var(--focus-ring, var(--acc));
 }
 
 .cm-time {
   margin-inline-start: 4px;
   font-size: 11px;
   line-height: 16px;
-  color: var(--ph);
+  color: var(--hint, var(--tx3, var(--ph)));
   white-space: nowrap;
 }
 
@@ -207,56 +225,30 @@
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
 }
 
-/* 文件卡片（.sVmmmW_fileCard）：
-   固定 240×64、radius-lg、.5px 边线、padding 8/12、图标 28px */
+/* 文件小标签：类型图标 + 名字 + 大小，一行；名字过长截断，完整信息在 title */
 .cm-file {
   display: inline-flex;
-  box-sizing: border-box;
-  width: 240px;
-  min-height: 64px;
-  flex: 0 0 240px;
+  max-width: 280px;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border: 0.5px solid var(--line);
-  border-radius: var(--fm-radius-card, 12px);
-  background: var(--hole);
-}
-.cm-file-icon {
-  display: flex;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  color: var(--dim);
-}
-.cm-file-content {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-}
-.cm-file-name {
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 22px;
-  font-weight: 500;
-  color: var(--fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cm-file-meta {
-  overflow: hidden;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
   font-size: 12px;
-  line-height: 15px;
-  color: var(--ph);
+  line-height: 18px;
+}
+.cm-file-icon { flex: none; color: var(--dim); }
+.cm-file-name {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--fg) 86%, transparent);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cm-file-meta { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* 图片预览：与文件卡同宽，圆角遮住裁切边 */
 .cm-image {
@@ -268,14 +260,6 @@
   object-fit: cover;
 }
 
-/* 引用摘要（.sVmmmW_referenceSummary）：13px/18px、三级色 */
-.cm-refs {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ph);
-  text-align: end;
-}
-
 /* 用户消息操作（.dsh MessageIconActions）：28px 高、右下角 */
 .cm-user .cm-actions,
 .cm-user-wrap .cm-actions {
@@ -283,19 +267,24 @@
   margin-left: 0;
 }
 
-/* 停止标记（.xPs6ua_stopped）：11px/18px、圆角、灰底、左对齐 */
+/* 停止标记：对照 T3 Code 去掉灰底胶囊框，改成安静的单行内联状态字 */
 .cm-stopped {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   align-self: flex-start;
   margin: 0;
-  padding: 0 6px;
-  border-radius: var(--fm-radius-mark, 6px);
-  background: var(--hole);
-  color: var(--ph);
-  font-size: 11px;
-  line-height: 18px;
+  padding: 2px 0;
+  color: var(--dim, var(--ph));
+  font-size: 12px;
+  line-height: 20px;
+}
+/* 挂在一轮回复正文下方时与正文留一点距离（对话页与工作台右栏共用） */
+.cm-stopped-turn {
+  margin-top: 4px;
 }
 
 /* 已投票的图标：用强调色标出，让「我评过了」可见 */
 .cm-voted {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }

@@ -5,14 +5,39 @@ import {
   batchUpdateAssets,
   createFolder,
   deleteFolder,
+  FAVORITE_TAG,
   registerAssetAsReference,
   removeAssets,
   renameFolder,
+  toggleAssetFavorite,
   updateAsset,
   type FolderRow,
 } from '@/features/assets/services/assetApiService'
 import { toast as emitToast } from '@/shared/lib/toast'
 import type { NodeId } from '@/features/assets/model/assetTree'
+
+/**
+ * 批量选择里有多少项被当前文件夹 / 筛选 / 搜索藏起来了（#22）。
+ *
+ * 用户在「全部」下选了 10 项，再切到某个文件夹或输入搜索词，网格里只剩 3 项，
+ * 另外 7 项虽然仍在选择集里，但一眼看不到。此时点「删除」，必须把「有 7 项当前没显示」说出来，
+ * 不能让它们跟着可见项一起被静默删掉。纯函数，不读 DOM。
+ */
+export function summarizeBatchSelection(
+  selectedIds: Set<string>,
+  visibleIds: Set<string>,
+): { total: number; visibleCount: number; hiddenCount: number; visibleSelected: string[] } {
+  const visibleSelected = [...selectedIds].filter((id) => visibleIds.has(id))
+  const total = selectedIds.size
+  return { total, visibleCount: visibleSelected.length, hiddenCount: total - visibleSelected.length, visibleSelected }
+}
+
+/** 删除确认的披露文案：有被筛选藏住的选择项时，把数量写进确认里；没有就按原话问 */
+export function batchDeleteQuestion(total: number, hiddenCount: number): string {
+  return hiddenCount > 0
+    ? `已选 ${total} 项（其中 ${hiddenCount} 项因当前筛选未显示），文件会一并移除，不可恢复。仍要删除全部 ${total} 项？`
+    : `从素材库删除 ${total} 项？文件会一并移除，不可恢复。`
+}
 
 export interface UseAssetActionsArgs {
   assets: MyAsset[]
@@ -69,9 +94,20 @@ export function useAssetActions({
       })
   }
 
+  /**
+   * 收藏 / 取消收藏（#11）：不走本地快照的 `tags` 整体覆盖 ——
+   * 服务层先 GET 新鲜记录，只在其 `tags` 上增 / 删一个 `★`，再带它的 etag 提交，
+   * 这样另一个窗口刚加的标签不会被抹掉。结果以服务端返回为准。
+   */
   const toggleFav = (a: MyAsset) => {
-    const tags = a.tags.includes('★') ? a.tags.filter((t) => t !== '★') : [...a.tags, '★']
-    applyPatch(a.id, { tags })
+    const favorited = !a.tags.includes(FAVORITE_TAG)
+    void toggleAssetFavorite(a.id, favorited)
+      .then((updated) => {
+        setAssets((prev) => prev.map((x) => (x.id !== a.id || !updated ? x : { ...updated, refs: updated.refs.length > 0 ? updated.refs : x.refs })))
+      })
+      .catch((error: unknown) => {
+        emitToast(error instanceof Error ? error.message : '收藏状态未能保存')
+      })
   }
 
   const doRename = (target?: MyAsset, nextName?: string) => {
@@ -87,9 +123,11 @@ export function useAssetActions({
     if (ids.length === 0) return
     if (!skipConfirm) {
       const refd = assets.filter((a) => ids.includes(a.id) && a.refs.length > 0)
+      /* 有选择项被当前筛选藏住时，确认文案必须披露数量（#22）：
+         调用方若没传 visibleIds 就按「全部可见」处理，但 Assets 页的批量删除总会传。 */
       const msg = refd.length
         ? `以下素材仍被引用：\n${refd.map((a) => `· ${a.name} ← ${a.refs.map((r) => r.label).join('、')}`).join('\n')}\n\n服务端会拒绝删除被引用的素材；仍要继续？`
-        : `从素材库删除 ${ids.length} 项？文件会一并移除，不可恢复。`
+        : batchDeleteQuestion(ids.length, 0)
       if (!window.confirm(msg)) return
     }
     void removeAssets(ids)
@@ -273,7 +311,7 @@ export function useAssetActions({
         if (failed.length > 0) {
           emitToast(`有 ${failed.length} 项添加标签失败：${failed[0].error}`)
         } else {
-          emitToast(`已为 ${ids.length} 项添加标签「${tag}」`)
+          emitToast(tag === '★' ? '已收藏 ' + ids.length + ' 项素材' : `已为 ${ids.length} 项添加标签「${tag}」`)
         }
       })
       .catch((error: unknown) => {
@@ -321,26 +359,36 @@ export function useAssetActions({
     setTypeFilter('all')
   }
 
-  /** 网格方向键导航：移动焦点并同步打开检查器 */
+  /** 对齐真实行位置，适配等高变宽卡片、音频文件行与列表。导航不会自动打开详情。 */
   const onGridKeys = (e: React.KeyboardEvent) => {
-    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return
-    const grid = e.currentTarget as HTMLElement
-    if (!(e.target as HTMLElement).matches('.mya-card, .mya-row')) return
-    const cards = Array.from(grid.querySelectorAll<HTMLElement>('.mya-card, .mya-row'))
-    if (!cards.length) return
-    const idx = cards.indexOf(document.activeElement as HTMLElement)
-    const cols = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length)
-    let next = idx
-    if (idx === -1) next = 0
-    else if (e.key === 'ArrowRight') next = idx + 1
-    else if (e.key === 'ArrowLeft') next = idx - 1
-    else if (e.key === 'ArrowDown') next = idx + cols
-    else next = idx - cols
-    next = Math.min(Math.max(next, 0), cards.length - 1)
-    if (next === idx) return
+    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const selector = '.mya-card, .mya-file-row, .mya-audio-strip, .mya-row'
+    if (!(e.target instanceof HTMLElement) || !e.target.matches(selector)) return
+    const cards = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector))
+    const i = cards.indexOf(e.target)
+    if (i < 0) return
     e.preventDefault()
-    cards[next].focus()
-
+    let next = i
+    if (e.key === 'Home') next = 0
+    if (e.key === 'End') next = cards.length - 1
+    if (e.key === 'ArrowRight') next++
+    if (e.key === 'ArrowLeft') next--
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const direction = e.key === 'ArrowDown' ? 1 : -1
+      const current = e.target.getBoundingClientRect()
+      let row: number | undefined
+      let best = Infinity
+      for (let k = i + direction; k >= 0 && k < cards.length; k += direction) {
+        const rect = cards[k].getBoundingClientRect()
+        if (Math.abs(current.top - rect.top) < 2) continue
+        row ??= rect.top
+        if (Math.abs(row - rect.top) >= 2) break
+        const distance = Math.abs((current.left + current.right) - (rect.left + rect.right))
+        if (distance < best) { best = distance; next = k }
+      }
+    }
+    if (next !== i) cards[next]?.focus()
   }
 
   return {

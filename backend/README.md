@@ -31,9 +31,19 @@ curl http://127.0.0.1:8080/api/health
 mvn test
 ```
 
-健康检查只说明服务已启动。对话和创作还需要安装并配置 DSH 与可用模型；默认配置中有开发机的示例路径和模型名，使用其他环境时需调整。可选语义检索依赖对应的向量服务配置；没有配置或服务不可用时不能视为已经完成有效检索。
+健康检查只说明服务已启动。对话和创作需要安装并配置至少一个可用引擎。DSH SDK 的补丁、provider 和模型需与本机配置一致。可选语义检索依赖对应的向量服务配置；没有配置或服务不可用时不能视为已经完成有效检索。
 
 默认项目文件位于 `~/FengMotion/projects/`，数据库与上传文件位于 `~/.config/FengMotion/data/`。相关设置见 `src/main/resources/application.yml`。请勿将密钥或个人配置提交到仓库。
+
+## 本机执行引擎
+
+在终端分别运行 `dsh --version`、`codex --version`、`claude --version`、`opencode models`，按所选 CLI 的提示配置账号。桌面图标启动时会补查常见安装目录。可用 `fengmotion.harness.bin`（DSH）或 `fengmotion.harness.{codex,claude,opencode}-bin` 指定单个可执行文件，参数由后端固定。配置示例见[桌面环境模板](../desktop/scripts/fengmotion-env.template)。
+
+Codex 启动和历史用量回查使用相同的配置目录。优先采用 `FENGMOTION_HARNESS_CODEX_HOME`，留空继承 `CODEX_HOME`，均未指定时使用 CLI 默认目录。
+
+DSH 使用 `sdk` profile。`FENGMOTION_DSH_PATCH` 可指定本机补丁路径，显式空值关闭附加补丁。默认 `auto` 在 `DSH_HOME`（默认 `~/.dsh`）的 `profiles` 下依次检查 `desktop`、`sdk` 的 `cordis.patch.yml`。仅当没有桌面补丁且 SDK 配置不存在或为 `[]` 时，才考虑复用 `acp` 中仅包含模型配置的补丁。模型列表和强度由 SDK 实际读取。SDK 目录读取默认允许 15 秒，可通过 `FENGMOTION_DSH_CATALOG_TIMEOUT_MS` 调整。可以用 `FENGMOTION_HARNESS_PROVIDER` 和 `FENGMOTION_HARNESS_MODEL` 覆盖默认路由。修改补丁路径或默认路由后需重启后端。详见[四引擎配置决策](../docs/decisions/2026-12-26-四引擎本机配置.md)。
+
+`GET /api/harnesses` 返回各引擎探测状态。OpenCode 通过 `acp` 子命令通信，需安装支持 ACP v1 会话配置的版本。读取模型选项可能新建短暂的本地引擎会话。运行时不自动同意权限弹窗，实际文件与命令权限仍受本机引擎策略影响。OpenCode 暂不开放只读提问与手动压缩。切换引擎时会向所选引擎补充同一项目会话中错过的近期可见对话。独立的技能整理、预设映射仍依赖 DSH。
 
 ## 源码实时预览
 
@@ -46,7 +56,7 @@ mvn test
 
 长期预览stdout/stderr每路默认最多保留8MiB，超出继续读取丢弃以免阻塞；非活动日志按40文件/128MiB/7天收尾。`fengmotion.live-preview.max-log-bytes` 可调单文件上限，详细边界见契约。缺依赖探测包含esbuild/Babel，文件存在不等于实际启动成功。
 
-当前内容接口：`GET /projects/{id}/timeline`（不带path）与`/scenes`、`/scenes/{sceneId}`读取已验证成片轨道；带path保持既有视频清单格式。`/storyboard`读取实际规划JSON，`/poster?version=N`按视频内容缓存；项目列表真实时长与画布来自已提交版本，不执行模型或渲染。审核结论尚未聚合时明确不标通过。
+当前内容接口：`GET /projects/{id}/timeline`（不带path）读取已验证成片轨道；带path保持既有视频清单格式。`/poster?version=N`按视频内容缓存；项目列表真实时长与画布来自已提交版本，不执行模型或渲染。审核结论尚未聚合时明确不标通过。
 
 依赖目录默认配置为空，开发态从 `frontend/live-preview/` 的同级 `node_modules/` 定位，不依赖启动命令的相对路径。查询时临时 HTTP 失败保留仍存活的进程；启动失败由握手流程返回原因，回收任务不抢先覆盖它。停止等待在共享锁外执行；关闭期间启动返回 `503 live_preview_stopping`，成功和业务错误响应均不缓存。
 

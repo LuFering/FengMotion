@@ -63,6 +63,7 @@
 - 素材缺失/同长损坏重导入修复原路径并保留ID/名称/授权等用户元数据；不因扩展名变化生成新记录。41项素材回归通过。
 - 产物上传隐藏暂存后发布、读取拒绝隐藏控制/暂存文件；千文件列表保留真实最新200项，29项相关回归通过。
 - 2026-11-24 续：项目详情新增 `GET /api/projects/{id}/content-counts`，在 `creation` 模块聚合当前版本 scenes/compositions 与磁盘上的 storyboard.json / shot-plan.json 段数、轨道清单 clips 总数；doneScenes 保持 0 并注明版本级审阅不能拆到镜头。detail 单项目接口才读文件，list 接口仍返回 0 避免 N+1 文件 IO；不修改 `ProjectQueryService` 也不动 `project` 模块边界。新增 `ProjectContentCountsService` 与 `ProjectContentCountsApiTest` 5 项 HTTP 用例覆盖真实渲染版本、空项目跨项目不串、缺失/损坏分镜为 0 不报错、shot-plan.json 同样计数。
+- 2026-11-24 子进程与产物生命周期收口：新增 `ProcessOutput.terminate` 与 `redact`，覆盖 `ProjectFilmRenderer`、`RemotionRenderer`、`WorkflowToolRunner`、`ThumbnailService`、`VideoTimelineProbe`、`SourceTargetInspector`、`ShotCandidateService`、`DshLauncher`、`DshDirectTextModel` 与 `DshModelCatalog`；修复 `DshLauncher.probeVersion` 超时阻塞与 `startSdk` 临时 overlay 泄漏。`SceneVersionService.restore`、`SceneElementEditService` 与 `ShotCandidateService.commit` 提交成功后改用 `commitAndDiscardBackup()` 清理已提交备份目录（不确定提交仍保留 pending），`ProjectPosterController` 清理同版本旧哈希封面，`ProjectFilmRenderService` 前置校验 `renders/` 目录。本轮隔离 `mvn test` **915 项零失败、1 跳过**，Node `src/test/*.test.mjs` **13 项通过**（未打包 JAR、未替换运行中 8090，Windows/macOS 实机未验）。
 
 - 本地路径复制导入已实现并通过白名单/链接/重复导入测试及真实HTTP验收；原文件删除后素材仍可读取。`asset-runtime-acceptance/result.json`同时验证上传跨重启续传、完成回放、后台镜头及历史预览。
 - 数据库已提交但回执异常的路径新增SceneCommitVerifier：复核相同版本/内容/产物后返回成功；无法核实时保留产物和恢复日志。45项版本/文字/镜头/渲染回归通过。旧制作版本增加creationRequestId，27项恢复回归通过，不重新调用模型。

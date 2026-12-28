@@ -1,9 +1,11 @@
 import React from 'react'
+import { Button } from '@/shared/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 
 /**
- * 统一顶级纯图标按钮组件（32px 点击区域、18px 居中图标、无底色悬停轻灰、开启浅蓝）
+ * 统一顶栏按钮组件（28px 高、var(--fm-radius-ctl) 圆角、悬停轻底、开启浅强调色）
  * 内置 Tooltip 与禁用说明，支持在有菜单展开时抑制 Tooltip 避免双层覆盖。
+ * 传 `text` 时显示「图标 + 短文字」，否则为纯图标。
  */
 export function TopBarIconButton({
   icon,
@@ -15,6 +17,7 @@ export function TopBarIconButton({
   onClick,
   suppressTooltip,
   className = '',
+  text,
 }: {
   icon: React.ReactNode
   label: string
@@ -25,20 +28,25 @@ export function TopBarIconButton({
   onClick?: () => void
   suppressTooltip?: boolean
   className?: string
+  /** 按钮上直接显示的短文字；不传则只有图标 */
+  text?: string
 }) {
   const tooltipText = disabled ? disabledReason || tooltip || label : tooltip || label
 
   const button = (
-    <button
+    <Button
       type="button"
-      className={`wb-topbar-icon-btn ${active ? 'wb-topbar-icon-btn-active' : ''} ${className}`}
+      variant="ghost"
+      size={text ? 'sm' : 'icon-sm'}
+      className={`wb-topbar-icon-btn ${text ? 'wb-topbar-text-btn' : ''} ${active ? 'wb-topbar-icon-btn-active' : ''} ${className}`.trim()}
       disabled={disabled}
       aria-label={label}
       aria-pressed={active}
       onClick={disabled ? undefined : onClick}
     >
       {icon}
-    </button>
+      {text && <span className="wb-topbar-btn-text">{text}</span>}
+    </Button>
   )
 
   if (suppressTooltip) {

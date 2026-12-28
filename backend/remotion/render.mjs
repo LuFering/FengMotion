@@ -22,8 +22,11 @@ import {
   parseArgs,
   renderProject,
   resolveNodeModules,
+  routeLogsToStderr,
   stageWritableCopy,
 } from './render-shared.mjs'
+
+routeLogsToStderr()
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
@@ -56,6 +59,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stdout.write(JSON.stringify({ ok: false, error: error?.message ?? String(error) }) + '\n')
+  emitResult({ ok: false, error: error?.message ?? String(error) })
   process.exit(1)
 })

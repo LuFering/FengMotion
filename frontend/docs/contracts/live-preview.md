@@ -1,5 +1,11 @@
 # 契约 · 工程源码实时预览
 
+## 流畅代理（2026-12-28）
+
+已实现。GET、POST、DELETE `/api/projects/{projectId}/preview-render` 分别读取、开始和取消，后台提交携带 background=true、sourceHash 和 requestId，取消只带 background=true 与同一 requestId。状态包含 projectId、sourceHash、state（idle / rendering / ready / cancelled / failed）、progressPercent、videoPath、durationSeconds、width、height、fps、error。就绪后通过同一路径下的 video/{文件名} 读取 MP4。规格表示合成尺寸，缓存命中时元数据可能为空。
+
+播放与拖帧优先用同指纹视频，未就绪或解码失败时保留实时预览。proxy 与 proxy-paused 按 requestId 交接音源，带 requestId 的 seek 经 frame-presented 确认后揭开实时层。编译失败时保持事件连接，成功重载时清除错误。顶栏运行中仅更新外环，完成提示约 2.5 秒。
+
 状态：第一、二期后端接口已实现（2026-11-20）；第三期写回源码由前端预览服务实现（见文末）。前端预览壳位于 `frontend/live-preview/`，Java 按本文协议管理进程；工作台交互验收与后端进程验收分别记录。
 
 ## 目的
@@ -10,9 +16,20 @@
 
 ## 分工
 
+2026-12-26 起，`tracks.sequences[].sampleKey` 可选。离屏采集通过 `track-samples` 发送以此为键的 `samples`。键来自可见祖先、片段类型、名称、绝对起止和同名序号，仅用于当前预览。每项包含同层绘制顺序 `order`，可选透明 PNG `image`、音频解码结果 `audio`（秒数、峰值与 RMS）和单媒体标记 `singleMedia`。预览重载清除样本，旧壳没有这些字段时仍显示名称和时段。样本不写入工程、成片清单或修改请求。
+
+每轮最多为 160 个片段登记样本，每个可读取的画面片段取一张代表帧，最多解码 8 个不同的音频源。密集 SVG 画面按至少四帧间隔估计元素可见性，已登记序列仍使用声明窗口。仅同源项目公开素材、原速且无起始偏移的音频尝试解码。成片混音独立显示。切回同版成片时，样本只按已核对的工程、源码指纹、名称、类型和时段匹配，存在歧义则保留原清单。
+
+时间线触发 `select-src` 时，探针的 `select` 响应可带 `fromTimeline: true`。此时画面只做联动高亮，批注入口留在时间线。画面主动点选时按原规则显示画面批注条。
+
+2026-12-25 起，探针点中元素沿用 `select`。拖框或点到画布空白处发送 `region`，含归一化矩形、帧号和指针位置。空白点取宽高各 8% 的区域，边界处向画面内平移。播放或跳到其他帧会清除选区。选区仅打开悬浮条，确认后才写草稿，区域引用需有可用的预览及截帧能力。文字、排版、颜色和撤销仍走原有实时编辑命令。
+
+轨道消息 `tracks.sequences` 的 `from` 和 `duration` 使用整片绝对帧与可见帧数，区间左闭右开。祖先的 `trimBefore` 参与子内容定位，祖先的显示窗口约束子片段。`parent` 指向最近参与时间线展示的父序列，跳过布局容器。工作台无需再次累加父级偏移。采集时用声明时长与祖先窗口求交，未声明时长则沿用窗口尾部。内部采集字段不加入消息协议。工作台与成片共用同名场景的祖先路径规则，名称最多 80 个 UTF-16 码元。预览运行时登记 ID 会随重新挂载变化，不能直接用作跨挂载的修改依据。
+
 | 部分 | 负责 | 位置 |
 |---|---|---|
 | 预览服务脚本（打包、热更新、静态文件、源码位置标注） | 前端 | `frontend/live-preview/server.mjs` |
+| 构建事件、补发刷新与断线计时 | 前端 | `frontend/live-preview/preview-events.mjs` |
 | 预览窗口里的运行壳与探针（播放、命中、属性、轨道） | 前端 | `frontend/live-preview/harness/` |
 | 工作台实时画面、点选与属性小窗 | 前端 | `frontend/src/features/workbench/` |
 | 预览进程的启动、复用、回收与接口 | 后端 | 本文「后端接口」 |
@@ -44,7 +61,11 @@ node <live-preview-dir>/server.mjs \
 
   启动失败时输出 `{"event":"failed","code":"...","message":"..."}` 并以非零码退出。`code` 取值：`entry_missing`（入口不存在）、`dependency_missing`（`--node-modules` 里缺依赖）、`listen_failed`。之后的输出都是日志，后端写进日志文件即可，不要解析。
 - 源码有编译错误时进程**不退出**，继续提供上一次成功的结果，错误通过预览窗口告诉前端。
-- 收到 `SIGTERM` 立即退出。
+- 首次编译失败时也加载独立的事件脚本。页面通过 `/events` 接收 `hello` 的构建版本和错误，修复后首个有效构建也触发刷新。握手时版本已变化会补刷新。重载前保存当前帧，重载后停在该帧。
+- 事件流出错后由浏览器重连。5 秒内恢复且版本相同时保留画面，持续失败则通知工作台 `disconnected`。已挂载的实时画面在首次加载或重载等待 30 秒仍未就绪时，进入同一恢复流程。编译、规格读取或运行时错误单独报告。有成片时可回看，也可从工作台重启预览。
+- 工作台以 `loop` 消息发送秒数区间 `span: {start, end}`（左闭右开），清除时传 `null`。播放器按实际帧率转换为闭区间并限制到合成范围。
+- 收到 `SIGTERM` 后关闭服务与构建上下文。后端等待预览进程及其子进程退出。
+- **登记与容错（2026-11-26）**：外壳登记 `<Composition>` 时按内容比较 `defaultProps`（`harness/registry.ts` 的 `samePropsValue`），工程里每次渲染新建的 `{}` 不会触发重复登记；工程代码外有错误边界，出错只在画面内报告，不卸载整页；元素采样出错时上报空结果并结束采集。前端在已有成片、实时预览未就绪或出错时先播放成片，画面下方提示「实时预览出错 · 正在播放成片」与「交给 AI 修复」，实时就绪后自动切回。
 - `pid` 为脚本报告的 Node PID，用于诊断，不要求等于 Java 创建的进程句柄（可经过 Node 版本管理器转发）。地址仍须为有效的 `http://127.0.0.1:<port>/`，且就绪时 HTTP 能响应。
 - 脚本每 5 秒检查父进程，父进程消失后自行清理并退出，覆盖后端被强杀、不能执行关闭钩子的情况。
 
@@ -134,3 +155,19 @@ Java 的职责是本机进程管理和入口校验。预览页面的来源隔离
 写回、撤销排队执行。只改项目自己的源码（不进 `node_modules`、不出项目目录）。写回只改工作稿，不创建版本；用户在工作台点「出片」时走现有工程渲染生成新版本。实现见 `frontend/live-preview/source-edit.mjs` 与 `server.mjs`，测试见 `frontend/tests/live-edit.test.mjs`。
 
 2026-11-21：工作稿状态、AI 精准目标与确认出片新增 [workbench-source.md](workbench-source.md)。手动写回/撤销与 Java 精准写回共用短期源码锁；工作台出片改走带基线的后台作业。预览进程的撤销步数不再代表工作稿与成片是否一致。
+
+## 2026-11-28 原生影片页面与取帧
+
+原生Canvas/DOM/GSAP页面由kit v2 NativeFilm置于隔离iframe中，帧由Composition时间驱动。实时服务仅`/public/`的有效普通静态文件允许跨源读取（ACAO `*`，含Range）；预览页、bundle与源码写回API不开放，API仍校验来源和令牌。
+
+实时壳检测主Player中的`data-fengmotion-native-film`后，不再运行隐藏的LayerSampler/Thumbnail：它无法读取opaque页内部元素，却会重复初始化整份原生影片。返回空的元素采样结果结束等待，真实Composition的Sequence/音频轨道继续保留。原生内部元素不伪造为可直接编辑图层；帧、区域和时间段引用仍可用。
+
+iframe画面不能通过父页面SVG/foreignObject克隆伪装截图：实时壳检测`iframe[data-fengmotion-native-film]`时返回`requiresSourceFrame:true`。工作台调用既有`POST /projects/{id}/source/frame`，使用GET source/state取得的版本/源码指纹及准确帧号，响应后再读状态核对；指纹变化、任务开始或返回身份不一致时拒绝引用。返回PNG直接用于修改截图。取帧期间切换项目/画面时不挂旧结果。不创建制作任务、不提交新版本。
+
+本轮原生运行时的完整制片验证尚在进行，不能以组件存在或取帧接口通过推断三套源技能已完整验收。
+
+## 2026-12-28 · 跨页播控与后台进度
+
+播放时切页保留原 MP4 或已握手的实时预览 iframe，隐藏工作台并禁止后台交互。顶栏使用同一播放源的秒数、暂停和续播回调。切换项目、来源或播放结束后放弃旧控制权。打开设置时由设置窗口承载同一组控制。
+
+实时预览首次连接展示不定长进度，握手完成只表示服务已连接。兼容观察器仅在存在 `/projects/{projectId}/preview-render` 实际请求时读取 sourceHash、state、progressPercent、videoPath。当前分支没有该调度器，不主动创建任务，也不将实时连接当作代理已生成。

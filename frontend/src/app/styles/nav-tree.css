@@ -1,403 +1,1494 @@
 /* ═══════════════════════════════════════════════════════════════
-   可展开的导航树 —— paba 没有这一层。
-
-   paba 的导航是扁平的（一级项 + 静态分组标签）。
-   本产品改成：一级项可点击展开/收缩子项。
-
-   复用 paba 的视觉 token（--hm-hover / --acc / --hole / --line），
-   不引入新颜色。
+   MailX 级 L 型一体画布外壳 + 左侧导航栏 + 中右下浮岛主内容框
+   ─────────────────────────────────────────────────────────────
+   结构（严格对应 MailX TitleBar + ShellLayout + NavRail + Island）：
+     #app.fm-shell-root               全窗 Flex-Column 画布（--fm-canvas）
+     ├── <header.fm-titlebar>         40px 全宽顶栏（品牌/折叠 | Agent 状态中枢 | 工具簇）
+     └── <div.fm-shell-body>          Flex-Row（右、下各留 8px 画布露边）
+         ├── <aside#hm-sidebar>       左侧无缝导航列（支持 48px 图标轨折合）
+         ├── <div.hm-divider>         8px 无感拖拽分隔槽
+         └── <div.hm-sheet-viewport>  中右下 16px 圆角浮岛主内容框（--fm-island + 1px 微光环边）
    ═══════════════════════════════════════════════════════════════ */
 
-/* ── 一级叶子（首页 / 制作工作台）─────────────────────────── */
-.nav-leaf,
-.nav-parent {
+body.studio-shell {
+  --hm-rail-w: var(--hm-expanded-width, 244px);
+  --fm-panel-grip: var(--ph);
+  --hm-sidebar: var(--hm-rail-w);
+  /* 窄屏（≤1023px）左右两侧抽屉共用同一宽度，避免左右抽屉宽窄不一致 */
+  --hm-drawer-w: min(260px, calc(100vw - 48px));
+  --hm-edge-inset: 0px;
+  --hm-well: rgba(23, 23, 27, .055);
+  --hm-well-hover: rgba(23, 23, 27, .085);
+  --hm-active-bg: var(--fm-nav-active-bg, #171717);
+  overflow: hidden;
+  background: var(--fm-canvas, var(--bg));
+}
+
+html[data-theme="dark"] body.studio-shell {
+  --hm-well: rgba(255, 255, 255, .055);
+  --hm-well-hover: rgba(255, 255, 255, .09);
+  --hm-active-bg: var(--fm-nav-active-bg, #e5e5e5);
+}
+
+html[data-theme="tactile"] body.studio-shell {
+  --hm-well: #d0c8b4;
+  --hm-well-hover: #c5bca6;
+  --hm-active-bg: var(--fm-nav-active-bg, #f7c948);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) {
+  --hm-rail-w: 48px;
+  --hm-sidebar: 48px;
+}
+
+body.studio-shell.wb-fullscreen-active {
+  --hm-rail-w: 0px;
+  --hm-sidebar: 0px;
+}
+
+/* ── 根壳体：全窗 Flex-Column 画布 ───────────────────────────── */
+body.studio-shell #app.fm-shell-root {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: 0 0;
-  color: var(--dim);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1.3;
-  white-space: nowrap;
-  text-align: left;
-  overflow: hidden;
-  cursor: pointer;
-  transition: background-color .15s, color .15s;
-}
-.nav-leaf:hover,
-.nav-parent:hover { background: var(--hm-hover); color: var(--fg) }
-.nav-leaf[aria-current="page"] {
-  /* 作者反馈：原来那块 15% 蓝底 + 大圆角像"药丸"，太重。
-     改成与素材库组织栏同一套选中语言 —— 图标着色 + 左侧细竖条，不铺底色。 */
-  background: none;
-  color: var(--acc);
-  font-weight: 600;
-}
-.nav-leaf[aria-current="page"]::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 50%;
-  width: 2.5px;
-  height: 16px;
-  transform: translateY(-50%);
-  border-radius: 0 2px 2px 0;
-  background: var(--acc);
-}
-/* 「更多」是 <button>：paba 的 .hm-nav>button{color:var(--dim)!important} 压掉了上面的选中色，
-   人在三个库里时它不亮。同样用 !important、提高特异性补回（浅色 / 触感见下方主题规则）。 */
-body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"],
-body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] .ui-icon { color: var(--acc) !important; }
-
-/* 收起态是图标在上、文字在下的双行块，只有 40px 宽 ——
-   再塞一根竖条会直接压在文字上（实测叠在「我的素材」四个字上）。
-   所以收起态只用图标着色区分；竖条只留给展开态。 */
-body:not(.hm-nav-expanded) .nav-leaf[aria-current="page"]::before,
-body:not(.hm-nav-expanded) .nav-parent[aria-current="page"]::before { display: none }
-.nav-leaf .ui-icon,
-.nav-parent .ui-icon { width: 20px; height: 20px; flex: 0 0 20px }
-
-/* 侧栏收起时，一级项与 paba 一样是 40px 圆点导航 */
-body:not(.hm-nav-expanded) .nav-leaf,
-body:not(.hm-nav-expanded) .nav-parent { height: 40px }
-
-/* Round 2：收起态图标轨加微型文字标签（审计 35）——68px 轨内放得下 2–4 字，
-   新手不用逐个试图标；展开态不受影响。
-   2026-10-29 作者反馈"图标和文字挤在一起"：行高 52 → 56、间距 2 → 5px，
-   文字 9.5 → 9px（4 字刚好占满 40px 轨宽，不截断）。 */
-body:not(.hm-nav-expanded) .nav-leaf,
-body:not(.hm-nav-expanded) .nav-parent {
   flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  height: 56px;
-  padding: 6px 0 5px;
-  border-radius: 6px;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
+  overflow: hidden;
+  background: var(--fm-canvas, var(--bg));
 }
-/* 注意：studio-shell 底样式有同名规则 opacity:0（后加载、同特异性），
-   此处用 body.studio-shell 提升特异性，否则标签只占位不显形。
-   2026-11-23 打磨方案 §3.1：9 → 10.5px（全站下限）。4 字标签约 42px，略宽于 40px 的项，
-   所以收起态的项不裁切、文字最多可伸到 64px，在 68px 轨内居中，不截断。 */
-body.studio-shell:not(.hm-nav-expanded) .nav-leaf,
-body.studio-shell:not(.hm-nav-expanded) .nav-parent { overflow: visible; }
-body.studio-shell:not(.hm-nav-expanded) .nav-leaf .hm-nav-text,
-body.studio-shell:not(.hm-nav-expanded) .nav-parent .hm-nav-text {
-  display: block;
-  max-width: 64px;
-  font-size: 10.5px;
-  line-height: 1.3;
-  font-weight: 500;
+
+/* ── 主体行：左侧导航 + 8px 分隔槽 + 中右下圆角主内容框 ──────── */
+body.studio-shell .fm-shell-body {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  padding: 0 8px 8px 0;
+}
+
+body.studio-shell.wb-fullscreen-active .fm-shell-body {
+  padding: 0;
+}
+
+/* ── 左侧导航栏（用 #hm-sidebar 压过 app-slim.css 固定定位旧规则）── */
+body.studio-shell #hm-sidebar.hm-sidebar {
+  position: relative;
+  inset: auto;
+  flex: 0 0 var(--hm-rail-w);
+  width: var(--hm-rail-w);
+  height: 100%;
+  min-height: 0;
+  padding: 2px 2px 2px 8px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  z-index: 35;
+  overflow: hidden;
+  transform: none;
+  pointer-events: auto;
+  opacity: 1;
+  transition: width .18s cubic-bezier(.2, 0, 0, 1), flex-basis .18s cubic-bezier(.2, 0, 0, 1), opacity .18s ease;
+}
+
+body.studio-shell.wb-fullscreen-active #hm-sidebar.hm-sidebar {
+  display: none;
+}
+
+/* ── 侧栏首行：FengMotion Logo + 展开态右侧抽屉钮（位于 macOS 控制栏正下方）── */
+body.studio-shell .hm-sidebar-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex: none;
+  padding: 0 0 4px;
+}
+
+body.studio-shell .hm-sidebar-brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: -.015em;
+  line-height: 1.2;
+  text-align: left;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease;
+}
+
+body.studio-shell .hm-sidebar-brand:hover {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+body.studio-shell .hm-sidebar-brand img {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  object-fit: contain;
+}
+
+body.studio-shell .hm-sidebar-brand .hm-nav-text {
+  display: inline;
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  opacity: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  opacity: 1;
 }
 
-/* ── 可展开的分组 ─────────────────────────────────────────── */
-.nav-group { display: flex; flex-direction: column; gap: 2px }
-
-/* 分组本身被选中（子项命中）时，父项也给一点提示 */
-.nav-parent[data-active] { color: var(--fg) }
-
-/* chevron：靠右，展开时旋转 90° */
-.nav-chevron {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  margin-left: auto;
-  opacity: .55;
-  transition: transform .18s ease, opacity .15s;
-}
-.nav-parent:hover .nav-chevron { opacity: .9 }
-.nav-group[data-open] .nav-chevron { transform: rotate(90deg) }
-
-/* 二级项：缩进 + 左侧竖线，体现从属 */
-.nav-children {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 2px 0 4px;
-  padding-left: 20px;
-  border-left: 1px solid var(--line);
-  margin-left: 19px;
-  /* 展开/收起：paba 用 --hm-nav-ms 统一侧栏动效时长 */
-  animation: nav-open var(--hm-nav-ms, .18s) var(--hm-ease, ease) both;
-}
-@keyframes nav-open {
-  from { opacity: 0; transform: translateY(-4px) }
-  to   { opacity: 1; transform: none }
-}
-.nav-children > a {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 14px;
-  color: var(--dim);
-  font-size: 12.5px;
-  font-weight: 450;
-  white-space: nowrap;
-  overflow: hidden;
-  transition: background-color .15s, color .15s, transform .12s;
-}
-.nav-children > a:hover { background: var(--hm-hover); color: var(--fg) }
-.nav-children > a:active { transform: translateX(1px) }   /* 按下微移 */
-.nav-children > a[aria-current="page"] {
-  background: color-mix(in srgb, var(--acc) 15%, transparent);
-  color: var(--acc);
-  font-weight: 600;
-}
-.nav-children > a .ui-icon { width: 16px; height: 16px; flex: 0 0 16px }
-
-/* ── 收起态（68px 图标轨）───────────────────────────────────
-   只显示一级项的图标；二级项与 chevron 隐藏。 */
-body:not(.hm-nav-expanded) .nav-chevron,
-body:not(.hm-nav-expanded) .nav-children { display: none }
-body:not(.hm-nav-expanded) .nav-parent[data-active] {
-  background: color-mix(in srgb, var(--acc) 15%, transparent);
-  color: var(--acc);
-}
-
-/* 主题选中态 ---------------------------------------------------------------
-   ⚠️ 这里有 4 组按主题写死的高优先级规则（浅色蓝底 / 触感黄底 / 品牌蓝底），
-   之前各自铺一整块底色，导致"只改了深色、其他主题还是药丸块"。
-   现在全部统一成同一套语言：不铺底色，只把图标与文字染成该主题的强调色。
-   保留 !important 只是为了压过 studio-shell 底样式（那边也是 !important），
-   规则本身不再引入色块。 */
-html[data-theme="light"] body.studio-shell .hm-nav a.nav-leaf[aria-current="page"],
-html[data-theme="light"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"],
-html[data-theme="light"] body.studio-shell .hm-nav .nav-children > a[aria-current="page"] {
-  background: none !important;
-  color: #2F6FE4 !important;
-  font-weight: 650;
-}
-html[data-theme="light"] body.studio-shell .hm-nav a.nav-leaf[aria-current="page"] .ui-icon,
-html[data-theme="light"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] .ui-icon,
-html[data-theme="light"] body.studio-shell .hm-nav .nav-children > a[aria-current="page"] .ui-icon {
-  color: #2F6FE4 !important;
-}
-
-html[data-theme="tactile"] body.studio-shell .hm-nav a.nav-leaf[aria-current="page"],
-html[data-theme="tactile"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"],
-html[data-theme="tactile"] body.studio-shell .hm-nav .nav-children > a[aria-current="page"] {
-  background: none !important;
-  color: #8a5e1e !important;
-  font-weight: 650;
-}
-html[data-theme="tactile"] body.studio-shell .hm-nav a.nav-leaf[aria-current="page"] .ui-icon,
-html[data-theme="tactile"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] .ui-icon,
-html[data-theme="tactile"] body.studio-shell .hm-nav .nav-children > a[aria-current="page"] .ui-icon {
-  color: #8a5e1e !important;
-}
-
-/* 左上角品牌：缩小图标与字标，保持 40px 行高 */
-body.studio-shell .hm-brand { gap: 7px; }
-body.studio-shell .hm-brand-mark {
-  flex: 0 0 22px;
-  width: 22px;
-  height: 22px;
-}
-body.studio-shell .hm-brand-mark img {
-  width: 22px !important;
-  height: 22px !important;
-}
-body.studio-shell .hm-brand-word {
-  flex: 0 0 100px;
-  width: 100px;
-  height: 22px;
-}
-body.studio-shell .hm-brand-word img {
-  height: 13px !important;
-  width: auto !important;
-}
-
-/* 左上角字标与 22px logo 同高对齐 */
-body.studio-shell .hm-brand-word {
-  flex: 0 0 auto;
-  width: auto;
-  height: 22px;
-  display: flex;
-  align-items: center;
-}
-body.studio-shell .hm-brand-word img {
-  height: 22px !important;
-  width: auto !important;
-}
-
-/* 左上角品牌再放大：图标与字标同步到 28px */
-body.studio-shell .hm-brand-mark {
-  flex: 0 0 28px;
+body.studio-shell .hm-rail-toggle {
+  display: inline-grid;
+  place-items: center;
   width: 28px;
   height: 28px;
-}
-body.studio-shell .hm-brand-mark img {
-  width: 28px !important;
-  height: 28px !important;
-}
-body.studio-shell .hm-brand-word {
-  height: 28px;
-}
-body.studio-shell .hm-brand-word img {
-  height: 28px !important;
+  padding: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ph);
+  flex: none;
+  transition: background-color .14s ease, color .14s ease;
 }
 
-/* FengMotion 字标三主题适配：浅色/触感转墨色 */
-html[data-theme="light"] .hm-brand-word img, html[data-theme="tactile"] .hm-brand-word img{
-  filter: brightness(0);
-}
-html[data-theme="dark"] .hm-brand-word img{
-  filter: none;
+body.studio-shell .hm-rail-toggle:hover {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   隐藏导航栏（作者要求：点 logo 就把侧栏收走）
-   ─────────────────────────────────────────────────────────────
-   逻辑值与收起态共用 --hm-sidebar：主区 margin-left / padding 都跟着它走，
-   所以只要把它归零，内容区自然占满，不用逐个视图改。
-   侧栏本身用 translateX(-100%) 移出视口并禁掉指针事件 ——
-   直接 display:none 会让过渡动画失效，看起来像闪一下。
-   ═══════════════════════════════════════════════════════════════ */
-body.studio-shell.hm-nav-hidden { --hm-sidebar: 0px }
-
-@media (min-width: 601px) {
-  body.studio-shell.hm-nav-hidden .hm-sidebar {
-    transform: translateX(-100%);
-    pointer-events: none;
-    opacity: 0;
-  }
+body.studio-shell .hm-rail-toggle :is(.ico, .ui-icon) {
+  width: 16px;
+  height: 16px;
 }
 
-/* logo 开关：整体可点，右侧给一个"收走"的提示图标，悬停才现形 */
-body.studio-shell .hm-sidebar-head .hm-brand-toggle {
+body.studio-shell .hm-rail-brand-expand {
+  display: none;
+}
+
+/* ── 顶段动作区（对齐 MailX「写邮件」干净单行）─────────────────── */
+body.studio-shell .hm-sidebar-top {
+  flex: none;
+  padding: 0 0 10px;
+}
+
+body.studio-shell .hm-rail-compose {
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: flex-start;
+  gap: 9px;
   width: 100%;
-  height: 40px;
-  padding: 0 4px 0 7px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 9px;
+  margin: 0;
   border: 0;
-  border-radius: 6px;
-  background: 0 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--fg);
-  cursor: pointer;
+  font-size: 13px;
+  font-weight: 520;
+  line-height: 1.3;
   text-align: left;
-  transition: background-color .15s;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease;
 }
-body.studio-shell .hm-sidebar-head .hm-brand-toggle:hover { background: var(--hm-hover) }
-.hm-brand-hide {
+
+body.studio-shell .hm-rail-compose:hover:not(:disabled) {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+body.studio-shell .hm-rail-compose :is(.ico, .ui-icon) {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
-  margin-left: auto;
-  color: var(--dim);
-  opacity: 0;
-  transition: opacity .15s;
+  color: color-mix(in srgb, var(--fg) 84%, transparent);
 }
-body.studio-shell .hm-brand-toggle:hover .hm-brand-hide,
-body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-hide { opacity: 1 }
 
-/* 恢复入口：侧栏隐藏时才出现，贴在左上角与内容同层 */
-/* 恢复入口：挂在窗口左边缘的"半隐把手"。
-   作者要求三件事，逐条对应：
-     ① 只显示一半 —— 整块 44px，默认用 translateX(-22px) 把它**一半推出视口**，
-        露在外面的正好是边界线 + 图标的一半；
-     ② 变淡 —— 默认 opacity .45；
-     ③ 靠近才出来变亮 —— hover 时回到 translateX(0) 完整可见、opacity 1。
-   位置贴着侧栏原本所在的左上角，不做大范围位移。 */
-.hm-sidebar-restore {
-  position: fixed;
-  z-index: 60;
-  left: 0;
-  top: 10px;
-  display: none;
-  align-items: center;
-  justify-content: flex-end;
-  width: 44px;
-  height: 40px;
-  padding: 0 7px 0 0;
-  border: 1px solid var(--line);
-  border-left: 0;
-  border-radius: 0 10px 10px 0;
-  background: var(--surf);
-  color: var(--dim);
-  cursor: pointer;
-  opacity: .45;
-  /* -22px = 刚好一半藏进左边缘外 */
-  transform: translateX(-22px);
-  box-shadow: 0 2px 10px rgb(0 0 0 / .12);
-  transition: transform .2s var(--eo, ease), opacity .2s var(--eo, ease),
-              color .16s ease, border-color .16s ease, box-shadow .2s ease;
-}
-.hm-sidebar-restore .ui-icon { width: 16px; height: 16px; flex: none }
-/* 靠近：完整滑出 + 提亮 */
-.hm-sidebar-restore:hover,
-.hm-sidebar-restore:focus-visible {
-  transform: translateX(0);
+body.studio-shell .hm-rail-compose .hm-nav-text {
+  display: inline;
+  flex: 1;
+  min-width: 0;
+  max-width: none;
   opacity: 1;
-  color: var(--fg);
-  border-color: var(--acc);
-  box-shadow: 0 4px 16px rgb(0 0 0 / .22);
-}
-body.studio-shell.hm-nav-hidden .hm-sidebar-restore { display: flex }
-
-/* 隐藏导航后，内容区要补回原本由侧栏提供的左侧留白：
-   否则页面标题会贴着窗口边（素材库、工作流这类自带 padding 的视图不受影响，
-   但首页/对话页的标题行是贴边的）。 */
-
-/* 把手占住了左上角，内容区补一点左侧留白避免贴着它 ——
-   只补偿"贴边"的视图，本身已有 padding 的（素材库等）稍微多留一点即可。 */
-@media (min-width: 601px) {
-  body.studio-shell.hm-nav-hidden .mya,
-  body.studio-shell.hm-nav-hidden #app > .hm-main,
-  body.studio-shell.hm-nav-hidden .ct-page,
-  body.studio-shell.hm-nav-hidden #pane-home .hm-main { padding-left: 44px }
-  /* 满高布局的编辑器类视图不能加内边距（会撑出滚动条），靠把手自身留白 */
-  body.studio-shell.hm-nav-hidden .wfl,
-  body.studio-shell.hm-nav-hidden .wfe { padding-left: unset }
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   logo 开关的悬停提示
-   ─────────────────────────────────────────────────────────────
-   收起态侧栏只有 68px，logo 与"隐藏"这个动作之间没有任何暗示，
-   用户不会知道点它能收起导航。
-   所以靠近时做一次交换：logo 淡出 → 收起图标淡入，明确"这里可以收走"。
-   之前 paba 里就有一条悬停淡出 logo 的规则，但它只是让位给已删除的展开按钮，
-   现在是把它接成真正的提示。
-   ═══════════════════════════════════════════════════════════════ */
-body.studio-shell .hm-brand-toggle { position: relative; }
-/* 收起图标默认不可见，叠在 logo 位置上 */
-body.studio-shell .hm-brand-toggle .hm-brand-hide {
-  position: absolute;
-  left: 7px;
-  top: 50%;
-  width: 20px;
-  height: 20px;
+/* ── 侧栏中段可滚动容器（无滚动条，边缘柔和渐隐）──────────────── */
+body.studio-shell .hm-sidebar-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0 8px;
+}
+
+/* ── 平铺主导航（MailX 32px 行高 + 高对比实心反白选中药丸）────── */
+body.studio-shell .hm-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 0;
+  flex: none;
+}
+
+body.studio-shell .hm-nav .nav-leaf {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
   margin: 0;
-  transform: translateY(-50%);
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--fg) 86%, transparent) !important;
+  font-size: 13px !important;
+  font-weight: 450;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-align: left;
+  text-decoration: none;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color .13s ease, color .13s ease;
+}
+
+body.studio-shell .hm-nav .nav-leaf:hover:not(.nav-placeholder) {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg) !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf :is(.ico, .ui-icon) {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: color-mix(in srgb, var(--fg) 74%, transparent);
+  transition: color .13s ease;
+}
+
+body.studio-shell .hm-nav .nav-leaf:hover:not(.nav-placeholder) :is(.ico, .ui-icon) {
   color: var(--fg);
+}
+
+body.studio-shell .hm-nav .nav-leaf .hm-nav-text {
+  display: inline;
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  opacity: 1;
+  font-size: 13px;
+  font-weight: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* MailX SidebarMenuBadge：纯右对齐 tabular-nums 数字，无灰底胶囊噪音 */
+body.studio-shell .hm-nav .hm-nav-badge {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+  background: transparent;
+}
+
+body.studio-shell .hm-nav .nav-library-cur {
+  flex: none;
+  font-size: 11px;
+  opacity: .75;
+}
+
+/* 占位项（社区）克制降噪 */
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder {
+  height: 30px;
+  min-height: 30px;
+  color: var(--ph) !important;
+  font-size: 12.5px !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder .hm-nav-text {
+  font-size: 12.5px;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder :is(.ico, .ui-icon) {
+  width: 15px;
+  height: 15px;
+  flex-basis: 15px;
+  color: var(--ph);
+  opacity: .75;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder .nav-soon-tag {
+  font-size: 10.5px;
+  color: var(--ph);
   opacity: 0;
-  transition: opacity .16s ease;
-  pointer-events: none;
+  transition: opacity .14s ease;
 }
-/* 靠近：logo 淡出、收起图标显现 */
-body.studio-shell .hm-brand-toggle .hm-brand-mark,
-body.studio-shell .hm-brand-toggle .hm-brand-word {
-  transition: opacity .16s ease;
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder:hover .nav-soon-tag,
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder:focus-visible .nav-soon-tag {
+  opacity: .88;
 }
-body.studio-shell .hm-brand-toggle:hover .hm-brand-mark,
-body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-mark,
-body.studio-shell .hm-brand-toggle:hover .hm-brand-word,
-body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-word { opacity: 0 }
-body.studio-shell .hm-brand-toggle:hover .hm-brand-hide,
-body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-hide { opacity: 1 }
+
+/* MailX 标志性激活选中态：高对比实心反白药丸（无左竖条、无灰糊边） */
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"],
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] {
+  background: var(--fm-nav-active-bg, #e5e5e5) !important;
+  color: var(--fm-nav-active-fg, #171717) !important;
+  font-weight: 560 !important;
+  box-shadow: none;
+}
+
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"]::before,
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"]::before {
+  display: none;
+}
+
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"]:hover,
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"]:hover {
+  background: color-mix(in srgb, var(--fm-nav-active-bg, #e5e5e5) 92%, transparent) !important;
+  color: var(--fm-nav-active-fg, #171717) !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"] :is(.ico, .ui-icon),
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] :is(.ico, .ui-icon) {
+  color: var(--fm-nav-active-fg, #171717) !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"] .hm-nav-badge,
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] .hm-nav-badge,
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"] .nav-library-cur {
+  color: var(--fm-nav-active-fg, #171717);
+  opacity: .85;
+}
+
+body.studio-shell .hm-sidebar button.nav-leaf:focus:not(:focus-visible):not(:hover) {
+  background: transparent;
+}
+
+body.studio-shell .hm-sidebar .nav-leaf.nav-library[aria-expanded="true"]:not([aria-current="page"]) {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg) !important;
+}
+
+/* ── 最近创作分组（对齐 MailX「邮箱」列表视觉节奏）────────────── */
+.hm-rail-recent-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hm-rail-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 8px 2px;
+  padding: 12px 0 2px;
+  border-top: 1px solid var(--fm-island-ring);
+  color: var(--dim);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  line-height: 1.2;
+  flex: none;
+}
+
+.hm-rail-recent-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hm-rail-recent-count {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ph);
+  opacity: .8;
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-rail-recent-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+body.studio-shell .hm-rail-recent-add,
+body.studio-shell .hm-rail-recent-all {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--ph);
+}
+
+body.studio-shell .hm-rail-recent-add:hover,
+body.studio-shell .hm-rail-recent-all:hover {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+.hm-rail-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-rail-recent-list > li {
+  flex: none;
+  min-width: 0;
+}
+
+.hm-rail-recent-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 6px 0 9px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.hm-rail-recent-empty button {
+  color: var(--fg);
+  font-size: 11px;
+  border-radius: 6px;
+  background: var(--hm-well);
+}
+
+.hm-rail-recent-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--fg) 88%, transparent);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .13s ease, color .13s ease;
+}
+
+.hm-rail-recent-item:hover {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+.hm-rail-thumb,
+.hm-kcmd-thumb {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: none;
+  color: var(--ph);
+  background: var(--hm-well);
+}
+
+.hm-rail-thumb {
+  position: relative;
+  color: var(--dim);
+  box-shadow: var(--shadow-control);
+}
+
+.hm-rail-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.hm-rail-recent-item[aria-current] .hm-rail-thumb[data-monogram] {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.hm-kcmd-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+.hm-thumb-mono {
+  font: 600 11px/1 var(--font-sans);
+  letter-spacing: -.01em;
+  user-select: none;
+}
+
+.hm-rail-thumb img,
+.hm-kcmd-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hm-rail-thumb .ui-icon,
+.hm-kcmd-thumb .ui-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.hm-rail-recent-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hm-rail-recent-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hm-rail-recent-item strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 480;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-rail-recent-item small {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ph);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-rail-recent-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--ph);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-rail-recent-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hm-rail-stage-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: color-mix(in srgb, var(--ph) 70%, transparent);
+}
+
+.hm-rail-stage-dot[data-stage="done"],
+.hm-rail-stage-dot[data-tone="done"] { background: var(--ok); }
+html[data-theme="tactile"] .hm-rail-stage-dot[data-stage="done"],
+html[data-theme="tactile"] .hm-rail-stage-dot[data-tone="done"] { background: var(--acc-fg, var(--acc)); }
+.hm-rail-stage-dot[data-stage="rendering"],
+.hm-rail-stage-dot[data-tone="running"] {
+  background: var(--acc);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 25%, transparent);
+}
+.hm-rail-stage-dot[data-stage="editing"],
+.hm-rail-stage-dot[data-tone="waiting"],
+.hm-rail-stage-dot[data-tone="dirty"] { background: var(--warn); }
+.hm-rail-stage-dot[data-tone="failed"] { background: var(--bad); }
+.hm-rail-stage-dot[data-tone="preview"] { background: color-mix(in srgb, var(--acc) 68%, var(--ok)); }
+@keyframes hm-rail-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 28%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 10%, transparent); }
+}
+.hm-rail-stage-dot[data-tone="running"] {
+  animation: hm-rail-pulse 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hm-rail-stage-dot[data-tone="running"] { animation: none; }
+}
+
+.hm-rail-recent-item[aria-current="page"] {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+.hm-rail-recent-item[aria-current="page"] strong {
+  font-weight: 600;
+}
+
+/* 工作台内：当前打开的项目在最近列表中以高对比反白胶囊突出，主导航退让不抢焦 */
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-nav .nav-leaf[aria-current="page"]:not(:hover) {
+  background: transparent !important;
+  color: var(--fg) !important;
+  font-weight: 560 !important;
+}
+
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-nav .nav-leaf[aria-current="page"] :is(.ico, .ui-icon) {
+  color: var(--fg) !important;
+}
+
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-nav .nav-leaf[aria-current="page"] .hm-nav-badge {
+  color: var(--dim);
+}
+
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-rail-recent-item[aria-current="page"] {
+  background: var(--fm-nav-active-bg, #e5e5e5);
+  color: var(--fm-nav-active-fg, #171717);
+}
+
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-rail-recent-item[aria-current="page"] :is(small, .hm-rail-recent-meta) {
+  color: color-mix(in srgb, var(--fm-nav-active-fg, #171717) 72%, transparent);
+}
+
+body.studio-shell .hm-sidebar .hm-rail-recent-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ── 底部固定区（对齐 MailX 左下角极简两行：待发送 + 设置）───── */
+body.studio-shell .hm-sidebar-bottom {
+  margin-top: auto;
+  padding: 6px 0 4px;
+  border-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+}
+
+.hm-rail-foot-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+body.studio-shell .hm-rail-footer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--fg) 84%, transparent);
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .13s ease, color .13s ease;
+}
+
+body.studio-shell .hm-rail-footer-btn:hover {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+body.studio-shell .hm-rail-footer-btn :is(.ico, .ui-icon) {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
+}
+
+body.studio-shell .hm-rail-footer-btn:hover :is(.ico, .ui-icon) {
+  color: var(--fg);
+}
+
+body.studio-shell .hm-rail-footer-btn .hm-nav-text {
+  display: inline;
+  flex: 1;
+  min-width: 0;
+  opacity: 1;
+  max-width: none;
+}
+
+/* 将 PendingAssetsButton（.hm-pending）与底部「设置」完全对齐为 MailX 32px 菜单行 */
+body.studio-shell .hm-sidebar-bottom .hm-pending {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 9px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--fg) 84%, transparent);
+  font-size: 13px;
+  font-weight: 450;
+}
+
+body.studio-shell .hm-sidebar-bottom .hm-pending:hover {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+body.studio-shell .hm-sidebar-bottom .hm-pending .hm-pending-ico {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+body.studio-shell .hm-sidebar-bottom .hm-pending .ui-icon,
+body.studio-shell .hm-sidebar-bottom .hm-pending .ico {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
+}
+
+body.studio-shell .hm-sidebar-bottom .hm-pending:hover :is(.ui-icon, .ico) {
+  color: var(--fg);
+}
+
+body.studio-shell .hm-sidebar-bottom .hm-pending .hm-nav-text {
+  display: inline;
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.3;
+}
+
+body.studio-shell .hm-sidebar-bottom .hm-pending .hm-pending-badge {
+  position: static;
+  transform: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 550;
+  background: transparent;
+  color: var(--dim);
+  box-shadow: none;
+}
+
+/* ── 8px 无感分隔槽（对齐 MailX NavRail 右侧 w-2 resize handle）── */
+.hm-divider {
+  position: relative;
+  z-index: 36;
+  flex: 0 0 8px;
+  width: 8px;
+  touch-action: none;
+  cursor: col-resize;
+}
+
+.hm-divider.fm-panel-divider {
+  flex-basis: 10px;
+  width: 10px;
+  margin-left: -2px;
+}
+
+.hm-divider[aria-hidden] { pointer-events: none; }
+
+.hm-divider:not(.fm-panel-divider)::after {
+  content: '';
+  position: absolute;
+  inset: 8px 3.5px;
+  width: 1px;
+  border-radius: 1px;
+  transition: background-color .14s ease;
+}
+
+.hm-divider:not(.fm-panel-divider):is(:hover, :focus-visible, :active)::after {
+  background: color-mix(in srgb, var(--fg) 24%, transparent);
+}
+
+body.hm-resizing #hm-sidebar.hm-sidebar,
+body.hm-resizing .hm-sheet-viewport {
+  transition: none !important;
+}
+
+body.hm-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.wb-fullscreen-active .hm-divider {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .hm-divider {
+    display: none;
+  }
+}
+
+/* ── 中右下侧主内容框（MailX Island 核心还原：16px 圆角 + 1px 微光环边）── */
+.hm-sheet-viewport {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 16px;
+  background: var(--fm-island, var(--surf));
+  color: var(--fg);
+  box-shadow: 0 0 0 1px var(--fm-island-ring, var(--line)), 0 1px 3px rgba(0, 0, 0, .28);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* 内部视图中的旧 margin-left: var(--hm-sidebar) 自动归零，避免双重缩进 */
+  --hm-sidebar: 0px;
+}
+
+html[data-theme="light"] .hm-sheet-viewport {
+  box-shadow: 0 0 0 1px var(--fm-island-ring, rgba(0, 0, 0, .08)), 0 1px 2px rgba(0, 0, 0, .04);
+}
+
+html[data-theme="tactile"] .hm-sheet-viewport {
+  border-radius: var(--fm-radius-panel, 20px);
+  box-shadow: 0 0 0 1.5px #22231f, 3px 3px 0 #22231f;
+}
+
+/* v0.2.0 纸感侧栏：墨线压边 + 暖金选中块 + 硬边偏移影 */
+html[data-theme="tactile"] body.studio-shell .hm-nav .nav-leaf[aria-current="page"],
+html[data-theme="tactile"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"],
+html[data-theme="tactile"] body.studio-shell .hm-nav-footer .nav-leaf[aria-current="page"] {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f, 2px 2px 0 #22231f;
+}
+html[data-theme="tactile"] body.studio-shell .hm-nav .nav-leaf[aria-current="page"] :is(.ico, .ui-icon, .hm-nav-text, .hm-nav-badge),
+html[data-theme="tactile"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] :is(.ico, .ui-icon, .hm-nav-text, .hm-nav-badge) {
+  color: #22231f;
+}
+html[data-theme="tactile"] body.studio-shell .hm-rail-recent-item[aria-current="page"] {
+  background: #faf8f1;
+  box-shadow: inset 0 0 0 1.5px #22231f, 2px 2px 0 #22231f;
+}
+html[data-theme="tactile"] body.studio-shell .hm-rail-toggle:hover,
+html[data-theme="tactile"] body.studio-shell.hm-nav-hidden #hm-sidebar:hover .hm-rail-brand-expand {
+  background: #faf8f1;
+  box-shadow: inset 0 0 0 1.5px #22231f, 0 2px 0 #22231f;
+}
+html[data-theme="tactile"] body.studio-shell .hm-rail-compose:hover {
+  background: #faf8f1;
+  box-shadow: inset 0 0 0 1.5px #22231f, 0 2px 0 #22231f;
+}
+html[data-theme="tactile"] body.studio-shell .hm-rail-compose:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 0 0 1.5px #22231f, 0 1px 0 #22231f;
+}
+
+body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.hm-sheet-viewport > #pane-home,
+.hm-sheet-viewport > #pane-conversation,
+.hm-sheet-viewport > #pane-flow,
+.hm-sheet-viewport > .hm-main {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  margin-left: 0 !important;
+}
+
+.hm-sheet-viewport > .hm-main {
+  overflow-y: auto;
+}
+
+.hm-sheet-viewport > #pane-flow {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.hm-sheet-viewport > #pane-home {
+  overflow: hidden;
+}
+
+/* 恢复入口（顶栏已有折叠按钮，常态不显示悬浮半隐把手） */
+.hm-sidebar-restore {
+  display: none;
+}
+
+.hm-workbench-nav-backdrop { display: none; }
+
+/* ── 窄屏（< 1024px）：侧栏展开为悬浮抽屉，收缩保持 48px 图标轨 ── */
+@media (max-width: 1023px) {
+  body.studio-shell .fm-shell-body {
+    padding: 0 8px 8px 8px;
+  }
+
+  body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .fm-shell-body {
+    padding-left: 0;
+  }
+
+  body.studio-shell:not(.hm-nav-hidden) #hm-sidebar.hm-sidebar {
+    position: absolute;
+    inset: 0 auto 8px 0;
+    width: var(--hm-drawer-w);
+    padding: 6px 10px 8px;
+    z-index: 50;
+    background: var(--fm-canvas, var(--bg));
+    border-right: 1px solid var(--fm-island-ring, var(--line));
+    box-shadow: var(--fm-shadow-float);
+    border-radius: 0 14px 14px 0;
+    height: auto;
+  }
+
+  /* 工作台沿用控制台的悬浮窗，保留其他页面及宽屏的导航布局。 */
+  body.studio-shell:not(.hm-nav-hidden) #hm-sidebar.hm-sidebar[data-workbench] {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: min(var(--hm-drawer-w), calc(100% - 32px));
+    height: min(720px, calc(100% - 32px));
+    border: 1px solid var(--fm-island-ring);
+    border-radius: 16px;
+    background: var(--fm-island);
+    box-shadow: var(--fm-shadow-float);
+  }
+  body.studio-shell:not(.hm-nav-hidden):not(.wb-fullscreen-active) .hm-workbench-nav-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 49;
+    background: color-mix(in srgb, var(--fm-canvas) 60%, transparent);
+    backdrop-filter: blur(3px);
+  }
+}
+
+@media (max-width: 600px) {
+  body.studio-shell {
+    --hm-drawer-w: min(272px, 86vw);
+  }
+}
+
+@media (max-width: 759px) {
+  body.studio-shell .fm-shell-body {
+    padding: 0 6px 6px 6px;
+  }
+
+  body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .fm-shell-body {
+    padding-left: 0;
+  }
+
+  body.studio-shell .hm-sheet-viewport {
+    border-radius: 12px;
+  }
+}
+
+/* ── Ctrl K 快速搜索弹窗（对齐纯中性深色浮层）─────────────────── */
+.hm-kcmd-dialog {
+  display: flex !important;
+  flex-direction: column;
+  width: min(580px, calc(100vw - 32px));
+  max-width: 580px !important;
+  max-height: min(700px, calc(100dvh - 48px));
+  top: max(24px, calc(50dvh - 350px)) !important;
+  translate: -50% 0 !important;
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 18%), 0 4px 14px rgb(0 0 0 / 7%);
+  padding: 0 !important;
+  gap: 0 !important;
+  overflow: hidden;
+  border: 1px solid var(--line2, var(--line));
+  background: var(--fm-island, var(--surf));
+  color: var(--fg);
+}
+
+.hm-kcmd-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px 10px;
+  flex: none;
+}
+
+.hm-kcmd-head input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.hm-kcmd-head input::placeholder {
+  color: var(--dim);
+}
+
+.hm-kcmd-head .hm-kcmd-clear {
+  width: 23px; height: 23px; padding: 0; border-radius: 50%;
+  background: var(--hm-well); color: var(--dim);
+}
+.hm-kcmd-head .hm-kcmd-clear:hover { color: var(--fg); background: var(--hm-well-hover); }
+.hm-kcmd-close { color: var(--dim); }
+.hm-kcmd-options {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 0 20px 10px 17px; border-bottom: 1px solid var(--line); flex: none;
+}
+.hm-kcmd-options .hm-kcmd-scope {
+  display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px;
+  background: var(--hm-well); box-shadow: inset 0 1px 2px var(--line);
+}
+.hm-kcmd-scope button {
+  height: 25px; padding: 0 13px; font-size: 12px; border-radius: 7px;
+  color: var(--dim); transition: color var(--fm-dur-micro) var(--fm-ease);
+}
+.hm-kcmd-scope button:hover { color: var(--fg); background: transparent; }
+.hm-kcmd-scope button[data-state="on"] {
+  background: var(--raised); color: var(--fg); box-shadow: 0 1px 2px var(--line2), 0 0 0 .5px var(--line);
+}
+html[data-theme="dark"] .hm-kcmd-scope button[data-state="on"] { background: var(--hm-well-hover); }
+html[data-theme="tactile"] .hm-kcmd-scope button[data-state="on"] { box-shadow: inset 0 0 0 1px var(--fg), 0 1px 0 var(--fg); }
+.hm-kcmd-head button:focus-visible, .hm-kcmd-scope button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px;
+}
+.hm-kcmd-notice {
+  display: flex; align-items: center; gap: 7px; color: var(--dim); background: var(--hm-well);
+  font-size: 12px; line-height: 1.5; padding: 8px 12px; border-radius: 9px; margin-bottom: 6px;
+}
+.hm-kcmd-notice button { margin-left: auto; color: var(--fg); }
+.hm-kcmd-options .hm-kcmd-more { margin-left: auto; height: 26px; border-radius: 7px; color: var(--dim); }
+.hm-kcmd-more:hover { color: var(--fg); }
+
+.hm-kcmd-position {
+  flex: none;
+  color: var(--dim);
+  font: 500 11px/1.5 var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-kcmd-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  scroll-padding-block: 30px 8px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+
+.hm-kcmd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hm-kcmd-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hm-kcmd-label {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  display: flex; align-items: baseline; gap: 7px; padding: 5px 12px;
+  font-weight: 600;
+  background: var(--fm-island, var(--surf));
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.hm-kcmd-label small { font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.hm-kcmd-group + .hm-kcmd-group { border-top: 1px solid var(--line); padding-top: 4px; }
+.hm-kcmd-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  scroll-margin-block: 3px;
+}
+
+.hm-kcmd-row:not([data-page]) .hm-kcmd-thumb {
+  width: 60px;
+  height: 34px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.hm-kcmd-row[data-page] {
+  min-height: 36px;
+  padding-block: 4px;
+}
+.hm-kcmd-row[data-page] .hm-kcmd-copy {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hm-kcmd-row[data-page] strong { flex: none; }
+.hm-kcmd-row .is-page { background: var(--hm-well); color: var(--fg); }
+.hm-kcmd-row[data-active] .is-page { background: color-mix(in srgb, currentColor 13%, transparent); }
+.hm-kcmd-row mark {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: inherit; border-radius: 3px; font-weight: 650;
+}
+.hm-kcmd-row[data-active] mark { background: color-mix(in srgb, currentColor 24%, transparent); }
+.hm-kcmd-row[data-active] {
+  color: var(--fm-nav-active-fg);
+  background: var(--fm-nav-active-bg);
+}
+.hm-kcmd-row[data-active] :is(.is-page, small, time, .hm-kcmd-tag) {
+  color: inherit;
+  opacity: .84;
+}
+.hm-kcmd-row[data-active] .hm-kcmd-tag { border-color: currentColor; }
+html[data-theme="tactile"] .hm-kcmd-dialog {
+  border: 2px solid var(--fg);
+  box-shadow: 5px 5px 0 var(--fg);
+}
+html[data-theme="tactile"] .hm-kcmd-row[data-active] {
+  box-shadow: inset 0 0 0 1.5px var(--fg), 1px 2px 0 var(--fg);
+}
+
+.hm-kcmd-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hm-kcmd-row strong {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hm-kcmd-row[data-current] strong {
+  font-weight: 650;
+}
+
+.hm-kcmd-row small {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hm-kcmd-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line2, var(--line));
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-style: normal;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+.hm-kcmd-time {
+  flex: none;
+  min-width: 52px;
+  font-size: 11px;
+  text-align: right;
+  color: var(--dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-kcmd-empty .fm-state { min-height: 0; padding-block: 28px; }
+.hm-kcmd-empty .fm-state-title { margin-top: 12px; font-size: 14px; }
+.hm-kcmd-empty .fm-state-body { font-size: 12px; text-wrap: balance; }
+
+.hm-kcmd-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px;
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--dim);
+  flex: none;
+}
+
+.hm-kcmd-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hm-kcmd-foot kbd {
+  padding: 2px 5px;
+  color: var(--fg);
+  background: var(--raised);
+  box-shadow: 0 1px 1px var(--line);
+  border: 1px solid var(--line2, var(--line));
+  border-radius: 4px;
+  font: 500 10.5px/1.3 var(--font-sans);
+}
+
+@media (max-width: 480px) {
+  .hm-kcmd-foot { display: none; }
+  .hm-kcmd-row { gap: 8px; padding-inline: 8px; }
+  .hm-kcmd-row:not([data-page]) .hm-kcmd-thumb { width: 48px; height: 30px; }
+  .hm-kcmd-row[data-page] .hm-kcmd-copy { gap: 6px; }
+  .hm-kcmd-head { padding-inline: 14px; gap: 7px; }
+  .hm-kcmd-options { padding-inline: 14px; }
+  .hm-kcmd-scope button { padding-inline: 10px; }
+  .hm-kcmd-more + .hm-kcmd-position { display: none; }
+  .hm-kcmd-options .hm-kcmd-more { padding-inline: 3px; font-size: 11px; }
+  .hm-kcmd-options { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .hm-kcmd-time { display: none; }
+  .hm-kcmd-scope button { padding-inline: 8px; }
+  .hm-kcmd-row[data-page] .hm-kcmd-copy { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .hm-kcmd-row[data-page] small { max-width: 100%; }
+}
+@media (max-height: 440px) {
+  .hm-kcmd-foot { display: none; }
+  .hm-kcmd-head { padding-block: 8px; }
+  .hm-kcmd-options { padding-bottom: 7px; }
+}
+
+/* 键盘焦点环 */
+body.studio-shell .hm-sidebar .nav-leaf:focus-visible,
+body.studio-shell .hm-sidebar button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 1px;
+}
+
+/* ── 收缩态：48px 极简图标轨（对齐 MailX NAV_RAIL = 48）──────── */
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) #hm-sidebar.hm-sidebar {
+  flex: 0 0 48px;
+  width: 48px;
+  padding: 2px 0 4px 8px;
+  align-items: center;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-brand-row {
+  width: 100%;
+  justify-content: center;
+  padding: 0 0 4px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) :is(.hm-sidebar-brand, .hm-rail-toggle) {
+  display: none;
+}
+
+/* 收缩态：抽屉展开按钮融进 Logo，鼠标靠近侧栏或聚焦即平滑展示展开图标 */
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  flex: none;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-logo {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity .16s ease, transform .16s ease;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-drawer {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  opacity: 0;
+  transform: scale(.82);
+  transition: opacity .16s ease, transform .16s ease;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) #hm-sidebar.hm-sidebar:hover .hm-rail-brand-expand,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand:hover,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand:focus-visible {
+  background: var(--fm-rail-hover, var(--hm-hover));
+  color: var(--fg);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) #hm-sidebar.hm-sidebar:hover .hm-rail-brand-logo,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand:hover .hm-rail-brand-logo,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand:focus-visible .hm-rail-brand-logo {
+  opacity: 0;
+  transform: scale(.82);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) #hm-sidebar.hm-sidebar:hover .hm-rail-brand-drawer,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand:hover .hm-rail-brand-drawer,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand:focus-visible .hm-rail-brand-drawer {
+  opacity: 1;
+  transform: scale(1);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-top {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 0 0 6px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-compose {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-compose .hm-nav-text {
+  display: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-scroll {
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav {
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf :is(.hm-nav-text, .hm-nav-badge, .nav-library-cur, .nav-soon-tag) {
+  display: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-recent-group {
+  display: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom {
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-foot-row {
+  justify-content: center;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-footer-btn,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .hm-pending {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-footer-btn .hm-nav-text,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .hm-pending .hm-nav-text {
+  display: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .hm-pending .hm-pending-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  font-size: 10.5px;
+  border-radius: 999px;
+  background: var(--fm-nav-active-bg);
+  color: var(--fm-nav-active-fg);
+  box-shadow: 0 0 0 1.5px var(--fm-canvas, var(--bg));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.studio-shell #hm-sidebar.hm-sidebar,
+  .hm-sheet-viewport,
+  body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-logo,
+  body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-drawer {
+    transition: none;
+  }
+}

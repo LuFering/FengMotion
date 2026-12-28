@@ -1,3 +1,6 @@
+import { studioHttpApi } from '@/api'
+import { approvedRender, type RenderEvidence } from '../services/workflow/renderEvidence'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -8,7 +11,8 @@ import { MEDIA_LABEL } from '@/features/assets/model/myAssets'
 import { FX_TECHNIQUES } from '@/features/fx/model/fxTechniques'
 import { REFERENCE_SEGMENTS, REFERENCE_VIDEOS } from '@/features/reference/model/referenceLibrary'
 import { QUALITY_QUESTIONS, type WorkflowDef, type WfArtifact } from '@/features/workflow/services/workflowService'
-import { type FmNode, NODE_COPY, ARTIFACT_STATUS_LABEL, RUN_STATUS_TXT } from '@/features/workflow/model/editorNodes'
+import { type FmNode, NODE_COPY, ARTIFACT_STATUS_LABEL } from '@/features/workflow/model/editorNodes'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 
 export function InspHead(props: { kicker: string; title: string; chip?: ReactNode }) {
   return (
@@ -83,16 +87,20 @@ export function InspInputs({ items, onSelectNode }: { items: InspInputItem[]; on
  * 「设置」小标题 + 单独运行按钮。按钮渲染在检查器底部的固定栏里（.wfe-insp-foot），
  * 滚到哪都能点到；这里只留标题。
  */
-export function InspParamsHead({ runLabel, busy, onRunNode }: { runLabel: string; busy: boolean; onRunNode: () => void }) {
+export function InspParamsHead({ runLabel, busy, onRunNode, tip = '只跑这一个节点，用上游最近一次的结果' }: { runLabel: string; busy: boolean; onRunNode: () => void; tip?: string }) {
   return (
     <>
       {/* 页签已经写着「设置」，这里不再重复小标题 */}
-      {/* 次级按钮：顶栏「运行」才是这一屏唯一的主操作 */}
+      {/* 次级按钮：顶栏「运行」才是这一屏唯一的主操作；它做什么放进悬停 / 聚焦提示，不常驻占行 */}
       <div className="wfe-insp-foot">
-        <button type="button" className="wfe-btn" disabled={busy} onClick={onRunNode}>
-          <UiIcon icon={SemIcons.play} size="sm" />{runLabel}
-        </button>
-        <span>只跑这一个节点，用上游最近一次的结果</span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" className="wfe-btn" disabled={busy} onClick={onRunNode}>
+              <UiIcon icon={SemIcons.play} size="sm" />{runLabel}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6}>{tip}</TooltipContent>
+        </Tooltip>
       </div>
     </>
   )
@@ -122,7 +130,7 @@ export function Inspector(props: {
   onParams: (patch: Record<string, unknown>) => void
   inputs: InspInputItem[]
   output: WfArtifact | null
-  latestRender: { version: number | null; artifactPath: string | null; runId: string } | null
+  latestRender: RenderEvidence | null
   busy: boolean
   onRunNode: () => void
   onSelectNode: (id: string) => void
@@ -251,12 +259,13 @@ export function Inspector(props: {
       <InspHead
         kicker={def.group}
         title={NODE_COPY[node.data.defType]?.title ?? def.label}
-        chip={node.data.status !== 'idle' ? <span className="wfe-insp-run" data-s={node.data.status}>{RUN_STATUS_TXT[node.data.status] ?? ''}</span> : undefined}
       />
+      {/* 运行状态只在检查器顶栏标题旁显示一次，这里不再重复 */}
       {/* 节点用途在节点库里已经写过；这里的引导放进各字段的占位文字和说明里 */}
       <div className="wfe-sect3">
       {/* 需求、参考、能力只是把材料交给下游，单独运行没有可看的结果，不给这个按钮 */}
-      {!['prompt', 'refs', 'capability'].includes(node.data.defType) && <InspParamsHead runLabel="只运行此节点" busy={props.busy} onRunNode={props.onRunNode} />}
+      {node.data.defType === 'create' && <InspParamsHead runLabel="单节点演示" busy={props.busy}
+        onRunNode={props.onRunNode} tip="仅记录节点快照，不调用模型、不生成视频" />}
 
       {node.data.defType === 'prompt' && (
         <>
@@ -273,19 +282,6 @@ export function Inspector(props: {
               填入预设的需求骨架
             </button>
           )}
-          <label className="wfe-field"><span>给谁看</span>
-            <input value={String(p.audience ?? '')} onChange={(e) => onParams({ audience: e.target.value })} placeholder="如 第一次接触产品的开发者" />
-          </label>
-          <label className="wfe-field"><span>时长</span>
-            <input value={String(p.duration ?? '')} onChange={(e) => onParams({ duration: e.target.value })} placeholder="如 约 3 分钟" />
-          </label>
-          <div className="wfe-field"><span>画面比例</span>
-            <div className="wfe-seg" role="group" aria-label="画面比例">
-              {['16:9', '9:16', '1:1'].map((r) => (
-                <button key={r} type="button" data-on={p.ratio === r ? '' : undefined} aria-pressed={p.ratio === r} onClick={() => onParams({ ratio: r })}>{r}</button>
-              ))}
-            </div>
-          </div>
         </>
       )}
 
@@ -305,7 +301,7 @@ export function Inspector(props: {
             </div>
           )}
           <p className="wfe-hint">从「我的素材」里选，运行时会和参考片段一起交给制作。</p>
-          {assetError&&<p className="wfe-hint" role="alert">{assetError}</p>}
+          {assetError&&<NoticeBanner tone="error" title="素材读取失败" body={assetError} />}
           {!assetError&&!tokenAssets.length&&<p className="wfe-hint">当前没有可选素材，可先在「我的素材」导入。</p>}
           <div className="wfe-checks">
             {tokenAssets.map((a) => {
@@ -359,34 +355,23 @@ export function Inspector(props: {
         </>
       )}
 
-      {node.data.defType === 'create' && (
-        <>
-          <div className="wfe-field"><span>制作模式</span>
-            <MenuSelect field label="" ariaLabel="制作模式" value={String(p.mode ?? 'sketch')} onChange={(v) => onParams({ mode: v })}
-              options={[
-                { value: 'sketch', label: '快速试作' },
-                { value: 'prototype', label: '原型' },
-                { value: 'production', label: '正式制作' },
-              ]} />
-          </div>
-          <div className="wfe-field"><span>输出分辨率</span>
-            <MenuSelect field label="" ariaLabel="输出分辨率" value={String(p.resolution ?? '1080p')} onChange={(v) => onParams({ resolution: v })}
-              options={[
-                { value: '1080p', label: '1080p（1920×1080）' },
-                { value: '1440p', label: '1440p（2560×1440）' },
-                { value: '4k', label: '4K（3840×2160）' },
-              ]} />
-          </div>
-          <p className="wfe-hint">{props.workflow?.projectId ? '完整运行会在关联项目里制作并渲染；只运行这个节点时，只生成一份制作请求，不渲染。' : '还没关联项目，运行只演示流程，不会制作视频。'}</p>
-        </>
-      )}
+      {node.data.defType === 'create' && <p className="wfe-hint">
+        演示只生成一份快照，不会修改项目或生成视频。{props.workflow?.projectId ? '要生成视频，请从顶栏制作并渲染。' : '请先关联制作项目。'}
+      </p>}
 
       {node.data.defType === 'review' && (() => {
         const checks = (p.checks as Record<string, boolean> | undefined) ?? {}
-        const verdict: 'pending' | 'done' | 'rework' = checks.done && !checks.rework ? 'done' : checks.rework && !checks.done ? 'rework' : 'pending'
+        const verdict: 'pending' | 'done' | 'rework' = checks.done && !checks.rework && approvedRender(props.latestRender, p) ? 'done' : checks.rework && !checks.done ? 'rework' : 'pending'
         const lr = props.latestRender
         return (
           <>
+            {lr && props.workflow?.projectId && (
+              <div className="wfe-field">
+                <span>渲染版本 v{lr.version}</span>
+                <video className="wfe-artifact-video" controls preload="metadata" aria-label={`审片预览 v${lr.version}`}
+                  src={studioHttpApi().artifacts.contentUrl(props.workflow.projectId, lr.artifactPath)} />
+              </div>
+            )}
             <div className="wfe-field"><span>审片结论</span>
               <div className="wfe-seg" role="group" aria-label="审片结论">
                 <button
@@ -425,7 +410,7 @@ export function Inspector(props: {
                   需要修改
                 </button>
               </div>
-              {!lr && <p className="wfe-hint">这一版还没有渲染结果，先运行一次，才能标记「审片通过」。</p>}
+              {!lr && <p className="wfe-hint">尚未核实当前版本的渲染文件，暂时无法通过审片。</p>}
               {verdict === 'done' && p.reviewedVersion != null && (
                 <p className="wfe-hint">已通过渲染版本 v{String(p.reviewedVersion)}。</p>
               )}
@@ -455,11 +440,12 @@ export function Inspector(props: {
       })()}
 
       {node.data.defType === 'delivery' && (() => {
-        const revNode = props.workflow?.nodes.find((n) => n.type === 'review')
+        const reviewId = props.workflow?.edges.find(e => e.target === node.id && e.targetPort === 'notes')?.source
+        const revNode = props.workflow?.nodes.find(n => n.id === reviewId && n.type === 'review')
         const revChecks = (revNode?.params.checks as Record<string, boolean> | undefined) ?? {}
         const lr = props.latestRender
         const revDone = Boolean(revChecks.done && !revChecks.rework)
-        const versionMatches = !lr || lr.version == null || revNode?.params.reviewedVersion == null || Number(revNode.params.reviewedVersion) === Number(lr.version)
+        const versionMatches = approvedRender(lr, revNode?.params)
         const readyToDeliver = Boolean(lr && revDone && versionMatches)
         return (
           <>

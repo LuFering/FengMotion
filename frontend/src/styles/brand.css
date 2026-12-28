@@ -9,70 +9,168 @@
 :root {
   --brand-blue:   #3B8CF8;
   --brand-sky:    #5AA9F8;
+  /* 照片上的白色题注与底部遮罩在三套主题内保持一致。 */
+  --fm-caption-shade: rgb(5 9 18 / 84%);
+  --fm-caption-ink: #fff;
+  --fm-monitor: #0f0f12;
+  --fm-playhead: var(--brand-sky);
   --brand-deep:   #2E6FD9;
 }
 
+/* ── MailX 级外壳语义 token：画布 / Island / 导航高亮（三主题同步定义）──
+   专供外壳层（nav-tree.css 的 .fm-shell-root / .hm-sheet-viewport / 导航
+   激活态）使用，刻意独立于 --bg/--surf/--fg 等页面级 token，避免和
+   workflow.css / workbench-a2/tokens.css 里的反向别名形成循环变量。
+   每个 token 写两遍声明是有意的 fallback：oklch 不支持时浏览器保留前一条 hex。 */
+html[data-theme="dark"] {
+  --fm-canvas: #060606;
+  --fm-canvas: oklch(0.115 0 0);
+  --fm-island: #121214;
+  --fm-island: oklch(0.145 0 0);
+  --fm-island-ring: rgba(255, 255, 255, .10);
+  --fm-rail-hover: #1c1c1e;
+  --fm-rail-hover: oklch(0.22 0 0);
+  --fm-nav-active-bg: #e5e5e5;
+  --fm-nav-active-bg: oklch(0.922 0 0);
+  --fm-nav-active-fg: #171717;
+  --fm-nav-active-fg: oklch(0.205 0 0);
+  --fm-titlebar-h: 40px;
+  --fm-studio-jade: #7ADAB5;
+  --fm-studio-iris: #C2B6FF;
+  --fm-studio-ochre: #EFC27B;
+}
+html[data-theme="light"] {
+  --fm-canvas: #efefef;
+  --fm-canvas: oklch(0.95 0 0);
+  --fm-island: #ffffff;
+  --fm-island-ring: rgba(0, 0, 0, .08);
+  --fm-rail-hover: #e4e4e6;
+  --fm-rail-hover: oklch(0.905 0 0);
+  --fm-nav-active-bg: #18181b;
+  --fm-nav-active-bg: oklch(0.205 0 0);
+  --fm-nav-active-fg: #fafafa;
+  --fm-nav-active-fg: oklch(0.985 0 0);
+  --fm-titlebar-h: 40px;
+  --fm-studio-jade: #266A4A;
+  --fm-studio-iris: #5C46A6;
+  --fm-studio-ochre: #9E5918;
+}
+html[data-theme="tactile"] {
+  --fm-canvas: #ddd6c5;
+  --fm-island: #f3efe4;
+  --fm-island-ring: #22231f;
+  --fm-rail-hover: #d1c9b5;
+  --fm-nav-active-bg: #f7c948;
+  --fm-nav-active-fg: #22231f;
+  --fm-titlebar-h: 40px;
+  --fm-studio-jade: #3d382c;
+  --fm-studio-iris: #36332c;
+  --fm-studio-ochre: #664c00;
+}
+
+/* 6 组低饱和影棚色标（参照 T3 Code 项目徽标 + MuseDesk 平面色板，三主题校色） */
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #E4ECFA; color: #2D5BB8; box-shadow: inset 0 0 0 1px rgba(45, 91, 184, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #E1F0E7; color: var(--fm-studio-jade); box-shadow: inset 0 0 0 1px rgba(38, 106, 74, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #F5E8D8; color: var(--fm-studio-ochre); box-shadow: inset 0 0 0 1px rgba(158, 89, 24, .15); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: #EBE7F7; color: var(--fm-studio-iris); box-shadow: inset 0 0 0 1px rgba(92, 70, 166, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: #F4E4E2; color: #A2413C; box-shadow: inset 0 0 0 1px rgba(162, 65, 60, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: #E1EFEF; color: #23686C; box-shadow: inset 0 0 0 1px rgba(35, 104, 108, .14); }
+
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: rgba(59, 140, 248, .18); color: #8AB4FF; box-shadow: inset 0 0 0 1px rgba(138, 180, 255, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: rgba(63, 191, 143, .16); color: var(--fm-studio-jade); box-shadow: inset 0 0 0 1px rgba(122, 218, 181, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: rgba(224, 166, 75, .16); color: var(--fm-studio-ochre); box-shadow: inset 0 0 0 1px rgba(239, 194, 123, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: rgba(154, 134, 247, .17); color: var(--fm-studio-iris); box-shadow: inset 0 0 0 1px rgba(194, 182, 255, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: rgba(240, 112, 140, .16); color: #F79EB2; box-shadow: inset 0 0 0 1px rgba(247, 158, 178, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: rgba(74, 194, 198, .16); color: #84DCDE; box-shadow: inset 0 0 0 1px rgba(132, 220, 222, .18); }
+
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #e8e2d3; color: #22231f; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .34); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #e5decb; color: var(--fm-studio-jade); box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #f2e4c2; color: var(--fm-studio-ochre); box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: #e3dcd0; color: var(--fm-studio-iris); box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: #ece1d1; color: #5c4632; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: #dfd8cb; color: #2c2b27; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .34); }
+
+/* 项目没有预览时使用文字标识，避免混入样片。 */
+.fm-project-initial {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  background: var(--surf);
+  box-shadow: var(--fm-shadow-card);
+  font: 550 23px/1 var(--font-sans);
+}
+
+html[data-theme=tactile] { --fm-playhead: #22231f; }
 html[data-theme=dark] {
+  --fm-playhead: #7c86ff;
   /* ⚠️ paba 的 :root 声明了 `color-scheme: light` —— 深色界面下浏览器仍按
      浅色绘制**系统滚动条**（那道白色的竖条就是这么来的），表单控件也一样。
      深色主题必须把 color-scheme 改回来。 */
   color-scheme: dark;
 
-  /* ── 表面：中性偏蓝黑 ───────────────────────────────────── */
-  --bg:     #000000;
-  --surf:   #0D0D0F;
-  --hole:   #151517;
-  --line:   #2A2A2E;
-  --fg:     #EDEDED;
-  --dim:    #9A9A9A;
-  --ph:     #6E6E6E;
-  --hint:   #8A8A8A;
-  --grid:   #121214;   /* 舞台点阵底：蓝黑一档，不用旧的绿调 */
+  /* ── 表面：MailX 级纯中性炭黑（零色偏，告别蓝灰）────────── */
+  --bg:     #060606;
+  --surf:   #121214;
+  --hole:   #1a1a1d;
+  --line:   rgba(255, 255, 255, .09);
+  --line2:  rgba(255, 255, 255, .16);
+  --fg:     #f4f4f6;
+  --dim:    #a1a1aa;
+  --ph:     #787882;
+  --hint:   #787882;
+  --grid:   #121214;   /* 舞台点阵底 */
 
-  /* ── 强调色：品牌蓝（不是紫）────────────────────────────── */
+  /* ── 强调色：品牌蓝 ───────────────────────────────────── */
   --acc:    #3B8CF8;
-  --acc-d:  #2E6FD9;
-  --ok:     #3FBF8F;
-  --warn:   #E0A64B;
+  --acc-d:  #5a9ef9;
+  --acc-tx: #8AB4FF;
+  --ok:     #4caf7d;
+  --warn:   #f5b83d;
   --bad:    #F0708C;
   --on-accent: #FFFFFF;
 
-  /* 选中/浅底：直接给一个确定的深蓝，不用 color-mix */
-  --soft:   #13233A;
+  /* ── 阴影与表面层级（统一供三主题复用）─────────────────── */
+  --fm-shadow-card: 0 1px 3px rgba(0, 0, 0, .28), 0 8px 24px rgba(0, 0, 0, .22);
+  --fm-shadow-float: 0 12px 34px rgba(0, 0, 0, .42), 0 0 0 1px rgba(255, 255, 255, .07);
+  --fm-divider: rgba(255, 255, 255, .06);
+
+  /* 选中/浅底 */
+  --soft:   rgba(59, 140, 248, .16);
+  --hm-hover: rgba(255, 255, 255, .045);
 }
 
-/* ── 工作台「面板」层 + 首页「纸」层 ─────────────────────────
-   ⚠️ paba 自带**两条**深色调色板，都必须压住：
-     ① html[data-theme=dark] .studio-shell                (0,2,1) 中性灰
-     ② html[data-theme=dark] body.studio-shell:is(.homeon,.toolson)  (0,3,2)
-        —— 薰衣草紫 --acc:#dcbceb / --ht-ink:#8c7799，首页就中过这条：
-        只按 ① 改，② 就会把首页的强调色重新染成紫。
-   下面第一条压 ①（工作台/其余视图），第二条 (0,4,2) 压 ②（首页/工具页）。
-   改这两条前先想清楚上下文，别只改一条。 */
 html[data-theme=dark] body.studio-shell.studio-shell,
 html[data-theme=dark] body.studio-shell.studio-shell:is(.homeon, .toolson) {
-  --bg:     #000000;
-  --surf:   #0D0D0F;
-  --hole:   #151517;
-  --line:   #2A2A2E;
-  --fg:     #EDEDED;
-  --dim:    #9A9A9A;
-  --ph:     #6E6E6E;
-  --soft:   #13233A;
+  --bg:     #060606;
+  --surf:   #121214;
+  --hole:   #1a1a1d;
+  --line:   rgba(255, 255, 255, .09);
+  --line2:  rgba(255, 255, 255, .16);
+  --fg:     #f4f4f6;
+  --dim:    #a1a1aa;
+  --ph:     #787882;
+  --hint:   #787882;
+  --soft:   rgba(59, 140, 248, .16);
+  --hm-hover: rgba(255, 255, 255, .045);
 
   --acc:    #3B8CF8;
-  --acc-d:  #2E6FD9;
+  --acc-d:  #5a9ef9;
+  --acc-tx: #8AB4FF;
   --on-accent: #FFFFFF;
 
-  --ht-paper:      #0D0D0F;
-  --ht-paper-back: #08080A;
-  --ht-edge:       #2C2C31;
+  --ht-paper:      #121214;
+  --ht-paper-back: #0c0c0e;
+  --ht-edge:       rgba(255, 255, 255, .12);
   --ht-rim:        #ffffff0f;
   --ht-ink:        #3B8CF8;   /* 墨 = 品牌蓝 */
-  --ht-grid:       #ffffff06;
-  --ht-sidebar:    #000000;
-  --ht-tag:        #16161Aef;
-  --ht-tag-fg:     #EDEDED;
+  --ht-grid:       #ffffff05;
+  --ht-sidebar:    #060606;
+  --ht-tag:        #161618ef;
+  --ht-tag-fg:     #f4f4f6;
   --ht-raised:     0 2px 8px #0000002e, inset 0 1px 0 #ffffff0d;
   --ht-pressed:    inset 0 2px 4px #00000040, 0 1px 0 #ffffff0a;
 
@@ -113,13 +211,12 @@ html[data-theme=dark] body.studio-shell.studio-shell:is(.homeon, .toolson) {
 }
 
 /* ── 导航选中态 ─────────────────────────────────────────────
-   不再铺一块 #17273C 品牌蓝底（作者嫌像药丸），改为只染图标与文字；
-   竖条由 nav-tree.css 的 ::before 提供，三套主题同一套语言。 */
+   v0.2.0：保持干净无底色块，由 nav-tree.css 统一控制当前项字重与墨色对比。 */
 body:not(.hm-nav-expanded) .nav-parent[data-active],
 .nav-leaf[aria-current="page"],
 .nav-children > a[aria-current="page"] {
   background: none;
-  color: var(--brand-blue);
+  color: var(--fg);
 }
 
 /* ── 滚动条：全站不画（作者要求：不要可拖动的滚动框，滚动靠滚轮/触控板）──
@@ -142,83 +239,108 @@ html[data-theme=dark] { color-scheme: dark }
   display: none !important;
 }
 
-/* ── A2 触感主题：全局 paba 变量（设置弹窗/外壳）────────────── */
+/* ── v0.2.0 纸感主题（暖麻外壳 #ddd6c5 × 奶油内页 #f3efe4 × 浓墨硬影 × 暖金高亮，零绿色）── */
 html[data-theme="tactile"] {
   color-scheme: light;
-  --bg: #e6e1d5;
-  --surf: #eae6da;
-  --hole: #ddd8c9;
+  --bg: #ddd6c5;
+  --surf: #f3efe4;
+  --hole: #e7e1d2;
   --line: rgba(34, 35, 31, .18);
+  --line2: #22231f;
   --fg: #22231f;
   --dim: #55534a;
   --ph: #7a7666;
   --hint: #6f6b5f;
   --acc: #f7c948;
   --acc-d: #d9a92b;
-  /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
   --acc-tx: #7a5b00;
+  --focus-ring: #22231f;
+  --acc-fg: #7a5b00;
   --on-accent: #22231f;
   --soft: rgba(247, 201, 72, .40);
   --ok: #2e7d32;
   --warn: #8a5a00;
   --bad: #a33d32;
+  --fm-shadow-card: 2px 2px 0 #22231f;
+  --fm-shadow-page: 4px 4px 0 #22231f;
+  --fm-shadow-float: 5px 5px 0 #22231f;
+  --fm-divider: rgba(34, 35, 31, .18);
 }
 
-/* ── A2 浅色：让全局壳层/侧栏跟随主题（页面 token 由各页自管）── */
+/* ── 极简明室 · 浅色主题（对齐 MailX 纯中性浅灰画布 + 纯白浮岛 + 深墨强调）── */
+html[data-theme="light"],
 html[data-theme="light"] body.studio-shell.studio-shell {
-  --bg: #e0e2e9;
-  --surf: #fcfcfd;
-  --hole: #eef0f4;
-  --line: #cdcdd6;
-  --fg: #191a20;
-  --dim: #5b5e66;
-  --ph: #7a7d86;
-  --hint: #6c6e78;
-  --acc: #2F6FE4;
-  --acc-d: #1E5BBF;
-  --on-accent: #ffffff;
-  --soft: rgba(47, 111, 228, .10);
-  --ht-edge: #cdcdd6;
-  --ht-rim: #ffffff;
-  --ht-ink: #2F6FE4;
-  --ht-paper: #fcfcfd;
-  --ht-paper-back: #eef0f4;
-  --ht-grid: rgba(25, 25, 50, .06);
-  --ht-sidebar: #e0e2e9;
-  --ht-tag: #fcfcfd;
-  --ht-tag-fg: #191a20;
-  --ht-raised: 0 2px 8px rgba(30,30,60,.08), inset 0 1px 0 #fff;
-  --ht-pressed: inset 0 1px 3px rgba(30,30,60,.10), 0 1px 0 #fff;
-  --hm-hover: rgba(25, 25, 50, .05);
-  --hm-panel: #eef0f4;
+  --bg: #EFEFEF;
+  --surf: #FFFFFF;
+  --hole: #F4F4F5;
+  --line: rgba(0, 0, 0, .08);
+  --line2: rgba(0, 0, 0, .15);
+  --fg: #141416;
+  --dim: #52525B;
+  --ph: #71717A;
+  --hint: #71717A;
+  --acc: #18181B;
+  --acc-d: #27272A;
+  --acc-tx: #18181B;
+  --acc-fg: #18181B;
+  --focus-ring: #18181B;
+  --on-accent: #FAFAFA;
+  --soft: rgba(24, 24, 27, .07);
+  --ok: #1F8A4C;
+  --warn: #B26B00;
+  --bad: #C23A22;
+  --fm-shadow-card: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px rgba(0, 0, 0, .035);
+  --fm-shadow-float: 0 12px 30px rgba(0, 0, 0, .10), 0 0 0 1px rgba(0, 0, 0, .07);
+  --fm-divider: rgba(0, 0, 0, .07);
+  --ht-edge: rgba(0, 0, 0, .09);
+  --ht-rim: #FFFFFF;
+  --ht-ink: #18181B;
+  --ht-paper: #FFFFFF;
+  --ht-paper-back: #F4F4F5;
+  --ht-grid: rgba(0, 0, 0, .045);
+  --ht-sidebar: #EFEFEF;
+  --ht-tag: #FFFFFF;
+  --ht-tag-fg: #141416;
+  --ht-raised: 0 2px 8px rgba(0, 0, 0, .05), inset 0 1px 0 #fff;
+  --ht-pressed: inset 0 1px 3px rgba(0, 0, 0, .07), 0 1px 0 #fff;
+  --hm-hover: rgba(0, 0, 0, .045);
+  --hm-panel: #F4F4F5;
 }
 html[data-theme="tactile"] body.studio-shell.studio-shell {
-  --bg: #e6e1d5;
-  --surf: #eae6da;
-  --hole: #ddd8c9;
+  --bg: #ddd6c5;
+  --surf: #f3efe4;
+  --hole: #e7e1d2;
   --line: rgba(34, 35, 31, .18);
+  --line2: #22231f;
   --fg: #22231f;
   --dim: #55534a;
   --ph: #7a7666;
   --hint: #6f6b5f;
   --acc: #f7c948;
   --acc-d: #d9a92b;
-  /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
   --acc-tx: #7a5b00;
+  --acc-fg: #7a5b00;
+  --focus-ring: #22231f;
   --on-accent: #22231f;
   --soft: rgba(247, 201, 72, .40);
+  --ok: #2e7d32;
+  --warn: #8a5a00;
+  --bad: #a33d32;
   --ht-edge: #22231f;
-  --ht-rim: #f4f1e8;
+  --ht-rim: #faf8f1;
   --ht-ink: #22231f;
-  --ht-paper: #efece3;
-  --ht-paper-back: #dcd8cc;
+  --ht-paper: #f3efe4;
+  --ht-paper-back: #d6cebc;
   --ht-grid: rgba(34, 35, 31, .12);
-  --ht-sidebar: #e6e1d5;
-  --ht-tag: #efece3;
+  --ht-sidebar: #ddd6c5;
+  --ht-tag: #faf8f1;
   --ht-tag-fg: #22231f;
   --ht-raised: 2px 2px 0 #22231f;
   --ht-pressed: 2px 2px 0 #22231f inset;
   --hm-hover: rgba(34, 35, 31, .06);
-  --hm-panel: #ddd8c9;
+  --hm-panel: #e7e1d2;
+  --fm-shadow-card: 2px 2px 0 #22231f;
+  --fm-shadow-page: 4px 4px 0 #22231f;
+  --fm-shadow-float: 5px 5px 0 #22231f;
 }
 

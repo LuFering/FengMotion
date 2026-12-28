@@ -23,7 +23,7 @@
 .fm-mt-btn:hover:not(:disabled) { background: rgb(255 255 255 / .14); color: #fff; }
 .fm-mt-btn[aria-pressed='true'] { color: rgb(255 255 255 / .6); }
 .fm-mt-btn:disabled { opacity: .4; cursor: default; }
-.fm-mt-btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.fm-mt-btn:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
 
 .fm-mt-track {
   position: relative; flex: 1 1 auto; min-width: 60px;
@@ -34,7 +34,7 @@
 /* 细线太难点中：上下各扩 10px 的热区 */
 .fm-mt-track::before { content: ''; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }
 .fm-mt-track:hover, .fm-mt-track:focus-visible, .fm-mt-track[data-active] { height: 6px; }
-.fm-mt-track:focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; }
+.fm-mt-track:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 4px; }
 .fm-mt[data-disabled] .fm-mt-track { cursor: default; opacity: .5; }
 
 .fm-mt-played { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: rgb(255 255 255 / .62); pointer-events: none; }

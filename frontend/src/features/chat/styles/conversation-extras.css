@@ -75,18 +75,14 @@ html[data-theme="tactile"] .cv3-del-dlg {
   opacity: .7;
 }
 
-/* 「回到最新」圆钮 —— 对齐 dsh 的 .dM7RPG_toBottom：
-   34px 圆钮、浮在输入区上方、有投影，翻离底部时才出现。
-   挂在粘性输入席里，按输入席自身定位：底边落在输入席上缘以下 12px（渐隐区里），
-   离目标条还有 12px —— 输入区变高变矮它都跟着走，不再写死离页底多少像素。 */
 .cv3-to-bottom {
   position: absolute;
-  bottom: calc(100% - 12px);
+  top: 5px;
   left: 50%;
   z-index: 8;
   display: flex;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -105,6 +101,10 @@ html[data-theme="tactile"] .cv3-del-dlg {
 .cv3-to-bottom:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--acc);
+}
+.cv3-seat:has(> .cv3-to-bottom) {
+  padding-top: 40px;
+  background: var(--cv-page);
 }
 
 /* ── 输入框内的模型选择器：静态、无旋转光带 ────────────────────
@@ -127,13 +127,10 @@ html[data-theme="tactile"] .cv3-del-dlg {
    做成红色横幅会让人以为出错了。用 --warn 只在真的会截断
    （max-tokens）时提亮，其余走次要文字色。 */
 .cv3-diagnostic {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 2px 0 4px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dim);
+  justify-content: center;
+  gap: 4px 12px;
 }
 .cv3-diagnostic > span {
   display: inline-flex;
@@ -145,7 +142,54 @@ html[data-theme="tactile"] .cv3-del-dlg {
 }
 .cv3-diagnostic svg { flex: none; opacity: .85; }
 
-html[data-theme="tactile"] .cv3-compose > .lbx-compose-box { --lbx-composer-radius: 22px; }
+/* ── 系统分隔线（SystemDivider）─────────────────────────────
+   2026-11-24 参考开源对话客户端：两侧细线 + 中间小字胶囊。中性事件用它，
+   需要处理的仍是 .cv3-notice。字号 11px（元数据档），线走 --cv-line。 */
+.cv3-divider {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--tx3, var(--ph));
+}
+.cv3-divider[data-tone="warn"] { color: var(--warn); }
+.cv3-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--cv-line, var(--line));
+}
+.cv3-divider-pill {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 80%;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+.cv3-divider-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv3-divider-btn,
+.cv3-divider-x {
+  color: var(--tx2, var(--dim));
+  font-size: 11px;
+}
+
+html[data-theme="tactile"] .cv3-compose > .lbx-compose-box {
+  --lbx-composer-radius: 22px;
+  /* 纸感主题：输入框不用 #22231f 粗线 + 3px 硬阴影（太重，像贴了一块黑框），
+     改为与输入框引擎自带的 tactile 默认同一档：1px 淡墨线 + 柔和纸面投影，聚焦时线色转琥珀 */
+  --lbx-surface-border: 1px solid var(--cv-line);
+  --lbx-surface-shadow: 0 2px 8px rgba(34, 35, 31, .08);
+  --lbx-surface-focus-line: rgba(183, 121, 31, .55);
+  --lbx-surface-shadow-focus: 0 4px 12px rgba(34, 35, 31, .12);
+}
 
 /* 空态在消息区垂直居中、与下方输入框同一条中轴，不再贴在左上角留出整片空白。 */
 .cv3-view:has(> .cv3-col > .cv3-start-empty) { display: flex; flex-direction: column; }
@@ -170,3 +214,5 @@ html[data-theme="tactile"] .cv3-compose > .lbx-compose-box { --lbx-composer-radi
 }
 .cv3-start-empty p { margin: 0 0 20px; color: var(--dim); font-size: 13px; line-height: 20px; }
 .cv3-start-empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+/* 主次两个入口都要有看得见的键盘焦点：shadcn 默认的半透明 ring 在纸面上几乎看不出 */
+.cv3-start-empty > div > button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }

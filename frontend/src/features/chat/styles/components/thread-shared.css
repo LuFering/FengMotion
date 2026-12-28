@@ -1,0 +1,357 @@
+/* 消息列的布局：对话页与工作台左栏共用（AiMessageBlock 自带引入，工作台不必先加载对话页样式）。
+   与 conversation-thread/messages.css 同值；那里保留对话页专属的宽度与用户气泡覆盖。 */
+.cv3-col { display: flex; flex-direction: column; min-width: 0; }
+.cv3-col > * { margin-top: 8px; }
+.cv3-col > :first-child { margin-top: 0; }
+.cv3-col > .cm-user-wrap { margin-top: 24px; }
+.cv3-col > .cv3-ai-block { margin-top: 12px; }
+.cv3-col > .cm-user-wrap:first-child,
+.cv3-col > .cv3-ai-block:first-child { margin-top: 0; }
+.cv3-ai-block { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cv3-col .cv3-ai-block > * { margin-block: 0; }
+.cv3-col .cv3-ai-block > .ai-actions { margin-top: -6px; }
+/* 工作台窄栏：列宽跟随侧栏，不居中限宽 */
+.wb-thread-col { width: 100%; }
+/* 带头像的回复（工作台左栏）：头像固定在左侧，回复占满其余宽度 */
+.cv3-ai-row { display: flex; flex-direction: row; gap: 8px; min-width: 0; }
+.cv3-col > .cv3-ai-row { margin-top: 12px; }
+.cv3-col > .cv3-ai-row:first-child { margin-top: 0; }
+.cv3-ai-row > .cv3-ai-block { flex: 1; }
+/* 创作回合结束后的「制作过程」：默认收起；展开是 Agent 边做边说的原话，用次要色和左边线跟最终回复区分 */
+.cv3-narration { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.cv3-narration > button { padding-inline: 0; color: var(--dim); }
+.cv3-narration-body {
+  align-self: stretch;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--dim);
+  font-size: 13px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* 字幕跟随所属回合。默认一行，展开才显示文件名和失败时的下一步。 */
+.cv3-speech { color: var(--dim); font-size: 12px; line-height: 1.6; min-width: 0; }
+.cv3-speech summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding-inline: 5px;
+  border-radius: var(--fm-radius-sm);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-speech summary::-webkit-details-marker { display: none; }
+.cv3-speech summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-inline: 1px 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-speech[open] summary::after { transform: rotate(45deg); }
+.cv3-speech summary:hover { background: var(--hole); color: var(--fg); }
+.cv3-speech summary:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: 2px; }
+.cv3-speech ul { list-style: none; margin: 3px 0; padding: 0; }
+.cv3-speech li { display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; overflow-wrap: anywhere; }
+.cv3-speech li span:first-child { color: var(--fg); font-weight: 500; }
+.cv3-speech p { margin: 4px 0; text-wrap: pretty; }
+.cv3-turn-run[data-queued] { flex-wrap: wrap; }
+.cv3-turn-run[data-queued] > .cv3-live-status { flex: 1 0 max-content; max-width: 100%; }
+.cv3-stop-queue { display: flex; flex: none; align-items: center; gap: 4px; }
+.cv3-stop-queue[data-error] { flex-basis: 100%; justify-content: space-between; }
+.cv3-stop-queue [role="alert"] { color: var(--bad); font-size: 12px; }
+.cv3-col > .cv3-live-status { margin-top: 12px; }
+
+/* ── 一轮结束后的过程折叠行（ProcessToggle）───────────────────
+   独立对话页收敛到工作台后，公共样式随 AiMessageBlock 一并加载，三主题统一走全局 token。 */
+.cv3-process-toggle {
+  display: flex;
+  justify-content: flex-start;
+  height: auto;
+  border-radius: 0;
+  white-space: normal;
+  font-weight: 400;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: 28px;
+  padding: 0 0 6px;
+  border: 0;
+  border-bottom: 0.5px solid var(--line);
+  background: transparent;
+  color: var(--dim, var(--tx2));
+  font-size: 12.5px;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-process-toggle:hover,
+.cv3-process-toggle[aria-expanded="true"] { color: var(--fg, var(--tx)); }
+.cv3-process-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; border-radius: 6px; }
+.cv3-process-title { font-weight: 500; font-variant-numeric: tabular-nums; }
+.cv3-process-active { color: var(--fg); transition: opacity var(--fm-dur-panel) var(--fm-ease); }
+@starting-style {
+  .cv3-process-active { opacity: 0; }
+}
+.cv3-process-title[data-state="failed"] { color: var(--bad); }
+.cv3-process-meta { font-variant-numeric: tabular-nums; }
+.cv3-process-meta::before, .cv3-process-failed::before { content: "·"; margin-inline-end: 8px; opacity: .6; }
+.cv3-process-failed { color: var(--bad); font-variant-numeric: tabular-nums; }
+.cv3-process-skill {
+  margin-inline-start: 2px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--acc) 14%, transparent);
+  color: var(--acc-tx, var(--acc-fg, var(--acc)));
+  font-size: 11px;
+  line-height: 18px;
+}
+.cv3-process-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  transition: transform var(--fm-dur-panel) var(--fm-ease);
+}
+.cv3-process-caret.is-open { transform: rotate(90deg); }
+
+/* ── 本轮按哪个技能做 / 样图引用一行提示 ────────────────────── */
+.cv3-skill-used,
+.cv3-sketch-ref {
+  margin: 0;
+  color: var(--dim, var(--tx2));
+  font-size: 12px;
+  line-height: 18px;
+}
+.cv3-skill-used b { color: var(--fg, var(--tx)); font-weight: 500; }
+.cv3-skill-used span { color: var(--tx3, var(--dim)); margin-inline-start: 4px; }
+
+/* ── 提示条（Notice）────────────────────────────────────────── */
+.cv3-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 10px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--line);
+  border-radius: var(--fm-radius-md, 8px);
+  background: var(--hole, var(--panel2));
+  color: var(--tx2, var(--dim));
+  font-size: 12px;
+  line-height: 18px;
+}
+.cv3-notice-icon { flex: none; margin-top: 1px; color: var(--tx3, var(--ph)); }
+.cv3-notice[data-tone="warn"] .cv3-notice-icon { color: var(--warn); }
+.cv3-notice[data-tone="error"] .cv3-notice-icon { color: var(--bad); }
+.cv3-notice[data-tone="error"] { border-color: color-mix(in srgb, var(--bad) 28%, var(--line)); }
+.cv3-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cv3-notice-btn {
+  flex: none;
+  height: 22px;
+  margin: -1px -2px -1px 4px;
+  padding: 0 8px;
+  border: 0.5px solid var(--line2, var(--line));
+  border-radius: var(--fm-radius-sm, 6px);
+  background: var(--raised, var(--surf));
+  color: var(--fg, var(--tx));
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 18px;
+  cursor: pointer;
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), background-color var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-notice-btn:hover { border-color: var(--tx3, var(--ph)); background: var(--hover); }
+.cv3-notice-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 -4px 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fm-radius-sm, 6px);
+  background: transparent;
+  color: var(--tx3, var(--ph));
+  cursor: pointer;
+}
+.cv3-notice-x:hover { background: var(--hover); color: var(--fg, var(--tx)); }
+.cv3-notice-btn:focus-visible,
+.cv3-notice-x:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
+
+/* ── 系统分隔线（SystemDivider）与过程诊断（DiagnosticsDivider）─ */
+.cv3-divider {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--tx3, var(--ph));
+}
+.cv3-divider[data-tone="warn"] { color: var(--warn); }
+.cv3-divider-line { flex: 1; height: 1px; background: var(--line); }
+.cv3-divider-pill {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 85%;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+.cv3-divider-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv3-divider-btn,
+.cv3-divider-x { color: var(--tx2, var(--dim)); font-size: 11px; }
+.cv3-diagnostic { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
+.cv3-diagnostic > span { display: inline-flex; align-items: center; gap: 5px; }
+/* 模型回读的末尾是思考强度。窄栏允许换行，保留完整提供商和模型名。 */
+.cv3-diagnostic > span[data-kind="selection"] {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
+}
+.cv3-diagnostic > span[data-kind="max-tokens"] { color: var(--warn); }
+.cv3-diagnostic svg { flex: none; opacity: .85; }
+.cv3-spin { animation: cv3-spin 1s linear infinite; }
+@keyframes cv3-spin { to { transform: rotate(360deg); } }
+
+/* ── 「新建的东西」旧消息产物表 ─────────────────────────────── */
+.cv3-changes {
+  padding: 10px 12px 6px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--fm-radius-md, 8px);
+  background: var(--hole, var(--panel2));
+}
+.cv3-changes-title { display: block; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--fg, var(--tx)); }
+.cv3-changes table { width: 100%; border-collapse: collapse; }
+.cv3-changes th,
+.cv3-changes td {
+  padding: 5px 8px;
+  border-bottom: 0.5px solid var(--line);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+}
+.cv3-changes th { color: var(--tx3, var(--ph)); font-weight: 500; }
+.cv3-changes tr:last-child td { border-bottom: 0; }
+.cv3-changes td code {
+  color: var(--acc-fg, var(--acc));
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 任务清单抽屉停靠位（todo_write）─────────────────────────── */
+.cv3-todo-dock { margin-bottom: 8px; }
+
+/* ── 运行中插话 / 排队追问（输入框上方独立微卡，窄栏完整可读）────── */
+.cv3-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dim, var(--tx2));
+}
+.cv3-queue-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 28px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--raised, var(--panel2));
+  border: 1px solid var(--line);
+}
+.cv3-queue-hint { flex: 1 1 150px; min-width: 0; font-size: 11.5px; color: var(--tx2, var(--dim)); overflow-wrap: anywhere; }
+.cv3-queue-actions { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.cv3-queue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--raised, var(--panel2));
+}
+.cv3-queue-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.cv3-queue-card-title { font-weight: 600; color: var(--tx2, var(--fg)); font-variant-numeric: tabular-nums; }
+.cv3-queue-card-status { display: inline-flex; align-items: center; gap: 4px; color: var(--tx3, var(--dim)); }
+.cv3-queue-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.cv3-queue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: var(--panel, var(--hole));
+}
+.cv3-queue-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--hover, var(--hole));
+  color: var(--tx2, var(--dim));
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.cv3-queue-text {
+  min-width: 0;
+  flex: 1;
+  color: var(--fg, var(--tx));
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cv3-queue-meta { flex: none; color: var(--tx3, var(--dim)); font-size: 11px; }
+.cv3-queue-resume { flex: none; height: 20px; padding-inline: 6px; font-size: 11px; }
+.cv3-queue-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--tx3, var(--dim));
+  cursor: pointer;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-queue-x:hover { background: var(--hover); color: var(--fg, var(--tx)); }
+.cv3-queue-x:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cv3-spin { animation: none; }
+}

@@ -13,7 +13,6 @@
 
 import { useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Pin01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/session-row.css'
 
 export interface SessionRowProps {
@@ -99,7 +98,7 @@ export function SessionRow({
       onMouseLeave={() => setHovered(false)}
     >
       <button type="button" className="sr-main" onClick={onSelect} title={title} aria-current={active}>
-        {pinned ? <UiIcon icon={Pin01} size="xs" className="sr-pin" aria-label="已置顶" /> : null}
+        {pinned ? <UiIcon icon={SemIcons.pin} size="xs" className="sr-pin" label="已置顶" /> : null}
         <span className="sr-title">{title}</span>
         {flag ? (
           <span className="sr-flag">{flag}</span>

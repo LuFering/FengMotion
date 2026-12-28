@@ -55,6 +55,20 @@ class ChatSseWriterTest {
         assertEquals(1, flushes.get());
     }
 
+    /** completed 帧带上诊断，和历史接口同一个字段名。 */
+    @Test
+    void completedFrameCarriesDiagnostics() throws Exception {
+        var diagnostics = json.readTree("[{\"kind\":\"retry\",\"detail\":\"第 2 次\"}]");
+        var saved = new ChatMessage("message", "session", 3, "assistant", "完成", null, null, null,
+                null, null, null, null, null, null, null, diagnostics, Instant.parse("2026-11-25T02:00:00Z"));
+        var output = new StringWriter();
+        new ChatSseWriter(json, () -> null).writeCompleted(new PrintWriter(output), saved);
+
+        var frame = json.readTree(output.toString().lines().filter(line -> line.startsWith("data: "))
+                .findFirst().orElseThrow().substring(6));
+        assertEquals(diagnostics, frame.path("message").path("diagnostics"));
+    }
+
     @Test
     void detachedWriterDoesNotFlushAndEmptyMetadataRemainsAbsent() throws Exception {
         var writer = new ChatSseWriter(json, () -> {
@@ -71,5 +85,19 @@ class ChatSseWriterTest {
         assertNull(frame.path("message").get("reasoningSegments"));
         assertNull(frame.path("message").get("toolCalls"));
         assertNull(frame.path("message").get("usage"));
+        assertNull(frame.path("message").get("diagnostics"));
+        assertNull(frame.path("message").get("render"), "没有结论时不出现 render 字段");
+    }
+
+    @Test
+    void completedFrameCarriesRenderConclusion() throws Exception {
+        var render = json.readTree("{\"state\":\"edited\",\"message\":\"工作稿已修改\"}");
+        var saved = new ChatMessage("message", "session", 3, "assistant", "完成", null, null, null,
+                null, null, null, null, null, null, null, null, render, Instant.parse("2026-11-26T02:00:00Z"));
+        var output = new StringWriter();
+        new ChatSseWriter(json, () -> null).writeCompleted(new PrintWriter(output), saved);
+        var frame = json.readTree(output.toString().lines().filter(line -> line.startsWith("data: "))
+                .findFirst().orElseThrow().substring(6));
+        assertEquals(render, frame.path("message").path("render"));
     }
 }

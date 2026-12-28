@@ -2,12 +2,14 @@ package com.fengmotion.server.creation.service;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -63,29 +65,24 @@ public class ProjectFilmRenderService {
     }
 
     RenderResult render(String projectId, String prompt, boolean requireShots) {
-        return renderInternal(projectId, prompt, requireShots, null, () -> false);
+        return renderInternal(projectId, prompt, requireShots, null, () -> false, null, null);
     }
 
     RenderResult renderGuarded(String projectId, SourceRenderRequest request) {
-        return renderGuarded(projectId, request, () -> false);
+        return renderGuarded(projectId, request, () -> false, null);
     }
 
-    RenderResult renderGuarded(String projectId, SourceRenderRequest request, BooleanSupplier cancelled) {
+    RenderResult renderGuarded(String projectId, SourceRenderRequest request, BooleanSupplier cancelled, IntConsumer onProgress) {
         request.validate();
-        return renderInternal(projectId, request.prompt(), false, request, cancelled);
-    }
-
-    private RenderResult renderInternal(String projectId, String prompt, boolean requireShots,
-                                        SourceRenderRequest request, BooleanSupplier cancelled) {
-        return renderInternal(projectId,prompt,requireShots,request,cancelled,null);
+        return renderInternal(projectId, request.prompt(), false, request, cancelled, null, onProgress);
     }
 
     RenderResult renderCreation(String projectId,String prompt,boolean requireShots,String creationRequestId) {
-        return renderInternal(projectId,prompt,requireShots,null,()->false,creationRequestId);
+        return renderInternal(projectId,prompt,requireShots,null,()->false,creationRequestId,null);
     }
 
     private RenderResult renderInternal(String projectId,String prompt,boolean requireShots,SourceRenderRequest request,
-                                        BooleanSupplier cancelled,String creationRequestId) {
+                                        BooleanSupplier cancelled,String creationRequestId, IntConsumer onProgress) {
         requireRunning(cancelled);
         Project project = projects.findById(projectId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
@@ -102,16 +99,17 @@ public class ProjectFilmRenderService {
         if (request != null && request.baseVersion() != baseVersion) {
             throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "当前版本已变化，请重新核对工作稿后出片");
         }
+        Path renders = root.resolve("renders");
+        if (Files.isSymbolicLink(renders)
+                || (Files.exists(renders, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(renders, LinkOption.NOFOLLOW_LINKS))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录无效或不能是符号链接");
+        }
         readConfig(root, requireShots);
         String sourceSnapshot = sourceSnapshots.captureVerified(root,request==null
                 ? com.fengmotion.server.project.service.ProjectWorktreeService.fingerprint(root) : request.sourceHash());
 
         String fileName = "project-" + Instant.now().toEpochMilli() + "-" + UUID.randomUUID() + ".mp4";
-        Path output = root.resolve("renders").resolve(fileName);
-        if(Files.isSymbolicLink(root.resolve("renders"))) {
-            sourceSnapshots.discard(root,sourceSnapshot);
-            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,"render_path_invalid","渲染目录不能是符号链接");
-        }
+        Path output = renders.resolve(fileName);
         Instant startedAt = Instant.now();
         try {
             Path renderRoot = sourceSnapshots.resolve(root, sourceSnapshot);
@@ -120,7 +118,8 @@ public class ProjectFilmRenderService {
             if (requireShots && baseVersion != 0) {
                 throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "首次制作期间已有新场景版本，未覆盖");
             }
-            ProjectFilmRenderer.Result result = renderer.render(renderRoot, config, output);
+            ProjectFilmRenderer.Result result = onProgress == null ? renderer.render(renderRoot, config, output)
+                    : renderer.renderWithProgress(renderRoot, config, output, onProgress);
             requireRunning(cancelled);
             sourceSnapshots.resolve(root,sourceSnapshot);
             var timeline = config.shotTimeline();
@@ -177,6 +176,65 @@ public class ProjectFilmRenderService {
 
     void validateConfig(Path root) {
         configs.read(root);
+    }
+
+    /**
+     * 读工程合成的实际规格（需求核对用）：镜头装配直接取配置算出的总帧数，普通工程只打包、选合成，不渲染帧。
+     *
+     * @param root 工程目录（可以是 Agent 的工作副本）
+     * @return 规格
+     */
+    JsonNode inspectCaptionBounds(Path workspace, JsonNode cues) {
+        return renderer.inspectCaptionBounds(workspace, configs.read(workspace), cues);
+    }
+
+    RequirementChecks.Meta readMeta(Path root) {
+        var config = configs.read(root);
+        if (config.shotTimeline() != null) {
+            var timeline = config.shotTimeline();
+            return new RequirementChecks.Meta(timeline.durationInFrames(), timeline.width(), timeline.height(), timeline.fps());
+        }
+        var meta = renderer.inspectMeta(root, config);
+        return new RequirementChecks.Meta(meta.durationInFrames(), meta.width(), meta.height(), meta.fps());
+    }
+
+    /**
+     * 出片前的可渲染性检查：在 Agent 的工作副本里抽取最多 24 帧 PNG，包含首、中、尾（见 {@link FrameAudit}）。
+     *
+     * <p>和 Agent 自检同一个截帧入口：打包、选合成、页面求值都走一遍，但不出视频、不登记版本。
+     * 渲染不了抛 {@link ApiException}（render_failed / film_config_* 等），由调用方决定是否回灌。</p>
+     *
+     * @param workspace 工作副本根
+     * @return 渲染了哪些帧
+     */
+    List<Integer> probeRenderable(Path workspace) {
+        return probeRenderable(workspace, readMeta(workspace), -1, -1);
+    }
+
+    List<Integer> probeRenderable(Path workspace, RequirementChecks.Meta meta, long startMs, long endMs) {
+        var config = configs.read(workspace);
+        List<Integer> frames = probeFrames(meta, startMs, endMs);
+        for (var batch : FrameAudit.batches(frames)) renderer.renderStills(workspace, config, batch, workspace.resolve(RenderCheck.OUT_DIR));
+        return frames;
+    }
+
+    /** 额外核对首个实际变动的字幕区间。保留首、中、尾及原有采样上限。 */
+    static List<Integer> probeFrames(RequirementChecks.Meta meta, long startMs, long endMs) {
+        int duration = meta.durationInFrames();
+        var frames = FrameAudit.sample(duration, meta.fps());
+        if (startMs < 0) return frames;
+        int frame = (int) Math.ceil(startMs * meta.fps() / 1000.0);
+        if (frame >= duration || frame * 1000.0 >= endMs * meta.fps())
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "frame_out_of_range", "调整的字幕没有落在可显示的视频帧上");
+        if (frames.contains(frame)) return frames;
+        var selected = new java.util.TreeSet<>(frames);
+        if (selected.size() >= FrameAudit.MAX_FRAMES) {
+            var required = RenderCheck.frames(duration);
+            selected.remove(frames.stream().filter(f -> !required.contains(f))
+                    .min(java.util.Comparator.comparingInt(f -> Math.abs(f - frame))).orElseThrow());
+        }
+        selected.add(frame);
+        return List.copyOf(selected);
     }
 
     void requireProject(String projectId) {

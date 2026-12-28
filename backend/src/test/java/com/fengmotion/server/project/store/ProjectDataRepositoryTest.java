@@ -24,7 +24,7 @@ import com.fengmotion.server.project.store.ProjectDataRepository.Sort;
  * 验证项目查询与条件更新的仓储行为。
  *
  * <p>每个测试使用唯一的搜索标记，避免共享测试库中其他记录影响排序和筛选结果。
- * {@link JdbcTemplate} 只用于构造 archived 这种目前没有仓储写入口的场景，不参与被测逻辑。</p>
+ * {@link JdbcTemplate} 仅用于构造归档记录和独立核对空关键词的预期结果。</p>
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -153,9 +153,18 @@ class ProjectDataRepositoryTest {
         String id = UUID.randomUUID().toString();
         saveProject(id, "任意名称-" + marker, marker, "idea", null, CREATED_AT);
 
-        List<String> ids = ids(data.findActive(null, "", Sort.UPDATED_DESC, 10, 0));
-
-        assertTrue(ids.contains(id));
+        // 模拟测试库里已有一整页更近的项目，固定时间的目标不一定在首页。
+        int pageSize = 10;
+        for (int i = 1; i <= pageSize; i++) {
+            saveProject(UUID.randomUUID().toString(), "较新的项目-" + i, marker, "idea", null, CREATED_AT.plusSeconds(i));
+        }
+        List<String> active = jdbc.queryForList(
+                "SELECT id FROM projects WHERE archived = 0 ORDER BY julianday(updated_at) DESC, id ASC", String.class);
+        assertTrue(active.indexOf(id) >= pageSize);
+        for (int offset = 0; offset < active.size(); offset += pageSize) {
+            assertEquals(active.subList(offset, Math.min(offset + pageSize, active.size())),
+                    ids(data.findActive(null, "", Sort.UPDATED_DESC, pageSize, offset)));
+        }
     }
 
     /** etag 匹配时更新所有字段，并写入新的 etag 与更新时间。 */

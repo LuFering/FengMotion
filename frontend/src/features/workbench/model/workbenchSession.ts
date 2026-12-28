@@ -1,30 +1,69 @@
-import { FILM_FPS } from '@/demo/timeline'
 import type { TaskRequest } from '@/api/studioApi'
+import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
+
+/** 真实任务的项目归属来自记录本身，旧演示请求中的 projectId 不能代替它。 */
+export function isProjectTask(record: TaskRecord, projectId: string) {
+  return record.task.mock === false && record.projectId === projectId
+}
+
+/** 项目元数据里计算总帧数所需的最小结构（不依赖演示数据）。 */
+export interface ProjectFrameMetadata {
+  /** 当前成片时长（秒）；无成片为 0。 */
+  duration?: number
+  settings?: { fps?: number } | null
+}
+
+const positiveNumber = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+
+/** 真实项目元数据 → 总帧数；缺时长或帧率时返回 0（明确不可用，不拿演示片长补齐）。 */
+export function projectTotalFrames(project: ProjectFrameMetadata | null | undefined): number {
+  const duration = positiveNumber(project?.duration)
+  const fps = positiveNumber(project?.settings?.fps)
+  if (duration === null || fps === null) return 0
+  return Math.round(duration * fps)
+}
 
 /**
- * 制作工作台 · 二级 —— 三栏工具面板
+ * 场景版本 film 快照 → 总帧数。
  *
- * ⚠️ 这一层用 **paba 的工作台语言**（.wb-* / .fw-* / .mini），
- *    不是首页那套纸层（.hm-* / --ht-*）。
- *    paba 自己就分两套：
- *      首页    .hm-*      纸 + 墨（--ht-*）—— 24px 纸片、胶囊、阴影
- *      工作台  .wb-/.fw-  工具面板（--surf/--hole/--line）—— 平、密、6px 圆角
- *    工作台要能长时间盯着干活，所以**不用纸、不用大圆角、不用阴影**。
- *
- * 三栏：场景列表（.fw-ing）/ 监看器（.fw-canvas）/ 对话设置（.fw-bar）
+ * <p>只读真实声明过的时间字段：`output.durationInFrames`，或 `scenes[].durationSeconds` 之和 × 帧率。
+ * 读不到返回 null（不可用），不按默认帧率猜。</p>
  */
+export function filmTotalFrames(film: unknown): number | null {
+  if (!film || typeof film !== 'object') return null
+  const value = film as Record<string, unknown>
+  const output = value.output && typeof value.output === 'object'
+    ? value.output as Record<string, unknown>
+    : null
+  const direct = positiveNumber(output?.durationInFrames) ?? positiveNumber(value.durationInFrames)
+  if (direct !== null) return Math.round(direct)
+  const scenes = Array.isArray(value.scenes) ? value.scenes : null
+  const fps = positiveNumber(output?.fps) ?? positiveNumber(value.fps)
+  if (!scenes || scenes.length === 0 || fps === null) return null
+  let seconds = 0
+  for (const scene of scenes) {
+    if (!scene || typeof scene !== 'object') return null
+    const duration = positiveNumber((scene as Record<string, unknown>).durationSeconds)
+    if (duration === null) return null
+    seconds += duration
+  }
+  return Math.round(seconds * fps)
+}
+
+/** 没有真实初始定位帧时从 0 开始，不借用演示片帧率伪造片头偏移。 */
+export const INITIAL_FRAME = 0
 
 /**
- * 首屏默认停在场景内的「代表帧」而不是 0s。
- * 真实成片的 0s 是黑场片头（整帧均值约 24/255），如果直接停在 0s，
- * 监看器看起来就是一块空黑画布 —— 这是首屏被读成「AI 空白工作区」的主因之一。
- * 时间码仍是真实影片时间，不伪造画面。
+ * 打开某场时定位到该场有画面的位置：最多进入 1 秒，短镜头按 45% 取。
+ * 传入真实项目帧率时才按 1 秒封顶；缺帧率只按真实时长的 45% 取，不借用演示帧率。
  */
-export const INITIAL_FRAME = FILM_FPS
-
-/** 打开某场时定位到该场有画面的位置：最多进入 1 秒，短镜头按 45% 取。 */
-export const scenePreviewOffset = (durationFrames: number) =>
-  Math.min(Math.round(FILM_FPS), Math.round(durationFrames * 0.45))
+export const scenePreviewOffset = (durationFrames: number, fps?: number | null) => {
+  if (!Number.isFinite(durationFrames) || durationFrames <= 0) return 0
+  const mid = Math.round(durationFrames * 0.45)
+  const validFps = positiveNumber(fps)
+  return validFps === null ? mid : Math.min(Math.round(validFps), mid)
+}
 
 export type PendingSubmit = { key: string; messageId: string; prompt: string; request: TaskRequest; status: 'waiting' | 'cancelled' }
 

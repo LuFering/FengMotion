@@ -5,6 +5,27 @@ import type { DemoFlag, Id, IsoDateTime, PageQuery } from './common'
 
 export type ProjectStage = 'idea' | 'draft' | 'editing' | 'rendering' | 'done'
 
+export type ProjectWorkStateKind =
+  | 'creating'
+  | 'rendering'
+  | 'awaiting_info'
+  | 'failed'
+  | 'draft_dirty'
+  | 'rendered'
+  | 'preview_ready'
+  | 'idle'
+
+/** 后端基于任务记录、当前成片版本与工作稿入口文件实时派生的项目状态（不覆写人工 stage）。 */
+export interface ProjectWorkState {
+  state: ProjectWorkStateKind
+  hasWorktree: boolean
+  latestRenderVersion: number
+  activeJobKind?: 'creation' | 'render' | null
+  activeJobPhase?: string | null
+  lastTurnState?: string | null
+  lastActivityAt: IsoDateTime
+}
+
 export interface ProjectCounts {
   scenes: number
   /** 定稿场景数。 */
@@ -29,6 +50,10 @@ export interface ProjectSummary {
   durationMs: number
   /** 目标时长；未定目标时字段不出现。 */
   targetDurationMs?: number
+  /** 新版项目列表随条目返回，旧后端可能缺省。 */
+  settings?: ProjectSettings
+  /** 基于真实任务、成片版本与工作稿入口派生的状态；旧后端可能缺省。 */
+  workState?: ProjectWorkState
   counts: ProjectCounts
   coverUrl: string | null
   /** 项目根目录绝对路径，用于「在文件管理器中打开」。 */
@@ -59,6 +84,9 @@ export interface ProjectCreateRequest {
   targetDurationMs?: number
   /** 不传则用 workspaceRoot 下的默认目录。 */
   rootPath?: string
+  width?: number | null
+  height?: number | null
+  fps?: number | null
 }
 
 /** 条件更新：请求头带 `If-Match: <etag>`，不匹配返回 `precondition_failed`。 */
@@ -67,7 +95,10 @@ export interface ProjectUpdateRequest {
   tagline?: string
   stage?: ProjectStage
   genomeId?: string | null
-  targetDurationMs?: number
+  targetDurationMs?: number | null
+  width?: number | null
+  height?: number | null
+  fps?: number | null
 }
 
 export interface ProjectListQuery extends PageQuery {
@@ -99,6 +130,33 @@ export interface Timeline {
   /** assembly = 真实组装时间轴；demo = 演示数据。 */
   source: 'assembly' | 'demo'
   etag: string
+}
+
+/** 项目当前轨道上的片段（project.md §4.2）：描述「项目现在长什么样」，不是某一版成片的结果。 */
+export interface ProjectTrackClip {
+  id: Id
+  name: string
+  /** 与渲染采集同源：shape / text / audio / video / image。 */
+  kind: 'shape' | 'text' | 'audio' | 'video' | 'image'
+  startMs: number
+  durationMs: number
+}
+
+/** 项目当前的一条轨道。 */
+export interface ProjectTrack {
+  id: Id
+  name: string
+  kind: ProjectTrackClip['kind']
+  ordinal: number
+  /** project = 项目自身建立；backfill = 由历史成片回填，仅作历史参考。 */
+  origin: 'project' | 'backfill'
+  clips: ProjectTrackClip[]
+}
+
+/** `GET /projects/{projectId}/tracks` 的响应。 */
+export interface ProjectTracks {
+  projectId: Id
+  tracks: ProjectTrack[]
 }
 
 export type SceneStatus = 'done' | 'running' | 'waiting' | 'failed' | 'idle' | 'untracked'

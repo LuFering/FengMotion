@@ -19,7 +19,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.chat.api.dto.CreateChatMessageRequest;
 import com.fengmotion.server.chat.domain.ChatMessage;
-import com.fengmotion.server.chat.domain.ChatSession;
 import com.fengmotion.server.chat.store.ChatMessageIdempotencyRepository;
 import com.fengmotion.server.chat.store.ChatMessageRepository;
 import com.fengmotion.server.chat.store.ChatSessionRepository;
@@ -64,7 +63,11 @@ public class ChatMessageService {
      * @throws ApiException 会话不存在时 404；分页参数无效时 400
      */
     public Page list(String sessionId, String cursor, int limit) {
-        requireActiveSession(sessionId);
+        return list(sessionId, cursor, limit, null);
+    }
+
+    public Page list(String sessionId, String cursor, int limit, String projectId) {
+        requireActiveSession(sessionId, projectId);
         Pagination.requireValidLimit(limit, "消息查询参数无效");
         long afterSeq = Pagination.decodeCursor(cursor, "消息查询参数无效");
 
@@ -90,6 +93,11 @@ public class ChatMessageService {
      */
     @Transactional
     public Sent send(String sessionId, CreateChatMessageRequest request, String idempotencyKey) {
+        return send(sessionId, request, idempotencyKey, null);
+    }
+
+    @Transactional
+    public Sent send(String sessionId, CreateChatMessageRequest request, String idempotencyKey, String projectId) {
         // 先做不访问数据库的校验，避免无效请求也去抢写锁。
         validateKey(idempotencyKey);
         ValidatedMessage validated = validate(request);
@@ -100,7 +108,7 @@ public class ChatMessageService {
         // 顺序不能反：若事务的第一条 SQL 是 SELECT，SQLite 会先进入读事务，
         // 之后升级为写事务时更容易在并发下直接失败，而不是按 busy timeout 等待。
         messages.acquireWriteLock();
-        requireActiveSession(sessionId);
+        requireActiveSession(sessionId, projectId);
 
         if (idempotencyKey != null) {
             var existing = idempotency.findByKey(idempotencyKey);
@@ -142,6 +150,8 @@ public class ChatMessageService {
                 null, // 用户消息没有任务清单
                 null, // 用户消息没有用量记录（用量只属于助手回复）
                 null, // 用户消息没有交付物
+                null, null, null, null, // 思考分段、回复状态、诊断、出片结论都只属于助手回复
+                validated.mode(),
                 now));
 
         if (idempotencyKey != null) {
@@ -190,7 +200,17 @@ public class ChatMessageService {
         if (targets > 1) {
             throw invalid("一条消息最多只能指定一个 target 引用");
         }
-        return new ValidatedMessage(text, references, attachments);
+        return new ValidatedMessage(text, references, attachments, mode(request.mode()));
+    }
+
+    /**
+     * 发送模式（契约 §12.1）：缺省或 {@code edit} 为修改工程，存 null；{@code ask} 为只提问，这一轮强制只读。
+     * 其他值按 400 拒绝，不能静默当成修改 —— 用户选了只提问却被当成修改，工程就会被改掉。
+     */
+    private String mode(String raw) {
+        if (raw == null || "edit".equals(raw)) return null;
+        if (ChatMessage.MODE_ASK.equals(raw)) return ChatMessage.MODE_ASK;
+        throw invalid("mode 只能是 ask 或 edit");
     }
 
     /** 可选字段出现时必须是数组；类型错误属于客户端问题，按 400 处理而不是静默忽略。 */
@@ -215,6 +235,8 @@ public class ChatMessageService {
         canonical.put("references", request.references());
         canonical.put("attachments", request.attachments());
         canonical.put("constraints", request.constraints());
+        // 只在只提问时并入摘要：修改模式的摘要与旧版本保持一致，已登记的幂等键不受影响。
+        if (ChatMessage.MODE_ASK.equals(request.mode())) canonical.put("mode", ChatMessage.MODE_ASK);
         try {
             byte[] bytes = json.writeValueAsString(canonical).getBytes(StandardCharsets.UTF_8);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -223,9 +245,10 @@ public class ChatMessageService {
         }
     }
 
-    /** 会话必须存在且未删除；消息接口不挂在项目路径下，因此按会话直接判断。 */
-    private ChatSession requireActiveSession(String sessionId) {
-        return sessions.findById(sessionId)
+    /** 在读取、幂等回放和追加之前核对项目，错绑与会话不存在返回相同错误。 */
+    private void requireActiveSession(String sessionId, String projectId) {
+        sessions.findById(sessionId)
+                .filter(session -> projectId == null || projectId.equals(session.projectId()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
     }
 
@@ -252,6 +275,6 @@ public class ChatMessageService {
     }
 
     /** 校验通过后的消息内容。 */
-    private record ValidatedMessage(String text, JsonNode references, JsonNode attachments) {
+    private record ValidatedMessage(String text, JsonNode references, JsonNode attachments, String mode) {
     }
 }

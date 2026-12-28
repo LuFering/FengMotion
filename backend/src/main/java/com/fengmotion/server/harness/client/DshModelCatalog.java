@@ -27,7 +27,7 @@ public class DshModelCatalog {
     /** maxTokens is the runtime's defaultMaxTokens, when known, not a hard maximum. */
     public record Entry(String id, String label, Long contextWindow, Long maxTokens, List<String> reasoningEfforts) {}
 
-    /** Returns an empty list on any failure so the caller can use its configured model fallback. */
+    /** Returns an empty list on failure. A configured name alone cannot prove model availability. */
     public List<Entry> read(String providerId) {
         if (!properties.isEnabled() || providerId == null || providerId.isBlank()) return List.of();
         Path dir = null;
@@ -55,7 +55,8 @@ public class DshModelCatalog {
             builder.environment().put("FENGMOTION_CATALOG_REQUEST", request.toString());
             builder.environment().put("FENGMOTION_CATALOG_RESULT", result.toString());
             process = builder.start();
-            long timeout = Math.max(1, Math.min(properties.getProbeTimeoutMs(), 600_000));
+            Long configured = properties.getDshCatalogTimeoutMs();
+            long timeout = Math.clamp(configured != null ? configured : properties.getProbeTimeoutMs(), 1, 600_000);
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
             while (!Files.exists(result)) {
                 if (!process.isAlive() || System.nanoTime() >= deadline) return List.of();
@@ -69,11 +70,7 @@ public class DshModelCatalog {
             Thread.currentThread().interrupt();
             return List.of();
         } finally {
-            if (process != null) {
-                process.destroyForcibly();
-                try { process.waitFor(2, TimeUnit.SECONDS); }
-                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
-            }
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             if (dir != null) {
                 try (var files = Files.list(dir)) {
                     for (Path file : files.toList()) Files.deleteIfExists(file);

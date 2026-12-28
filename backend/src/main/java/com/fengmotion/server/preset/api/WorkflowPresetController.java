@@ -1,5 +1,7 @@
 package com.fengmotion.server.preset.api;
 
+import com.fengmotion.server.harness.client.NativeHarnesses.Selection;
+
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -34,7 +36,7 @@ public class WorkflowPresetController {
     @ResponseStatus(HttpStatus.CREATED)
     public WorkflowPreset generate(@PathVariable String packageId, @RequestBody(required = false) GenerateRequest request) {
         if (request == null) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "缺少请求体");
-        return service.generate(packageId, request.skillPath());
+        return service.generate(packageId, request.skillPath(), new WorkflowPresetService.GenerationProgress() {}, request.engine());
     }
 
     /** 默认只返回启用中的；{@code status=all} 返回全部。 */
@@ -66,6 +68,6 @@ public class WorkflowPresetController {
     }
 
     /** @param skillPath skill 包里的 SKILL.md 路径 */
-    public record GenerateRequest(String skillPath) {
+    public record GenerateRequest(String skillPath, Selection engine) {
     }
 }

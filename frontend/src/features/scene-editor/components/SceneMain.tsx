@@ -21,6 +21,8 @@ export interface SceneMainProps {
   locals: SceneDocument[]
   nativeDocs: SceneDocument[]
   onClose: () => void
+  /** 走未保存守卫的返回；不传时退回直接关闭 */
+  onRequestClose?: () => void
   persist: (doc: SceneDocument | null) => boolean
   playing: boolean
   projectId: string
@@ -31,11 +33,10 @@ export interface SceneMainProps {
   setTime: React.Dispatch<React.SetStateAction<number>>
   sourceDocs: SceneDocument[]
   time: number
-  trackDrag: React.RefObject<{ id: string; edge: 'start' | 'end'; trackLeft: number; trackWidth: number } | null>
 }
 
 /** 场景编辑器的主区：顶栏切换、新建、导入场景与返回工作台，中间是场景预览、播放条和图层轨道。 */
-export function SceneMain({ busy, change, changeLayer, checkpoint, current, document, elements, endPlayback, importInput, load, locals, nativeDocs, onClose, persist, playing, projectId, selected, setElements, setPlaying, setSelected, setTime, sourceDocs, time, trackDrag }: SceneMainProps) {
+export function SceneMain({ busy, change, changeLayer, checkpoint, current, document, elements, endPlayback, importInput, load, locals, nativeDocs, onClose, onRequestClose, persist, playing, projectId, selected, setElements, setPlaying, setSelected, setTime, sourceDocs, time }: SceneMainProps) {
   return (
     <div className="se-main">
       <header className="se-header">
@@ -46,7 +47,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
           <div>
             <strong>场景编辑器</strong>
             <small>
-              {document?.engine === 'html-gsap' ? 'HTML + GSAP · 真实源工程' : 'Remotion · 图层合成'}
+              {document?.engine === 'html-gsap' ? 'HTML 动画源工程' : '图层场景'}
             </small>
           </div>
         </div>
@@ -68,7 +69,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
               ...(document?.engine === 'remotion' && !nativeDocs.some((d) => d.id === document.id)
                 ? [document]
                 : []),
-            ].map((d) => ({ value: d.id, label: d.name, group: '本项目 Remotion 场景' })),
+            ].map((d) => ({ value: d.id, label: d.name, group: '本项目图层场景' })),
           ]}
         />
         <button
@@ -78,7 +79,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
           onClick={() => load(createNativeDocument(projectId))}
         >
           <UiIcon icon={SemIcons.plus} size="sm" />
-          新建 Remotion
+          新建场景
         </button>
         <span className="se-header-spacer" />
         <button
@@ -86,7 +87,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
           disabled={busy}
           className="se-icon"
           aria-label="导入场景文档或工程包"
-          title="导入场景 JSON / ZIP"
+          title="导入场景文档（.json）或工程包（.zip）"
           onClick={() => importInput.current?.click()}
         >
           <UiIcon icon={SemIcons.upload} size="sm" />
@@ -96,6 +97,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
           disabled={busy}
           className="se-exit"
           onClick={() => {
+            if (onRequestClose) { onRequestClose(); return }
             persist(current.current)
             setPlaying(false)
             onClose()
@@ -149,7 +151,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
                 >
                   {playing ? <UiIcon icon={SemIcons.pause} size="md" /> : <UiIcon icon={SemIcons.play} size="md" />}
                 </button>
-                <span>{time.toFixed(2)}s</span>
+                <span className="se-time">{time.toFixed(2)} 秒</span>
                 <input
                   aria-label="场景播放时间"
                   type="range"
@@ -162,7 +164,7 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
                     setTime(Number(e.target.value))
                   }}
                 />
-                <span>{document.durationSeconds.toFixed(2)}s</span>
+                <span className="se-time">{document.durationSeconds.toFixed(2)} 秒</span>
                 <small>
                   {document.width} × {document.height} · {document.fps} fps
                 </small>
@@ -174,7 +176,6 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
         elements={elements}
         selected={selected}
         setSelected={setSelected}
-        trackDrag={trackDrag}
       />
     </div>
   )

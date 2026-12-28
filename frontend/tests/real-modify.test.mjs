@@ -43,7 +43,7 @@ function makeArgs(over = {}) {
   const args = {
     buildRequest: (prompt, kind, constraints) => ({ kind, prompt, scope: 'project', sceneIds: [], references: [], constraints }),
     capturedPreview: { current: null },
-    chat: { appendMessage: spy() },
+    chat: { appendMessage: spy(), removeMessage: spy() },
     constraints: { preserveCamera: false, preserveCaptions: false, limitToSelection: false, reuseExistingComponents: false },
     correctionAttempt: { current: null },
     currentSceneState: null,
@@ -89,7 +89,6 @@ function makeArgs(over = {}) {
     },
     updatePendingSubmission: spy(),
     viewedPreview: null,
-    workflowRunning: false,
     ...over,
   }
   return args
@@ -133,6 +132,22 @@ test('时间段不在当前最新视频内：拦下并说明', async () => {
 
 /* ── Remotion 工程路径（submitFilmCorrection） ──────────────── */
 
+test('工作台改稿在精确 JSX 副本和其他引擎也请求派遣', async () => {
+  const args = makeArgs({ submissionEngine: { harness: 'codex', model: 'm1' } })
+  const { submitRealModify } = useRealModify(args)
+  assert.equal(await submitRealModify('帮我看看字幕有没有超长'), true)
+  const precise = { projectId: 'p1', baseVersion: 3, sourceHash: 'h-3',
+    target: { file: 'src/Card.tsx', line: 1, column: 2, fileHash: 'abc', code: '<Title />' } }
+  assert.equal(await submitRealModify('改标题颜色', undefined, undefined, precise), true)
+  const other = makeArgs({ submissionEngine: { harness: 'claude', model: 'm2' } })
+  assert.equal(await useRealModify(other).submitRealModify('帮我看看字幕有没有超长'), true)
+  const bodies = creationPosts().map(([, , body]) => body)
+  assert.equal(bodies.length, 3)
+  assert.equal(bodies[0].botDispatch, true)
+  assert.deepEqual(bodies[1].target, precise.target)
+  for (const body of bodies.slice(1)) assert.equal(body.botDispatch, true)
+})
+
 test('工程修改成功：先落用户消息与修改意见，再发起创作，回复落盘并刷新版本', async () => {
   const args = makeArgs()
   assert.equal(await useRealModify(args).submitRealModify('把标题改成红色'), true)
@@ -149,13 +164,17 @@ test('工程修改成功：先落用户消息与修改意见，再发起创作�
   assert.equal(body.sessionId, 's1')
   assert.equal(body.userMessageId, 'u-1')
   assert.equal(body.requestId, 'u-1')
-  assert.equal(body.baseVersion, undefined, '非定点修改不带基准版本')
+  /* R5 F3-4：整片修改也先进工作稿 —— draft + 工作稿版本 + 源码指纹；整片不带 scope */
+  assert.equal(body.outputMode, 'draft')
+  assert.equal(body.baseVersion, 3)
+  assert.equal(body.sourceHash, 'h-3')
+  assert.equal(body.scope, undefined, '整片修改不带结构化范围')
 
   /* 回复落盘、界面状态更新 */
   assert.equal(args.setAgentReply.value, '已按要求修改')
   assert.equal(args.threads.sendMessage.calls[1][2].role, 'assistant')
   assert.deepEqual(args.chat.appendMessage.calls.map(([m]) => m.role), ['user', 'ai'])
-  assert.equal(args.review.record.calls[0][1].resultVersion, 4)
+  assert.equal(args.review.record.calls.length, 0, 'R6-G1：不再写本机看片意见记录')
   assert.equal(args.sceneVersions.refresh.calls.length, 1)
   assert.match(args.setNotice.value, /v4/)
   assert.equal(args.updatePendingSubmission.calls.at(-1)[0], null)
@@ -199,7 +218,7 @@ test('工程修改：创作返回失败时如实报错并清掉待恢复记录',
   api.installStudioHttpApi(studio.client)
   const args = makeArgs()
   assert.equal(await useRealModify(args).submitRealModify('把标题改成红色'), false)
-  assert.equal(args.setRealModifyError.value, '渲染超时')
+  assert.equal(args.setRealModifyError.value, '渲染成片太久没完成，已自动停下')
   assert.equal(args.updatePendingSubmission.calls.at(-1)[0], null)
   assert.equal(args.setAgentReply.calls.length, 0, '失败时不显示回复')
   assertReleased(args)
@@ -253,6 +272,30 @@ test('工程修改：重试同一句话时复用已落库的用户消息，不�
   const userWrites = args.threads.sendMessage.calls.slice(savedBefore).filter(([, , o]) => o?.role !== 'assistant')
   assert.equal(userWrites.length, 0, '重试不再写用户消息')
   assert.equal(creationPosts()[0][2].userMessageId, 'u-1')
+  assert.notEqual(creationPosts()[0][2].requestId, 'u-1', '确认失败后不能再命中同一次失败任务')
+})
+
+test('断线后重连：核对原任务是否中断，不把结果未知当作可以重新执行', async () => {
+  const store = await server.ssrLoadModule('/src/features/chat/services/creationTurnsStore.ts')
+  const pendingSubmissionRef = { current: null }
+  const args = makeArgs({ pendingSubmissionRef, updatePendingSubmission: spy((value) => { pendingSubmissionRef.current = value }) })
+  await useRealModify(args).submitRealModify('把灯光调暖一些')
+  const saved = args.updatePendingSubmission.calls.find(([s]) => s?.taskId)[0]
+  const pending = { ...saved, taskId: 'unknown' }
+  const { submitRealModify } = useRealModify(args)
+  const retry = async () => {
+    pendingSubmissionRef.current = { ...pending }
+    studio = fakeStudio()
+    api.installStudioHttpApi(studio.client)
+    assert.equal(await submitRealModify('把灯光调暖一些'), true)
+    assert.equal(creationPosts().length, 1)
+    return creationPosts()[0][2]
+  }
+  assert.equal((await retry()).requestId, 'unknown')
+  store.upsertCreationJob('p1', { requestId: 'unknown', userMessageId: saved.userMessageId, sessionId: 's1', state: 'interrupted' })
+  const next = await retry()
+  assert.equal(next.userMessageId, saved.userMessageId)
+  assert.notEqual(next.requestId, 'unknown')
 })
 
 /* ── 普通场景路径（submitSceneModify） ──────────────────────── */
@@ -273,7 +316,7 @@ test('场景修改成功：消息落库后启动修改任务，记录只含真�
   assert.deepEqual(request, { kind: 'modify', prompt: '第二场换成夜景', scope: 'project', sceneIds: [], baseVersion: 3 })
   assert.equal(args.chat.appendMessage.calls.at(-1)[0].taskId, 't1')
   assert.equal(args.setBottomTab.value, 'activity')
-  assert.deepEqual(args.review.record.calls[0][1], { includeBrief: false })
+  assert.equal(args.review.record.calls.length, 0, 'R6-G1：不再写本机看片意见记录')
   assert.equal(creationPosts().length, 0, '这条路径不走创作接口')
   assertReleased(args)
 })
@@ -321,4 +364,41 @@ test('分派：工程上下文已初始化时即使没有 Remotion 工程也走�
   assert.equal(await useRealModify(args).submitRealModify('把标题改成红色'), true)
   assert.equal(creationPosts().length, 1)
   assert.equal(args.tasks.startModify.calls.length, 0)
+})
+
+test('@Bot 保留服务端会话、轨道片段和毫秒范围，只派单一次且不写整片纠偏', async () => {
+  studio = fakeStudio({ 'http.post': async (_path, body) => ({ ...body, taskId: 'delegation', botName: '小字' }) })
+  api.installStudioHttpApi(studio.client)
+  const args = makeArgs()
+  const selection = { sourceHash: 'h-3', version: 3,
+    clip: { origin: 'live', trackId: 'title', trackName: '标题', clipId: 'line-5', clipName: '第五行' } }
+  const sent = await useRealModify(args).submitTimeSpan({ start: 1.05, end: 2.3 }, '调整断句', selection,
+    { harness: 'codex', model: 'test', reasoningEffort: 'high' }, 'subtitle')
+  assert.equal(sent, true, args.setRealModifyError.value)
+  assert.equal(creationPosts().length, 1)
+  const [, path, body] = creationPosts()[0]
+  assert.equal(path, '/projects/p1/bot-tasks')
+  assert.equal(body.mentionedBotId, 'subtitle')
+  assert.equal(body.botId, 'subtitle')
+  assert.equal(body.trackId, 'title')
+  assert.equal(body.selection.clipId, 'line-5')
+  assert.equal(body.selection.sourceHash, 'h-3')
+  assert.deepEqual(body.selection.timeRange, { startMs: 1050, endMs: 2300 })
+  assert.equal(body.userMessageId, 'u-1')
+  assert.equal(body.sessionId, 's1')
+  assert.equal(body.text, '调整断句')
+  assert.equal(body.reasoningEffort, 'high')
+  assert.equal(studio.called('workflowContext.recordCorrection').length, 0)
+  assertReleased(args)
+})
+
+test('@Bot 不允许失效选区降级为整片任务', async () => {
+  const args = makeArgs()
+  const sent = await useRealModify(args).submitTimeSpan({ start: 1, end: 2 }, '检查', {
+    version: 3, sourceHash: 'old', liveDurationMs: 5000,
+  }, undefined, 'review')
+  assert.equal(sent, false)
+  assert.equal(creationPosts().length, 0)
+  assert.equal(args.threads.sendMessage.calls.length, 0)
+  assert.match(args.setRealModifyError.value, /工作稿已变化/)
 })

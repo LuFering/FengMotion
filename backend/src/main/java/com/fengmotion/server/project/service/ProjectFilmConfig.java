@@ -62,7 +62,7 @@ public class ProjectFilmConfig {
      */
     public FilmConfig read(Path projectRoot) {
         Path file = projectRoot.resolve(FILE_NAME);
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(file)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "film_config_missing",
                     "项目还没有 " + FILE_NAME + "：请在里面声明 entry 与 compositionId，"
                             + "后端才知道该渲染哪个工程入口。");
@@ -112,15 +112,49 @@ public class ProjectFilmConfig {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "film_config_invalid", "entry 不能使用符号链接");
             }
         }
-        if (!Files.isRegularFile(resolved, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.isRegularFile(resolved, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(resolved)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "film_entry_missing",
                     "entry 指向的文件不存在：" + entry);
         }
+
+        rejectStarterPlaceholder(projectRoot);
 
         return new FilmConfig(entry, compositionId,
                 node.path("width").asInt(1280),
                 node.path("height").asInt(720),
                 node.path("fps").asInt(30));
+    }
+
+    /**
+     * 起步骨架里的占位标记；必须与 {@code remotion/project-starter.mjs} 的 PLACEHOLDER 一致。
+     *
+     * <p><strong>为什么要拦</strong>：起步骨架让 Agent 不必从零搭工程，但它本身只是一块纯色底。
+     * 后端按源码指纹判断「有没有改工程」，配置可读就会自动出片 —— 不拦的话，
+     * Agent 只跑了起步脚本、还没写画面，空项目也会被渲成一条占位片并登记成版本。</p>
+     */
+    public static final String STARTER_PLACEHOLDER = "fengmotion:starter-placeholder";
+
+    /** 只扫源码文本；素材、字体等二进制不看，单个文件过大也跳过。 */
+    private static final long PLACEHOLDER_SCAN_LIMIT = 1_048_576;
+
+    private static void rejectStarterPlaceholder(Path projectRoot) {
+        Path src = projectRoot.resolve("src");
+        if (!Files.isDirectory(src, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var paths = Files.walk(src)) {
+            for (Path file : paths.toList()) {
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
+                String name = file.getFileName().toString();
+                if (!name.matches(".+\\.(tsx|ts|jsx|js|mjs|cjs)")) continue;
+                if (Files.size(file) > PLACEHOLDER_SCAN_LIMIT) continue;
+                if (Files.readString(file).contains(STARTER_PLACEHOLDER)) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "film_entry_placeholder",
+                            "工程还是起步骨架（" + projectRoot.relativize(file).toString().replace('\\', '/')
+                                    + " 仍带占位标记），还没有真正的画面，未出片。");
+                }
+            }
+        } catch (IOException | java.io.UncheckedIOException unreadable) {
+            // 读不到就不在这里下结论：入口、打包与渲染各自会报出真实原因
+        }
     }
 
     private FilmConfig readShotTimeline(Path root, JsonNode node) {
@@ -192,7 +226,7 @@ public class ProjectFilmConfig {
             current = current.resolve(part);
             if (Files.isSymbolicLink(current)) throw invalidShots("镜头或音轨不能使用符号链接：" + name);
         }
-        if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS)) throw invalidShots("找不到声明的文件：" + name);
+        if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(current)) throw invalidShots("找不到声明的文件：" + name);
     }
 
     private static ApiException invalidShots(String message) {

@@ -102,6 +102,7 @@
 }
 .mya-danger-fill:hover { filter: brightness(1.08); }
 
+.mya-scroll > :is(.fm-state-error, .fm-state-empty) { min-height: max(100%, 240px); }
 .mya-scroll {
   flex: 1;
   min-height: 0;

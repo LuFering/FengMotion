@@ -1,3 +1,4 @@
+import { Button } from '@/shared/ui/button'
 import { useState, type JSX, type ReactNode } from 'react'
 import type * as React from 'react'
 import { Icon } from '@/features/assets/components/AssetIcon'
@@ -7,6 +8,7 @@ import { useAssetCollections } from '@/features/assets/hooks/useAssetCollections
 
 export interface AssetsOrgPanelProps {
   countsState: 'loading' | 'unknown' | 'stale' | 'ready'
+  onRetry: () => void
   coreNodes: TreeEntry[]
   counts: ReturnType<typeof useAssetCollections>['counts']
   createNewFolder: (name: string) => Promise<FolderRow | null>
@@ -37,6 +39,7 @@ function Group({ title, children, active }: { title: string; children: ReactNode
 /** 我的素材左侧组织栏：按库、来源、项目、待处理状态、文件夹（支持内联新建/改名/删除）和标签分组的导航。 */
 export function AssetsOrgPanel({
   coreNodes,
+  onRetry,
   countsState,
   counts,
   createNewFolder,
@@ -172,7 +175,7 @@ export function AssetsOrgPanel({
                 className="mya-org-row"
                 data-on={node === folderNodeId || undefined}
                 aria-pressed={node === folderNodeId}
-                onClick={() => setNode(folderNodeId)}
+                onClick={() => { setNode(folderNodeId); setOrgOpen(false) }}
               >
                 <Icon name="folder-open" />
                 <span className="mya-org-label">{f.name}</span>
@@ -282,7 +285,7 @@ export function AssetsOrgPanel({
                 className="mya-org-row"
                 data-on={node === `tag:${t}` || undefined}
                 aria-pressed={node === `tag:${t}`}
-                onClick={() => setNode(`tag:${t}`)}
+                onClick={() => { setNode(('tag:' + t) as NodeId); setOrgOpen(false) }}
               >
                 <span className="mya-tagdot" style={{ background: tagColor(t) }} />
                 <span className="mya-org-label">{t}</span>
@@ -294,7 +297,8 @@ export function AssetsOrgPanel({
       </div>
       <div className="mya-org-foot">
         <Icon name="cylinder" />
-        {unknownCount ? <span>{countsState === 'loading' ? '正在读取素材库' : '素材数量未知'}</span> : <><span>{counts.all} 项</span><span>· {formatBytes(counts.totalBytes)}{countsState === 'stale' ? ' · 未更新' : ''}</span></>}
+        {unknownCount ? <span>{countsState === 'loading' ? '正在读取素材库' : '素材数量未知'}</span> : <span>共 {formatBytes(counts.totalBytes)}{countsState === 'stale' ? ' · 未更新' : ''}</span>}
+        {countsState === 'unknown' && <Button type="button" size="sm" variant="ghost" onClick={onRetry}>重试</Button>}
       </div>
     </aside>
   )

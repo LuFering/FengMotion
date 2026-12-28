@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RunningDivider, ThinkingIndicator } from '@/features/chat/components'
 import { shortArgs } from '@/features/chat/components/toolDisplay'
+import { describeCall } from '@/features/chat/components/toolDisplay'
 
 export interface AgentPhase { phase: string; label?: string; callId?: string; arguments?: string; isError?: boolean }
 
@@ -30,24 +31,48 @@ export function LiveRunStatus({ phase, startedAt, hasText, afterUser, label: ove
   }, [startedAt])
 
   const detail = phase?.arguments ? shortArgs(phase.arguments) : ''
+  const diagLabel = phase?.phase === 'diagnostic' && phase.label
+    ? (phase.label.length > 64 ? `${phase.label.slice(0, 64)}…` : phase.label)
+    : null
+  const toolLine = phase?.phase === 'tool' && phase.label
+    ? describeCall({ name: phase.label, arguments: phase.arguments }, true)
+    : null
   const label = override ?? (phase?.phase === 'tool'
     ? phase.isError
       ? `工具失败：${phase.label ?? '工具调用'}`
-      : `正在调用 ${phase.label ?? '工具'}${detail ? ` · ${detail.length > 40 ? `${detail.slice(0, 40)}…` : detail}` : ''}`
-    : phase?.phase === 'thinking'
-      ? '正在思考'
-      : hasText ? '正在生成回复' : '正在处理')
+      : toolLine ? `${toolLine.verb}${toolLine.object ? ` ${toolLine.object.length > 44 ? `${toolLine.object.slice(0, 44)}…` : toolLine.object}` : ''}` : `正在调用 ${phase.label ?? '工具'}${detail ? ` · ${detail}` : ''}`
+    : phase?.phase === 'diagnostic'
+      ? diagLabel ?? '模型连接波动，正在自动重试'
+      : phase?.phase === 'thinking'
+        ? '正在思考'
+        : hasText ? '正在生成回复' : '正在处理')
 
+  const elapsed = startedAt ? Math.max(0, now - startedAt) / 1000 : undefined
   return (
     <div className="cv3-live-status">
       {/* dsh 只在「上一块不是用户消息」时画这条 0.5px 分隔线：紧跟用户发言时气泡本身就够分隔 */}
       {afterUser ? null : <RunningDivider />}
       {/* 状态与当前阶段一一对应（thinking / tool / 回复），不是随便挑一个好看的动画 */}
-      <ThinkingIndicator
-        phase={phase?.phase === 'thinking' ? 'solving' : phase?.phase === 'tool' ? 'searching' : 'working'}
-        label={label}
-        elapsed={startedAt ? Math.max(0, now - startedAt) / 1000 : undefined}
-      />
+      {/* 计时不传进 ThinkingIndicator：它的 role="status" 是 live region，里面放 1 Hz 跳动的数字，
+          读屏会每秒把「正在思考 0:07」整行重念一遍。计时器渲染在 live region 之外并 aria-hidden，
+          外层 span 与 .ti 同为 flex 行、同间距，视觉与原先一致 */}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <ThinkingIndicator
+          phase={phase?.phase === 'thinking' ? 'solving' : phase?.phase === 'tool' ? 'searching' : 'working'}
+          label={label}
+        />
+        {elapsed !== undefined ? (
+          <span className="ti-elapsed" aria-hidden="true" data-testid="live-run-elapsed">{formatElapsedSeconds(elapsed)}</span>
+        ) : null}
+      </span>
     </div>
   )
+}
+
+/** 与 ThinkingIndicator 内部同一格式：秒 → "0:07" / "1:23"，超过 99 分钟封顶 */
+function formatElapsedSeconds(sec: number): string {
+  const total = Math.min(Math.max(0, Math.floor(sec)), 99 * 60 + 59)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
 }

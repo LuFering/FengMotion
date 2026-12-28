@@ -1,0 +1,70 @@
+/* 改动与回退：一轮结束后挂在线程末尾的一行（不再挤在输入框上方），点开是逐轮检查点与文件 diff。
+   颜色全部取主题变量：增删用 --ok / --bad，不写死十六进制。 */
+.ckp { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 12px; line-height: 18px; }
+.ckp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--dim); }
+.ckp-sum { color: var(--dim); }
+.ckp-add { color: var(--ok, #4caf7d); font-variant-numeric: tabular-nums; }
+.ckp-del { color: var(--bad, #e5484d); font-variant-numeric: tabular-nums; }
+.ckp-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc-tx, var(--acc));
+  font: inherit;
+  cursor: pointer;
+}
+.ckp-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ckp-link:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+.ckp-feedback { color: var(--dim); }
+
+.ckp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surf);
+  box-shadow: inset 0 0 0 .5px var(--line);
+}
+.ckp-row { padding: 4px 6px; border-radius: 8px; }
+.ckp-row[data-active] { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.ckp-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ckp-row-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ckp-row-main:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+.ckp-time, .ckp-count, .ckp-dim { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.ckp-prompt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ckp-confirm { display: inline-flex; gap: 4px; flex: none; }
+
+.ckp-diff { margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--line); }
+.ckp-file { margin-bottom: 8px; }
+.ckp-file-head { display: flex; gap: 8px; margin-bottom: 3px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+.ckp-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ckp-patch {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: color-mix(in srgb, #000 30%, var(--surf));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.ckp-patch [data-line="add"] { color: var(--ok, #4caf7d); }
+.ckp-patch [data-line="del"] { color: var(--bad, #e5484d); }
+.ckp-patch [data-line="hunk"] { color: var(--acc-tx, var(--acc)); }
