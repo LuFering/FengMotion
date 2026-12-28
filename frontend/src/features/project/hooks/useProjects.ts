@@ -103,7 +103,7 @@ export class ProjectListStore {
   }
 
   /** 发起一次刷新；返回的 Promise 在这次刷新结算（或因过期被丢弃）后完成。 */
-  refresh = async (): Promise<void> => {
+  refresh = async (targetId?: string | null): Promise<void> => {
     this.refreshGen += 1
     const gen = this.refreshGen
     this.commit({ loading: true, error: null })
@@ -116,6 +116,10 @@ export class ProjectListStore {
         if (gen !== this.refreshGen) return
         if (page.nextCursor && seen.has(page.nextCursor)) throw new Error('项目分页游标重复')
         items.push(...page.items)
+        // 首次直达项目已在本页找到即可工作。分页失败保留已核对的列表，刷新不覆盖旧快照。
+        if (targetId && page.nextCursor && !this.state.list.length && page.items.some(p => p.id === targetId)) {
+          this.commit({ list: items.map(toProject) })
+        }
         if (page.nextCursor) seen.add(page.nextCursor)
         cursor = page.nextCursor ?? undefined
       } while (cursor)
@@ -156,16 +160,22 @@ export function suggestProjectName(projects: readonly Pick<ProjectSummary, 'name
 }
 
 /** 项目元数据来自后端；工作台内容仍需单独接入。 */
-export function useProjects() {
+export function useProjects(targetId?: string | null) {
+  const [initialTarget] = useState(targetId)
   // 惰性初始化：每个组件实例一个 store，不在渲染期读写 ref。
   const [store] = useState(() => new ProjectListStore({ list: (cursor) => studioHttpApi().projects.list({ limit: 200, cursor }) }))
   const [state, setState] = useState<ProjectsState>(store.getState())
   useEffect(() => store.subscribe(setState), [store])
 
-  useEffect(() => { void store.refresh() }, [store])
+  useEffect(() => {
+    let active = true
+    // StrictMode 会在同一轮先挂载再清理，避免第一次试挂载也发出整份项目查询。
+    queueMicrotask(() => { if (active) void store.refresh(initialTarget) })
+    return () => { active = false }
+  }, [store, initialTarget])
 
   const { list, loading, error } = state
-  const refresh = useCallback(() => store.refresh(), [store])
+  const refresh = useCallback(() => store.refresh(targetId), [store, targetId])
 
   const create = useCallback(async (input: NewProjectInput) => {
     const project = await studioHttpApi().projects.create({

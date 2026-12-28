@@ -39,6 +39,7 @@ export interface RefBrowseDialogProps {
   setTab: React.Dispatch<React.SetStateAction<BrowseTab>>
   sortKey: SortKey
   stashRefCard: (s: LocalSegment) => void
+  preferencesReady?: boolean
   stored: StoredLibrary
   tab: BrowseTab
   videos: ServerVideo[]
@@ -50,7 +51,7 @@ const STATUSES: ReferenceStatus[] = ['analyzed', 'partial', 'pending']
  * 片库覆层：按页签、搜索、筛选、排序浏览片段卡片；可选中播放、多选、拖拽或加入待发送。
  * 筛选下拉用全站共享的 MenuSelect；没有可选值的筛选不出现（契约 §3）。
  */
-export function RefBrowseDialog({ addRefToPending, browseList, collId, collections, filmOf, filters, pick, query, refInPending, segment, segments, selectSegment, setBrowseOpen, setCollId, setFilters, setQuery, setSortKey, setTab, sortKey, stashRefCard, stored, tab, videos }: RefBrowseDialogProps) {
+export function RefBrowseDialog({ preferencesReady = true, addRefToPending, browseList, collId, collections, filmOf, filters, pick, query, refInPending, segment, segments, selectSegment, setBrowseOpen, setCollId, setFilters, setQuery, setSortKey, setTab, sortKey, stashRefCard, stored, tab, videos }: RefBrowseDialogProps) {
   const tabs = TAB_ITEMS.filter((t) => t.id !== 'collections' || collections.length > 0 || tab === 'collections')
   const cameraOpts = fieldOptions(segments, 'cameraMove')
   const transitionOpts = fieldOptions(segments, 'transition')
@@ -73,6 +74,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
               key={t.id}
               type="button"
               role="tab"
+              disabled={!preferencesReady && (t.id === 'favorites' || t.id === 'recent')}
               aria-selected={tab === t.id}
               className={`rfc-tab${tab === t.id ? ' is-on' : ''}`}
               onClick={() => setTab(t.id)}

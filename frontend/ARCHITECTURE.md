@@ -12,6 +12,10 @@
 
 ## 加载与交互边界
 
+- **启动**　`index.html` 在模块到达前恢复主题、显示启动状态与重载入口。`src/main.tsx` 等待入口样式生效，桌面桥存在时并行调用 `initDesktopApiBase`，就绪后挂载 React。
+- **页面与局部面板**　`app/App.tsx` 登记入口和预取映射，`shared/navigation/viewIntent.ts` 在短暂停留、指针按下或聚焦时通知应用壳预取。`shared/components/lazyView.tsx` 复用在途导入，管理局部 Suspense、错误边界和重试。工作台控制台、对话和时间线各自持有边界。详见[分区加载决策](../docs/decisions/2026-12-27-界面分区加载.md)。
+- **项目数据**　应用壳持有 `useProjects`，工作流目录复用该列表。`features/project/ProjectsHome.tsx` 决定搜索范围，`features/project/hooks/useProjectSnapshots.ts` 复用摘要，分别核对版本和制作记录，按帧合并并轮询活跃项。成片交付订阅本地工作流就绪状态，独立读取场景、文件大小和编辑器试片。
+
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 
 - **角色空间**　BotWorkspace 维护单人和并肩模式。BotBrief 保留居中首屏。BotThread 按时间合并派单与直接对话，CrewCards 复用交付操作。StudioTools 管理班底方案、连接、试跑和析木的技能包。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。

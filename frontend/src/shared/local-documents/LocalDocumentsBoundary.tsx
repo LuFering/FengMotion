@@ -1,5 +1,4 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { initDesktopApiBase } from '@/api'
 import { initializeDocuments, documentsStatus, subscribeDocuments, flushLocalDocuments, downloadDocumentBackup, acknowledgeDocumentDifferences } from './localDocuments'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
@@ -17,7 +16,7 @@ export function LocalDocumentsBoundary({ children }: { children: ReactNode }) {
   const state = useSyncExternalStore(subscribeDocuments,documentsStatus,documentsStatus)
   const [error,setError]=useState('')
   const [attempt,setAttempt]=useState(0)
-  useEffect(()=>{ let alive=true; void initDesktopApiBase().then(initializeDocuments).catch(e=>{console.warn('[local-documents] sync failed:', e); if(alive)setError(sanitizeSyncError(e instanceof Error?e.message:'本机记录无法读取'))});return()=>{alive=false} },[attempt])
+  useEffect(()=>{ let alive=true; void initializeDocuments().catch(e=>{console.warn('[local-documents] sync failed:', e); if(alive)setError(sanitizeSyncError(e instanceof Error?e.message:'本机记录无法读取'))});return()=>{alive=false} },[attempt])
   useEffect(()=>{ const warn=(e:BeforeUnloadEvent)=>{if(state.pending){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn) },[state.pending])
   // 不再阻塞整站首屏渲染（对齐 T3 Code 瞬开体验）：后端同步在后台进行，仅在同步中/出错/冲突时展示底部轻状态条
   const initError = state.ready ? '' : (state.initError ? sanitizeSyncError(state.initError) : error)

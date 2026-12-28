@@ -24,6 +24,7 @@ export interface RefAnalysisPanelProps {
   endDraft: string
   /** 是否已写入工作流取用清单 */
   inOutbox: boolean
+  preferencesReady?: boolean
   isFav: boolean
   observationDraft: string
   onAnalyze: () => void
@@ -47,7 +48,7 @@ export interface RefAnalysisPanelProps {
  * 片段分析面板。从上到下：这是哪一段 → 拿去用（待发送 / 工作流 / 收藏）→ 分析 → 人工记录 → 范围 → 删除。
  * 片段级动作都收在这里；顶部工具栏只留片级动作。
  */
-export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current, endDraft, inOutbox, isFav, observationDraft, onAnalyze, removeSegment, saveSegmentEdits, markDirty, segment, setEndDraft, setObservationDraft, setStartDraft, setSuggestionDraft, startDraft, suggestionDraft, toggleFavorite, toggleReference }: RefAnalysisPanelProps) {
+export function RefAnalysisPanel({ preferencesReady = true, addRefToPending, added, analyzeGate, current, endDraft, inOutbox, isFav, observationDraft, onAnalyze, removeSegment, saveSegmentEdits, markDirty, segment, setEndDraft, setObservationDraft, setStartDraft, setSuggestionDraft, startDraft, suggestionDraft, toggleFavorite, toggleReference }: RefAnalysisPanelProps) {
   const anyPending = DIMS.some((d) => current.analysis[d.key]?.pending)
   const reason = analyzeGate.reason.replace(/[。.]$/, '')
   return (
@@ -60,8 +61,9 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
         <button
           type="button"
           className="rfc-iconbtn"
-          aria-pressed={isFav}
-          aria-label={isFav ? '取消收藏这个片段' : '收藏这个片段'}
+          disabled={!preferencesReady}
+          aria-pressed={preferencesReady ? isFav : undefined}
+          aria-label={!preferencesReady ? '收藏暂未同步' : isFav ? '取消收藏这个片段' : '收藏这个片段'}
           title={isFav ? '取消收藏' : '收藏'}
           onClick={() => toggleFavorite(current.id)}
         >

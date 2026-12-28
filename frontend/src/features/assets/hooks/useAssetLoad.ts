@@ -92,11 +92,13 @@ export function useAssetLoad(query: AssetLibraryQuery, selected: Set<string>, de
   const loadError = failed?.query === query && failed.version === loadVersion
   const ready = snapshot?.query === query && snapshot.version === loadVersion
   const busy = !ready && !loadError
+  // 换范围时不把上次的卡片当作新结果。相同条件下写入后的后台校正可继续操作。
+  const changingQuery = !!snapshot && snapshot.query !== query
   const visible = useMemo(() => {
-    if (!snapshot) return []
+    if (!snapshot || changingQuery) return []
     const ids = new Set(snapshot.data.items.map(item => item.id))
     return assets.filter(a => ids.has(a.id))
-  }, [assets, snapshot])
+  }, [assets, snapshot, changingQuery])
   return { assets, setAssets, folders, setFolders, folderFailure, retryFolders, legacyPending, setLegacyPending,
-    migration, setMigration, setLoadVersion, loadVersion, snapshot, busy, loadError, loading: !snapshot && busy, visible }
+    migration, setMigration, setLoadVersion, loadVersion, snapshot, busy, changingQuery, loadError, loading: !snapshot && busy, visible }
 }

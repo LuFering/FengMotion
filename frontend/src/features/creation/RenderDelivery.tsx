@@ -8,7 +8,8 @@
  * （Demo Project），不是本项目的文件，也不是真实检测结果 —— 必须醒目标为演示，
  * 不能让用户把它当成本项目的交付清单或 QC 结论。默认折叠，展开后才加载。</p>
  */
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
+import { documentsStatus, initializeDocuments, subscribeDocuments } from '@/shared/local-documents/localDocuments'
+import { useSyncExternalStore, useEffect, useMemo, useState, useRef } from 'react'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import { studioHttpApi } from '@/api'
@@ -23,6 +24,7 @@ import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { toast } from '@/shared/lib/toast'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { MediaTransport } from '@/shared/components/MediaTransport'
 import '@/features/creation/styles/delivery.css'
@@ -52,46 +54,69 @@ const when = (iso: string) => {
 }
 
 function useDeliveryRows(projectId: string) {
-  const [state, setState] = useState<{ loading: boolean; error: string; rows: DeliveryRow[] }>({ loading: true, error: '', rows: [] })
+  // 父级按项目挂载。版本、试片、文件大小与本地工作流相互独立。
+  const { ready, epoch, initError } = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
+  const [versions, setVersions] = useState<ProjectSceneVersion[]>()
+  const [sceneError, setSceneError] = useState('')
+  const [sizes, setSizes] = useState(new Map<string, number>())
+  const [editors, setEditors] = useState<StageVisual[]>([])
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let alive = true
-    const api = studioHttpApi()
-    void (async () => {
-      try {
-        const [versions, artifacts, editors] = await Promise.all([
-          api.task.sceneVersions(projectId),
-          api.artifacts.list(projectId).catch(() => ({ items: [], rootPath: null })),
-          editorRenderVisuals(projectId).catch(() => [] as StageVisual[]),
-        ])
-        const sizes = new Map(artifacts.items.map((a) => [a.path, a.sizeBytes]))
-        const sceneRows: DeliveryRow[] = versions.filter((v: ProjectSceneVersion) => Boolean(v.artifactPath)).map((v) => ({
-          visual: {
-            id: `scene:${v.version}`, origin: 'scene', tier: 'final', tierLabel: v.source === 'restore' ? `回退版本 v${v.version}` : `场景版本 v${v.version}`,
-            name: v.artifactPath!.split('/').pop() ?? v.artifactPath!, media: 'video', file: api.artifacts.contentUrl(projectId, v.artifactPath!),
-            artifactPath: v.artifactPath!, runId: `scene-${v.version}`, artifactId: `scene-${v.version}`, workflowId: '', revision: v.version,
-            createdAt: v.createdAt, artifactKind: 'scene-version', stale: false,
-          },
-          spec: specOf(v.film),
-          sizeBytes: sizes.get(v.artifactPath!),
-        }))
-        const workflows = workflowService.listWorkflows().filter((w) => w.projectId === projectId)
-        const flowRows = stageState(workflows, workflowService.listRuns()).visuals.map((visual) => ({ visual, spec: {} }))
-        const editorRows = editors.map((visual) => ({ visual: visual as StageVisual, spec: {} }))
-        const seen = new Set<string>()
-        const rows = [...sceneRows, ...editorRows, ...flowRows]
-          .filter((r) => (seen.has(r.visual.file) ? false : (seen.add(r.visual.file), true)))
-          .sort((a, b) => b.visual.createdAt.localeCompare(a.visual.createdAt))
-        if (alive) setState({ loading: false, error: '', rows })
-      } catch (error) {
-        if (alive) setState({ loading: false, error: error instanceof Error ? error.message : String(error), rows: [] })
-      }
-    })()
+    void studioHttpApi().task.sceneVersions(projectId).then(list => {
+      if (alive) setVersions(list)
+    }).catch(() => {
+      if (alive) setSceneError('场景版本未能读取，请重试。')
+    })
     return () => { alive = false }
   }, [projectId, attempt])
-  /* 重新读取时在回调里置为加载中，不在 effect 里同步写状态 */
-  const retry = useCallback(() => { setState((s) => ({ ...s, loading: true, error: '' })); setAttempt((n) => n + 1) }, [])
-  return { ...state, retry }
+
+  useEffect(() => {
+    let alive = true
+    void studioHttpApi().artifacts.list(projectId).then(({ items }) => {
+      if (alive) setSizes(new Map(items.map(a => [a.path, a.sizeBytes])))
+    }).catch(() => { /* 大小缺失不影响下载 */ })
+    return () => { alive = false }
+  }, [projectId])
+
+  useEffect(() => {
+    if (!ready) return
+    let alive = true
+    void editorRenderVisuals(projectId).then(list => {
+      if (alive) setEditors(list)
+    }).catch(() => { /* 编辑器试片不参与整片判定 */ })
+    return () => { alive = false }
+  }, [projectId, ready, epoch])
+
+  const flows = useMemo(() => {
+    if (!ready || !epoch) return []
+    const workflows = workflowService.listWorkflows().filter(w => w.projectId === projectId)
+    return stageState(workflows, workflowService.listRuns()).visuals
+  }, [projectId, ready, epoch])
+  const rows = useMemo(() => {
+    const api = studioHttpApi()
+    const sceneRows: DeliveryRow[] = (versions ?? []).filter((v: ProjectSceneVersion) => Boolean(v.artifactPath)).map((v) => ({
+      visual: {
+        id: `scene:${v.version}`, origin: 'scene', tier: 'final', tierLabel: v.source === 'restore' ? `回退版本 v${v.version}` : `场景版本 v${v.version}`,
+        name: v.artifactPath!.split('/').pop() ?? v.artifactPath!, media: 'video', file: api.artifacts.contentUrl(projectId, v.artifactPath!),
+        artifactPath: v.artifactPath!, runId: `scene-${v.version}`, artifactId: `scene-${v.version}`, workflowId: '', revision: v.version,
+        createdAt: v.createdAt, artifactKind: 'scene-version', stale: false,
+      },
+      spec: specOf(v.film),
+      sizeBytes: sizes.get(v.artifactPath!),
+    }))
+    const others = [...editors, ...flows].map(visual => ({ visual, spec: {} }))
+    const seen = new Set<string>()
+    return [...sceneRows, ...others]
+      .filter(r => !seen.has(r.visual.file) && seen.add(r.visual.file))
+      .sort((a, b) => b.visual.createdAt.localeCompare(a.visual.createdAt))
+  }, [projectId, versions, sizes, editors, flows])
+  const error = [sceneError, initError && '工作流记录未能读取，请重试。'].filter(Boolean).join('')
+  const retry = () => {
+    if (sceneError) { setSceneError(''); setAttempt(n => n + 1) }
+    if (initError) void initializeDocuments().catch(() => { /* 订阅状态显示错误 */ })
+  }
+  return { rows, error, retry, loading: (!versions && !sceneError) || (!ready && !initError) }
 }
 
 export function RenderDelivery({
@@ -139,11 +164,12 @@ export function RenderDelivery({
     <div className="acr flex flex-col overflow-y-auto" data-project={project?.name ?? ''}>
       <section className="delivery-main" aria-label="本项目交付">
         <header className="delivery-heading"><h1>成片交付</h1></header>
-        {loading ? <LoadingState rows={1} label="正在读取交付版本" /> : error ? <ErrorState title="暂时读不到交付版本" body={error} onRetry={retry} />
+        {deliverable && error && <NoticeBanner tone="warn" title="部分版本未更新" body={error} action={{ label: '重试', onClick: retry }} />}
+        {!deliverable && loading ? <LoadingState variant="preview" label="正在读取交付版本" /> : !deliverable && error ? <ErrorState title="暂时读不到交付版本" body={error} onRetry={retry} />
           : deliverable ? <div className="delivery-layout">
             <DeliveryPreview key={deliverable.visual.file} row={deliverable} />
             <div className="delivery-info">
-              <span className="delivery-version">{versionItemLabel(deliverable.visual)} · 最新整片</span>
+              <span className="delivery-version">{versionItemLabel(deliverable.visual)} · {loading ? '正在核对其他版本' : error ? '已读取的整片' : '最新整片'}</span>
               <h2>{project?.name || '视频作品'}</h2>
               <p className="delivery-spec">{specText(deliverable)}</p>
               <p className="delivery-date">出片于 {when(deliverable.visual.createdAt)}</p>

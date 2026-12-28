@@ -184,6 +184,9 @@ function hideMissingFrame(event: React.SyntheticEvent<HTMLImageElement>) {
 }
 
 export interface RefFilmListViewProps {
+  notice?: React.ReactNode
+  segmentsReady?: boolean
+  preferencesReady?: boolean
   analysisGate: AnalysisGate
   videos: ServerVideo[]
   segments: LocalSegment[]
@@ -208,6 +211,7 @@ export interface RefFilmListViewProps {
  * 工具栏：参考片计数 · 搜索 · 范围分段（全部 / 收藏 / 最近浏览）· 分析状态与运镜筛选 · 能力说明 · 导入参考片。
  */
 export function RefFilmListView({
+  notice, segmentsReady = true, preferencesReady = true,
   analysisGate,
   videos,
   segments,
@@ -294,10 +298,11 @@ export function RefFilmListView({
         importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
       <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
 
+      {notice}
       <div className="rf-tools">
         <span className="rf-scope">
           <b>参考片</b>
-          <span className="num">{films.length} 部 · {plain ? segments.length : hitCount} 段</span>
+          <span className="num">{films.length} 部 · {segmentsReady ? plain ? segments.length : hitCount : '—'} 段</span>
         </span>
 
         <div className="rf-search">
@@ -320,11 +325,12 @@ export function RefFilmListView({
               key={item.id}
               type="button"
               className="rf-tab"
+              disabled={item.id !== 'all' && (!preferencesReady || !segmentsReady)}
               aria-pressed={tab === item.id}
               onClick={() => setTab(item.id)}
             >
               {item.label}
-              {'count' in item && <em className="num">{item.count}</em>}
+              {'count' in item && <em className="num">{preferencesReady && segmentsReady ? item.count : '—'}</em>}
             </button>
           ))}
         </div>
@@ -397,17 +403,17 @@ export function RefFilmListView({
                   <div className="rf-b">
                     <div className="rf-h">
                       <h3 title={v.title}>{v.title}</h3>
-                      <span className="rf-meta num">{seconds > 0 ? fmtDurText(seconds) : '时长未知'} · {v.source} · {filmSegs.length} 段</span>
+                      <span className="rf-meta num">{seconds > 0 ? fmtDurText(seconds) : '时长未知'} · {v.source} · {segmentsReady ? filmSegs.length : '—'} 段</span>
                       <span className="rf-state" data-status={stKey}>
                         <span className="dot" data-s={stKey === 'analyzed' ? 'done' : stKey === 'partial' ? 'waiting' : undefined} aria-hidden="true" />
-                        {stLabel}
+                        {segmentsReady ? stLabel : '片段暂未同步'}
                       </span>
                     </div>
 
                     {v.description && <p className="rf-d">{v.description}</p>}
 
-                    <ReferenceStrip video={v} segments={filmSegs} hits={hitSet} favorites={favSet}
-                      onOpenFilm={onOpenFilm} onOpenSegment={onOpenSegment} />
+                    {segmentsReady && <ReferenceStrip video={v} segments={filmSegs} hits={hitSet} favorites={favSet}
+                      onOpenFilm={onOpenFilm} onOpenSegment={onOpenSegment} />}
                   </div>
                 </article>
               )

@@ -1,3 +1,5 @@
+import { useViewIntent } from '@/shared/navigation/viewIntent'
+import { LoadingCaption } from '@/shared/components/fm/LoadingState'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS, type StatusIconKey } from '@/shared/icons/UiIcon'
 import { type ProjectSummary } from './model/projects'
@@ -6,19 +8,17 @@ import {
   buildChronicleSummary,
   buildDateStamp,
   buildGreetingTitle,
-  extractJobEvents,
   formatAspectLabel,
   pickFocusProject,
   type ChronicleRange,
-  type ChronicleSnapshot,
 } from './model/studioChronicle'
 import { StudioChronicleBoard } from './components/StudioChronicleBoard'
 import { projectMonogramOf, projectToneOf } from '@/shared/lib/projectVisual'
 import { formatClock, formatRecentTime } from '@/shared/lib/time'
 import { toast } from '@/shared/lib/toast'
 import { studioHttpApi } from '@/api'
-import { listCreationJobs, type CreationJob } from '@/features/creation/services/creationClient'
-import type { ProjectSceneState } from '@/api/taskClient'
+import type { CreationJob } from '@/features/creation/services/creationClient'
+import { useProjectSnapshots, isActiveJob, type Snapshot } from './hooks/useProjectSnapshots'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
@@ -45,26 +45,25 @@ import { WindowScenePicker } from './components/WindowScenePicker'
 import { loadScene, resolveScene, saveScene } from './model/windowScene'
 import './styles/projects-home.css'
 
-type Snapshot = ChronicleSnapshot & { error: string }
 type PageMode = 'chronicle' | 'directory'
 type StreamChip = 'all' | 'attention' | 'running' | 'done'
 
 type StatusTone = 'unknown' | 'idle' | 'running' | 'done' | 'failed'
 
 /* ── 筛选与排序（纯函数） ─────────────────────────────────────── */
-const isActiveJob = (job: CreationJob | null | undefined) =>
-  job?.state === 'running' || job?.state === 'accepted' || job?.state === 'cancelling'
-
 const isAwaitingJob = (job: CreationJob | null | undefined) => job?.state === 'awaiting_info'
 
 const isFailedJob = (job: CreationJob | null | undefined) => job?.state === 'failed' || job?.state === 'interrupted'
 
 function describeStatus(p: ProjectSummary, s: Snapshot | undefined): { tone: StatusTone; label: string } {
   if (!s && !p.workState) return { tone: 'unknown', label: '读取中…' }
-  if (s && s.error) return { tone: 'unknown', label: '状态未确认' }
+  if (s?.sceneFailed) return { tone: 'unknown', label: s.sceneReady ? '上次读取' : '版本未确认' }
+  if (s?.jobsFailed && !s.version) return { tone: 'unknown', label: '制作记录未更新' }
+  if (!s?.sceneReady && !s?.job && !p.workState) return { tone: 'unknown', label: '读取中…' }
   if (s && isActiveJob(s.job)) return { tone: 'running', label: '正在制作' }
   if (s && isAwaitingJob(s.job)) return { tone: 'idle', label: '待确认' }
   if (s && isFailedJob(s.job)) return { tone: 'failed', label: '需处理' }
+  if (s?.version && (!p.workState || p.workState.state === 'idle')) return { tone: 'done', label: '已出片' }
   const resolved = resolveProjectStatus(p)
   const tone: StatusTone = resolved.tone === 'done'
     ? 'done'
@@ -91,13 +90,6 @@ const STATUS_ICON_KEY: Record<StatusTone, StatusIconKey> = {
   running: 'running',
   done: 'done',
   failed: 'failed',
-}
-
-function sceneSize(scene: ProjectSceneState) {
-  const film = scene.initialized ? scene.film : null
-  if (!film) return undefined
-  const box = 'output' in film ? film.output : film
-  return box.width > 0 && box.height > 0 ? { width: box.width, height: box.height } : undefined
 }
 
 function formatProjectDateTitle(iso: string) {
@@ -140,6 +132,7 @@ export function ProjectsHome({
   onPurge?: (id: string) => Promise<void>
   embedded?: boolean
 }) {
+  const intent = useViewIntent()
   const [initial] = useState(() => loadListState())
   const [q, setQ] = useState(initial.q)
   const [filter, setFilter] = useState<ProjectFilter>(initial.filter)
@@ -151,9 +144,7 @@ export function ProjectsHome({
   const [range, setRange] = useState<ChronicleRange>(90)
   const [panel, setPanel] = useState<'works' | 'insights'>('works')
   const [streamChip, setStreamChip] = useState<StreamChip>('all')
-  const [revision, setRevision] = useState(0)
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
-  const [states, setStates] = useState<Record<string, Snapshot>>({})
   const [focusEditSummary, setFocusEditSummary] = useState<{ key: string; text: string }>({ key: '', text: '' })
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -190,90 +181,14 @@ export function ProjectsHome({
     }
   }, [isChronicle])
 
-  const ids = JSON.stringify(projects.map((p) => p.id).sort())
-
-  useEffect(() => {
-    const projectIds: string[] = JSON.parse(ids)
-    if (!projectIds.length) return
-    let alive = true
-    let fetching = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const scheduleNext = (hasRunning: boolean) => {
-      if (timer) {
-        clearTimeout(timer)
-        timer = null
-      }
-      if (!alive || !hasRunning || document.hidden) return
-      timer = setTimeout(() => {
-        timer = null
-        void read()
-      }, 7000)
-    }
-    const read = async () => {
-      if (fetching || document.hidden) return
-      fetching = true
-      let hasRunning = false
-      try {
-        const results = await Promise.all(
-          projectIds.map(async (id) => {
-            try {
-              const [scene, jobs] = await Promise.all([studioHttpApi().task.currentScene(id), listCreationJobs(id)])
-              const sortedJobs = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-              const job =
-                sortedJobs.find((j) => isActiveJob(j)) ??
-                sortedJobs.find((j) => isAwaitingJob(j)) ??
-                sortedJobs[0] ??
-                null
-              if (isActiveJob(job)) hasRunning = true
-              const version = scene.initialized ? scene.version : null
-              const poster = version
-                ? `${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(id)}/poster?version=${version}`
-                : undefined
-              const events = extractJobEvents(jobs)
-              return [
-                id,
-                {
-                  version,
-                  job,
-                  events,
-                  partial: jobs.length >= 200,
-                  error: '',
-                  poster,
-                  size: sceneSize(scene),
-                },
-              ] as const
-            } catch (err) {
-              return [
-                id,
-                {
-                  version: null,
-                  job: null,
-                  events: [],
-                  partial: true,
-                  error: errorMessage(err, '读取项目状态失败'),
-                },
-              ] as const
-            }
-          }),
-        )
-        if (!alive) return
-        setStates(Object.fromEntries(results))
-      } finally {
-        fetching = false
-        scheduleNext(hasRunning)
-      }
-    }
-    const onVisible = () => {
-      if (!document.hidden) void read()
-    }
-    void read()
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      alive = false
-      if (timer) clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [ids, revision])
+  const scope = useMemo(() => isChronicle ? projects : queryProjects(projects, { q, filter: 'all', sort }),
+    [isChronicle, projects, q, sort])
+  const { states, retry: retrySnapshots, refresh: refreshSnapshots } = useProjectSnapshots(scope, isChronicle)
+  const missingSnapshots = scope.filter(p => {
+    const s = states[p.id]
+    const needsVersion = p.stage !== 'done' && !s?.sceneReady && !s?.sceneFailed
+    return needsVersion || (isChronicle && !s?.jobsReady && !s?.jobsFailed)
+  }).length
 
   const initialLoading = loading && !projects.length
   const directoryVisible = !initialLoading && !initialFailed && !isChronicle
@@ -350,11 +265,11 @@ export function ProjectsHome({
   useEffect(() => {
     const results = resultsRef.current
     if (!directoryVisible || !results || !pendingScroll.current || loading || !projects.length) return
-    if (filter !== 'all' && projects.some((p) => !states[p.id])) return
+    if (filter !== 'all' && missingSnapshots) return
     results.scrollTop = pendingScroll.current
     lastScroll.current = results.scrollTop
     pendingScroll.current = 0
-  }, [directoryVisible, projects, loading, states, filter])
+  }, [directoryVisible, projects, loading, missingSnapshots, filter])
 
   const focusProject = useMemo(
     () => pickFocusProject(projects, states, currentProjectId),
@@ -363,7 +278,7 @@ export function ProjectsHome({
   const focusVersion = focusProject ? states[focusProject.id]?.version ?? null : null
 
   useEffect(() => {
-    if (!focusProject || !focusVersion) return
+    if (!isChronicle || !focusProject || !focusVersion) return
     const key = `${focusProject.id}:${focusVersion}`
     let alive = true
     void studioHttpApi()
@@ -381,7 +296,7 @@ export function ProjectsHome({
     return () => {
       alive = false
     }
-  }, [focusProject, focusVersion])
+  }, [isChronicle, focusProject, focusVersion])
 
   const chronicle = useMemo(
     () => buildChronicleSummary(projects, states, range, now),
@@ -412,19 +327,20 @@ export function ProjectsHome({
     return pool.slice(0, 6)
   }, [recentSorted, states, streamChip])
 
-  const renderedCount = projects.filter((p) => projectHasRender(p, states)).length
-  const draftCount = Math.max(0, projects.length - renderedCount)
-  const missingSnapshots = projects.filter(p => !states[p.id]).length
-  const failedSnapshots = projects.filter(p => states[p.id]?.error).length
-  const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
+  // 未读回或读取失败的项目不能算成「暂无版本」。已确定的结果可以先看。
+  const confirmed = scope.filter(p => p.stage === 'done' || states[p.id]?.sceneReady)
+  const renderedCount = confirmed.filter(p => projectHasRender(p, states)).length
+  const draftCount = confirmed.length - renderedCount
+  const failedSnapshots = scope.filter(p => states[p.id]?.error).length
+  const noSnapshots = scope.length > 0 && scope.every(p => states[p.id]?.jobsFailed && !states[p.id]?.jobsReady)
   const hasInsights = !noSnapshots || contactItems.length >= 2
   const hasBothPanels = hasInsights && projects.length > 0
   const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
-  const visible = queryProjects(projects, { q, filter, sort }, states)
+  const visible = queryProjects(filter === 'all' ? projects : confirmed, { q, filter, sort }, states)
 
   const coverKey = (p: ProjectSummary, s: Snapshot | undefined, src: string) => `${p.id}:${s?.version}:${src}`
   const refresh = () => {
-    setRevision((v) => v + 1)
+    refreshSnapshots()
     setFailedCovers(new Set())
     onRefresh()
   }
@@ -560,17 +476,18 @@ export function ProjectsHome({
   )
 
   const filters: MenuOption[] = [
-    { value: 'all', label: '全部项目', count: projects.length },
-    { value: 'draft', label: '暂无版本', count: draftCount },
-    { value: 'rendered', label: '已有版本', count: renderedCount },
+    { value: 'all', label: '全部项目', count: scope.length },
+    { value: 'draft', label: '暂无版本', count: confirmed.length < scope.length ? undefined : draftCount },
+    { value: 'rendered', label: '已有版本', count: confirmed.length < scope.length ? undefined : renderedCount },
   ]
 
   const statusWarning = failedSnapshots > 0 && !readError && (
     <NoticeBanner
       tone="warn"
-      title={noSnapshots ? '暂时读不到制作记录' : String(failedSnapshots) + ' 部作品的制作记录未更新'}
-      body={noSnapshots ? '仍可打开项目，稍后再试。' : '汇总仅包含已读取的记录。'}
-      action={{ label: '重试读取', icon: 'refresh', onClick: refresh, disabled: loading }}
+      title={scope.some(p => states[p.id]?.sceneFailed) ? '部分版本未更新' :
+        noSnapshots ? '暂时读不到制作记录' : String(failedSnapshots) + ' 部作品的制作记录未更新'}
+      body={isChronicle ? '汇总仅包含已读取的记录。' : '保留已读取的结果，仍可打开项目。'}
+      action={{ label: '重试读取', icon: 'refresh', onClick: retrySnapshots, disabled: loading }}
     />
   )
 
@@ -591,7 +508,7 @@ export function ProjectsHome({
       {initialLoading ? (
         <div className="pj-chronicle">
           <div className="pj-skeleton-stack" role="status" aria-label="正在读取项目">
-            <span className="fm-skeleton-line fm-skeleton-line-wide" />
+            <LoadingCaption label="正在读取项目" />
             <span className="fm-skeleton-media pj-skeleton-board" />
             <span className="fm-skeleton-line" />
           </div>
@@ -651,7 +568,7 @@ export function ProjectsHome({
 
             <p className="pj-poetic">
               <UiIcon icon={SemIcons.sparkles} size="xs" className="pj-poetic-ico" />
-              <span>{missingSnapshots ? '正在读取制作记录…' : failedSnapshots
+              <span>{missingSnapshots ? `正在读取制作记录 · ${projects.length - missingSnapshots} / ${projects.length}` : failedSnapshots
                 ? '最近更新的作品仍可继续编辑。' : chronicle.poeticLine}</span>
             </p>
           </header>
@@ -703,6 +620,7 @@ export function ProjectsHome({
                           key={p.id}
                           type="button"
                           className="pj-frame-card"
+                          {...intent('production')}
                           onClick={() => onOpen(p.id)}
                           aria-label={`进入作品：${p.name}`}
                         >
@@ -757,6 +675,7 @@ export function ProjectsHome({
                     <button
                       type="button"
                       className="pj-focus-main"
+                      {...intent('production')}
                       onClick={() => onOpen(focusProject.id)}
                       aria-label={`打开项目：${focusProject.name}（进入工作台）`}
                     >
@@ -876,6 +795,7 @@ export function ProjectsHome({
                         <button
                           type="button"
                           className="pj-stream-open"
+                          {...intent('production')}
                           onClick={() => onOpen(p.id)}
                           aria-label={`进入工作台：${p.name}`}
                         >
@@ -1067,9 +987,12 @@ export function ProjectsHome({
           )}
           {statusWarning}
 
+          {waitingForVersions && <div className="pj-version-progress" role="status">
+            正在核对版本 · {scope.length - missingSnapshots} / {scope.length}
+          </div>}
           <div className="pj-results" ref={resultsRef}>
-            {waitingForVersions ? (
-              <ul className="pj-rows" data-view={viewMode} role="status" aria-label="正在读取项目">
+            {waitingForVersions && !visible.length ? (
+              <ul className="pj-rows" data-view={viewMode} aria-hidden="true">
                 {Array.from({ length: 4 }, (_, i) => (
                   <li key={i} className="pj-item" aria-hidden="true">
                     <div className="pj-open">
@@ -1088,7 +1011,7 @@ export function ProjectsHome({
               <div className="pj-state-shell">
                 <EmptyState
                   icon="search"
-                  title="没有匹配的项目"
+                  title={filter !== 'all' && failedSnapshots ? '已核对的项目中没有匹配项' : '没有匹配的项目'}
                   body="换个关键词，或清空筛选查看全部项目。"
                   action={{ label: '清空筛选', onClick: clearFilters }}
                 />
@@ -1110,6 +1033,7 @@ export function ProjectsHome({
                       <Button
                         variant="ghost"
                         className="pj-open"
+                        {...intent('production')}
                         onClick={() => onOpen(p.id)}
                         aria-label={`打开项目：${p.name}（进入工作台）`}
                       >

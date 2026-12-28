@@ -7,6 +7,7 @@ import { RefTimeline } from '@/features/reference/components/RefTimeline'
 
 export interface RefDockProps {
   advanceFilm: () => void
+  segmentsReady?: boolean
   cutSegmentAt: (videoId: string, atSec: number) => Promise<void>
   film: ServerVideo
   filmSegments: ReferenceSegment[]
@@ -45,7 +46,7 @@ export interface RefDockProps {
  * 原先片段条是按片段数均分的，一个 4 秒片段会铺满整条，看不出它在视频里的位置。
  * 上一/下一片段从画面两侧的大圆钮移到这里 —— 那两枚在分析面板打开时会被盖住。
  */
-export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRef, hasVideo, loopSeg, onResize, rate, setLoopSeg, setRate, playableFilms, playing, pos, seekTo, segment, segmentIndex, segments, selectFilm, selectSegment, setPlaying, setPos, stepSegment, videoRef, videos }: RefDockProps) {
+export function RefDock({ segmentsReady = true, advanceFilm, cutSegmentAt, film, filmSegments, filmsRef, hasVideo, loopSeg, onResize, rate, setLoopSeg, setRate, playableFilms, playing, pos, seekTo, segment, segmentIndex, segments, selectFilm, selectSegment, setPlaying, setPos, stepSegment, videoRef, videos }: RefDockProps) {
   const total = film.durationMs / 1000
   const hasSeg = segmentIndex >= 0
   return (
@@ -74,7 +75,7 @@ export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRe
           <Icon name="arrow-right" />
         </button>
         {/* 标记片段：从当前播放位置切一段。自动切分未接入，这是本阶段唯一的切片方式。 */}
-        <button type="button" className="rfc-tbtn is-text" onClick={() => void cutSegmentAt(film.id, pos)}
+        <button type="button" className="rfc-tbtn is-text" disabled={!segmentsReady} onClick={() => void cutSegmentAt(film.id, pos)}
                 title="从当前位置标记一个 3 秒的片段，之后可在分析面板里调整起止">
           <Icon name="plus" /> 标记片段
         </button>

@@ -2,6 +2,8 @@
 
 2026-11-23。本轮界面实施契约，配合 [library.md §4–§5](library.md)。**本轮不新增后端接口或字段**；末尾列出需要后端补的数据。后端前缀 `/api`。
 
+**2026-12-27 · 局部恢复**　影片列表可独立浏览。片段、偏好和集合分别读取并标出未同步项，重试仅补失败部分。偏好未确认时暂停收藏操作，收藏与最近浏览不显示虚假的零计数。片段暂不可用时仍可看影片，不能标记新片段。
+
 `/reference-shots` 端点及前端客户端 `referenceShots` 已移除（2026-12-24）：片段读取走 `GET /reference-videos/{id}/segments`，跨视频列表走 `GET /reference-segments`，新增 / 修改 / 删除走 `/reference-videos/{id}/segments` 与 `/reference-segments/{id}`。
 
 ## 1. 读取

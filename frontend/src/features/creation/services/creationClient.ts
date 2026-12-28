@@ -60,7 +60,7 @@ const wait=(projectId?: string)=>new Promise<void>(resolve=>{
   }
 })
 export const readCreationJob=(projectId:string,id:string)=>studioHttpApi().http.get<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}`)
-export const listCreationJobs=(projectId:string)=>studioHttpApi().http.get<CreationJob[]>(path(projectId))
+export const listCreationJobs=(projectId:string, signal?: AbortSignal)=>studioHttpApi().http.get<CreationJob[]>(path(projectId), { signal })
 export const cancelCreationJob=(projectId:string,id:string)=>studioHttpApi().http.post<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}/cancel`,{})
 /** 运行中插话（对齐 T3 Code steer）：delivered=false 表示本轮不在执行，调用方改为排队发送。 */
 export const steerCreationJob=(projectId:string,id:string,text:string)=>studioHttpApi().http.post<{delivered:boolean}>(`${path(projectId)}/${encodeURIComponent(id)}/steer`,{text})

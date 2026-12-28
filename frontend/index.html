@@ -8,9 +8,70 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FengMotion · 创作空间</title>
+    <script>
+      // 模块和样式尚未到达时先恢复外观，存储不可用时沿用静态浅色。
+      try {
+        const raw = localStorage.getItem('fengmotion:settings')
+        const prefs = raw ? JSON.parse(raw) : { theme: localStorage.getItem('fengmotion:theme') }
+        const theme = prefs.followSystemTheme === true
+          ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : prefs.theme
+        if (theme === 'dark' || theme === 'tactile') document.documentElement.dataset.theme = theme
+        if (prefs.reduceMotion === true) document.documentElement.dataset.motion = 'reduce'
+      } catch {}
+      // Vite 会跳过已存在的样式链接。失败的动态链接必须移除，下一次导入才会重新加载。
+      document.addEventListener('error', event => {
+        const link = event.target
+        if (!(link instanceof HTMLLinkElement) || link.rel !== 'stylesheet') return
+        if (link.hasAttribute('data-boot-style')) {
+          link.dataset.failed = ''
+          document.documentElement.dataset.bootFailed = ''
+        } else if (link.crossOrigin !== null) {
+          link.remove()
+        }
+      }, true)
+      document.addEventListener('load', event => {
+        const link = event.target
+        if (link instanceof HTMLLinkElement && link.hasAttribute('data-boot-style')) link.media = 'all'
+      }, true)
+      // 入口模块本身加载失败时 React 错误边界还不存在。
+      function bootFailure(event) {
+        if (event.target?.type === 'module' || event.error) document.documentElement.dataset.bootFailed = ''
+      }
+      window.addEventListener('error', bootFailure, true)
+      window.addEventListener('load', () => window.removeEventListener('error', bootFailure, true), { once: true })
+    </script>
+    <style>
+      #fm-boot { background: var(--fm-island, Canvas); color: var(--fg, CanvasText); color-scheme: light }
+      html[data-theme="dark"] #fm-boot { color-scheme: dark }
+      #fm-boot { position: fixed; inset: 0; display: grid; justify-items: center; align-content: center;
+        gap: 12px; font: 13px/1.6 var(--font-sans, system-ui, sans-serif) }
+      #fm-boot strong { font-size: 18px; letter-spacing: -.02em }
+      #fm-boot a { color: inherit; text-decoration: underline; text-underline-offset: 4px; padding: 6px }
+      html:not([data-boot-failed]) #fm-boot:not([data-slow]) a, [data-boot-failed] #fm-boot [data-starting],
+      html:not([data-boot-failed]) #fm-boot [data-failure] { display: none }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="fm-boot" role="status">
+        <img src="/favicon.png" alt="" width="48" height="48" />
+        <strong>FengMotion</strong>
+        <span data-starting hidden>正在打开创作空间…</span>
+        <span data-failure>创作空间未能启动，请重新加载。</span>
+        <a href="">重新加载</a>
+      </div>
+    </div>
+    <script>
+      {
+        const boot = document.getElementById('fm-boot')
+        const showRetry = () => {
+          boot.dataset.slow = ''
+          boot.querySelector('[data-starting]').textContent = '启动时间较长，你可以继续等待。'
+        }
+        setTimeout(() => { boot.querySelector('[data-starting]').hidden = false }, 250)
+        setTimeout(showRetry, 8000)
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

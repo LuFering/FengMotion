@@ -60,7 +60,7 @@ export function Assets({
   const [dockTagText, setDockTagText] = useState('')
 
   const { assets, setAssets, folders, setFolders, folderFailure, retryFolders, legacyPending, setLegacyPending,
-    migration, setMigration, loadVersion, setLoadVersion, snapshot, busy, loading, loadError, visible } =
+    migration, setMigration, loadVersion, setLoadVersion, snapshot, busy, changingQuery, loading, loadError, visible } =
     useAssetLoad(query, selected, detailId)
   const detail = assets.find(asset => asset.id === detailId)
   const page = snapshot?.data
@@ -159,7 +159,7 @@ export function Assets({
   const importTarget = importDestination({ folderId: importFolderId, projectId: importProjectId }, folders, projects)
   const scopeHint = importProjectId ? (importProjectId === currentProjectId ? '当前项目素材' : '项目素材') : '全局素材库'
   const initialUnavailable = !page && (loading || loadError)
-  const countsState = loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
+  const countsState = changingQuery ? loadError ? 'unknown' : 'loading' : loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
 
   const retryInitial = () => {
     setLoadVersion((v) => v + 1)
@@ -272,7 +272,7 @@ export function Assets({
 
           <AssetCanvas
             addToPending={addToPending}
-            page={page}
+            page={changingQuery ? undefined : page}
             onPage={goToPage}
             storageKey={storageKey}
             position={JSON.stringify([snapshot?.query, viewMode])}
@@ -310,7 +310,7 @@ export function Assets({
           />
         </div>
 
-        {detail && (
+        {detail && !changingQuery && (
           <AssetInspector
             key={detail.id}
             addToPending={addToPending}
@@ -356,7 +356,7 @@ export function Assets({
             {allVisibleSelected ? '取消本页全选' : '全选本页 (' + visible.length + ')'}
           </button>
 
-          {selected.size > 0 && (
+          {selected.size > 0 && !changingQuery && (
             <>
               <span className="mya-pickbar-sep" />
               <div className="mya-dock-wrap">
@@ -539,7 +539,7 @@ export function Assets({
           <button
             type="button"
             className="mya-primary"
-            disabled={selected.size === 0}
+            disabled={selected.size === 0 || changingQuery}
             onClick={() => {
               if (pickMode) {
                 confirmPick()

@@ -1,3 +1,4 @@
+import { useViewIntent } from '@/shared/navigation/viewIntent'
 import type { ViewId } from '@/shared/navigation/views'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
@@ -21,6 +22,7 @@ export function LibraryHeaderTabs({
   onBack?: () => void
   backLabel?: string
 }) {
+  const intent = useViewIntent()
   const openPending = usePendingDrawer()
   const { items: pendingItems } = usePendingAssets()
   return (
@@ -28,7 +30,7 @@ export function LibraryHeaderTabs({
       <h1>资源库</h1>
       <nav className="lib-tabs" aria-label="资源库分区">
         {TABS.map((tab) => (
-          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab"
+          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab" {...intent(tab.id)}
             aria-current={active === tab.id ? 'page' : undefined}
             onClick={() => { if (tab.id !== active) onSwitch?.(tab.id) }}>
             <UiIcon icon={tab.icon} size="sm" />

@@ -14,6 +14,8 @@
   font-size: 13px;
 }
 .rf-listpage { position: relative; }
+.rf-listpage > .fm-notice { margin: 0 var(--lib-inset) 14px; }
+.rf-tabs .rf-tab:disabled { color: var(--dim); cursor: default; }
 
 /* ── 工具行（原型 .tb）：最小高度 44px；左看什么，右怎么看 / 动作 ── */
 .rf-tools {

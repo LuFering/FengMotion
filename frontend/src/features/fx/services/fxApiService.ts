@@ -183,20 +183,29 @@ export function canExecuteNow(technique: { executionStatus?: string } | null | u
   return technique?.executionStatus === 'available'
 }
 
-/** 列出全部技法（分页取完）。 */
-export async function listTechniques(): Promise<FxTechnique[]> {
-  const all: FxTechnique[] = []
+/** 同一页同时提供目录和用户状态，避免两个分页循环读到不同的版本。 */
+export async function readFxCatalog() {
+  const techniques: FxTechnique[] = []
+  const favorites: string[] = []
+  const recent: Array<{ id: string; at: string }> = []
   let cursor: string | null | undefined
   for (let guard = 0; guard < 50; guard += 1) {
-    const page = await studioHttpApi().library.fx.listTechniques({
-      cursor: cursor ?? undefined,
-      limit: 200,
-    })
-    for (const item of page.items) all.push(toLocal(item as unknown as ServerFxTechnique))
+    const page = await studioHttpApi().library.fx.listTechniques({ cursor: cursor ?? undefined, limit: 200 })
+    for (const row of page.items) {
+      const item = row as unknown as ServerFxTechnique
+      techniques.push(toLocal(item))
+      if (item.userState?.favorited) favorites.push(item.id)
+      if (item.userState?.lastViewedAt) recent.push({ id: item.id, at: item.userState.lastViewedAt })
+    }
     cursor = page.nextCursor
     if (!cursor) break
   }
-  return all
+  recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return { techniques, favorites, recent: recent.map(r => r.id) }
+}
+
+export async function listTechniques(): Promise<FxTechnique[]> {
+  return (await readFxCatalog()).techniques
 }
 
 /**
@@ -260,38 +269,6 @@ export async function getTechnique(id: string): Promise<FxTechnique | null> {
   }
 }
 
-/** 用户状态：收藏与最近浏览。 */
-export interface FxUserState {
-  favorited: Set<string>
-  /** 最近浏览，新的在前。 */
-  recent: string[]
-}
-
-/**
- * 读用户状态。
- *
- * <p>服务端把 `userState` 挂在每条技法上，这里从列表里收集出来，
- * 避免再为一个「哪些被收藏了」单独拉一遍。</p>
- */
-export async function loadUserState(): Promise<FxUserState> {
-  const api = studioHttpApi().library.fx
-  const favorited = new Set<string>()
-  const recent: Array<{ id: string; at: string }> = []
-  let cursor: string | null | undefined
-  for (let guard = 0; guard < 50; guard += 1) {
-    const page = await api.listTechniques({ cursor: cursor ?? undefined, limit: 200 })
-    for (const item of page.items) {
-      const state = (item as unknown as ServerFxTechnique).userState
-      if (state?.favorited) favorited.add(item.id)
-      if (state?.lastViewedAt) recent.push({ id: item.id, at: state.lastViewedAt })
-    }
-    cursor = page.nextCursor
-    if (!cursor) break
-  }
-  recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-  return { favorited, recent: recent.map((r) => r.id) }
-}
-
 /** 切换收藏。返回切换后的状态。 */
 export async function setFavorite(id: string, favorited: boolean): Promise<boolean> {
   const state = await studioHttpApi().library.fx.updateState(id, { favorited })
@@ -314,14 +291,13 @@ export async function markViewed(id: string): Promise<void> {
  * 不因为一条失败而中断其余。</p>
  *
  * @param favoriteIds 旧版收藏的技法 ID
- * @returns 成功推送的数量
+ * @returns 服务端确认已收藏的 ID
  */
-export async function importLegacyFavorites(favoriteIds: string[]): Promise<number> {
-  let pushed = 0
+export async function importLegacyFavorites(favoriteIds: string[]): Promise<string[]> {
+  const pushed: string[] = []
   for (const id of favoriteIds) {
     try {
-      await setFavorite(id, true)
-      pushed += 1
+      if (await setFavorite(id, true)) pushed.push(id)
     } catch {
       /* 单条失败不影响其他 */
     }

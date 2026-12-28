@@ -1,3 +1,4 @@
+import { useViewIntent } from '@/shared/navigation/viewIntent'
 import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
 import { useIslandActivities } from './useIslandActivities'
@@ -149,6 +150,7 @@ export function AppShell({
   onOpenActivity?: (target: IslandTarget) => void
   children: ReactNode
 }) {
+  const intent = useViewIntent()
   const pending = usePendingAssets()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
@@ -432,6 +434,7 @@ export function AppShell({
                             <button
                               type="button"
                               className="hm-rail-recent-item"
+                              {...intent('production')}
                               aria-current={isSelected ? 'page' : undefined}
                               onClick={() => onOpenProject?.(project.id)}
                             >

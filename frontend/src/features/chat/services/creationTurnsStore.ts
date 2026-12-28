@@ -13,9 +13,8 @@ import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/feat
 /**
  * 创作任务的共享读数：按项目一份，对话页与工作台左栏订阅同一份，不各自轮询。
  *
- * <p>有任务在跑时 2 秒一读（含运行中会话的阶段说明、思考段与工具调用过程），空闲 8 秒一读 ——
- * 别处（工作台提交、另一个窗口）发起的创作也能在对话里出现。没有订阅者就停；
- * 页面隐藏时也停，回到前台立刻补读一次。</p>
+ * <p>运行中按实时流连接情况每 2 或 3.5 秒核对任务。空闲或无人订阅时停止轮询，
+ * 首次订阅、加入新会话、提交、停止或回到前台时补读。</p>
  *
  * <p>出片通知（notifyProjectRendered）按 requestId 去重：本页亲眼看到它从运行中变成已出片，
  * 或发送流程拿到了出片结果，都只通知一次，目标胶囊与工作台据此刷新版本。</p>
@@ -473,7 +472,7 @@ function pageHidden(): boolean {
 }
 
 let wakeInstalled = false
-/** 回到前台：有订阅者的项目立刻读一次，之后回到 2 秒 / 8 秒节奏。全局只装一次。 */
+/** 回到前台时为有订阅者的项目补读一次。全局只装一次。 */
 function installWake(): void {
   if (wakeInstalled || typeof document === 'undefined') return
   wakeInstalled = true
@@ -497,10 +496,12 @@ function installWake(): void {
 export function watchCreation(projectId: string, sessionId: string | null | undefined, onChange: () => void): () => void {
   installWake()
   const e = entryOf(projectId)
+  const firstSubscriber = e.subs.size === 0
+  const newSession = sessionId && !e.sessions.has(sessionId)
   e.subs.add(onChange)
   if (sessionId) e.sessions.set(sessionId, (e.sessions.get(sessionId) ?? 0) + 1)
-  /* 新订阅（或新会话）立刻读一次：tick 在忙时只记「再读一次」，不会并发 */
-  if (!e.timer || sessionId) void tick(projectId)
+  // 延后挂载的面板也复用当前订阅的快照。新会话仍需补读进度，写入与终态刷新不受影响。
+  if (newSession || (!e.busy && (firstSubscriber || e.snap.loadFailed))) void tick(projectId)
   return () => {
     e.subs.delete(onChange)
     if (sessionId) {

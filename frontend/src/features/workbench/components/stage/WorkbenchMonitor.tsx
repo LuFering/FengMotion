@@ -19,7 +19,8 @@ import { rewindOnPlay } from '@/features/workbench/model/openingFrame'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { MonitorProblemsCollapsed, type MonitorProblem } from '@/features/workbench/components/MonitorZones'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { lazy } from 'react'
+import { lazyView } from '@/shared/components/lazyView'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { useTimelineSplit } from '@/features/workbench/hooks/stage/useTimelineSplit'
 import { useProjectRender } from '@/features/workbench/hooks/stage/useProjectRender'
 import { useTimeRangeTarget } from '@/features/workbench/hooks/modify-target/useTimeRangeTarget'
@@ -52,7 +53,8 @@ import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
 import { useAwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
 import { isPlainAskTurn, livePreviewFailureOf, pendingQuestionOf, type StageAvailabilityIssue } from '@/features/workbench/model/stageRecovery'
 
-const WorkbenchTimeline = lazy(() => import('@/features/workbench/components/WorkbenchTimeline').then(module => ({ default: module.WorkbenchTimeline })))
+const WorkbenchTimeline = lazyView('时间线', async () => (await import('@/features/workbench/components/WorkbenchTimeline')).WorkbenchTimeline,
+  <LoadingState variant="list" rows={2} label="正在打开时间线" />)
 import { sketchChoiceMessage } from '@/features/chat/model/sketchChoice'
 
 /* 没有任何轨道来源时的空集合：共享引用，避免每次渲染都给时间线一个新数组。 */

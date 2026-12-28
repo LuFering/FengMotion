@@ -1,3 +1,4 @@
+import { useViewIntent } from '@/shared/navigation/viewIntent'
 import { useState, type ReactNode } from 'react'
 import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, navOwnerOf, type NavNode, type ViewId } from '@/shared/navigation/views'
 import { NavChevron, NavGlyph } from '@/shared/icons/NavGlyph'
@@ -26,6 +27,7 @@ export function SidebarNav({
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED))
   const owner = navOwnerOf(current)
+  const intent = useViewIntent()
 
   const toggle = (label: string) =>
     setExpanded((prev) => {
@@ -66,6 +68,7 @@ export function SidebarNav({
                 variant="ghost"
                 type="button"
                 className="nav-leaf nav-library"
+                {...intent('library')}
                 aria-current={inLibrary ? 'page' : undefined}
                 aria-haspopup="dialog"
                 aria-expanded={libraryOpen}
@@ -120,6 +123,7 @@ export function SidebarNav({
           >
             <a
               href={`#${node.id}`}
+              {...intent(node.id as ViewId)}
               className="nav-leaf"
               aria-current={isActive ? 'page' : undefined}
               aria-label={showCount ? `${node.label}（${projectCount} 个项目）` : node.label}
@@ -151,6 +155,7 @@ export function SidebarFooter({
   theme?: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
 }) {
+  const intent = useViewIntent()
   return (
     <div className="hm-sidebar-bottom">
       {returnToCreation && (
@@ -178,6 +183,7 @@ export function SidebarFooter({
           variant="ghost"
           type="button"
           className="hm-rail-footer-btn hm-rail-settings-btn"
+          {...intent('settings')}
           aria-label="设置"
           onClick={onOpenSettings}
         >

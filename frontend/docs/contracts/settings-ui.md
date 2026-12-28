@@ -6,6 +6,10 @@
 
 2026-12-26。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
 
+### 启动与打开设置
+
+启动占位读取本机主题、跟随系统与减弱动效偏好。桌面端提供 `window.fengmotion.runtimeConfig` 时，先读取 `apiBaseUrl` 再挂载业务界面。读取失败时显示重载入口，普通浏览器沿用现有地址配置。入口样式失败保留启动反馈和手动重载。聚焦设置入口可预取代码，等待框与正式弹窗使用相同的响应式尺寸，首次打开期间按 Esc 关闭会归还焦点，代码晚到不会再次弹出设置。
+
 ### 引擎与模型参数
 
 - `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`。Antigravity CLI 仅为不可选占位，旧选择需用户改选。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。

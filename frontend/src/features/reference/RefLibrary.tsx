@@ -1,5 +1,6 @@
 import '@/features/reference/styles/reference/page-chrome.css'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { useEffect, useRef, useState } from 'react'
@@ -112,7 +113,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
      旧版收藏与最近浏览在 localStorage 里，这里不再迁移 —— 参考片片段是
      服务端生成的 ID，旧演示片段的 ID 在新库里不存在，硬迁移只会产生一堆
      「收藏了但查不到」的孤儿记录。 */
-  const { reload: reloadCatalog } = useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos })
+  const { reload: reloadCatalog, segmentsReady, preferencesReady, warning, pending: pendingParts, retry } = useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos })
 
   /* 横向片条：鼠标落在上面时，上下滚轮就左右平移。
      必须用原生监听 —— React 的 onWheel 是 passive 的，preventDefault 会被忽略，
@@ -124,7 +125,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
      没有数据时返回 undefined，界面按「空/加载中」处理，不假装有内容。 */
   const { segment, film, filmSegments, hasVideo, segmentByIdMap, segmentIndex, current, hasSegment, videoOrder, filmOf } = useCurrentSegment({ filmId, mediaError, segmentId, segments, videos })
 
-  useLibraryPersistence({ outbox, segment, setStored, stored })
+  useLibraryPersistence({ outbox, segment, setStored, stored, preferencesReady })
 
   /** 影院态控件闲置淡出：3 秒无鼠标/键盘活动后淡出头部与操作控件，活动即恢复 */
   useIdleFade({ setIdle })
@@ -205,9 +206,18 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
       : <RefEmptyLibrary fileInputRef={fileInputRef} onPickFiles={onPickFiles} />
   }
 
+  const notice = warning ? (
+    <NoticeBanner tone="warn" variant={viewMode === 'list' ? 'inline' : 'floating'}
+      title={`${warning}暂未同步`} body="仍可浏览影片。" action={{ label: '重试', icon: 'refresh', onClick: retry }} />
+  ) : pendingParts ? <NoticeBanner tone="info" variant={viewMode === 'list' ? 'inline' : 'floating'}
+    title={`正在读取${pendingParts}`} /> : null
+
   if (viewMode === 'list') {
     return (
       <RefFilmListView
+        notice={notice}
+        segmentsReady={segmentsReady}
+        preferencesReady={preferencesReady}
         analysisGate={analyzeGate}
         videos={videos}
         segments={segments}
@@ -262,6 +272,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
 
   return (
     <div className={idle && !browseOpen && playing && hasVideo ? 'rfc is-idle' : 'rfc'} data-previewing={hasVideo && playing && !browseOpen || undefined} data-panel={panelOpen || undefined}>
+      {notice}
       <div className="rfc-stage">
         {/* 画面完整显示（contain），两侧用同一帧模糊铺底，不再裁边 */}
         {film.thumbnailUrl && <img className="rfc-stage-bg" src={film.thumbnailUrl} alt="" aria-hidden="true" />}
@@ -333,12 +344,12 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
              用户会以为分析失败，而不是「还没标记片段」。 */
           <aside className="rfc-panel" aria-label="片段分析">
             <div className="rfc-panel-head">
-              <h2>还没有片段</h2>
+              <h2>{segmentsReady ? '还没有片段' : '片段暂未同步'}</h2>
             </div>
-            <p className="rfc-panel-empty">
+            {segmentsReady && <p className="rfc-panel-empty">
               播放到想借鉴的位置，点播放条上的 <b>标记片段</b>，
               之后就能在这里记录观察、加入待发送。
-            </p>
+            </p>}
           </aside>
         )}
 
@@ -348,6 +359,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
             added={refInPending(current.id)}
             analyzeGate={analyzeGate}
             isFav={isFav}
+            preferencesReady={preferencesReady}
             onAnalyze={onAnalyze}
             toggleFavorite={toggleFavorite}
             current={current}
@@ -378,6 +390,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
           seekTo={seekTo}
           segmentIndex={hasSegment ? segmentIndex : -1}
           stepSegment={stepSegment}
+          segmentsReady={segmentsReady}
           cutSegmentAt={cutSegmentAt}
           film={film}
           filmSegments={filmSegments}
@@ -398,6 +411,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
 
         {browseOpen && (
           <RefBrowseDialog
+            preferencesReady={preferencesReady}
             addRefToPending={addRefToPending}
             collections={collections}
             browseList={browseList}

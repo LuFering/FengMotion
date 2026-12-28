@@ -61,6 +61,7 @@
 - 侧栏选中归属：`shared/navigation/views.ts` 的 `navOwnerOf`。
 - 轻提示：只用 `shared/lib/toast.ts` 的 `toast(text, options?)`；禁止直接 `dispatchEvent('fm-toast', …)`（全局渲染点要 `{ id, text }`，裸字符串会显示空白）。
 - 空 / 错 / 加载状态：`shared/components/fm/{EmptyState,ErrorState,LoadingState}`。`EmptyState` 的 `action` 为主动作，`secondary` 为次动作（灰阶），不要反过来用。
+- 页面骨架按区域选择 `grid`、`list`、`workspace` 或 `preview`，小区域沿用 `inline`、`list-row` 或复用 `LoadingCaption`。等待 5 秒后补充说明，有可核对的计数才展示进度。分包由 `shared/components/lazyView` 在出错区域重试，预取不挂载页面，业务重试仍由数据所有者处理。鼠标停留 130 毫秒再预取，离开取消，按下或键盘聚焦立即预取。分包重试包括失败的样式。键盘重试时若用户已转移焦点，不抢焦点。目录没有指定会话时不逐项目扫描会话。恢复已有会话通过会话详情定位项目，无项目的会话深链可回退到逐项目查找。
 - 侧栏收起：`body.hm-nav-hidden`。窄于 1024px 由壳层自动收起；功能目录只有工作台全屏（`wb-fullscreen-active`）既有逻辑可以切换它。
 - **工作台两个独立状态（Phase 1 后语义）**：`panelOpen` 只表示左侧控制台开合（setter 仍以 `setPanelOpen` 传给 S3 的 `useWorkbenchExport` 等，签名不变）；`immersive` 只表示用户显式进入的沉浸全屏。窄窗（≤ 900px）初始与跨过 900px 时由 S2 自动开合 `panelOpen`，**不会**进入 `immersive`。需要「把画面让出来」的功能调用 `setPanelOpen(false)`，不得自行挂全屏类名。
 - **工作台全屏类名 `body.wb-fullscreen-active`**：只在用户于工作台**显式**进入沉浸全屏时挂载；窄窗自动收起右栏、面板初始收起等非用户意图的状态**不得**挂载（它会连带隐藏壳层把手与项目栏，用户没有出口）。离开工作台、切走视图或工作台卸载时必须清理，并恢复进入前的 `hm-nav-hidden` 状态。

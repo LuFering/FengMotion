@@ -458,8 +458,8 @@ export function createTaskClient(http: HttpClient) {
      * @param projectId 项目 ID
      * @returns 当前场景状态
      */
-    currentScene(projectId: string): Promise<ProjectSceneState> {
-      return http.get<ProjectSceneState>(`/projects/${encodeURIComponent(projectId)}/scene`)
+    currentScene(projectId: string, signal?: AbortSignal): Promise<ProjectSceneState> {
+      return http.get<ProjectSceneState>(`/projects/${encodeURIComponent(projectId)}/scene`, { signal })
     },
 
     /**

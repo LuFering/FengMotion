@@ -8,7 +8,14 @@
   gap: 8px;
   padding: 18px var(--lib-inset) 16px;
 }
-:where(.mya-library, .rf-page, .fxlib) {
+.hm-main:has(.lib-wait) { padding: 0 !important; overflow: hidden; }
+.hm-content:has(> .lib-wait) { max-width: none; margin: 0; height: 100%; }
+.lib-wait {
+  display: flex; flex-direction: column; height: 100%;
+  --tx: var(--fg); --tx2: var(--dim); --hover: var(--fm-rail-hover);
+}
+.lib-wait > .fm-state-loading { overflow: hidden; padding-inline: var(--lib-inset); }
+:where(.mya-library, .rf-page, .fxlib, .lib-wait) {
   --lib-inset: clamp(14px, 2vw, 32px);
   --lib-well: color-mix(in srgb, var(--panel2) 85%, var(--panel));
   --lib-pressed: 0 0 0 1px var(--line), 0 1px 3px color-mix(in srgb, var(--tx) 10%, transparent);
