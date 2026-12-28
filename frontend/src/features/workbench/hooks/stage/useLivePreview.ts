@@ -1,3 +1,4 @@
+import { isLiveShortcut } from '../../../../../live-preview/harness/bridge'
 import { createPlaybackClock } from '../../model/playbackClock'
 import { publishSignal } from '@/shared/lib/islandSignals'
 import { CLIP_NAME_MAX_LEN, cleanTrackText, qualifiedName } from '../../../../../../backend/remotion/clip-path.mjs'
@@ -774,9 +775,16 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           break
         case 'select': setSelection({ kind: 'element', fromTimeline: ev.fromTimeline, element: ev.element, anchor: toPage(ev.client), box: boxToPage(ev.element.box) }); break
         case 'region': {
-          /* 框选区域：工具条按区域本身摆（归一化矩形换回 iframe 里画布的像素位置） */
-          const a = toPage(ev.client)
-          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: a, box: { left: a.x, top: a.y, width: 0, height: 0 } })
+          // 新壳按画布实测（含上下或两侧留白），旧壳按 iframe 近似还原。
+          const { x, y, w, h } = ev.rect
+          const box = boxToPage(ev.box ?? { x: x * frame.clientWidth, y: y * frame.clientHeight, w: w * frame.clientWidth, h: h * frame.clientHeight })
+          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: toPage(ev.client), box })
+          break
+        }
+        case 'shortcut': {
+          if (!isLiveShortcut(ev) || document.activeElement !== frame) break
+          const { key, code, shiftKey, ctrlKey, metaKey, repeat } = ev
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, shiftKey, ctrlKey, metaKey, repeat, bubbles: true, cancelable: true }))
           break
         }
         case 'selection-box': setSelection((prev) => (prev ? { ...prev, box: boxToPage(ev.box) } : prev)); break
