@@ -63,7 +63,6 @@ npm --prefix frontend run dev
 | [`frontend/`](../frontend/) | React 19、TypeScript、Vite。[架构说明](../frontend/ARCHITECTURE.md) · [工作台与资源库](../frontend/src/features/) · [实时预览](../frontend/live-preview/) · [工作流资源](../frontend/workflow-v0.1.1/README.md) · [接口契约](../frontend/docs/contracts/README.md) |
 | [`backend/`](../backend/) | Java 21、Spring Boot、SQLite。[系统地图](../backend/SYSTEM_MAP.md) · [后端架构](../backend/ARCHITECTURE.md) · [引擎接入](../backend/src/main/java/com/fengmotion/server/harness/) · [渲染与截帧](../backend/remotion/README.md) · [DSH 插件](../backend/dsh-plugin/) |
 | [`desktop/`](../desktop/) | Electron 桌面壳与打包发布。[桌面端说明](../desktop/README.md) · [主进程与窗口](../desktop/electron/) · [构建脚本](../desktop/scripts/) |
-| [`harness/`](../harness/README.md) | 独立引擎模块预留目录 |
 | [`docs/`](../docs/) | [工程决策](decisions/README.md) · [展示素材](assets/) · [截图拍摄记录](assets/screenshots/README.md) |
 | [`scripts/`](../scripts/) | 仓库与文档同步检查（`node scripts/verify-docs-sync.mjs --working-tree`） |
 | [`.github/`](../.github/) | [构建、测试与发布工作流](../.github/workflows/) |
