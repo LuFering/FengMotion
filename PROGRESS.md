@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-29 · 工作台权限与实时审批
+
+- **已查验**　工作台新增五档权限、设置默认值和旧草稿迁移。最新指令要求先出方案时走只读路径。Codex、Claude Code 和 OpenCode 的权限请求接入当前回合，支持一次允许、本轮同类允许和拒绝。待审项随进度恢复，灵动岛可定位对应会话。见[工程决策](docs/decisions/2026-12-28-工作台权限模式与实时审批.md)。
+- **已通过**　隔离 Maven 定向测试 114 项覆盖包边界、三类引擎协议回放、审批接口、取消唤醒和超时，另通过 `mvn -DskipTests package`。后端 Node 桥接测试 120 通过，5 项需单独启用的渲染测试跳过。前端 tsc、oxlint、生产构建和全量 Node 测试（1264 通过，0 跳过，0 失败），受控 Chromium 浅色、深色、触感三主题各 1440 和 900 像素宽度交互验收。
+- **未执行**　使用协议替身和本地模拟响应，未调用真实付费模型。仅源码，未部署、未安装、未发布。
+
 ## 2026-12-28 · 工作台对话停止态与标签精简
 
 - **已查验**　按用户截图反馈完成三处工作台对话 UI 精简：① `RightPanelThread.isGenericTargetReference` 过滤泛化的 `target/project` 默认标签（`'工作台创作修改'` / `'整片工程修改'` / 空标签），且 `submitFilmCorrection.ts` 无局部目标时不再填入泛化 `label`（保留 `action: 'workflow_modify'` 契约）；② `RenderCard` 对主动停止（`failure.kind === 'stopped'`）返回 `null`，`AiMessageBlock` 移除 `你停止了这一轮` 提示行，改为在 `WorkbenchComposer` 原发送按钮位置按播放器语义展示图标（运行中为白底黑双竖线 `SemIcons.pause`，已暂停无输入态为三角 `SemIcons.play` 提示「继续这一轮」，有草稿时切回发送箭头）；③ `RightPanel` 彻底移除输入框底部 `ComposeErrorBar`，`useProjectRender` 恢复状态时将 `cancelled` / `stopped` 视作正常停止不再写入错误状态。

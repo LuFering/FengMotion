@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+## 工作台权限（2026-12-29）
+
+harness/domain/PermissionMode 定义线上的档位。harness/client/ToolPermissions 在各协议适配器内检查结构化操作，用 ApprovalHandler 请求表决。creation/store/PendingApprovalStore 实现该接口并绑定 ActiveProcessRegistry 的取消通知。creation/api/CreationController 提交表决，ApprovalInboxController 提供跨项目定位。harness 不依赖 creation。
+
 ## 长片制作（2026-12-28）
 
 创作模块的 StillsBudgetController 只扣减活跃轮次额度。SourceDraftService 和 SourceTargetService 负责轮次释放。PreviewRenderController、PreviewRenderService 属于 render，复用 ProjectFilmRenderer 与项目操作锁，缓存不写版本。场景仓储在工作稿写回后更新阶段，正式 MP4 与版本快照在同一事务提交。

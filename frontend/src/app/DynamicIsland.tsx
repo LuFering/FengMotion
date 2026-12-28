@@ -35,7 +35,7 @@ function Signal({ item, secondary = false }: { item: Activity; secondary?: boole
   if (item.status === 'running' && item.startedAt) {
     return <span className="fm-island-eq" aria-hidden="true"><i /><i /><i /><i /><i /></span>
   }
-  const icon = item.status === 'failed' ? SemIcons.error : item.status === 'unknown' ? SemIcons.help
+  const icon = item.approvalId ? SemIcons.shield : item.status === 'failed' ? SemIcons.error : item.status === 'unknown' ? SemIcons.help
     : item.status === 'waiting' ? SemIcons.chat : item.status === 'done' ? SemIcons.check : SemIcons.clock
   return <UiIcon icon={icon} size={secondary ? 'md' : 'sm'} />
 }
@@ -69,6 +69,7 @@ function stageLabel(item: Activity) {
 }
 
 function actionFor(item: Activity) {
+  if (item.approvalId) return '去审批'
   if (item.registryId) return '查看委托'
   if (item.botId) return '看对话'
   if (item.workflowId) return '看工作流'
@@ -315,7 +316,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
               </Button>
               {detailsButton}
               {memberProject && <CrewButton project={memberProject} activities={items} onOpen={() => picker.open()} />}
-              {current.status !== 'running' && <HintTooltip label="仅隐藏这条动态" side="bottom">
+              {!current.approvalId && current.status !== 'running' && <HintTooltip label="仅隐藏这条动态" side="bottom">
                 <Button variant="ghost" className="fm-island-dismiss" aria-label={'隐藏动态 ' + (name ?? '创作任务')} onClick={() => {
                   trigger.current?.focus({ preventScroll: true })
                   dismiss(current.id)

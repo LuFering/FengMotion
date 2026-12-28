@@ -9,6 +9,7 @@ export interface HarnessSelection {
   reasoningEffort?: string
   /** 工作台当次选择。全局偏好不保存付费模式。 */
   executionMode?: ExecutionMode
+  permissionMode?: import('@/api/harnesses').PermissionMode
 }
 
 const STORAGE_KEY = 'fengmotion:engine-selection'

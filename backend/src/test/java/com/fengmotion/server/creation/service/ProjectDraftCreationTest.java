@@ -24,6 +24,38 @@ import com.fengmotion.server.workflow.service.WorkflowProjectService;
 class ProjectDraftCreationTest {
     @TempDir Path root;
 
+    @Test void planFirstThroughLegacyRenderEntryNeverAppliesChangesOrRenders() throws Exception {
+        var projects = mock(ProjectRepository.class);
+        var scenes = mock(ProjectSceneRepository.class);
+        var agent = mock(CreateAgentRunner.class);
+        var resources = mock(ResourceContextBuilder.class);
+        var renders = mock(ProjectFilmRenderService.class);
+        var workflow = mock(WorkflowProjectService.class);
+        Files.writeString(root.resolve("prompt.original.md"), "原始需求");
+        when(projects.findById("project")).thenReturn(Optional.of(new Project("project", "Plan", null, null, root.toString(), Instant.now())));
+        when(resources.build(any())).thenReturn(ResourceContextBuilder.ResourceContext.EMPTY);
+        when(agent.withReadOnly(eq(true), any())).thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(1)).get());
+        when(agent.run(any(Path.class), any(), any(), isNull(), eq("project"), isNull(), eq("plan-request"), isNull()))
+                .thenAnswer(call -> {
+                    assertTrue(call.<String>getArgument(1).contains("结束后等待用户确认"));
+                    Path work = call.getArgument(0);
+                    Files.createDirectories(work.resolve("src"));
+                    Files.writeString(work.resolve("src/index.tsx"), "unexpected");
+                    Files.writeString(work.resolve("film.config.json"), "{}");
+                    return new CreateAgentRunner.AgentOutcome("方案", 3, true, true, true, "before", "after");
+                });
+        var service = new ProjectCreationService(projects, scenes, agent, resources, new CreationStateStore(new ObjectMapper()),
+                mock(CreationTaskStore.class), mock(CreationSessionAccess.class), new ProjectOperationLock(), renders, workflow);
+        var result = service.createThenRender("project", "先制订一个准确方案", null, null, null, "先出方案", "plan-request", null, null);
+        assertEquals("awaiting_info", result.state());
+        assertEquals("方案", result.reply());
+        assertFalse(Files.exists(root.resolve("src/index.tsx")));
+        assertFalse(Files.exists(root.resolve("film.config.json")));
+        assertEquals("原始需求", Files.readString(root.resolve("prompt.original.md")));
+        verifyNoInteractions(renders);
+        verify(workflow, never()).recordCorrection(any(), any(), any());
+    }
+
     @Test void draftEditKeepsSourcesAndReplyWithoutCallingRendererOrRegisteringVersion() throws Exception {
         var projects = mock(ProjectRepository.class);
         var scenes = mock(ProjectSceneRepository.class);

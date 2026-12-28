@@ -250,6 +250,7 @@ export function creationPhaseLabel(phase: string | null): string {
 
 /** 将创作任务的实时活跃活动（正在思考 / 正在调用工具 / 连接重试等诊断）映射为 LiveRunStatus 可直接渲染的阶段。 */
 export function creationLiveAgentPhase(live: {
+  pendingApprovals?: readonly unknown[]
   activeActivity?: string | null
   activeToolName?: string | null
   activeToolArgs?: string | null
@@ -257,6 +258,7 @@ export function creationLiveAgentPhase(live: {
   activeDiagnosticDetail?: string | null
 } | null | undefined): { phase: string; label?: string; arguments?: string } | null {
   if (!live) return null
+  if (live.pendingApprovals?.length) return { phase: 'diagnostic', label: '等待审批' }
   if (live.activeActivity === 'tool' && live.activeToolName) {
     return {
       phase: 'tool',

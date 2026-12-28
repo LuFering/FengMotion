@@ -22,7 +22,11 @@ export type HarnessStreaming = 'commit' | 'token'
 /** 取消能力。`process` 表示只能杀子进程，`graceful` 表示协议级取消。 */
 export type HarnessCancel = 'process' | 'graceful'
 
+export type PermissionMode = 'plan' | 'approval_required' | 'auto_accept_edits' | 'auto' | 'full_access'
+
 export interface HarnessCapabilities {
+  permissionModes?: PermissionMode[]
+  interactiveApproval?: boolean
   streaming: HarnessStreaming
   cancel: HarnessCancel
   resume: boolean

@@ -14,7 +14,7 @@ export interface UseDraftTextArgs {
 export function useDraftText({ boundSessionId, chat, projectId }: UseDraftTextArgs) {
   const sessionDraft = useSessionDraft(projectId, boundSessionId)
   const engineSelection = useHarnessSelection()
-  const { resolved: resolvedEngine } = useResolvedEngineSelection(engineSelection)
+  const { resolved: resolvedEngine } = useResolvedEngineSelection({ ...engineSelection, permissionMode: sessionDraft.draft.permissionMode })
   const submissionEngine = resolvedEngine.submission
 
   // 统一程序化草稿写入：同时更新 React 状态与 sessionDraft 统一草稿库

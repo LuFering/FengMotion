@@ -75,6 +75,10 @@ public final class AcpSession {
         this(process, json, WorkspacePermissions::acp);
     }
 
+    AcpSession(DshProcess process, ObjectMapper json, com.fengmotion.server.harness.domain.PermissionMode mode, ApprovalHandler handler) {
+        this(process, json, (root, tool) -> new ToolPermissions(root, mode, handler).acp(tool).allowed());
+    }
+
     AcpSession(DshProcess process, ObjectMapper json, BiPredicate<Path, JsonNode> permissions) {
         this.permissions = Objects.requireNonNull(permissions);
         this.process = Objects.requireNonNull(process, "process");
@@ -442,7 +446,7 @@ public final class AcpSession {
         }
 
         listener.onTurnStarted(1);
-        TurnMapper mapper = new TurnMapper(listener);
+        TurnMapper mapper = new TurnMapper(listener, workspace);
         JsonNode result;
         try {
             result = request("session/prompt", params, deadline, listener, mapper, false);
@@ -601,7 +605,9 @@ public final class AcpSession {
             JsonNode frame = nextFrame(method, deadline);
             if (frame.has("method")) {
                 if (frame.has("id")) {
+                    long before = System.nanoTime();
                     handleAgentRequest(frame, listener);
+                    if (deadline != Long.MAX_VALUE) deadline += System.nanoTime() - before;
                 } else {
                     handleNotification(frame, mapper, suppressUpdates);
                 }
@@ -712,7 +718,7 @@ public final class AcpSession {
             process.writeLine(response);
             if (listener != null) {
                 String detail = !outcome.has("optionId") ? "权限请求已取消"
-                        : allowed ? "已单次允许项目内操作" : "已拒绝权限请求，操作超出项目范围或无法确认安全性";
+                        : allowed ? "已单次允许项目内操作" : "已拒绝权限请求";
                 listener.onDiagnostic("permission", detail);
             }
             return;
@@ -850,7 +856,10 @@ public final class AcpSession {
         private final StringBuilder reasoning = new StringBuilder();
         private final Map<String, ToolState> tools = new LinkedHashMap<>();
 
-        TurnMapper(Listener listener) {
+        private final Path root;
+
+        TurnMapper(Listener listener, Path root) {
+            this.root = root;
             this.listener = listener;
         }
 
@@ -924,7 +933,7 @@ public final class AcpSession {
             if (!status.isBlank()) {
                 state.status = status;
             }
-            listener.onToolCall(callId, name, arguments);
+            listener.onToolCall(callId, ToolPermissions.display(root, name), ToolPermissions.display(root, arguments));
             emitTerminalToolResult(callId, state);
         }
 

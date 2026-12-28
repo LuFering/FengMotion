@@ -14,6 +14,7 @@ import { isSubtitleRunning, type BotProgress } from '@/features/chat/services/bo
 import { TASK_STATUS_LABEL, type StatusKey } from '@/shared/lib/status'
 
 export interface IslandTarget {
+  approvalId?: string
   projectId: string | null
   sessionId?: string | null
   messageId?: string | null
@@ -141,7 +142,7 @@ export function localActivities(messages: ChatMessage[], records: TaskRecord[], 
 }
 
 const rank = { waiting: 0, failed: 1, unknown: 1, running: 2, done: 3, cancelled: 4 }
-export const activityPriority = (item: Activity) => item.status === 'waiting' && item.source === 'system' ? 2.5
+export const activityPriority = (item: Activity) => item.approvalId ? -1 : item.status === 'waiting' && item.source === 'system' ? 2.5
   : item.task?.state === 'delivered' ? .5 : rank[item.status]
 export function updateActivities(items: Activity[], next: Activity, now: number): Activity[] {
   const prev = items.find(item => item.id === next.id)

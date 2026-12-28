@@ -1,6 +1,9 @@
 package com.fengmotion.server.creation.service;
 
 import com.fengmotion.server.creation.store.CreationProgressStore;
+import com.fengmotion.server.harness.client.ApprovalHandler;
+import com.fengmotion.server.harness.client.DshDirectTextModel;
+import com.fengmotion.server.harness.domain.PermissionMode;
 import com.fengmotion.server.harness.client.CodexTurnTools;
 import com.fengmotion.server.project.service.ProjectEnvironmentService;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
@@ -122,6 +125,7 @@ public class CreateAgentRunner {
     }
 
     interface ActivitySink {
+        default ApprovalHandler approvals() { return null; }
         void onThinking(String text);
         void onToolCall(String callId, String name, String arguments);
         void onToolResult(String callId, boolean isError);
@@ -627,6 +631,9 @@ public class CreateAgentRunner {
             try {
                 String reqId = currentRequestId.get();
                 boolean readOnly = Boolean.TRUE.equals(readOnlyTurn.get());
+                PermissionMode permission = readOnly ? PermissionMode.PLAN
+                        : selected.permissionMode() == null ? PermissionMode.FULL_ACCESS : selected.permissionMode();
+                ApprovalHandler approvals = activitySink.get() == null ? null : activitySink.get().approvals();
                 if (ps != null) {
                     String resumeId = existingBinding.map(CreationAgentSessionStore.Binding::nativeSessionId).orElse(null);
                     boolean useResumed = resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank();
@@ -637,7 +644,7 @@ public class CreateAgentRunner {
                        不会重新收到一整份首轮大包装（对齐 T3 Code 线程一建立就持久化）。 */
                     listener.onSessionId(id -> CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, id));
                     var result = nativeHarnesses.runCreationSessionLazy(selected, workdir, primaryPrompt, fullInstructionSupplier, images,
-                            listener, agentTimeout(), ignored -> { }, resumeId, reqId, readOnly);
+                            listener, agentTimeout(), ignored -> { }, resumeId, reqId, permission, approvals);
                     if (result.sessionId() != null && !result.sessionId().isBlank()) {
                         CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, result.sessionId());
                     }
@@ -647,9 +654,26 @@ public class CreateAgentRunner {
                 }
                 return nativeHarnesses.runCreationSessionLazy(selected, workdir, fullInstructionSupplier.get(), fullInstructionSupplier, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
-                        agentTimeout(), ignored -> { }, null, reqId, readOnly).answer();
+                        agentTimeout(), ignored -> { }, null, reqId, permission, approvals).answer();
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
+                throw AgentFailure.from(failure, true, timeoutSeconds);
+            }
+        }
+        if (Boolean.TRUE.equals(readOnlyTurn.get())) {
+            // DSH SDK lacks a permission callback. Never launch its write-capable Agent for plan.
+            if (!images.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "capability_unavailable", "DSH 只读规划仅支持文本，请切换引擎查看图片");
+            try {
+                String model = selected == null || selected.model() == null ? properties.getModel() : selected.model();
+                var result = new DshDirectTextModel(properties, json).generate(new DshDirectTextModel.Request(
+                        properties.getProvider(), model, "仅根据提供的上下文进行只读规划，不能调用工具。",
+                        fullInstructionSupplier.get(), 8192, Math.min(600000L, timeoutSeconds > 0 ? timeoutSeconds * 1000L : 600000L)));
+                onProgress.accept(result.text());
+                return result.text();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new ApiException(HttpStatus.CONFLICT, "cancelled", "规划已取消");
+            } catch (IOException failure) {
                 throw AgentFailure.from(failure, true, timeoutSeconds);
             }
         }
@@ -886,6 +910,7 @@ public class CreateAgentRunner {
             return null;
         }
         return new ActivitySink() {
+            @Override public ApprovalHandler approvals() { return progressStore.approvals(projectId, requestId); }
             @Override public void onThinking(String text) { progressStore.appendThinking(projectId, requestId, text); }
             @Override public void onToolCall(String callId, String name, String arguments) {
                 progressStore.recordToolCall(projectId, requestId, callId, name, arguments);

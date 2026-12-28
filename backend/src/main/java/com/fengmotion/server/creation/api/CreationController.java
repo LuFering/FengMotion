@@ -30,7 +30,7 @@ import com.fengmotion.server.workflow.service.WorkflowProjectService;
 import lombok.RequiredArgsConstructor;
 
 @RestController
-@RequestMapping("/api/projects/{projectId}/workflow")
+@RequestMapping("/api/projects/{projectId}")
 @RequiredArgsConstructor
 public class CreationController {
     private final WorkflowProjectService service;
@@ -40,7 +40,17 @@ public class CreationController {
     private final CreationTaskStore creationTasks;
     private final CreationProgressStore creationProgress;
 
-    @GetMapping("/creation-progress")
+    @org.springframework.beans.factory.annotation.Value("${fengmotion.creation.default-permission-mode:full_access}")
+    private String defaultPermission = "full_access";
+
+    @PostMapping("/creation-jobs/{requestId}/approvals/{approvalId}")
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.NO_CONTENT)
+    public void approve(@PathVariable String projectId, @PathVariable String requestId, @PathVariable String approvalId,
+                        @RequestBody com.fengmotion.server.harness.client.ApprovalHandler.Decision decision) {
+        creationProgress.decide(projectId, requestId, approvalId, decision);
+    }
+
+    @GetMapping({"/workflow/creation-progress", "/creation-progress"})
     public CreationProgressStore.Snapshot creationProgress(
             @PathVariable String projectId, @RequestParam String sessionId) {
         var progress = creationProgress.get(projectId, sessionId);
@@ -51,7 +61,7 @@ public class CreationController {
      * 创作与多步技能工作流的实时进度 SSE 流：毫秒级推送思考增量、正文增量与工具调用状态，
      * 消除 2 秒轮询导致的阶梯跳变；断线时前端仍可退回 GET /creation-progress 兜底。
      */
-    @GetMapping(value = "/creation-progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @GetMapping(value = {"/workflow/creation-progress/stream", "/creation-progress/stream"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter creationProgressStream(
             @PathVariable String projectId,
             @RequestParam String sessionId,
@@ -130,7 +140,7 @@ public class CreationController {
      * @param request   可选的本轮意图
      * @return 结果
      */
-    @GetMapping("/creation")
+    @GetMapping("/workflow/creation")
     public CreationStateStore.State creation(
             @PathVariable String projectId,
             @RequestParam(required = false) String requestId) {
@@ -181,7 +191,7 @@ public class CreationController {
      * @param sessionId 会话 ID
      * @return 该会话的创作轮次（按时间正序，便于逐条回填）
      */
-    @GetMapping("/creation-rounds")
+    @GetMapping("/workflow/creation-rounds")
     public List<CreationRoundDto> creationRounds(@PathVariable String projectId,
                                                  @RequestParam String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
@@ -233,7 +243,7 @@ public class CreationController {
                 .orElse(state);
     }
 
-    @GetMapping("/unsaved-replies")
+    @GetMapping("/workflow/unsaved-replies")
     public List<UnsavedReplyDto> unsavedReplies(
             @PathVariable String projectId,
             @RequestParam(required = false) String sessionId) {
@@ -244,7 +254,7 @@ public class CreationController {
 
     public record UnsavedReplyDto(String requestId, String sessionId, String userMessageId, String reply, String createdAt) {}
 
-    @PostMapping("/creation/{requestId}/sync-reply")
+    @PostMapping("/workflow/creation/{requestId}/sync-reply")
     public Map<String, Object> syncReplyToSession(
             @PathVariable String projectId,
             @PathVariable String requestId) {
@@ -261,7 +271,7 @@ public class CreationController {
         return Map.of("success", ok, "sessionSaved", ok);
     }
 
-    @PostMapping("/create")
+    @PostMapping("/workflow/create")
     public CreateResponse create(@PathVariable String projectId,
                                  @RequestBody(required = false) CreateRequest request) {
         if (request != null && Boolean.TRUE.equals(request.botDispatch())) {
@@ -272,8 +282,11 @@ public class CreationController {
         }
         String intent = request == null ? null : request.intent();
         var references = request == null ? null : request.references();
-        if (request != null) request.validateOutputMode();
-        var outcome = request != null && request.draftOnly() ? projectRender.createDraft(projectId, request) : projectRender.createThenRender(
+        if (request != null) {
+            request = request.withDefaultPermission(defaultPermission);
+            request.validateOutputMode();
+        }
+        var outcome = request != null && (request.draftOnly() || request.askOnly()) ? projectRender.createDraft(projectId, request) : projectRender.createThenRender(
                 projectId, intent, references,
                 request == null ? null : request.previewImage(),
                 request == null ? null : request.baseVersion(),
@@ -302,7 +315,7 @@ public class CreationController {
                 request == null ? null : request.userMessageId());
     }
 
-    @GetMapping("/preview-image-capability")
+    @GetMapping("/workflow/preview-image-capability")
     public java.util.Map<String, Boolean> previewImageCapability() {
         return java.util.Map.of("supported", true, "baseVersionCheck", true, "atomicCorrection", true, "correctionRetryId", true);
     }
@@ -360,7 +373,7 @@ public class CreationController {
      * @param projectId 项目 ID
      * @return 配置状态
      */
-    @GetMapping("/film")
+    @GetMapping("/workflow/film")
     public FilmResponse film(@PathVariable String projectId) {
         var state = service.state(projectId);
         var root = java.nio.file.Path.of(state.directory());

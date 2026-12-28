@@ -108,7 +108,9 @@ public class HarnessController {
                         descriptor.capabilities().cancel().wireValue(),
                         descriptor.capabilities().resume(),
                         descriptor.capabilities().tools(),
-                        descriptor.capabilities().reasoning(), !engine(descriptor.id()).acp()));
+                        descriptor.capabilities().reasoning(), true,
+                        com.fengmotion.server.harness.domain.PermissionMode.supported(engine(descriptor.id())),
+                        engine(descriptor.id()) != HarnessEngine.DSH));
     }
 
     /**
@@ -155,7 +157,7 @@ public class HarnessController {
             String cancel,
             boolean resume,
             boolean tools,
-            boolean reasoning, boolean readOnlyPlan) {
+            boolean reasoning, boolean readOnlyPlan, List<String> permissionModes, boolean interactiveApproval) {
     }
 
     /**

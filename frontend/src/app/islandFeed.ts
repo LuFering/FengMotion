@@ -85,6 +85,15 @@ export function reconcileTasks(feed: Feed, snapshot: TaskSnapshot, bots: Bot[], 
   return { ...replaceItems(feed, visible.length === items.length ? items : visible, now), snapshots }
 }
 
+export function withApprovals(items: Activity[], waiting: import('@/api/workflowContext').ApprovalTarget[]): Activity[] {
+  if (!waiting.length) return items
+  const approvals = waiting.map(target => ({
+    ...target, id: 'approval:' + target.approvalId, status: 'waiting' as const, source: 'creation' as const, stage: '等待审批',
+  }))
+  return [...approvals, ...items.filter(item => !waiting.some(target =>
+    target.projectId === item.projectId && target.requestId === item.requestId))]
+}
+
 export function mainActivities(items: Activity[]) {
   return items.filter(item => {
     if (item.ambient) return false

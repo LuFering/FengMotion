@@ -17,7 +17,7 @@
 
 ## 工作台输入区（2026-12-27）
 
-输入框在同一行提供素材、技能、文件、权限、上下文、模型与发送。项目文件通过 `GET /api/projects/{projectId}/artifacts` 读取 `rootPath` 与 `items[].path`。选取文件仅将相对路径写入本轮草稿，执行目录仍由服务端绑定。只讨论对应 `ask`，可制作对应 `draft`。引擎声明 `readOnlyPlan=false` 时禁用只读选项，已有只读草稿保留原意图并阻止误发。运行模式见[对话契约](agent.md)。
+输入框在同一行提供素材、技能、文件、权限、上下文、模型与发送。项目文件通过 `GET /api/projects/{projectId}/artifacts` 读取 `rootPath` 与 `items[].path`。选取文件仅将相对路径写入本轮草稿，执行目录仍由服务端绑定。权限菜单提供规划（只读）、需要审批、自动接受编辑、自动、完全访问。规划对应 `ask`，其余对应 `draft`。禁用引擎不支持的档位，运行期间锁定选择。待审卡支持允许本次、本轮同类允许和拒绝，详见[对话契约](agent.md)。
 ## 桌面首轮创作与编码（2026-12-27）
 
 随包后端只对没有历史创作状态且版本为零的普通首轮应用默认节奏。样帧模式等待用户确认，沿用 awaiting_info 和现有样张结论，禁止平台自动出片。直接首版仍遵守工作稿及技能停点。只读提问、技能步骤、局部改稿和续轮沿用原规则。编码模式仅影响 Remotion 视频编码，自动模式允许回退软件，静帧和 WebGL 选择不变。请求字段不变。
@@ -71,7 +71,7 @@
 
 - 画面规格归位为项目设置：画布左下「画面规格」直接调用 `PATCH /api/projects/{projectId}`（带 `If-Match`）保存 `width / height / fps / targetDurationMs`，支持传 `null` 恢复默认，不再往对话输入框或聊天消息中拼接规格前缀文本。
 - 后端 `ProjectCreationService` 在发起制作/讨论轮次时自动将项目已保存的画面规格注入 Agent 指令上下文（不污染用户消息和 `corrections.md`）。对尚未重打包的旧版后端返回 `400 validation_error` 时，前端先将 `targetDurationMs` 写入服务端，并将宽高与帧率暂存本机并提示用户。
-- 输入框「＋」菜单提供通用的「只讨论 · 不改工程」只读模式：无会话时先创建并绑定服务端会话，`POST /chat-sessions/{sessionId}/messages` 携带 `mode: "ask"`，再将消息 ID、会话 ID 与 `outputMode: "ask"` 提交到 `POST /projects/{projectId}/creation-jobs`。只读期间拒绝直接提交源码修改目标，写入失败不降级为工程修改且保留草稿。预设的「先看分镜方案 / 按此方案制作」模板流程已移除。
+- 输入框权限菜单提供「规划（只读）」模式：无会话时先创建并绑定服务端会话，`POST /chat-sessions/{sessionId}/messages` 携带 `mode: "ask"`，再将消息 ID、会话 ID 与 `outputMode: "ask"` 提交到 `POST /projects/{projectId}/creation-jobs`。只读期间拒绝直接提交源码修改目标，写入失败不降级为工程修改且保留草稿。预设的「先看分镜方案 / 按此方案制作」模板流程已移除。
 - 异常与实时预览恢复边界：本地服务断开或版本/消息读取失败时，主画布展示专属恢复态而不显示空项目构图预览；工作稿存在但 `POST /live-preview` 失败时，无成片呈现「重启预览 / 直接生成成片」，有成片回看时明确标示所看版本是否未包含最新工作稿改动并提供「重启预览」；运行中 `POST /creation-jobs/{id}/steer` 返回 `delivered: false` 或失败时自动转入排队并显式通知用户。
 
 

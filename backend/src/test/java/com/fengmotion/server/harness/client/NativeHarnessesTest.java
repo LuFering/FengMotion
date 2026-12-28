@@ -12,10 +12,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NativeHarnessesTest {
     @TempDir Path dir;
-    NativeHarnesses adapter(String id, String script) throws Exception {
+    static Path pythonHarness(Path dir, String id, String script) throws java.io.IOException {
         Path exe = dir.resolve(id);
         Files.writeString(exe, "#!/usr/bin/env python3\n" + script);
         assertTrue(exe.toFile().setExecutable(true));
+        return exe;
+    }
+
+    NativeHarnesses adapter(String id, String script) throws Exception {
+        Path exe = pythonHarness(dir, id, script);
         HarnessProperties p = new HarnessProperties();
         if (id.equals("codex")) p.setCodexBin(exe.toString()); else p.setClaudeBin(exe.toString());
         return new NativeHarnesses(new ObjectMapper(), p, new LocalApiUrl());
@@ -76,7 +81,7 @@ for line in sys.stdin:
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'imageView','id':'img1','path':'styles/diorama.png','status':'completed'}}}),flush=True)
   print(json.dumps({'id':77,'method':'item/commandExecution/requestApproval','params':{'command':'node render.mjs'}}),flush=True)
   resp=json.loads(sys.stdin.readline())
-  assert resp['id']==77 and resp['result']['decision']=='acceptForSession'
+  assert resp['id']==77 and resp['result']['decision']=='accept'
   print(json.dumps({'method':'item/agentMessage/delta','params':{'delta':'正在处理画面。'}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'progress','phase':'commentary','text':'正在处理画面。'}}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'render ready'}}}),flush=True)
@@ -195,7 +200,7 @@ for line in sys.stdin:
   print(json.dumps({'method':'item/reasoning/summaryTextDelta','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','delta':'subagent-thinking'}}),flush=True)
   print(json.dumps({'id':88,'method':'item/commandExecution/requestApproval','params':{'threadId':'thr-sub-1','command':'ls'}}),flush=True)
   resp=json.loads(sys.stdin.readline())
-  assert resp['id']==88 and resp['result']['decision']=='acceptForSession'
+  assert resp['id']==88 and resp['result']['decision']=='decline'
   print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','delta':'已将这个结果告知父代理'}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','item':{'type':'agentMessage','id':'sub-msg','phase':'final_answer','text':'已将这个结果告知父代理'}}}),flush=True)
   print(json.dumps({'method':'turn/completed','params':{'threadId':'thr-sub-1','turn':{'id':'turn-sub-1','status':'completed'}}}),flush=True)

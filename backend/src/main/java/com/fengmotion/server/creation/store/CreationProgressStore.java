@@ -1,5 +1,7 @@
 package com.fengmotion.server.creation.store;
 
+import com.fengmotion.server.harness.client.ApprovalHandler;
+import com.fengmotion.server.creation.store.PendingApprovalStore.ApprovalRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,6 +12,26 @@ import org.springframework.stereotype.Component;
 /** 本进程内的实时说明、思考段与工具调用过程；支持只读快照查询与 SSE 增量推送，仅对发起任务的项目和会话可见。 */
 @Component
 public class CreationProgressStore {
+    @org.springframework.beans.factory.annotation.Value("${fengmotion.creation.approval-timeout:PT10M}")
+    private java.time.Duration approvalTimeout = java.time.Duration.ofMinutes(10);
+
+    public ApprovalHandler approvals(String projectId, String requestId) {
+        Entry entry = projectId == null ? null : active.get(projectId);
+        return entry != null && entry.requestId.equals(requestId) ? entry.approvals : null;
+    }
+
+    public void decide(String projectId, String requestId, String id, ApprovalHandler.Decision vote) {
+        Entry entry = active.get(projectId);
+        if (entry == null || !entry.requestId.equals(requestId)) throw PendingApprovalStore.conflict();
+        entry.approvals.decide(id, vote);
+    }
+
+    public record WaitingTurn(String projectId, String sessionId, String requestId, String approvalId) {}
+    public List<WaitingTurn> waitingTurns() {
+        return active.values().stream().flatMap(e -> e.pending.stream().limit(1))
+                .map(a -> new WaitingTurn(a.projectId(), a.sessionId(), a.requestId(), a.approvalId())).toList();
+    }
+
     static final int MAX_TEXT_CHARS = 120_000;
     static final int MAX_THINKING_CHARS = 160_000;
     static final int MAX_TOOL_CALLS = 300;
@@ -86,7 +108,8 @@ public class CreationProgressStore {
         } catch (NumberFormatException invalid) {
             return null;
         }
-        if (afterSeq < entry.minBufferedSeq - 1) return null;
+        if (afterSeq < entry.minBufferedSeq - 1 || afterSeq > entry.lastSeq
+                || afterSeq < entry.approvalSeq || !entry.pending.isEmpty()) return null;
         List<StreamEvent> out = new ArrayList<>();
         for (StreamEvent ev : entry.replay) {
             if (ev.seq() != null && ev.seq() > afterSeq) out.add(ev);
@@ -122,7 +145,15 @@ public class CreationProgressStore {
     public void begin(String projectId, String sessionId, String requestId) {
         if (projectId != null && sessionId != null && requestId != null) {
             Entry entry = new Entry(sessionId, requestId);
-            active.put(projectId, entry);
+            entry.approvals = new PendingApprovalStore(projectId, sessionId, requestId, approvalTimeout, pending -> {
+                synchronized (entry) {
+                    entry.pending = pending;
+                    entry.approvalSeq = entry.lastSeq + 1;
+                    emit(projectId, sessionId, StreamEvent.snapshot(snapshotOf(entry)));
+                }
+            });
+            Entry previous = active.put(projectId, entry);
+            if (previous != null) previous.approvals.close();
             emit(projectId, sessionId, StreamEvent.snapshot(new Snapshot(requestId, "")));
         }
     }
@@ -320,6 +351,8 @@ public class CreationProgressStore {
      * Agent 结束后还要渲染（「正在渲染视频」），且落库助手回复时要保留思考、工具记录与上下文用量。
      */
     public void finish(String projectId, String requestId) {
+        Entry current = active.get(projectId);
+        if (current != null && current.requestId.equals(requestId)) current.approvals.close();
         final String[] notifySession = new String[1];
         active.computeIfPresent(projectId, (key, entry) -> {
             if (!entry.requestId.equals(requestId)) return entry;
@@ -382,7 +415,7 @@ public class CreationProgressStore {
             }
             return new Snapshot(entry.requestId, entry.text.toString(), List.copyOf(calls), List.copyOf(segments),
                     entry.activeActivity, entry.activeToolName, entry.activeToolArgs,
-                    List.copyOf(entry.diagnostics), entry.activeDiagnosticKind, entry.activeDiagnosticDetail);
+                    List.copyOf(entry.diagnostics), entry.activeDiagnosticKind, entry.activeDiagnosticDetail, entry.pending, !entry.pending.isEmpty());
         }
     }
 
@@ -440,7 +473,9 @@ public class CreationProgressStore {
         final List<MutableReasoning> reasoningSegments = new ArrayList<>();
         final List<Diagnostic> diagnostics = new ArrayList<>();
         final java.util.ArrayDeque<StreamEvent> replay = new java.util.ArrayDeque<>();
-        long lastSeq;
+        long lastSeq, approvalSeq;
+        PendingApprovalStore approvals;
+        volatile List<ApprovalRequest> pending = List.of();
         long minBufferedSeq = 1;
         MutableReasoning openReasoning;
         int thinkingChars;
@@ -578,15 +613,15 @@ public class CreationProgressStore {
                            List<ReasoningSegment> reasoningSegments, String activeActivity,
                            String activeToolName, String activeToolArgs,
                            List<Diagnostic> diagnostics, String activeDiagnosticKind,
-                           String activeDiagnosticDetail) {
+                           String activeDiagnosticDetail, List<ApprovalRequest> pendingApprovals, boolean awaitingApproval) {
         public Snapshot(String requestId, String text) {
-            this(requestId, text, List.of(), List.of(), null, null, null, List.of(), null, null);
+            this(requestId, text, List.of(), List.of(), null, null, null, List.of(), null, null, List.of(), false);
         }
         public Snapshot(String requestId, String text, List<ToolCall> toolCalls,
                         List<ReasoningSegment> reasoningSegments, String activeActivity,
                         String activeToolName, String activeToolArgs) {
             this(requestId, text, toolCalls, reasoningSegments, activeActivity, activeToolName, activeToolArgs,
-                    List.of(), null, null);
+                    List.of(), null, null, List.of(), false);
         }
     }
 }

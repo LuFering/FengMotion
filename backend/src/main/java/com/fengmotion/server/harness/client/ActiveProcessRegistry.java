@@ -36,6 +36,13 @@ public final class ActiveProcessRegistry {
         }
     }
 
+    private static final Map<String, Runnable> WAITERS = new ConcurrentHashMap<>();
+
+    public static Runnable onCancel(String requestId, Runnable wake) {
+        WAITERS.put(requestId, wake);
+        return () -> WAITERS.remove(requestId, wake);
+    }
+
     private static final Map<String, Entry> ACTIVE = new ConcurrentHashMap<>();
     private static final ScheduledExecutorService FORCE_SCHEDULER = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "fm-process-cancel-grace");
@@ -66,8 +73,10 @@ public final class ActiveProcessRegistry {
     /** 支持单测指定短宽限期的取消入口。 */
     public static boolean cancel(String requestId, long graceMs) {
         if (requestId == null || requestId.isBlank()) return false;
+        Runnable wake = WAITERS.get(requestId);
+        if (wake != null) wake.run();
         Entry entry = ACTIVE.get(requestId);
-        if (entry == null || entry.closed.get()) return false;
+        if (entry == null || entry.closed.get()) return wake != null;
         log.info("触发真实引擎中断：requestId={}", requestId);
         if (entry.gracefulCancel != null) {
             try {

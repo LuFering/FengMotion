@@ -104,7 +104,8 @@ export function setSessionDraft(
   /* 意图也要参与脏检查：它是独立字段，不参与比较的话
      「点『关于此提问』」会被判成「什么都没变」而直接丢弃 ——
      界面点了没反应，发出去仍按修改执行。 */
-  const intentUnchanged = patch.intentAction === undefined || patch.intentAction === current.intentAction
+  const intentUnchanged = (patch.intentAction === undefined || patch.intentAction === current.intentAction)
+    && (patch.permissionMode === undefined || patch.permissionMode === current.permissionMode)
 
   if (textUnchanged && snapshotUnchanged && continuationUnchanged && attachmentsUnchanged && pendingUnchanged && intentUnchanged) {
     return current
@@ -332,11 +333,11 @@ export function flushSessionDraftText(
 }
 
 /** 发送成功后安全清除草稿（清理文本、附件、目标快照与临时状态） */
-export function clearSessionDraft(projectId?: string | null, sessionId?: string | null): void {
-  clearDraftKey(draftKey(projectId, sessionId))
+export function clearSessionDraft(projectId?: string | null, sessionId?: string | null, keepPermission = true): void {
+  clearDraftKey(draftKey(projectId, sessionId), false, keepPermission)
 }
 
-function clearDraftKey(key: string, batch = false) {
+function clearDraftKey(key: string, batch = false, keepPermission = false) {
   const empty: SessionDraft = {
     text: '',
     attachments: [],
@@ -349,12 +350,14 @@ function clearDraftKey(key: string, batch = false) {
   // 释放可能残留的预览 object URL（与 setSessionDraft 同一规则：其他草稿仍引用的不回收）
   const prev = memoryDrafts.get(key)
   if (prev) {
+    if (keepPermission && prev.permissionMode) empty.permissionMode = prev.permissionMode
     memoryDrafts.set(key, empty)
     releaseDroppedPreviews(prev.attachments, [])
   }
   if (!batch) forgetDraftImages(key)
   try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
+    if (empty.permissionMode) persistDraft(key, empty)
+    else localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
     return true
   } catch {
     return false

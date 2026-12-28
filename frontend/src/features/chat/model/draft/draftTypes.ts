@@ -79,6 +79,7 @@ export interface TargetSnapshot {
 }
 
 export interface SessionDraft {
+  permissionMode?: import('@/api/harnesses').PermissionMode
   text: string
   attachments: DraftAttachment[]
   targetSnapshot: TargetSnapshot | null

@@ -13,7 +13,7 @@ let etagSeq = 1
 const project = {
   id: 'brief', name: '工作台起稿回归', tagline: '', stage: 'idea', genomeId: null,
   counts: { scenes: 0, doneScenes: 0, storyboardSegments: 0, compositions: 0, timelineClips: 0 },
-  coverUrl: null, rootPath: '/tmp/brief', createdAt: now, updatedAt: now, durationMs: 0,
+  coverUrl: null, rootPath: 'projects/brief', createdAt: now, updatedAt: now, durationMs: 0,
   targetDurationMs: 12000, etag: 'etag-1',
   settings: { width: 1920, height: 1080, fps: 29.97, targetDurationMs: 12000, genomeId: null },
 }
@@ -158,10 +158,10 @@ try {
   assert.equal(await field.inputValue(), '清晨，街角的咖啡店开门了。')
   await shot('clean-after-reload-light')
 
-  // 「只讨论」发消息不注入任何模板前缀，也没有「按此方案制作」按钮
+  // 「规划（只读）」发消息不注入任何模板前缀，也没有「按此方案制作」按钮
   await btn('引用与清空').click()
-  await page.getByRole('menuitem', { name: /只讨论/ }).click()
-  await btn('执行权限：只讨论').waitFor()
+  await page.getByRole('menuitem', { name: /规划（只读）/ }).click()
+  await btn('执行权限：规划（只读）').waitFor()
   assert.equal(await field.inputValue(), '清晨，街角的咖啡店开门了。')
   await field.press('Enter')
   await page.getByText('建议开场用清晨暖光空镜引入').waitFor()
@@ -170,25 +170,27 @@ try {
   assert.equal(messages[0].text, '清晨，街角的咖啡店开门了。')
   assert.equal(jobs.length, 1)
   assert.equal(jobs[0].outputMode, 'ask')
+  assert.equal(jobs[0].permissionMode, 'plan')
   assert.equal(jobs[0].intent, '清晨，街角的咖啡店开门了。')
   await shot('ask-clean-light')
 
   // 切回制作发送自然语言：走 draft，不自动出片
-  await btn('执行权限：只讨论').click()
-  await page.getByRole('menuitem', { name: /可制作/ }).click()
+  await btn('执行权限：规划（只读）').click()
+  await page.getByRole('menuitem', { name: /完全访问/ }).click()
   await field.fill('按清晨咖啡店主题做一个 12 秒竖屏开场。')
   await field.press('Enter')
   await page.waitForFunction(() => document.querySelectorAll('.wb-user-turn').length >= 2)
   await page.waitForTimeout(800)
   assert.equal(jobs.length, 2)
   assert.equal(jobs[1].outputMode, 'draft')
+  assert.equal(jobs[1].permissionMode, 'full_access')
   assert.equal(jobs[1].intent, '按清晨咖啡店主题做一个 12 秒竖屏开场。')
   assert.ok(!writes.some(entry => entry.endsWith('/render-jobs')))
 
   // 写入失败时保留草稿
   fail = true
   await btn('引用与清空').click()
-  await page.getByRole('menuitem', { name: /只讨论/ }).click()
+  await page.getByRole('menuitem', { name: /规划（只读）/ }).click()
   await field.fill('这段节奏如何？')
   await field.press('Enter')
   await page.getByText(/提问发送失败/).first().waitFor()

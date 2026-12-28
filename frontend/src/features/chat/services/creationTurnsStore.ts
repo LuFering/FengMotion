@@ -22,6 +22,7 @@ import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/feat
  */
 
 export interface CreationProgressLive {
+  pendingApprovals?: CreationProgressSnapshot['pendingApprovals']
   requestId: string
   text: string
   toolCalls: NonNullable<CreationProgressSnapshot['toolCalls']>
@@ -78,7 +79,8 @@ function rememberLiveProgress(live: CreationProgressLive | null | undefined): vo
     const oldest = lastLiveByRequest.keys().next().value
     if (oldest) lastLiveByRequest.delete(oldest)
   }
-  lastLiveByRequest.set(live.requestId, live)
+  // Historical progress may outlive the turn. Approval controls must never come from this cache.
+  lastLiveByRequest.set(live.requestId, live.pendingApprovals?.length ? { ...live, pendingApprovals: [] } : live)
 }
 
 export function lastLiveProgressOf(requestId: string | null | undefined): CreationProgressLive | null {
@@ -137,10 +139,12 @@ function toProgressLive(p: CreationProgressSnapshot | null | undefined): Creatio
   const toolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : []
   const reasoningSegments = Array.isArray(p.reasoningSegments) ? p.reasoningSegments : []
   const diagnostics = normalizeDiagnostics(p.diagnostics)
-  const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || diagnostics.length > 0 || Boolean(p.activeActivity)
+  const pendingApprovals = p.pendingApprovals?.filter(item => item.requestId === p.requestId) ?? []
+  const hasAny = pendingApprovals.length > 0 || Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || diagnostics.length > 0 || Boolean(p.activeActivity)
   if (!hasAny) return null
   return {
     requestId: p.requestId,
+    ...(pendingApprovals.length ? { pendingApprovals } : {}),
     text: p.text ?? '',
     toolCalls,
     reasoningSegments,
@@ -231,7 +235,7 @@ export function applyProgressStreamEvent(
     }
   }
   if (ev.type === 'done') {
-    return { ...base, activeActivity: null, activeToolName: null, activeToolArgs: null, activeDiagnosticKind: null, activeDiagnosticDetail: null }
+    return { ...base, ...(base.pendingApprovals ? { pendingApprovals: [] } : {}), activeActivity: null, activeToolName: null, activeToolArgs: null, activeDiagnosticKind: null, activeDiagnosticDetail: null }
   }
   return base
 }
@@ -352,7 +356,7 @@ function progressSummary(progress: CreationSnapshot['progress']): string {
   if (keys.length === 0) return ''
   return keys.sort().map((k) => {
     const p = progress[k]
-    return `${k}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}:${p.diagnostics?.length ?? 0}:${p.activeDiagnosticDetail ?? ''}`
+    return `${k}:${p.pendingApprovals?.map(a => a.approvalId).join(',') ?? ''}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}:${p.diagnostics?.length ?? 0}:${p.activeDiagnosticDetail ?? ''}`
   }).join('|')
 }
 
@@ -415,8 +419,10 @@ async function tick(projectId: string): Promise<void> {
       }
       if (!shouldStream) continue
       try {
+        const before = e.snap.progress[sid]
         const p = await studioHttpApi().workflowContext.creationProgress(projectId, sid)
-        const live = toProgressLive(p)
+        // A slow fallback GET cannot restore a card that SSE has already settled.
+        const live = before === e.snap.progress[sid] ? toProgressLive(p) : e.snap.progress[sid]
         if (live) {
           rememberLiveProgress(live)
           progress[sid] = live
