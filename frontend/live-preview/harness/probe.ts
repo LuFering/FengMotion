@@ -199,6 +199,120 @@ function hasPaint(el: Element, style: CSSStyleDeclaration) {
       hasColor(style.getPropertyValue(`border-${side}-color`)))
 }
 
+/* ── 框架无关的命中框读取（与 @fengmotion/kit/hitRegions 约定一致） ── */
+interface HitRegionEntry {
+  id: string
+  label: string
+  rect: LiveRect
+  z: number
+  src?: string
+  kind?: string
+  text?: string
+}
+type HitCandidate =
+  | { kind: 'dom'; node: Element }
+  | { kind: 'region'; host: Element; region: HitRegionEntry }
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+
+function readHostHitRegions(el: Element, currentFrame: number): HitRegionEntry[] {
+  const snap = (el as unknown as { __fmHitRegions?: { frame?: number; space?: { width: number; height: number }; regions?: Array<{ id?: string; label?: string; rect?: LiveRect; unit?: 'norm' | 'px'; space?: { width: number; height: number }; src?: string; z?: number; kind?: string; text?: string }> } }).__fmHitRegions
+  if (!snap || !Array.isArray(snap.regions) || !snap.regions.length) return []
+  if (typeof snap.frame === 'number' && snap.frame !== currentFrame) return []
+  const fallbackSpace = snap.space ?? (el instanceof HTMLCanvasElement && el.width > 0 && el.height > 0
+    ? { width: el.width, height: el.height }
+    : { width: 1920, height: 1080 })
+  const out: HitRegionEntry[] = []
+  for (const raw of snap.regions) {
+    if (!raw || typeof raw.id !== 'string' || !raw.id.trim() || typeof raw.label !== 'string' || !raw.label.trim() || !raw.rect) continue
+    let { x, y, w, h } = raw.rect
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) continue
+    let x1 = x + w
+    let y1 = y + h
+    if (raw.unit === 'px') {
+      const sp = raw.space ?? fallbackSpace
+      if (!sp || sp.width <= 0 || sp.height <= 0) continue
+      x /= sp.width; x1 /= sp.width; y /= sp.height; y1 /= sp.height
+    }
+    x = clamp01(x); y = clamp01(y); x1 = clamp01(x1); y1 = clamp01(y1)
+    if (x1 - x <= 0.0005 || y1 - y <= 0.0005) continue
+    out.push({
+      id: raw.id.trim(),
+      label: raw.label.trim().slice(0, 80),
+      rect: { x, y, w: x1 - x, h: y1 - y },
+      z: typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : 0,
+      ...(raw.src ? { src: raw.src } : {}),
+      ...(raw.kind ? { kind: raw.kind } : {}),
+      ...(typeof raw.text === 'string' && raw.text.trim() ? { text: raw.text.trim().slice(0, 400) } : {}),
+    })
+  }
+  return out
+}
+
+function regionScreenBox(host: Element, rect: LiveRect): DOMRect {
+  const box = host.getBoundingClientRect()
+  return new DOMRect(box.left + rect.x * box.width, box.top + rect.y * box.height, rect.w * box.width, rect.h * box.height)
+}
+
+function pointInBox(box: DOMRect, x: number, y: number) {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+}
+
+/** 结合 DOM 绘制栈与任意非 DOM 宿主注册的 HitRegion，返回按视觉从前到后排序的候选。 */
+function hitCandidates(root: HTMLElement, clientX: number, clientY: number, currentFrame: number): HitCandidate[] {
+  const opacity = new Map<Element, number>()
+  const effectiveOpacity = (el: Element): number => {
+    const cached = opacity.get(el)
+    if (cached !== undefined) return cached
+    const style = getComputedStyle(el)
+    const own = style.visibility === 'hidden' || style.display === 'none' ? 0 : Number(style.opacity)
+    const value = el === root || !el.parentElement ? own : own * effectiveOpacity(el.parentElement)
+    opacity.set(el, value)
+    return value
+  }
+  const seenNodes = new Set<Element>()
+  const seenRegions = new Set<string>()
+  const out: HitCandidate[] = []
+  for (const node of document.elementsFromPoint(clientX, clientY)) {
+    if (node === root || !root.contains(node) || node.matches('audio') || node.closest('.fmp-layer')) continue
+    if (effectiveOpacity(node) <= .02 || !hasPaint(node, getComputedStyle(node))) continue
+    const el = pickElement(node, root)
+    if (!el) continue
+    const box = el.getBoundingClientRect()
+    if (!box.width || !box.height) continue
+    // 检查当前绘制节点及其宿主上注册的非 DOM 命中框（按 z 降序，同 z 后注册优先）
+    const owners = node === el ? [node] : [node, el]
+    for (const owner of owners) {
+      const regions = readHostHitRegions(owner, currentFrame)
+      if (!regions.length) continue
+      const matched = regions
+        .map((region, idx) => ({ region, idx }))
+        .filter(({ region }) => pointInBox(regionScreenBox(owner, region.rect), clientX, clientY))
+        .sort((a, b) => b.region.z - a.region.z || b.idx - a.idx)
+      for (const { region } of matched) {
+        const key = `${region.id}`
+        if (seenRegions.has(key)) continue
+        seenRegions.add(key)
+        out.push({ kind: 'region', host: owner, region })
+      }
+    }
+    if (!seenNodes.has(el)) {
+      seenNodes.add(el)
+      out.push({ kind: 'dom', node: el })
+    }
+  }
+  return out
+}
+
+function preferredCandidate(root: HTMLElement, candidates: HitCandidate[]): HitCandidate | null {
+  const bounds = root.getBoundingClientRect()
+  const nonFull = candidates.find((c) => {
+    const box = c.kind === 'region' ? regionScreenBox(c.host, c.region.rect) : c.node.getBoundingClientRect()
+    return !coversCanvas(box, bounds)
+  })
+  return nonFull ?? candidates[0] ?? null
+}
+
 /** 使用浏览器的绘制顺序，包含不同 CSS 层叠上下文内的兄弟节点。 */
 function hitStack(root: HTMLElement, clientX: number, clientY: number) {
   const opacity = new Map<Element, number>()
@@ -377,30 +491,51 @@ function labelOf(levels: Level[], level: number, el: Element | null) {
 export function installProbe({ player, durationInFrames }: { player: PlayerRef; durationInFrames: number }) {
   const ui = makeOverlay()
   let press: { x: number; y: number; pointerId: number; dragging: boolean; startNorm: { x: number; y: number } } | null = null
-  /* 当前选中：组件链 + 选中的层级，或归一化框选矩形 */
-  let selection: { levels: Level[]; level: number; host: Element } | null = null
-  let overlap: { token: number; frame: number; nodes: Element[]; x: number; y: number } | null = null
+  /* 当前选中：组件链 + 选中的层级，可选挂载画布 HitRegion，或归一化框选矩形 */
+  let selection: { levels: Level[]; level: number; host: Element; hitRegion?: HitRegionEntry; regionHost?: Element } | null = null
+  let overlap: { token: number; frame: number; candidates: HitCandidate[]; x: number; y: number } | null = null
   let region: LiveRect | null = null
   let raf = 0
 
   const playing = () => player.isPlaying()
 
-  const describe = (levels: Level[], level: number, host: Element): LiveElementInfo | null => {
-    const fiber = levels[level]?.fiber
-    const hosts = fiber ? hostsOf(fiber) : [host]
-    const box = unionRect(hosts.length ? hosts : [host])
+  const candidateKey = (c: HitCandidate) => c.kind === 'region' ? `region:${c.region.id}` : `dom:${c.node.getAttribute('data-fm-src') ?? ''}`
+  const candidateSrc = (c: HitCandidate) => c.kind === 'region' ? (c.region.src ?? c.host.getAttribute('data-fm-src') ?? '') : (c.node.getAttribute('data-fm-src') ?? '')
+  const candidateName = (c: HitCandidate) => c.kind === 'region' ? c.region.label : hitName(c.node)
+
+  const describe = (levels: Level[], level: number, host: Element, activeRegion?: HitRegionEntry, regionHost?: Element): LiveElementInfo | null => {
+    const isRegion = Boolean(activeRegion && regionHost && level === 0)
+    const fiber = !isRegion ? levels[level]?.fiber : undefined
+    const hosts = !isRegion && fiber ? hostsOf(fiber) : [host]
+    const box = isRegion ? regionScreenBox(regionHost!, activeRegion!.rect) : unionRect(hosts.length ? hosts : [host])
     const rect = box && normalize(box)
     if (!rect) return null
     const first = (hosts[0] ?? host) as HTMLElement
     const cs = getComputedStyle(first)
-    const text = hosts.map((h) => h.textContent ?? '').join(' ').replace(/\s+/g, ' ').trim()
+    const text = isRegion
+      ? (activeRegion!.text ?? '')
+      : hosts.map((h) => h.textContent ?? '').join(' ').replace(/\s+/g, ' ').trim()
+    const currentKey = activeRegion ? `region:${activeRegion.id}` : `dom:${host.getAttribute('data-fm-src') ?? ''}`
     return {
-      src: levels[level]?.item.src ?? host.getAttribute('data-fm-src'),
-      tag: first.tagName.toLowerCase(),
+      src: isRegion ? (activeRegion!.src ?? levels[level]?.item.src ?? host.getAttribute('data-fm-src')) : (levels[level]?.item.src ?? host.getAttribute('data-fm-src')),
+      tag: isRegion ? (activeRegion!.kind ?? 'hit-region') : first.tagName.toLowerCase(),
       chain: levels.map((l) => l.item),
+      ...(isRegion ? {
+        hitRegion: {
+          id: activeRegion!.id,
+          label: activeRegion!.label,
+          ...(activeRegion!.kind ? { kind: activeRegion!.kind } : {}),
+          ...(activeRegion!.src ? { src: activeRegion!.src } : {}),
+        },
+      } : {}),
       overlap: overlap && overlap.frame === player.getCurrentFrame() ? {
-        token: overlap.token, index: overlap.nodes.indexOf(host),
-        items: overlap.nodes.map(node => ({ src: node.getAttribute('data-fm-src')!, name: hitName(node) })),
+        token: overlap.token,
+        index: overlap.candidates.findIndex((c) => candidateKey(c) === currentKey),
+        items: overlap.candidates.map((c) => ({
+          src: candidateSrc(c),
+          name: candidateName(c),
+          ...(c.kind === 'region' ? { hitRegionId: c.region.id } : {}),
+        })),
       } : undefined,
       text: text.length > 400 ? `${text.slice(0, 400)}…` : text,
       style: {
@@ -438,9 +573,14 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     if (raf || (!selection && !region)) return
     raf = requestAnimationFrame(() => {
       raf = 0
-      const fiber = selection?.levels[selection.level]?.fiber
-      const hosts = fiber ? hostsOf(fiber) : []
-      const box = region ? regionBox(region) : selection ? unionRect(hosts.length ? hosts : [selection.host]) : null
+      const isRegion = Boolean(selection?.hitRegion && selection.regionHost && selection.level === 0)
+      const fiber = !isRegion ? selection?.levels[selection.level]?.fiber : undefined
+      const hosts = !isRegion && fiber ? hostsOf(fiber) : []
+      const box = region
+        ? regionBox(region)
+        : isRegion
+          ? regionScreenBox(selection!.regionHost!, selection!.hitRegion!.rect)
+          : selection ? unionRect(hosts.length ? hosts : [selection.host]) : null
       ui.place(region ? ui.region : ui.sel, box)
       if (box) {
         const key = `${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)}`
@@ -451,25 +591,48 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
   const resize = new ResizeObserver(track)
 
   let selectSeq = 0
-  const select = async (host: Element, clientX: number, clientY: number, level = 0, fromTimeline = false, stack?: Element[]) => {
+  const select = async (host: Element, clientX: number, clientY: number, level = 0, fromTimeline = false, stack?: HitCandidate[], activeRegion?: HitRegionEntry, regionHost?: Element) => {
     resetPreview()
-    const levels = chainOf(host)
+    const baseLevels = chainOf(host)
+    const levels: Level[] = activeRegion
+      ? [{
+          item: {
+            name: activeRegion.label,
+            kind: 'hit-region',
+            src: activeRegion.src ?? host.getAttribute('data-fm-src'),
+            props: { id: activeRegion.id, ...(activeRegion.kind ? { kind: activeRegion.kind } : {}) },
+          },
+        }, ...baseLevels]
+      : baseLevels
     const mine = ++selectSeq
-    overlap = stack ? { token: mine, frame: player.getCurrentFrame(), nodes: stack, x: clientX, y: clientY } : null
+    overlap = stack ? { token: mine, frame: player.getCurrentFrame(), candidates: stack, x: clientX, y: clientY } : null
     region = null
     ui.region.style.display = 'none'
     resize.disconnect()
-    resize.observe(host)
-    selection = { levels, level: Math.min(level, Math.max(0, levels.length - 1)), host }
+    resize.observe(regionHost ?? host)
+    selection = {
+      levels,
+      level: Math.min(level, Math.max(0, levels.length - 1)),
+      host,
+      ...(activeRegion ? { hitRegion: activeRegion, regionHost: regionHost ?? host } : {}),
+    }
     ui.hover.style.display = 'none'
     lastBox = ''
     track()
     await withSource(levels)
     if (mine !== selectSeq || !selection) return
-    const info = describe(levels, selection.level, host)
+    const info = describe(levels, selection.level, host, activeRegion, regionHost ?? host)
     if (!info) { clear(); return }
     remember()
     post({ type: 'select', fromTimeline, element: info, client: { x: clientX, y: clientY } })
+  }
+  const selectCandidate = (cand: HitCandidate, clientX: number, clientY: number, stack?: HitCandidate[]) => {
+    if (cand.kind === 'region') {
+      const root = canvas()
+      const domHost = (root && pickElement(cand.host, root)) ?? cand.host
+      return select(domHost, clientX, clientY, 0, false, stack, cand.region, cand.host)
+    }
+    return select(cand.node, clientX, clientY, 0, false, stack)
   }
 
   const remember = () => {
@@ -586,8 +749,19 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
   const hover = () => {
     hoverRaf = 0
     const { x, y } = hoverPoint
-    const el = !playing() && inCanvas(x, y) ? hitElementAt(x, y) : null
-    if (!el || (selection?.host === el && selection.level === 0)) { ui.hover.style.display = 'none'; return }
+    const root = canvas()
+    const cand = !playing() && root && inCanvas(x, y)
+      ? withPaintedLayers(() => preferredCandidate(root, hitCandidates(root, x, y, player.getCurrentFrame())))
+      : null
+    if (!cand) { ui.hover.style.display = 'none'; return }
+    if (cand.kind === 'region') {
+      if (selection?.hitRegion?.id === cand.region.id && selection.level === 0) { ui.hover.style.display = 'none'; return }
+      ui.hoverTag.textContent = cand.region.label
+      ui.place(ui.hover, regionScreenBox(cand.host, cand.region.rect))
+      return
+    }
+    const el = cand.node
+    if (selection?.host === el && !selection.hitRegion && selection.level === 0) { ui.hover.style.display = 'none'; return }
     ui.hoverTag.textContent = labelOf(chainOf(el), 0, el)
     ui.place(ui.hover, el.getBoundingClientRect())
   }
@@ -657,9 +831,9 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     }
     const root = canvas()
     if (!root) return
-    const stack = withPaintedLayers(() => hitStack(root, e.clientX, e.clientY))
-    const el = preferredHit(root, stack)
-    if (el) void select(el, e.clientX, e.clientY, 0, false, stack)
+    const stack = withPaintedLayers(() => hitCandidates(root, e.clientX, e.clientY, player.getCurrentFrame()))
+    const picked = preferredCandidate(root, stack)
+    if (picked) void selectCandidate(picked, e.clientX, e.clientY, stack)
     else clear()
   }
   const onClick = (e: MouseEvent) => { if (inCanvas(e.clientX, e.clientY)) { e.preventDefault(); e.stopPropagation() } }
@@ -705,14 +879,16 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     }
     else if (cmd.type === 'select-overlap' && overlap && !playing() && cmd.token === overlap.token &&
         player.getCurrentFrame() === overlap.frame && Number.isInteger(cmd.index)) {
-      const { nodes, x, y } = overlap
-      const node = nodes[cmd.index]
-      if (node?.isConnected && canvas()?.contains(node)) void select(node, x, y, 0, false, nodes)
+      const { candidates, x, y } = overlap
+      const cand = candidates[cmd.index]
+      if (!cand) return
+      const targetEl = cand.kind === 'region' ? cand.host : cand.node
+      if (targetEl?.isConnected && canvas()?.contains(targetEl)) void selectCandidate(cand, x, y, candidates)
     }
     else if (cmd.type === 'select-level' && selection) {
       resetPreview()
       selection.level = Math.max(0, Math.min(cmd.level, selection.levels.length - 1))
-      const info = describe(selection.levels, selection.level, selection.host)
+      const info = describe(selection.levels, selection.level, selection.host, selection.hitRegion, selection.regionHost)
       if (!info) return
       lastBox = ''
       track()

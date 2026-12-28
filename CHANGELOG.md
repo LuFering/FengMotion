@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 新增框架无关的可编辑与多轨契约（不锁死 DOM/SVG/Canvas2D/WebGL/Pixi/p5 等渲染框架）：`@fengmotion/kit` v2 新增纯函数命中框注册表（`hitRegions.ts` / `HitRegionsHook.tsx`）与声明式镜头/轨道清单（`manifest.ts` / `ManifestHook.tsx`）；`probe.ts`、`LivePreview.tsx` 与 `LiveEditBar.tsx` 支持穿透非 DOM 画布直接悬停/点选注册物体并与 DOM 叠层共存及合并清单轨道；新增 `shot-proxy-cache.mjs` 并接入 `render-shared.mjs`（项目提供 `film.shots.json` 时按镜头增量缓存并用 `ffmpeg` concat 无损拼接，否则安全回退整片渲染）；项目 `AGENTS.md` 升级至 `v36`。
 - 将模型胶囊流光从主线程重绘的 `@property --wc-orbit` 改为纯 GPU 合成器 `transform: rotate()` 旋转（`.wc-model-ring`），并整包升级 `frontend/live-preview/`（含 `probe.ts` 穿透全屏层点选、`layers.tsx` 按需让路采样与 `audioPeaks.ts` 峰值缓存），在 `useLivePreview.ts` / `LiveEditBar.tsx` 最小对接「此处遮挡」切换、增量图层与框选位置（保留 Bot 轨道联结与 `StyleReferences`）。
 - 收口跨分支半移植模块：恢复首页 `tactile-workdir.css`（修复雾现占位提示错位与触感主题样式），补齐 Bot 页模型胶囊窄宽 `@container` 规则，统一首页、工作台和 Bot 页发送快捷键（`useSendShortcut`），并修复 `LocalApiUrl` 空属性误删外部环境变量。
 - 统一首页、工作台和 Bot 页的模型胶囊与模型搜索，标明生效范围，并恢复前台活跃态胶囊流光（窗口失焦与减弱动效时仍自动暂停）。

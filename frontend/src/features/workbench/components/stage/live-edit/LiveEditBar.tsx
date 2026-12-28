@@ -90,17 +90,18 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
     if (drawer) live.previewReset()
     setDrawer(id)
   }
-  const textT = el ? textTarget(el) : null
-  const styleT = el ? styleTarget(el) : null
+  const activeHitRegion = el?.level === 0 ? el.hitRegion : undefined
+  const textT = el && !activeHitRegion ? textTarget(el) : null
+  const styleT = el && !activeHitRegion ? styleTarget(el) : null
   const hit = el?.level === 0 && el.overlap ? el.overlap.items[el.overlap.index] : undefined
-  const name = el ? hit?.name ?? levelName(el.chain, el.level, el.text) : '框选区域'
-  const fontPx = el ? pxOf(el.style.fontSize) : null
-  const fs = fieldState(el ? styleTargetFor(el, 'fontSize') : null, 'fontSize')
+  const name = el ? activeHitRegion?.label ?? hit?.name ?? levelName(el.chain, el.level, el.text) : '框选区域'
+  const fontPx = el && !activeHitRegion ? pxOf(el.style.fontSize) : null
+  const fs = fieldState(el && !activeHitRegion ? styleTargetFor(el, 'fontSize') : null, 'fontSize')
   const fontValue = fs.mode === 'literal' ? splitUnit(fs.value)?.n ?? fontPx : fontPx
-  const colorHex = el ? hexOf(el.style.color) : null
-  const hasText = Boolean(el?.text)
+  const colorHex = el && !activeHitRegion ? hexOf(el.style.color) : null
+  const hasText = Boolean(el?.text && !activeHitRegion)
   const clip = el && layerClipFor(live.tracks, el.chain.slice(el.level).map(item => item.src), live.time)
-  const role = !el ? 'review' : hasText || el.sequence?.fmNativeKind === 'text' ? 'subtitle' : 'visual'
+  const role = !el ? 'review' : (activeHitRegion?.kind === 'text' || hasText || el.sequence?.fmNativeKind === 'text') ? 'subtitle' : 'visual'
 
   const selected = el?.chain[el.level]
   const editable = textT ?? styleT

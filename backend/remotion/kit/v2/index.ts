@@ -162,5 +162,44 @@ export type {NeonGridProps, WireframeProps, ParticleBurstProps, ShockwaveProps, 
 export {ProductHero, SpecCallout, PriceEndCard, endCardFrames, splitSpecValue} from './Product'
 export type {ProductHeroProps, SpecCalloutProps, PriceEndCardProps} from './Product'
 
+/* 框架无关的命中框注册表与声明式镜头/轨道清单 */
+export {
+  HIT_REGIONS_PROP,
+  normalizeHitRegion,
+  registerHitRegions,
+  clearHitRegions,
+  createHitCollector,
+  projectPoint3D,
+  rectFromProjectedPoints,
+} from './hitRegions'
+export { useHitRegions } from './HitRegionsHook'
+export type {
+  HitRect,
+  HitRegionKind,
+  HitSpace,
+  HitRegion,
+  NormalizedHitRegion,
+  HitRegionSnapshot,
+  HitRegionHost,
+} from './hitRegions'
+export {
+  FILM_MANIFEST_PROP,
+  FILM_MANIFEST_EVENT,
+  defineFilmManifest,
+  manifestToNativeTimeline,
+  manifestShotSlices,
+  registerFilmManifest,
+  clearFilmManifest,
+} from './manifest'
+export { useFilmManifest } from './ManifestHook'
+export type {
+  FilmShotKind,
+  FilmShotSpec,
+  FilmManifestInput,
+  NormalizedFilmShot,
+  FilmManifest,
+  ShotSlice,
+} from './manifest'
+
 /** 本包版本，与目录名一致。 */
 export const KIT_VERSION = 'v2'

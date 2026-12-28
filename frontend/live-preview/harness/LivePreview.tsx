@@ -98,6 +98,32 @@ function connectTracks(player: PlayerRef) {
           name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type,
           ...(s.fmNativeTrack ? {fmNativeTrack: s.fmNativeTrack, fmNativeKind: s.fmNativeKind} : {}) }]
       })
+      /* 合并框架无关的声明式镜头/轨道清单（window.__fmFilmManifest），去重避免覆盖真实 <Sequence> */
+      const manifest = (window as unknown as {
+        __fmFilmManifest?: {
+          shots?: Array<{ id: string; label: string; from: number; durationInFrames: number; trackId: string; trackName: string; kind?: LiveSequence['fmNativeKind']; src?: string }>
+        }
+      }).__fmFilmManifest
+      if (manifest && Array.isArray(manifest.shots)) {
+        const existingKeys = new Set(sequences.map((s) => `${s.from}:${s.duration}:${s.name}`))
+        for (const shot of manifest.shots) {
+          if (!shot || typeof shot.id !== 'string' || !Number.isFinite(shot.from) || !Number.isFinite(shot.durationInFrames) || shot.durationInFrames <= 0) continue
+          const dedupeKey = `${shot.from}:${shot.durationInFrames}:${shot.label}`
+          if (existingKeys.has(dedupeKey)) continue
+          existingKeys.add(dedupeKey)
+          sequences.push({
+            id: `manifest:${shot.id}`,
+            src: shot.src,
+            parent: null,
+            name: shot.label,
+            type: 'sequence',
+            from: shot.from,
+            duration: shot.durationInFrames,
+            fmNativeTrack: { id: shot.trackId || 'shots', name: shot.trackName || '镜头' },
+            fmNativeKind: shot.kind ?? 'video',
+          })
+        }
+      }
       missingNames = visible.some(unnamed)
       if (last.length === sequences.length && sequences.every((s, i) => {
         const prev = last[i]
@@ -110,9 +136,11 @@ function connectTracks(player: PlayerRef) {
       post({ type: 'tracks', sequences })
     }, 40)
   }
+  const onManifest = () => { dirty = true; schedule() }
+  window.addEventListener('fm-manifest-change', onManifest)
   const unsubscribe = registry.onSequencesChange(() => { dirty = true; schedule() })
   schedule()
-  return { schedule, disconnect: () => { unsubscribe(); window.clearTimeout(timer) } }
+  return { schedule, disconnect: () => { window.removeEventListener('fm-manifest-change', onManifest); unsubscribe(); window.clearTimeout(timer) } }
 }
 
 function useStore<T>(get: () => T) {

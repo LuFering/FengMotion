@@ -21,6 +21,14 @@ import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createTimelineCollector, timelineAdapter } from './timeline.mjs'
 import { KIT_IMPORT, kitEntry, kitHash, normalizeKitVersion } from './kit/resolve.mjs'
+import {
+  readShotManifest,
+  planShotCache,
+  commitShotSegment,
+  pruneShotCache,
+  concatSegmentsWithFfmpeg,
+  findFfmpeg,
+} from './shot-proxy-cache.mjs'
 
 /**
  * 递归复制目录。
@@ -905,28 +913,93 @@ export async function renderProject(options) {
       concurrency: 1, onStart: () => {}, onFrameUpdate: n => {
         if (options.captions && n % 100 === 0) process.stderr.write(`caption frame ${n}\n`)
       }})
-  } else await renderMedia({
-    ...shared,
-    codec: 'h264',
-    hardwareAcceleration: renderAcceleration(),
-    /* 桌面同时有制作、自检与预览；Remotion 按 CPU 默认开的页面会让 16GB 机器耗尽内存。
-       默认单页渲染，显式环境变量可调到 2–4。长片后台代理按剩余资源单独限流。 */
-    concurrency: renderConcurrency(),
-    ...quality.mediaOptions(composition),
-    outputLocation: options.out,
-    /* 进度行兼作心跳：Java 按 stderr 是否增长判断渲染是否卡住。
-       原先只在 25% 整数倍写，Autumn 两行间隔约 60 秒，长片更久，不能当心跳；
-       现改为每涨 5% 或距上一行超过 5 秒写一行。 */
-    onProgress: ({ progress, renderedFrames, encodedFrames }) => {
-      const pct = Math.floor(progress * 100)
-      const now = Date.now()
-      if (pct >= lastProgress.pct + 5 || now - lastProgress.at >= 5000 || (pct === 100 && lastProgress.pct < 100)) {
-        lastProgress.pct = pct
-        lastProgress.at = now
-        process.stderr.write(`progress ${pct}% frames ${renderedFrames ?? 0}/${composition.durationInFrames} encoded ${encodedFrames ?? 0}\n`)
+  } else {
+    const isProxyQuality = quality.name === 'preview' || quality.name === 'background'
+    const shotManifest = isProxyQuality && options.projectDir
+      ? readShotManifest(options.projectDir, composition.durationInFrames)
+      : null
+    const ffmpegBin = shotManifest ? await findFfmpeg() : null
+    let assembled = false
+    if (shotManifest && ffmpegBin) {
+      try {
+        const cacheDir = path.join(options.projectDir, '.fengmotion', 'preview-cache', 'shots')
+        const baseKey = JSON.stringify({
+          quality: quality.name,
+          width: composition.width,
+          height: composition.height,
+          fps: composition.fps,
+          kit: kitHash(kitVersion),
+          gl: gl ?? 'default',
+          accel: renderAcceleration(),
+        })
+        const plan = planShotCache({ manifest: shotManifest, cacheDir, baseKey })
+        process.stderr.write(`stage shot-cache total=${plan.segments.length} hits=${plan.hits.length} misses=${plan.misses.length}\n`)
+        await mkdir(cacheDir, { recursive: true })
+        const totalMissFrames = plan.misses.reduce((sum, s) => sum + s.durationInFrames, 0) || 1
+        let doneMissFrames = 0
+        let doneHitFrames = plan.hits.reduce((sum, s) => sum + s.durationInFrames, 0)
+        for (const seg of plan.misses) {
+          const tmpSeg = `${seg.file}.tmp-${process.pid}-${randomUUID()}.mp4`
+          try {
+            await renderMedia({
+              ...shared,
+              codec: 'h264',
+              hardwareAcceleration: renderAcceleration(),
+              concurrency: renderConcurrency(),
+              ...quality.mediaOptions(composition),
+              frameRange: [seg.from, seg.to - 1],
+              outputLocation: tmpSeg,
+              onProgress: ({ progress, renderedFrames, encodedFrames }) => {
+                const overall = (doneHitFrames + doneMissFrames + progress * seg.durationInFrames) / composition.durationInFrames
+                const pct = Math.min(99, Math.floor(overall * 100))
+                const now = Date.now()
+                if (pct >= lastProgress.pct + 5 || now - lastProgress.at >= 5000) {
+                  lastProgress.pct = pct
+                  lastProgress.at = now
+                  process.stderr.write(`progress ${pct}% frames ${renderedFrames ?? 0}/${totalMissFrames} encoded ${encodedFrames ?? 0}\n`)
+                }
+              },
+            })
+            await commitShotSegment(tmpSeg, seg.file)
+            doneMissFrames += seg.durationInFrames
+          } catch (segErr) {
+            await rm(tmpSeg, { force: true }).catch(() => undefined)
+            throw segErr
+          }
+        }
+        await concatSegmentsWithFfmpeg({ ffmpegBin, segments: plan.segments, outputPath: options.out })
+        pruneShotCache(cacheDir, plan.segments.map((s) => s.file))
+        process.stderr.write(`progress 100% frames ${composition.durationInFrames}/${composition.durationInFrames} encoded ${composition.durationInFrames}\n`)
+        assembled = true
+      } catch (cacheErr) {
+        process.stderr.write(`shot-cache fallback to full render: ${cacheErr?.message ?? cacheErr}\n`)
       }
-    },
-  })
+    }
+    if (!assembled) {
+      await renderMedia({
+        ...shared,
+        codec: 'h264',
+        hardwareAcceleration: renderAcceleration(),
+        /* 桌面同时有制作、自检与预览；Remotion 按 CPU 默认开的页面会让 16GB 机器耗尽内存。
+           默认单页渲染，显式环境变量可调到 2–4。长片后台代理按剩余资源单独限流。 */
+        concurrency: renderConcurrency(),
+        ...quality.mediaOptions(composition),
+        outputLocation: options.out,
+        /* 进度行兼作心跳：Java 按 stderr 是否增长判断渲染是否卡住。
+           原先只在 25% 整数倍写，Autumn 两行间隔约 60 秒，长片更久，不能当心跳；
+           现改为每涨 5% 或距上一行超过 5 秒写一行。 */
+        onProgress: ({ progress, renderedFrames, encodedFrames }) => {
+          const pct = Math.floor(progress * 100)
+          const now = Date.now()
+          if (pct >= lastProgress.pct + 5 || now - lastProgress.at >= 5000 || (pct === 100 && lastProgress.pct < 100)) {
+            lastProgress.pct = pct
+            lastProgress.at = now
+            process.stderr.write(`progress ${pct}% frames ${renderedFrames ?? 0}/${composition.durationInFrames} encoded ${encodedFrames ?? 0}\n`)
+          }
+        },
+      })
+    }
+  }
 
   return {
     durationInFrames: composition.durationInFrames,

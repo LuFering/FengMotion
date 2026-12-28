@@ -149,7 +149,10 @@ class AgentGuideRuntimeTest {
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v35 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v36 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertTrue(guide.contains("不限制具体框架"));
+        assertTrue(guide.contains("registerHitRegions"));
+        assertTrue(guide.contains("defineFilmManifest"));
         assertTrue(guide.contains("`three` / `simplex-noise` / `roughjs`"));
         assertTrue(guide.contains("preserveDrawingBuffer: true"));
         assertTrue(guide.contains("30 秒样片") && guide.contains("同步歌词"));

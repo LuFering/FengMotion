@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v35 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v36 -->";
 
     /**
      * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
@@ -354,7 +354,7 @@ public class ProjectDirectoryService {
 
                 - 超过 60 秒的 MV 或长片，首轮合并确认两个问题：是否需要同步歌词或字幕上屏，先做 30 秒样片还是直接做全片。只问用户尚未说明的部分，尊重已给答案和明确授权。
                 - 语义检索命中仅供参考。未指定画风时，不要把高分风格视为用户指定，尊重用户排除的候选和自定视觉方向。
-                - Canvas 2D 可用于复杂背景、粒子和光影。标题、歌词、字幕、UI 卡片与可改前景尽量独立为 DOM/SVG 层，保留点选编辑能力，避免全屏逐帧重绘。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Pixi/p5 等）自由选用。高频改字元素建议独立 DOM/SVG；非 DOM 主体可按需写 `el.__fmHitRegions` 或 `registerHitRegions` 供点击选中，多镜长片可配 `defineFilmManifest` / `film.shots.json` 加速多轨与增量预览。
                 - 多幕长片开工 2–3 分钟内将第一幕最小可运行版本接入技能正式入口，每幕完成后立即更新。
 
                 ## 提问方式
@@ -408,7 +408,9 @@ public class ProjectDirectoryService {
 
                 - 超过 60 秒的 MV 或长片，首轮合并确认两个问题：是否需要同步歌词或字幕上屏，先做 30 秒样片还是直接做全片。只问用户尚未说明的部分，尊重已给答案和明确授权。
                 - 语义检索命中仅供参考。未指定画风时，不要把高分风格视为用户指定，尊重用户排除的候选和自定视觉方向。
-                - Canvas 2D 可用于复杂背景、粒子和光影。标题、歌词、字幕、UI 卡片与可改前景尽量独立为 DOM/SVG 层，保留点选编辑能力，避免全屏逐帧重绘。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Three.js/PixiJS/p5/GSAP/实拍素材等）按题材与审美自由选用或混用，不限制具体框架。
+                - 标题、歌词、字幕、UI 卡片等高频直接改字/字号/配色的前景元素，建议独立为 DOM/SVG 层以获得所见即所得的点改体验；非 DOM 绘制层（Canvas2D/WebGL/Pixi/p5 等）若有明确局部交互修改价值的主体，可按需通过 `@fengmotion/kit` 的 `registerHitRegions` / `createHitCollector`（或 `el.__fmHitRegions`）上报当前帧 2D 包围盒与源码位置，工作台即可直接穿透画布点选物体（未上报时仍可用框选区域改稿）。
+                - 多镜头或长片可按需用 `@fengmotion/kit` 的 `defineFilmManifest` / `useFilmManifest`（或在项目根提供 `film.shots.json`）声明镜头起止帧、轨道归属与 `contentKey`/`files`，便于多轨秒出与按镜头增量代理缓存。
 
                 - 需求明确或用户说「直接做 / 你看着办」时直接制作；当画幅、时长、画风等关键决定缺失且会显著改变成片方向时，先简短沟通再动手。
                 - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：

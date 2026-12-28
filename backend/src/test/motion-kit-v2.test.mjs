@@ -345,3 +345,80 @@ test('cel80: 色指定派生隔离、夜景防粉红皮肤与飘带/肢体数学
   assert.equal(Core.celLimb([0, 0], [100, 0], 24, 16).length, 10)
   assert.ok(Head.CEL80_EXPR.determined && Head.CEL80_EXPR.closed)
 })
+
+test('hitRegions: norm/px 归一化、越界裁切、收集器挂载与 3D 投影转矩形', async () => {
+  const HR = await load('hitRegions.ts')
+  // px 归一化 + 边界裁切
+  const px = HR.normalizeHitRegion(
+    { id: 'cup', label: '咖啡杯', unit: 'px', rect: { x: 960, y: 540, w: 384, h: 216 }, kind: 'prop', src: 'src/business.ts:40:3' },
+    { width: 1920, height: 1080 },
+  )
+  assert.ok(Math.abs(px.rect.x - 0.5) < 1e-6 && Math.abs(px.rect.y - 0.5) < 1e-6)
+  assert.ok(Math.abs(px.rect.w - 0.2) < 1e-6 && Math.abs(px.rect.h - 0.2) < 1e-6)
+  assert.equal(px.z, 0)
+  assert.equal(px.src, 'src/business.ts:40:3')
+
+  // 无效输入过滤
+  assert.equal(HR.normalizeHitRegion({ id: '', label: 'x', rect: { x: 0, y: 0, w: 0.2, h: 0.2 } }), null)
+  assert.equal(HR.normalizeHitRegion({ id: 'z', label: '零面积', rect: { x: 0.2, y: 0.2, w: 0, h: 0.1 } }), null)
+  assert.equal(HR.normalizeHitRegion({ id: 'oob', label: '越界', rect: { x: 1.5, y: 0, w: 0.2, h: 0.2 } }), null)
+
+  // createHitCollector + commit + clear
+  const host = {}
+  const collector = HR.createHitCollector(12, { width: 1000, height: 1000 })
+  collector.add({ id: 'box', label: '纸箱', unit: 'px', rect: { x: 100, y: 200, w: 300, h: 400 }, z: 2 })
+  collector.commit(host)
+  assert.equal(host[HR.HIT_REGIONS_PROP].frame, 12)
+  assert.equal(host[HR.HIT_REGIONS_PROP].regions.length, 1)
+  const boxRect = host[HR.HIT_REGIONS_PROP].regions[0].rect
+  assert.ok(Math.abs(boxRect.x - 0.1) < 1e-6 && Math.abs(boxRect.y - 0.2) < 1e-6)
+  assert.ok(Math.abs(boxRect.w - 0.3) < 1e-6 && Math.abs(boxRect.h - 0.4) < 1e-6)
+  HR.clearHitRegions(host)
+  assert.equal(host[HR.HIT_REGIONS_PROP], undefined)
+
+  // 3D NDC -> 2D Rect
+  const rect3d = HR.rectFromProjectedPoints([
+    HR.projectPoint3D(-0.5, 0.5),
+    HR.projectPoint3D(0.5, -0.5),
+  ])
+  assert.deepEqual(rect3d, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 })
+})
+
+test('manifest: defineFilmManifest 自动排帧、校验报错、NativeTimeline 转换与切片', async () => {
+  const MF = await load('manifest.ts')
+  const manifest = MF.defineFilmManifest({
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    shots: [
+      { id: 'intro', label: '开场', durationInFrames: 60, track: { id: 'shots', name: '镜头' }, contentKey: 'v1' },
+      { id: 'body', label: '正片', durationInFrames: 90, track: { id: 'shots', name: '镜头' }, contentKey: 'v2' },
+      { id: 'bgm', label: '配乐', from: 0, durationInFrames: 150, track: '配乐', kind: 'audio' },
+    ],
+  })
+  assert.equal(manifest.durationInFrames, 150)
+  assert.equal(manifest.shots[1].from, 60)
+  assert.equal(manifest.shots[1].to, 150)
+
+  const timeline = MF.manifestToNativeTimeline(manifest)
+  assert.equal(timeline.schemaVersion, 1)
+  assert.equal(timeline.timeUnit, 'seconds')
+  assert.equal(timeline.tracks.length, 2)
+  assert.equal(timeline.tracks[0].clips.length, 2)
+
+  const slices = MF.manifestShotSlices(manifest)
+  assert.deepEqual(slices.map((s) => [s.id, s.from, s.to]), [['intro', 0, 60], ['body', 60, 150]])
+
+  // 重复 id / 非法时长报错
+  assert.throws(() => MF.defineFilmManifest({
+    fps: 30, width: 1920, height: 1080,
+    shots: [
+      { id: 'dup', label: 'a', durationInFrames: 30 },
+      { id: 'dup', label: 'b', durationInFrames: 30 },
+    ],
+  }), /重复镜头 id/)
+  assert.throws(() => MF.defineFilmManifest({
+    fps: 30, width: 1920, height: 1080, durationInFrames: 50,
+    shots: [{ id: 'over', label: '超界', durationInFrames: 60 }],
+  }), /越界/)
+})

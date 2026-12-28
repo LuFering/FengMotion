@@ -211,3 +211,8 @@ window.fengmotionTimeline = {
 ### 本机共享技能工具（2026-11-28）
 
 原生构建依赖优先级为显式`--node-modules`、`FENGMOTION_SKILL_NODE_MODULES`、平台`FENGMOTION_NODE_MODULES`。平台Remotion渲染仍用原平台目录；不要把只含上游构建工具的目录交给Remotion。修改现有影片时以`src/native/<name>/source`重建；外部`--source --update`明确替换保留源码，不是合并补丁。构建缓存目录是可丢弃暂存信息，不作为版本产物身份。
+
+### 框架无关的命中框与声明式镜头清单
+
+- `hitRegions.ts`：`normalizeHitRegion`、`registerHitRegions`、`clearHitRegions`、`createHitCollector`、`useHitRegions`、`projectPoint3D`、`rectFromProjectedPoints`。任意非 DOM 渲染层（Canvas2D、WebGL/Three.js、PixiJS、p5 等）在绘图循环把物体 2D 包围盒挂到宿主元素 `__fmHitRegions` 上，工作台预览探针即可穿透全屏画布悬停、点选、显示遮挡层级并回传源码坐标。
+- `manifest.ts`：`defineFilmManifest`、`manifestToNativeTimeline`、`manifestShotSlices`、`registerFilmManifest`、`clearFilmManifest`、`useFilmManifest`。声明式定义镜头起止帧、轨道归属与 `contentKey`/`files`，供工作台时间线即时出轨及 `shot-proxy-cache.mjs`（`film.shots.json`）按镜头增量代理渲染缓存。

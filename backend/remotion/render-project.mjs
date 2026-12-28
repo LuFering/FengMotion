@@ -175,6 +175,7 @@ async function main() {
     const stillFormat = stillFrames ? resolveStillsFormat(args['stills-format']) : undefined
   const result = await renderProject({
       nodeModules,
+      projectDir,
       workDir,
       entryPoint: entryInWorkDir,
       kitVersion,

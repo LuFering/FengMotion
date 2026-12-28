@@ -31,9 +31,9 @@ export interface LiveSourceInfo {
 
 /** 组件链上的一层：从选中的页面元素往上，到画面根为止 */
 export interface LiveChainItem {
-  /** 标签名（div / span）或组件名（Chars / Hook） */
+  /** 标签名（div / span）、组件名（Chars / Hook）或画布命中对象 */
   name: string
-  kind: 'host' | 'component'
+  kind: 'host' | 'component' | 'hit-region'
   /** 这一层在源码里的位置，形如 src/Coffee.tsx:171:6；第三方组件没有 */
   src: string | null
   /** 这一层写死的简单属性（字符串、数字、布尔），用来显示「传进来的文字」等 */
@@ -91,7 +91,9 @@ export interface LiveElementInfo {
   /** 选中框在预览窗口里的像素位置（工作台据此摆工具条） */
   box: { x: number; y: number; w: number; h: number }
   /** 点击坐标实际绘制的元素，按浏览器命中顺序排列。实例只在当前帧和这次点选内有效。 */
-  overlap?: { token: number; index: number; items: { src: string; name: string }[] }
+  overlap?: { token: number; index: number; items: { src: string; name: string; hitRegionId?: string }[] }
+  /** 非 DOM 渲染层（Canvas2D / WebGL / Pixi / p5 等）通过命中框注册表上报的对象信息 */
+  hitRegion?: { id: string; label: string; kind?: string; src?: string }
   /** 选中的是组件链上的第几层 */
   level: number
   /** 包住它的最近一个片段 */
