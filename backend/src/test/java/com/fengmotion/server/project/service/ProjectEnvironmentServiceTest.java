@@ -109,10 +109,37 @@ class ProjectEnvironmentServiceTest {
         String ds = Files.readString(envDir.resolve("files/design-system.json"));
         assertTrue(ds.contains("\"light\""));
 
-        // 提示词摘要检查
+        // 提示词摘要检查：自动声明帧驱动 Remotion 界面 Demo 能力与可点选分层，无活体抓拍时不误报实拍图
         String brief = ProjectEnvironmentService.syncBriefFile(f.projectRoot());
         assertTrue(brief.contains("Sample UI"));
+        assertTrue(brief.contains("禁止"));
+        assertTrue(brief.contains("帧驱动 Remotion 界面 Demo"));
+        assertTrue(brief.contains("独立组件分层"));
         assertTrue(brief.contains("staticFile('env-assets/" + created.id() + "/sample-logo.png')"));
+        assertFalse(brief.contains("活体实拍图与 DOM 几何坐标（已就绪，可直接采用）"));
+        assertTrue(manifest.contains("帧驱动 Remotion 界面 Demo"));
+        assertFalse(manifest.contains("**活体实拍图与 DOM 几何**"));
+
+        // 模拟存在活体抓拍记录后，摘要自动追加实拍图与 DOM 几何双用途指引
+        Path indexFile = f.projectRoot().resolve(ProjectEnvironmentService.META_INDEX_REL);
+        String updatedIndex = Files.readString(indexFile).replace(
+                "\"liveCaptures\":[]",
+                "\"liveCaptures\":[{\"id\":\"cap-1\",\"label\":\"首页\",\"theme\":\"dark\","
+                        + "\"imageStaticPath\":\"env-assets/" + created.id() + "/live-captures/cap-1.png\","
+                        + "\"domPath\":\"environment/" + created.id() + "/files/live-captures/cap-1-dom.json\","
+                        + "\"width\":1440,\"height\":900,\"nodeCount\":35,\"capturedAt\":\"2026-12-28T00:00:00Z\"}]"
+        ).replace(
+                "\"liveCaptures\" : [ ]",
+                "\"liveCaptures\":[{\"id\":\"cap-1\",\"label\":\"首页\",\"theme\":\"dark\","
+                        + "\"imageStaticPath\":\"env-assets/" + created.id() + "/live-captures/cap-1.png\","
+                        + "\"domPath\":\"environment/" + created.id() + "/files/live-captures/cap-1-dom.json\","
+                        + "\"width\":1440,\"height\":900,\"nodeCount\":35,\"capturedAt\":\"2026-12-28T00:00:00Z\"}]"
+        );
+        Files.writeString(indexFile, updatedIndex);
+        String briefWithLive = ProjectEnvironmentService.buildPromptBrief(f.projectRoot());
+        assertTrue(briefWithLive.contains("活体实拍图与 DOM 几何坐标（已就绪，可直接采用）"));
+        assertTrue(briefWithLive.contains("像素级布局与视觉对齐锚点"));
+        assertTrue(briefWithLive.contains("env-assets/" + created.id() + "/live-captures/cap-1.png"));
 
         // 移除环境后同步清理 public/env-assets 与 environment-in-use.md
         f.service().remove("p1", created.id());
@@ -142,6 +169,9 @@ class ProjectEnvironmentServiceTest {
         if (Boolean.FALSE.equals(blenderCreated.capabilities().get("blenderCli"))) {
             assertTrue(blenderCreated.warnings().stream().anyMatch(w -> w.contains("未检测到本机 Blender CLI")));
         }
+        String blenderManifest = Files.readString(f.projectRoot().resolve("environment").resolve(blenderCreated.id()).resolve("ENV_MANIFEST.md"));
+        assertTrue(blenderManifest.contains("3D 场景蓝本"));
+        assertFalse(blenderManifest.contains("帧驱动 Remotion 界面 Demo"));
     }
 
     @Test

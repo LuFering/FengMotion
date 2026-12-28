@@ -3,6 +3,7 @@
 ## 2026-12-28 · 0.2.2 项目环境上下文注入（一阶段全维度 + 二阶段活体抓拍）
 
 - **已查验**　在 `feat/v0.2.2-env-injection` 分支升级 `ProjectEnvironmentService` / `ProjectEnvironmentController`：支持 `product-ui`、`figma`、`blender`、`codebase`、`custom` 五类适配器；自动提取品牌 Logo/图标/预览图到 `public/env-assets/<envId>/`（Remotion 直接 `staticFile()` 上屏，无需重复上传）；自动生成 `directory-tree.txt`、`design-system.json`（分主题/字体/图标）与 `ui-architecture.json`（模块地图与真实文案样本）；新增二阶段本机活体抓拍脚本 `backend/remotion/env-live-capture.mjs` 与 `POST /{envId}/capture`（严格限制回环地址，输出高清 PNG + DOM 几何布局树）；Blender 存在本机 CLI 时同步尝试 Workbench 低分辨率视口预览图。
+- **已查验**　升级 `buildPromptBrief()` 与 `renderManifest()` 为按环境类型与资产/实拍实际内容动态声明可用制作方式（`product-ui`/`figma`/`codebase` 自动声明帧驱动 Remotion 界面 Demo 与可点选分层、有活体抓拍时自动声明实拍图与 DOM 坐标双用途、`blender` 切换为 3D 场景口径，无环境仍为 0 字节）；同时在 `CreateAgentRunner` 补齐续轮环境变更感知（首次注入、刷新新资产或新增活体抓拍时下发完整 `envBrief`，未变化时退回单行索引）。
 - **已查验**　前端 `EnvironmentInjectDialog` 新增 Figma 类型、品牌资产/活体抓拍展示与「抓拍实时界面」面板，并消除 2 条 `oxlint` `react(set-state-in-effect)` warning。
 - **已通过**　后端 Maven 定向测试（`ModuleLayoutTest`、`ProjectEnvironmentServiceTest`、`AgentGuideRuntimeTest`、`PreviewRenderServiceTest`）与 `mvn -DskipTests package` 已通过；后端 Node 桥接测试 125 项（120 通过 / 0 失败 / 5 跳过，含 `env-live-capture.test.mjs` 3/3 实拍通过）。
 - **已通过**　前端 `npx tsc -b`、`npm run lint`（`oxlint` 0 error / 0 warning）、`npm run build`、全量单元测试 1260 项（1252 通过 / 0 失败 / 8 跳过）已通过。

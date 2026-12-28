@@ -251,9 +251,11 @@ public class CreateAgentRunner {
            下一个人接手（或换个会话再来）也还能看到用户当初指定了什么。
            只塞进这一轮的 prompt，等于这些信息随会话消失。只提问模式不落盘写入项目目录。 */
         if (!readOnly) writeResourceBrief(projectRoot, resources);
-        String envBrief = readOnly
-                ? ProjectEnvironmentService.buildPromptBrief(projectRoot)
-                : ProjectEnvironmentService.syncBriefFile(projectRoot);
+        String envBrief = ProjectEnvironmentService.buildPromptBrief(projectRoot);
+        boolean envUnchanged = isEnvBriefUnchanged(projectRoot, envBrief);
+        if (!readOnly) {
+            ProjectEnvironmentService.syncBriefFile(projectRoot);
+        }
 
         /* 动手之前先留一份源码指纹，用来判断这一轮到底有没有改到画面。 */
         String beforeHash = ProjectSourceFingerprint.compute(projectRoot);
@@ -303,11 +305,9 @@ public class CreateAgentRunner {
             }
             return cachedFull[0];
         };
-        // 续轮只发干净的用户原话与本轮新增/变更资源，未变化的续带资源只给一行索引，不再每轮重倒数千字
+        // 续轮只发干净的用户原话与本轮新增/变更资源；环境上下文首次注入或发生变化时下发完整指引，未变化时仅保留单行索引
         String baseResumed = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
-        String resumedInstruction = baseResumed == null ? null
-                : baseResumed + (envBrief.isBlank() ? "" : "\n\n（项目已注入只读外部环境上下文，清单见根目录 `"
-                        + ProjectEnvironmentService.BRIEF_FILE + "`。）");
+        String resumedInstruction = appendEnvToResumedInstruction(baseResumed, envBrief, envUnchanged);
         Instant startedAt = Instant.now();
         var session = persistentSession.get();
         String reply;
@@ -505,6 +505,27 @@ public class CreateAgentRunner {
                 用户在这一轮创作里明确指定的资源与用途。改动工程时必须遵守这些用途。
 
                 """ + resources.description() + "\n";
+    }
+
+    static boolean isEnvBriefUnchanged(Path projectRoot, String envBrief) {
+        if (projectRoot == null || envBrief == null || envBrief.isBlank()) return false;
+        Path file = projectRoot.resolve(ProjectEnvironmentService.BRIEF_FILE);
+        if (!Files.isRegularFile(file)) return false;
+        try {
+            return Files.readString(file, java.nio.charset.StandardCharsets.UTF_8).equals(envBrief);
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    static String appendEnvToResumedInstruction(String baseResumed, String envBrief, boolean envUnchanged) {
+        if (baseResumed == null) return null;
+        if (envBrief == null || envBrief.isBlank()) return baseResumed;
+        if (envUnchanged) {
+            return baseResumed + "\n\n（项目已注入只读外部环境上下文，清单见根目录 `"
+                    + ProjectEnvironmentService.BRIEF_FILE + "`。）";
+        }
+        return baseResumed + "\n\n" + envBrief.strip();
     }
 
     static boolean isResourceBriefUnchanged(Path projectRoot, ResourceContextBuilder.ResourceContext resources) {

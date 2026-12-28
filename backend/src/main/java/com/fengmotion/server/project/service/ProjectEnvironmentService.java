@@ -479,12 +479,28 @@ public class ProjectEnvironmentService {
         if (projectRoot == null) return "";
         List<StoredRecord> records = readIndex(projectRoot);
         if (records.isEmpty()) return "";
+        boolean hasUiLike = records.stream().anyMatch(r -> isUiLikeKind(r.kind()));
+        boolean hasBlender = records.stream().anyMatch(r -> "blender".equals(r.kind()));
+        boolean hasAssets = records.stream().anyMatch(r -> r.assets() != null && !r.assets().isEmpty());
+        boolean hasLiveCaptures = records.stream().anyMatch(r -> r.liveCaptures() != null && !r.liveCaptures().isEmpty());
+
         StringBuilder sb = new StringBuilder();
         sb.append("# 已注入的外部环境上下文（只读）\n\n");
-        sb.append("用户已显式授权下列外部环境作为本项目创作参考，请将其视为**只读蓝本**：\n");
-        sb.append("- **禁止**从视频工程 `src/` 直接 `import` `environment/` 下的业务代码；\n");
-        sb.append("- **可直接上屏**：品牌 Logo、图标、预览图与活体截图已自动提取到 `public/env-assets/`，直接用 `staticFile('env-assets/...')` 渲染，**不要让用户重复上传**；\n");
-        sb.append("- 请先阅读对应环境的 `ENV_MANIFEST.md`、`design-system.json`、`ui-architecture.json` 与活体 DOM 坐标 JSON，再用 Remotion 制作帧驱动的「可操控界面 / 场景演绎」画面。\n\n");
+        sb.append("用户已显式授权下列外部环境作为本项目创作参考，请将其视为**只读蓝本**（无需用户再次在提示词中声明）：\n");
+        sb.append("- **禁止**从视频工程 `src/` 直接 `import` `environment/` 下的业务代码（避免耦合后端 API、IPC 或非确定性动画导致渲染失败）；\n");
+        if (hasAssets || hasLiveCaptures) {
+            sb.append("- **可直接上屏**：品牌 Logo、图标、预览图与活体截图已自动提取到 `public/env-assets/`，直接用 `staticFile('env-assets/...')` 渲染，**不要让用户重复上传**；\n");
+        }
+        if (hasUiLike) {
+            sb.append("- **帧驱动 Remotion 界面 Demo（已就绪，可直接采用）**：需要界面特写、交互演示、光标点击、状态切换或动态改写界面文案时，直接依据 `files/design-system.json`（真实色值/字体/圆角）、`files/ui-architecture.json`（真实模块与文案）、精选源码与品牌资产，用纯 `frame` 驱动的独立 Remotion DOM/SVG 组件复刻并演绎界面；关键区域与文字保持独立组件分层，便于在工作台画布中直接点选修改；\n");
+        }
+        if (hasLiveCaptures) {
+            sb.append("- **活体实拍图与 DOM 几何坐标（已就绪，可直接采用）**：已入库的实拍 PNG（`staticFile('env-assets/.../live-captures/...')`）与 DOM 几何 JSON（`files/live-captures/*-dom.json`）可直接用于两类用途——① 复刻界面 Demo 时的像素级布局与视觉对齐锚点；② 全景或实证镜头中直接 `<Img src={staticFile(...)} />` 嵌入，并可叠加高亮框、局部放大或模拟光标交互层；\n");
+        }
+        if (hasBlender) {
+            sb.append("- **3D 场景蓝本（已就绪，可直接采用）**：优先参考 `files/blender-scene-summary.json` 与 `blender-preview.png`（若存在）还原场景结构、机位与材质关系；\n");
+        }
+        sb.append("- 请先阅读对应环境的 `ENV_MANIFEST.md` 与结构化索引文件；以上为已就绪的素材与工程能力，具体组合比例、镜头分配与视觉风格以用户要求和已选技能为准。\n\n");
         for (StoredRecord r : records) {
             sb.append("## ").append(r.name()).append("（").append(kindLabel(r.kind())).append("）\n");
             sb.append("- 导览清单：`").append(r.manifestPath()).append("`\n");
@@ -815,10 +831,21 @@ public class ProjectEnvironmentService {
             sb.append("## 展示重点与使用意图\n\n").append(note.strip()).append("\n\n");
         }
 
-        sb.append("## 沙箱使用约定\n\n");
+        sb.append("## 沙箱使用约定与可用制作方式\n\n");
         sb.append("- `environment/` 为**只读认知蓝本**，不参与源码指纹与 Remotion 打包；**禁止**从 `src/` 直接 `import` 其中代码。\n");
-        sb.append("- `public/env-assets/` 为**已就绪上屏资产**（Logo、图标、预览图、实拍截图），直接通过 `staticFile('env-assets/...')` 使用，**无需用户重复上传**。\n");
-        sb.append("- 请优先阅读 `design-system.json`、`ui-architecture.json`、`directory-tree.txt` 与活体 DOM 几何文件，再用 Remotion 制作帧驱动的「可操控界面 / 场景演绎」画面。\n\n");
+        if (!assets.isEmpty() || !liveCaptures.isEmpty()) {
+            sb.append("- `public/env-assets/` 为**已就绪上屏资产**（Logo、图标、预览图、实拍截图），直接通过 `staticFile('env-assets/...')` 使用，**无需用户重复上传**。\n");
+        }
+        if (isUiLikeKind(kind)) {
+            sb.append("- **帧驱动 Remotion 界面 Demo**：依据 `design-system.json`、`ui-architecture.json`、`directory-tree.txt`、精选源码与品牌资产，编写纯 `frame` 驱动的独立 Remotion DOM/SVG 视图组件；关键区域与文字保持独立组件分层，便于在工作台画布点选修改。\n");
+        }
+        if (!liveCaptures.isEmpty()) {
+            sb.append("- **活体实拍图与 DOM 几何**：可直接作为复刻界面的像素级布局与视觉对齐锚点，也可在全景或实证镜头中直接 `<Img src={staticFile(...)} />` 嵌入并叠加高亮框、局部放大或模拟光标交互层。\n");
+        }
+        if ("blender".equals(kind)) {
+            sb.append("- **3D 场景蓝本**：优先参考 `files/blender-scene-summary.json` 与 `blender-preview.png`（若存在）还原场景结构、机位与材质关系。\n");
+        }
+        sb.append("- 以上为已就绪的工程能力与素材事实；具体组合比例、镜头分配与视觉风格以用户要求和已选技能为准。\n\n");
 
         if (!assets.isEmpty()) {
             sb.append("## 品牌与视觉资产（可直接 staticFile 上屏）\n\n");
@@ -873,6 +900,10 @@ public class ProjectEnvironmentService {
             }
         }
         return sb.toString();
+    }
+
+    private static boolean isUiLikeKind(String kind) {
+        return "product-ui".equals(kind) || "figma".equals(kind) || "codebase".equals(kind);
     }
 
     private String buildSummary(String kind, int fileCount, long totalBytes, int tokenCount,

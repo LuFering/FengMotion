@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 升级 0.2.2「环境注入」自动指引与续轮变更感知：按已注入环境类型与实际资产/活体抓拍内容动态生成「帧驱动 Remotion 界面 Demo（含可点选分层）」与「活体实拍图/DOM 坐标锚点及嵌入」说明，无须用户在提示词中反复引导；原生会话续轮首次注入或刷新/新增抓拍时自动下发完整最新指引，未变化时仅保留单行索引。
 - 完善 0.2.2「环境注入」一阶段与二阶段核心能力：自动提取品牌 Logo/应用图标/贴图到 `public/env-assets/<envId>/`（Remotion 直接 `staticFile()` 上屏，无需重复上传）；新增 `figma` 设计令牌适配器及 `directory-tree.txt`、`design-system.json`（分主题/字体/图标）、`ui-architecture.json`（模块地图与真实文案样本）；新增二阶段本机活体界面抓拍（`env-live-capture.mjs` + `POST /capture`），严格限制回环地址并同步输出高清 PNG 与 DOM 布局几何树，支持 Blender Workbench 视口预览图自动提取。
 - 新增 0.2.2「环境注入（Environment Context Injection）」第一阶段：支持在工作台顶栏「环境」入口将用户显式授权的外部环境（产品界面源码、Blender 3D 场景、代码库或自定义目录）提取为只读快照与导览清单（`environment/<envId>/ENV_MANIFEST.md`），自动提取设计系统 CSS Token 或调用本机 Blender CLI 读取场景结构（缺失时如实提示）；快照目录排除出源码指纹与 Remotion 打包拷贝，并自动写入只读 `environment-in-use.md` 注入 Agent 创作上下文。
 - 补齐 `frontend/live-preview/harness/audioPeaks.ts` 的 `measureLevels` 导出与 `levels` 审片电平统计（修复升级实时预览整包时遗漏的连续审片电平检测），并兼容轨道锁定提示文案与 `WorkbenchTimeline` 参数签名。
