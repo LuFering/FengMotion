@@ -10,6 +10,7 @@
 import type { PlayerRef } from '@remotion/player'
 import type { LiveChainItem, LiveCommand, LiveElementInfo, LiveRect, LiveSourceInfo } from '../../src/features/workbench/model/livePreviewProtocol'
 import { CANVAS_ATTR, SAMPLE_ATTR, isLiveShortcut, post } from './bridge'
+import { probeCanvasAt } from './canvasHit'
 import * as registry from './registry'
 
 const DRAG_THRESHOLD = 5
@@ -273,6 +274,7 @@ function hitCandidates(root: HTMLElement, clientX: number, clientY: number, curr
   const seenNodes = new Set<Element>()
   const seenRegions = new Set<string>()
   const out: HitCandidate[] = []
+  const fallbackTransparentNodes: Element[] = []
   for (const node of document.elementsFromPoint(clientX, clientY)) {
     if (node === root || !root.contains(node) || node.matches('audio') || node.closest('.fmp-layer')) continue
     if (effectiveOpacity(node) <= .02 || !hasPaint(node, getComputedStyle(node))) continue
@@ -281,6 +283,7 @@ function hitCandidates(root: HTMLElement, clientX: number, clientY: number, curr
     const box = el.getBoundingClientRect()
     if (!box.width || !box.height) continue
     // 检查当前绘制节点及其宿主上注册的非 DOM 命中框（按 z 降序，同 z 后注册优先）
+    let matchedExplicitRegion = false
     const owners = node === el ? [node] : [node, el]
     for (const owner of owners) {
       const regions = readHostHitRegions(owner, currentFrame)
@@ -293,13 +296,46 @@ function hitCandidates(root: HTMLElement, clientX: number, clientY: number, curr
         const key = `${region.id}`
         if (seenRegions.has(key)) continue
         seenRegions.add(key)
+        matchedExplicitRegion = true
         out.push({ kind: 'region', host: owner, region })
+      }
+    }
+    // 未显式注册命中框的 <canvas>：透明像素自动穿透，非透明独立物体自动紧致框选
+    if (node instanceof HTMLCanvasElement && !matchedExplicitRegion) {
+      const hit = probeCanvasAt(node, clientX, clientY, currentFrame)
+      if (hit?.kind === 'transparent' || hit?.kind === 'empty') {
+        fallbackTransparentNodes.push(el)
+        continue
+      }
+      if (hit?.kind === 'blob') {
+        const seqName = sequenceOf(node)?.name?.trim()
+        const rawLabel = seqName || hitName(el) || '画布物体'
+        const label = rawLabel === '全幅图层' || rawLabel.toLowerCase() === 'canvas' ? '画布物体' : rawLabel
+        const key = `auto:${label}@${Math.round(hit.rect.x * 100)},${Math.round(hit.rect.y * 100)}`
+        if (!seenRegions.has(key)) {
+          seenRegions.add(key)
+          out.push({
+            kind: 'region',
+            host: node,
+            region: {
+              id: key,
+              label,
+              rect: hit.rect,
+              z: 0,
+              kind: 'shape',
+              ...(el.getAttribute('data-fm-src') ? { src: el.getAttribute('data-fm-src')! } : {}),
+            },
+          })
+        }
       }
     }
     if (!seenNodes.has(el)) {
       seenNodes.add(el)
       out.push({ kind: 'dom', node: el })
     }
+  }
+  if (out.length === 0 && fallbackTransparentNodes.length > 0) {
+    out.push({ kind: 'dom', node: fallbackTransparentNodes[0] })
   }
   return out
 }
