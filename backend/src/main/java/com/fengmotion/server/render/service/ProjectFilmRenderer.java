@@ -447,7 +447,7 @@ public class ProjectFilmRenderer {
 
         if (exitCode != 0 || node == null || !node.path("ok").asBoolean(false)) {
             String reason = node != null ? node.path("error").asText("") : "";
-            if (reason.isBlank()) reason = readTailFrom(stderr);
+            if (reason.isBlank()) reason = extractErrorReason(stderr);
             reason = com.fengmotion.server.common.ProcessOutput.redact(reason);
             if (reason.startsWith("frame_out_of_range:")) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "frame_out_of_range", reason);
@@ -499,6 +499,44 @@ public class ProjectFilmRenderer {
         } catch (IOException unreadable) {
             return "";
         }
+    }
+
+    /**
+     * 从渲染 stderr 中过滤正常的进度与版本行，优先提炼真正的错误主行与上下文。
+     *
+     * <p>例如 {@code stage bundle 6% / progress 1% ... Error: write EPIPE} 应直接返回
+     * {@code Error: write EPIPE ...}，避免前端截断时只看到进度日志。</p>
+     */
+    static String extractErrorReason(String stderr) {
+        if (stderr == null || stderr.isBlank()) return "";
+        List<String> lines = new ArrayList<>();
+        for (String rawLine : stderr.split("\\R")) {
+            String line = rawLine.strip();
+            if (line.isEmpty()) continue;
+            if (line.matches("(?i)^stage\\s+.*$")
+                    || line.matches("(?i)^progress\\s+\\d+%.*$")
+                    || line.matches("^Node\\.js\\s+v[\\d.]+$")) {
+                continue;
+            }
+            lines.add(line);
+        }
+        if (lines.isEmpty()) {
+            String trimmed = stderr.trim();
+            return trimmed.length() <= 800 ? trimmed : trimmed.substring(trimmed.length() - 800);
+        }
+        int errIdx = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).matches("^(?:[A-Z]\\w*Error|Error|Exception|FATAL|ERR!):.*$")) {
+                errIdx = i;
+                break;
+            }
+        }
+        if (errIdx >= 0) {
+            String joined = String.join("\n", lines.subList(errIdx, lines.size()));
+            return joined.length() <= 800 ? joined : joined.substring(0, 800);
+        }
+        String joined = String.join("\n", lines);
+        return joined.length() <= 800 ? joined : joined.substring(joined.length() - 800);
     }
 
     /**

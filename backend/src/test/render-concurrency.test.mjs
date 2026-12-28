@@ -26,8 +26,11 @@ test('stillScale downscales high-res stills to fit 960px longest edge and keeps 
 })
 
 test('hardware encoding is optional and independent of GL', () => {
- assert.equal(renderAcceleration('auto'), 'if-possible')
- for (const mode of ['software', '', 'unknown']) assert.equal(renderAcceleration(mode), 'disable')
+ assert.equal(renderAcceleration('auto', 'darwin', false), 'if-possible')
+ assert.equal(renderAcceleration('auto', 'win32', false), 'if-possible')
+ assert.equal(renderAcceleration('auto', 'linux', true), 'if-possible')
+ assert.equal(renderAcceleration('auto', 'linux', false), 'disable')
+ for (const mode of ['software', '', 'unknown']) assert.equal(renderAcceleration(mode, 'linux', true), 'disable')
 })
 
 test('stills format defaults to jpeg and clamps maxEdge unless unbounded is set', () => {

@@ -1019,9 +1019,28 @@ export async function renderProject(options) {
   }
 }
 
-/** 编码器与 Chromium GL 后端独立。自动模式允许 Remotion 在设备不支持时回退。 */
-export function renderAcceleration(value = process.env.FENGMOTION_HARDWARE_ENCODING) {
-  return value === 'auto' ? 'if-possible' : 'disable'
+function defaultLinuxNvencAvailable() {
+  try {
+    accessSync('/dev/nvidiactl', fsConstants.R_OK | fsConstants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 编码器与 Chromium GL 后端独立。自动模式在 Linux 仅在存在 NVIDIA 设备节点时启用 if-possible，
+ *  因为 Remotion 预编译 Linux ffmpeg 仅编入 h264_nvenc，无 CUDA 驱动时不会自动回退而是直接 EPIPE 崩溃。 */
+export function renderAcceleration(
+  value = process.env.FENGMOTION_HARDWARE_ENCODING,
+  platform = process.platform,
+  linuxNvencAvailable = defaultLinuxNvencAvailable,
+) {
+  if (value !== 'auto') return 'disable'
+  if (platform === 'linux') {
+    const ok = typeof linuxNvencAvailable === 'function' ? linuxNvencAvailable() : Boolean(linuxNvencAvailable)
+    return ok ? 'if-possible' : 'disable'
+  }
+  return 'if-possible'
 }
 
 export function renderConcurrency(value = process.env.FENGMOTION_RENDER_CONCURRENCY) {

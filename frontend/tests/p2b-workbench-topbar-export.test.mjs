@@ -254,3 +254,32 @@ test('菜单复用全局设计 token（无 --portal-menu 平行色板）；画�
   assert.match(css, /\.wb-topbar-stage-spec \{[^}]*font-variant-numeric: tabular-nums/)
   assert.match(css, /\.wb-topbar-sep \{[^}]*background: var\(--line\)/)
 })
+
+test('出片状态不重复出现在对话区，报错文案过滤进度行，失败弹窗居中上方对齐全站规范', () => {
+  const detail = status.formatRenderErrorDetail([
+    '渲染失败：stage bundle 6%',
+    'stage bundle built',
+    'progress 1% frames 70/3600 encoded 0',
+    'node:internal/process/promises:324',
+    'triggerUncaughtException(err, true /* fromPromise */);',
+    '^',
+    'Error: write EPIPE',
+    'at WriteWrap.onWriteComplete (node:internal/stream_base_commons:51:19)',
+    'Node.js v26.13.1',
+  ].join('\n'))
+  assert.match(detail, /^Error: write EPIPE/)
+  assert.doesNotMatch(detail, /stage bundle|progress 1%|Node\.js v/)
+
+  const threadSrc = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
+  assert.doesNotMatch(threadSrc, /draftRender\?\.rendering \? draftRender\.renderLabel/)
+  assert.doesNotMatch(threadSrc, /startedAt=\{draftRender\?\.rendering \? renderStartedAt/)
+
+  const consoleSrc = src('features/workbench/components/console/WorkbenchConsole.tsx')
+  assert.match(consoleSrc, /realModifyBusy=\{realModifyBusy \|\| remoteCreationBusy\}/)
+
+  const stageCss = src('features/workbench/styles/workbench/live-stage.css')
+  assert.match(stageCss, /\.fw-mon-status \{[^}]*position: fixed;/)
+  assert.match(stageCss, /\.fw-mon-status \{[^}]*top: 68px;/)
+  assert.match(stageCss, /\.fw-mon-status \{[^}]*left: 50%;/)
+  assert.match(stageCss, /\.fw-mon-status \{[^}]*transform: translateX\(-50%\);/)
+})

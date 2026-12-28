@@ -216,7 +216,7 @@ export function ExecutionThread(props: ExecutionThreadProps) {
   return <ThreadView {...props} />
 }
 
-function ThreadView({ execution, starter, onStartBrief, starting, discussing, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending = [], projectId, realModifyBusy, renderStartedAt = null, records = [], unsavedReplies = [], versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0, onSourceReverted }: ThreadViewProps) {
+function ThreadView({ execution, starter, onStartBrief, starting, discussing, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending = [], projectId, realModifyBusy, renderStartedAt: _renderStartedAt = null, records = [], unsavedReplies = [], versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0, onSourceReverted }: ThreadViewProps) {
   /* 跟随最新内容与「回到最新」：规则与原对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -313,7 +313,6 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
   /* 出片的计时从开始出片那一刻算；沿用最后一条用户消息的时间会把几小时前的对话也算进去 */
   const runShown = execution ? items.some((i) => i.kind === 'ai' && i.turn?.running) : !!creation.running
   const runLabel = execution && realModifyBusy && !runShown ? executionPhase || '正在响应'
-    : draftRender?.rendering ? draftRender.renderLabel ?? '正在出片'
     : realModifyBusy
       ? executionPhase ? creationPhaseLabel(executionPhase) : '正在执行修改'
       : undefined
@@ -560,7 +559,7 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
         {(replying || (realModifyBusy && !runShown)) && (
           <LiveRunStatus
             phase={null}
-            startedAt={draftRender?.rendering ? renderStartedAt : execution?.startedAt ?? lastUserAt}
+            startedAt={execution?.startedAt ?? lastUserAt}
             hasText={Boolean(last?.role === 'ai' && last.text)}
             afterUser={last?.role === 'user'}
             label={runLabel}

@@ -6,6 +6,7 @@ import type { OverlayGuidesState } from '@/features/workbench/components/Workben
 import { studioHttpApi } from '@/api'
 import { cancelWorktreeRender, hasPendingSourceRender, renderFailureInfo, resumeWorktreeRender, settlePendingSourceRender, type RenderJob } from '@/api/sourceRender'
 import { errorMessage } from '@/shared/lib/errorMessage'
+import { formatRenderErrorDetail } from '@/features/workbench/model/monitorStatus'
 import { shouldRestoreLatestState, backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { notifyProjectRendered, onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { creationSnapshot } from '@/features/chat/services/creationTurnsStore'
@@ -424,8 +425,7 @@ export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, edi
       const code = failure.code
       if (code === 'source_recovery_required' || code === 'recovery_manual_required') {
         setRecoveryRequired(true)
-        setFilmRenderError(failure.message)
-        setNotice(failure.message)
+        setFilmRenderError(formatRenderErrorDetail(failure.message))
         return false
       }
       if (hasPendingSourceRender(projectId)) {
@@ -438,8 +438,7 @@ export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, edi
         const message = code === 'source_changed'
           ? '工作稿已变化，已刷新版本列表，请核对最新基线后重新出片。'
           : '项目版本已变化，已刷新版本列表，请核对最新版本后重新出片。'
-        setFilmRenderError(message)
-        setNotice(message)
+        setFilmRenderError(formatRenderErrorDetail(message))
         return false
       }
       if (code === 'source_already_rendered' || code === 'source_render_outdated' || code === 'render_queue_full') {
@@ -455,8 +454,7 @@ export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, edi
       /* 失败原因要透出来：渲染失败可能是语法错误、超时、缺入口，
          每种都指向不同的下一步，一句「渲染失败」等于没说。 */
       const message = failure.code ? failure.message : errorMessage(error, failure.message)
-      setFilmRenderError(message)
-      setNotice(`渲染失败：${message.slice(0, 160)}`)
+      setFilmRenderError(formatRenderErrorDetail(message))
       return false
     } finally {
       renderInFlightRef.current = false

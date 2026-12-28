@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-29 · 出片状态去重、渲染报错提炼与中心上侧弹窗
+
+- **已查验**　完成三项工作台出片体验修复：① `WorkbenchConsole` 不再将 `realRenderBusy` 并入对话区 `realModifyBusy`，`RightPanelThread` 移除 `draftRender?.rendering` 运行态文案与 `renderStartedAt` 计时，对话区不再重复显示「正在出片」；② 后端 `ProjectFilmRenderer.extractErrorReason` 与前端 `formatRenderErrorDetail` 过滤 `stage`、`progress` 和 `Node.js v` 行，优先提炼真正的错误主行（如 `Error: write EPIPE`），`useProjectRender` 移除重复的 `setNotice` 双弹窗；③ `MonitorStatusLine` 样式对齐全局 `toast.css` 的中心上侧悬浮弹窗（`top: 68px`、`left: 50%`、`translateX(-50%)`、三主题毛玻璃/实体阴影与减动效守卫），避免挤压预览画面与文字，并避免「失败 出片失败」标签重复。
+- **已查验**　进一步排查 `Error: write EPIPE` 实锤根因：Remotion 4.0.519 的 Linux 预编译 `ffmpeg` 仅编入 `h264_nvenc`，在 `hardwareAcceleration: 'if-possible'` 下不检测 CUDA 驱动直接强开 `h264_nvenc`，非 NVIDIA Linux 机器报 `Cannot load libcuda.so.1` 并断管；已在 `backend/remotion/render-shared.mjs` 的 `renderAcceleration()` 中增加 Linux `/dev/nvidiactl` 可访问性检查，无 NVIDIA 时自动回退 `'disable'`（软件 `libx264`）。
+- **已通过**　后端 Maven 定向测试 34/34（`ProjectFilmRendererTimeoutTest`、`RendererProtocolTest`、`SourceRenderJobsTest`、`ProjectFilmRenderServiceTest`）与 `mvn -DskipTests package`；前端 `tsc -b`、`oxlint`（0 warning / 0 error）、`npm run build`、全量单元测试 1264 项（1256 通过 / 0 失败 / 8 跳过，含新增用例）。
+
 ## 2026-12-28 · 纯实时草稿画面框选与截帧引用修复
 
 - **已查验**　修复未出片纯实时草稿（`viewedPreview === null`、`worktree.version === 0`）在预览区框选区域或引用当前帧时误报「未能引用当前画面，请检查预览后重试。」及后续目标校验/提交被拦截的问题：① `useFrameCapture`（由 `Workbench` 传入 `projectId`）在 `!viewedPreview && live` 下回退到 `liveVisualId(projectId)` 与工作稿快照；② `useTimelineManifest` 的 `aiModifyTargetCapability` / `spanModifyCapability` 将 `hasPreview` 放宽为 `Boolean(viewedPreview || liveTimeline)`；③ `workbenchTargetEvaluator` 的 `evaluateExecutableLocalTarget` 支持无批注纯实时单帧/框选，`buildCreationScope` 允许 `annotationBase.live` 使用 `baseVersion === 0`（对齐后端 `CreationScope.java`）；④ `useRealModify` 将 `scopeHint?.annotationBase?.live` 纳入 `liveClip` 免除 `viewedPreview?.origin !== 'scene'` 误拦；⑤ `useTargetReferences.locateReference` 与 `Workbench` 的 `useAnnotationItems` 回调兼容 `worktree:<projectId>` 定位。

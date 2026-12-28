@@ -27,6 +27,40 @@ class ProjectFilmRendererTimeoutTest {
         assertEquals(900, ProjectFilmRenderer.progressDeadline(900, 0, 0));
     }
 
+    @Test void extractErrorReasonDropsProgressLinesAndPrefersMainError() {
+        String stderr = """
+                stage bundle 6%
+                stage bundle 32%
+                stage bundle built
+                stage render 3600 frames
+                progress 0% frames 0/3600 encoded 0
+                progress 1% frames 70/3600 encoded 0
+                node:internal/process/promises:324
+                    triggerUncaughtException(err, true /* fromPromise */);
+                    ^
+
+                Error: write EPIPE
+                    at WriteWrap.onWriteComplete [as oncomplete] (node:internal/stream_base_commons:51:19) {
+                  errno: -32,
+                  code: 'EPIPE',
+                  syscall: 'write'
+                }
+
+                Node.js v26.13.1
+                """;
+        String extracted = ProjectFilmRenderer.extractErrorReason(stderr);
+        assertTrue(extracted.startsWith("Error: write EPIPE"), extracted);
+        assertFalse(extracted.contains("stage bundle"));
+        assertFalse(extracted.contains("progress 1%"));
+        assertFalse(extracted.contains("Node.js v"));
+
+        String nonError = "stage bundle 10%\nprogress 5% frames 10/200 encoded 0\nffmpeg exited with code 234";
+        assertEquals("ffmpeg exited with code 234", ProjectFilmRenderer.extractErrorReason(nonError));
+
+        String progressOnly = "stage bundle 10%\nprogress 5% frames 10/200 encoded 0";
+        assertFalse(ProjectFilmRenderer.extractErrorReason(progressOnly).isBlank());
+    }
+
     @Test void forwardsProgressFromTheRendererBeforeTheProcessFinishes() throws Exception {
         var project = renderer("process.stderr.write('stage render 60 frames\\nprogress 38% frames 24/60 encoded 17\\n');"
                 + "await sleep(2200);done();", 60, 10, 1);

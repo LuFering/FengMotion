@@ -250,7 +250,7 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
                       ? openSheet : () => onNavigate('methods')}
                    projectHasWorkflow={Boolean(workflow.binding?.workflowId || workflow.error || projectWorkflows.length)}
                    stepWorkflow={workflow.binding?.integrationRevision != null}
-                   sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || realRenderBusy || remoteCreationBusy} renderStartedAt={renderStartedAt} realModifyError={realModifyError}
+                   sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || remoteCreationBusy} renderStartedAt={renderStartedAt} realModifyError={realModifyError}
                    projectVersion={projectVersion}
                    projectVersionNumber={projectVersionNumber}
                    projectVersionAuthoritative={projectVersion.authoritative}
