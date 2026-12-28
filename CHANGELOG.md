@@ -4,7 +4,8 @@
 
 ## 未发布
 
-- 收口跨分支半移植模块：恢复首页 `tactile-workdir.css`（修复雾现占位提示错位与触感主题样式），补齐 Bot 页模型胶囊窄宽 `@container` 规则，统一首页、工作台和 Bot 页发送快捷键（`useSendShortcut`），将实时预览 `frontend/live-preview/` 与工作台时间线/实时编辑整包对齐至一致基线（修复 `LayerSampler` 缺少 `playerRef` 导致的预览崩溃与 `0轨`），并修复 `LocalApiUrl` 空属性误删外部环境变量。
+- 将模型胶囊流光从主线程重绘的 `@property --wc-orbit` 改为纯 GPU 合成器 `transform: rotate()` 旋转（`.wc-model-ring`），并整包升级 `frontend/live-preview/`（含 `probe.ts` 穿透全屏层点选、`layers.tsx` 按需让路采样与 `audioPeaks.ts` 峰值缓存），在 `useLivePreview.ts` / `LiveEditBar.tsx` 最小对接「此处遮挡」切换、增量图层与框选位置（保留 Bot 轨道联结与 `StyleReferences`）。
+- 收口跨分支半移植模块：恢复首页 `tactile-workdir.css`（修复雾现占位提示错位与触感主题样式），补齐 Bot 页模型胶囊窄宽 `@container` 规则，统一首页、工作台和 Bot 页发送快捷键（`useSendShortcut`），并修复 `LocalApiUrl` 空属性误删外部环境变量。
 - 统一首页、工作台和 Bot 页的模型胶囊与模型搜索，标明生效范围，并恢复前台活跃态胶囊流光（窗口失焦与减弱动效时仍自动暂停）。
 - 补齐工作区工具权限边界（`WorkspacePermissions`）、工作稿保存前可编译静态烟雾检查（`DraftBuildCheck`）和大文件源码指纹缓存，并保持长片修复与软链接截帧校验。
 

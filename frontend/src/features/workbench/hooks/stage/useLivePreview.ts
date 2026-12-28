@@ -680,7 +680,8 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [sequences, setSequences] = useState<LiveSequence[]>([])
   /* 元素采集结果和「改过的元素」放一起：改动要拿新旧两次采集比，必须在同一次更新里算 */
   const [layerState, setLayerState] = useState<{ items: LiveLayerItem[]; changed: Set<string>; seeded: boolean }>(() => ({ items: [], changed: new Set(), seeded: false }))
-  const layers = layerState.items
+  const [partialLayers, setPartialLayers] = useState<LiveLayerItem[] | null>(null)
+  const layers = partialLayers ?? layerState.items
   /* 刚写回源码的元素：写成了就标出来（等不到下一次采集） */
   const committing = useRef<string | null>(null)
   /** 同步防重入锁：commitEdit / undo 发出后在回话前阻断并发连点，不依赖 React 异步 state 刷新 */
@@ -710,7 +711,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   if (stateFor !== url) {
     setStateFor(url)
     setAdjusting(false)
-    setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
+    setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setPartialLayers(null); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
     setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
   }
   /* 地址换了（换项目 / 重连后端口变了）：上一条连接里等回话的写回与截帧全部作废。
@@ -761,6 +762,11 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         case 'track-samples': setSamples(ev.samples); break
         case 'tracks': setSequences(ev.sequences); break
         case 'layers':
+          if (ev.partial) {
+            setPartialLayers(ev.items)
+            break
+          }
+          setPartialLayers(null)
           /* 第一次采集是基线；之后每次刷新都和上一次比，改过的元素记下来 */
           setLayerState((prev) => prev.seeded
             ? { items: ev.items, changed: diffLayers(prev.items, ev.items, prev.changed), seeded: true }
@@ -771,7 +777,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         case 'region': {
           /* 框选区域：工具条按区域本身摆（归一化矩形换回 iframe 里画布的像素位置） */
           const a = toPage(ev.client)
-          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: a, box: { left: a.x, top: a.y, width: 0, height: 0 } })
+          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: a, box: ev.box ? boxToPage(ev.box) : { left: a.x, top: a.y, width: 0, height: 0 } })
           break
         }
         case 'selection-box': setSelection((prev) => (prev ? { ...prev, box: boxToPage(ev.box) } : prev)); break
@@ -797,6 +803,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         case 'disconnected': disconnect('与实时预览的连接已断开，请重启预览。'); break
         case 'reloading':
           setSamples({})
+          setPartialLayers(null)
           void refreshWorktree().catch(() => undefined)
           setPlaying(false); setBuildError(null); setRuntimeError(null)
           setRefresh({ reloading: true, layersPending: true })
@@ -811,6 +818,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           settleCommit()
           setRefresh(clearRefreshOnTerminalError)
           setPlaying(false); setMeta(null); setFrame(0); setSelection(null); setSequences([]); setSamples({})
+          setPartialLayers(null)
           setLayerState({ items: [], changed: new Set(), seeded: false })
           const available = ev.type === 'no-composition' && Array.isArray(ev.available) ? ev.available.join('、') : ''
           setRuntimeError(ev.type === 'runtime-error'
@@ -906,6 +914,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     seekFrame: (f: number) => hybrid.seek(f / fps),
     seekSeconds: hybrid.seek,
     selectLevel: (level: number) => send({ type: 'select-level', level }),
+    selectOverlap: (token: number, index: number) => send({ type: 'select-overlap', token, index }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),
     clearSelection: () => { setSelection(null); send({ type: 'clear-selection' }) },

@@ -14,12 +14,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { Player, type PlayerRef } from '@remotion/player'
 import { Internals } from 'remotion'
 import * as registry from './registry'
-import { componentNameInside, installProbe, sequenceNamesFromTree } from './probe'
+import { componentNameInside, installProbe, nameOf, sequenceNamesFromTree } from './probe'
 import { trackKeys } from './trackSamples'
 import { LayerSampler } from './layers'
 import { post, CANVAS_ATTR } from './bridge'
 import { captureCanvas } from './capture'
-import type { LiveCommand } from '../../src/features/workbench/model/livePreviewProtocol'
+import type { LiveCommand, LiveSequence } from '../../src/features/workbench/model/livePreviewProtocol'
 
 declare const __FM_COMPOSITION__: string
 
@@ -56,44 +56,64 @@ function withCapture(Component: AnyComponent): AnyComponent {
   return FmCanvas
 }
 
-/* ── 片段 → 工作台轨道（合并短时间内的多次登记） ──
-   没起名字的片段用里面组件的名字（Hook、BarChart）；片段只在播到它时才有节点，
-   所以名字是边播边补的：补到新名字就再报一次。 */
-let tracksTimer = 0
-let lastTracks = ''
-function sendTracks() {
-  /* 节流而不是防抖：播放时每帧都会调用，防抖会一直推迟到停下才发 */
-  if (tracksTimer) return
-  tracksTimer = window.setTimeout(() => {
-    tracksTimer = 0
-    const keys = trackKeys(registry.getSequences())
-    const byKey = sequenceNamesFromTree()
-    const used = new Map<string, number>()
-    const sequences = [...registry.getSequences().values()]
-      .filter(registry.isTimelineSequence)
-      .flatMap((s) => {
+/* 注册变化合并到一轮，播放中只记下待更新状态，暂停后再同步。 */
+function connectTracks(player: PlayerRef) {
+  let timer = 0
+  let dirty = true
+  let missingNames = false
+  let last: LiveSequence[] = []
+  const schedule = () => {
+    if (timer || (player.isPlaying() && last.length) || (!dirty && !missingNames)) return
+    timer = window.setTimeout(() => {
+      timer = 0
+      // 首次打开即自动播放时仍给出已登记的轨道，名字等暂停再补。
+      const playing = player.isPlaying()
+      if (playing && last.length) return
+      dirty = false
+      const rows = registry.getSequences()
+      const keys = trackKeys(rows)
+      const visible = [...rows.values()].filter(registry.isTimelineSequence)
+      const unnamed = (s: registry.SequenceEntry) => s.type === 'sequence' && !s.displayName && !registry.displayNameOf(s.id)
+      for (const s of visible) {
+        if (!unnamed(s) || !s.fmChildType || typeof s.fmChildType === 'string') continue
+        const name = nameOf(s.fmChildType)
+        if (!/^(AbsoluteFill|Sequence|Series|Fragment|Component)$/.test(name)) registry.setDisplayName(s.id, name)
+      }
+      // 新版登记器能直接读取 children。只有不带该字段的旧运行时需要扫整棵树。
+      const byKey = !playing && visible.some(s => unnamed(s) && !('fmChildType' in s)) ? sequenceNamesFromTree() : null
+      const used = new Map<string, number>()
+      const sequences = visible.flatMap((s): LiveSequence[] => {
         const placement = registry.timelinePlacement(s)
         if (!placement) return []
-        if (!s.displayName) {
-          /* 组件树索引使用声明时长。已缓存名称的片段也占用它在同组中的位置。 */
+        if (!playing && s.type === 'sequence' && !s.displayName) {
           const key = `${s.from}:${registry.declaredDuration(s)}`
           const i = used.get(key) ?? 0
           used.set(key, i + 1)
-          if (!registry.displayNameOf(s.id)) {
-            const found = byKey.get(key)?.[i] ?? componentNameInside(s.refForOutline?.current)
+          if (unnamed(s)) {
+            const found = byKey?.get(key)?.[i] ?? componentNameInside(s.refForOutline?.current)
             if (found) registry.setDisplayName(s.id, found)
           }
         }
-        return { id: s.id, sampleKey: keys.get(s.id), ...placement, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type,
-          ...(s.fmNativeTrack ? {fmNativeTrack: s.fmNativeTrack, fmNativeKind: s.fmNativeKind} : {}) }
+        return [{ id: s.id, src: registry.sequenceSource(s), sampleKey: keys.get(s.id), ...placement,
+          name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type,
+          ...(s.fmNativeTrack ? {fmNativeTrack: s.fmNativeTrack, fmNativeKind: s.fmNativeKind} : {}) }]
       })
-    const key = JSON.stringify(sequences)
-    if (key === lastTracks) return
-    lastTracks = key
-    post({ type: 'tracks', sequences })
-  }, 120)
+      missingNames = visible.some(unnamed)
+      if (last.length === sequences.length && sequences.every((s, i) => {
+        const prev = last[i]
+        return s.id === prev.id && s.name === prev.name && s.src === prev.src && s.parent === prev.parent &&
+          s.type === prev.type && s.from === prev.from && s.duration === prev.duration && s.sampleKey === prev.sampleKey &&
+          s.fmNativeTrack?.id === prev.fmNativeTrack?.id && s.fmNativeTrack?.name === prev.fmNativeTrack?.name &&
+          s.fmNativeKind === prev.fmNativeKind
+      })) return
+      last = sequences
+      post({ type: 'tracks', sequences })
+    }, 40)
+  }
+  const unsubscribe = registry.onSequencesChange(() => { dirty = true; schedule() })
+  schedule()
+  return { schedule, disconnect: () => { unsubscribe(); window.clearTimeout(timer) } }
 }
-registry.onSequencesChange(sendTracks)
 
 function useStore<T>(get: () => T) {
   return useSyncExternalStore(registry.subscribe, get)
@@ -168,10 +188,11 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     const saved = Number(sessionStorage.getItem(FRAME_KEY))
     sessionStorage.removeItem(FRAME_KEY)
     if (Number.isFinite(saved) && saved > 0) player.seekTo(Math.min(saved, resolved.durationInFrames - 1))
-    const onFrame = (e: { detail: { frame: number } }) => { post({ type: 'frame', frame: e.detail.frame }); sendTracks() }
+    const tracks = connectTracks(player)
+    const onFrame = (e: { detail: { frame: number } }) => post({ type: 'frame', frame: e.detail.frame })
     const onPlay = () => post({ type: 'playing', playing: true })
-    const onPause = () => post({ type: 'playing', playing: false })
-    const onSeeked = (e: { detail: { frame: number } }) => { post({ type: 'frame', frame: e.detail.frame }); sendTracks() }
+    const onPause = () => { post({ type: 'playing', playing: false }); tracks.schedule() }
+    const onSeeked = (e: { detail: { frame: number } }) => { onFrame(e); tracks.schedule() }
     player.addEventListener('frameupdate', onFrame)
     player.addEventListener('seeked', onSeeked)
     player.addEventListener('play', onPlay)
@@ -230,8 +251,12 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
         player.pause()
         if (typeof cmd.frame === 'number') player.seekTo(Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame))))
         const requestId = cmd.requestId
+        const frame = typeof cmd.frame === 'number' ? Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame))) : player.getCurrentFrame()
         void captureCanvas(resolved.width, resolved.height).then((r) => {
-          const frame = player.getCurrentFrame()
+          if (player.getCurrentFrame() !== frame || player.isPlaying()) {
+            post({ type: 'capture-result', requestId, ok: false, message: '画面已变化', frame, requiresSourceFrame: true })
+            return
+          }
           post(r.ok
             ? { type: 'capture-result', requestId, ok: true, image: r.image, width: r.width, height: r.height, frame }
             : { type: 'capture-result', requestId, ok: false, message: r.message, frame, requiresSourceFrame: r.requiresSourceFrame })
@@ -239,7 +264,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
       }
     }
     window.addEventListener('message', onMessage)
-    const uninstall = installProbe({ player, fps: resolved.fps, durationInFrames: resolved.durationInFrames })
+    const uninstall = installProbe({ player, durationInFrames: resolved.durationInFrames })
     post({ type: 'ready', composition: { id: entry.id, width: resolved.width, height: resolved.height, fps: resolved.fps, durationInFrames: resolved.durationInFrames }, frame: player.getCurrentFrame() })
     return () => {
       window.removeEventListener('fm-before-reload', saveFrame)
@@ -250,6 +275,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
       player.removeEventListener('pause', onPause)
       player.removeEventListener('ended', onPause)
       window.removeEventListener('message', onMessage)
+      tracks.disconnect()
       uninstall()
     }
   }, [resolved, entry.id])
@@ -257,8 +283,9 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   /* 场景组件的名字（Hook、BarChart…）：采元素时它们算场景，不算元素 */
   const sceneNames = useCallback(() => new Set([...registry.getSequences().values()]
     .map((seq) => registry.displayNameOf(seq.id)).filter((n): n is string => Boolean(n))), [])
-  const [ready, setReady] = useState(false)
-  useEffect(() => { if (!resolved) return; const t = window.setTimeout(() => setReady(true), 600); return () => window.clearTimeout(t) }, [resolved])
+  useEffect(() => {
+    if (resolved && !entry.component) post({ type: 'layers', items: [], step: 1, fps: resolved.fps })
+  }, [resolved, entry.component])
   useEffect(() => {
     const host = stageHostRef.current
     if (!host) return
@@ -305,8 +332,8 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   return (
     <>
       <div ref={stageHostRef} style={{position: 'absolute', inset: 0}}>{player}</div>
-      {ready && !hasNativeFilm && entry.component && (
-        <LayerSampler component={entry.component} props={resolved.props} width={resolved.width} height={resolved.height}
+      {!hasNativeFilm && entry.component && (
+        <LayerSampler playerRef={playerRef} component={entry.component} props={resolved.props} width={resolved.width} height={resolved.height}
                       fps={resolved.fps} durationInFrames={resolved.durationInFrames} sceneNames={sceneNames} />
       )}
     </>

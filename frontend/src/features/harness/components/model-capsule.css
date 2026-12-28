@@ -1,9 +1,3 @@
-@property --wc-orbit {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
 .wc-model-logo {
   display: block;
   width: 16px;
@@ -29,19 +23,35 @@ button.wc-model-trigger {
   box-shadow: 0 0 8px color-mix(in srgb, var(--model-ink) 16%, transparent);
   transition: background-color 150ms, box-shadow 150ms;
 }
-button.wc-model-trigger::before {
-  content: '';
+.wc-model-ring {
   position: absolute;
   inset: -1.5px;
   border-radius: inherit;
   padding: 1.5px;
-  background: conic-gradient(from var(--wc-orbit), transparent 42%, var(--model-ink) 80%, white 91%, var(--model-ink) 96%, transparent);
-  mask: linear-gradient(white, white) content-box, linear-gradient(white, white);
-  mask-composite: exclude;
+  overflow: hidden;
   pointer-events: none;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+.wc-model-ring::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  margin-left: -120px;
+  margin-top: -120px;
+  background: conic-gradient(from 0deg, transparent 42%, var(--model-ink) 80%, white 91%, var(--model-ink) 96%, transparent);
+  will-change: transform;
   animation: wc-orbit 3.4s linear infinite;
 }
-@keyframes wc-orbit { to { --wc-orbit: 1turn; } }
+@keyframes wc-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 button.wc-model-trigger[aria-expanded='true'] { opacity: 0; }
 button.wc-model-trigger:hover {
   background: color-mix(in srgb, var(--model-ink) 10%, var(--surf));
@@ -50,7 +60,7 @@ button.wc-model-trigger:focus-visible { outline: 2px solid var(--model-ink); out
 button.wc-model-trigger[data-warning] {
   background: var(--hole); color: var(--dim); border-color: var(--line2); box-shadow: none;
 }
-button.wc-model-trigger:is(:disabled, [data-warning])::before { display: none; }
+button.wc-model-trigger:is(:disabled, [data-warning]) .wc-model-ring { display: none; }
 button.wc-model-trigger > svg { width: 11px; height: 11px; color: var(--dim); }
 .wc-model-effort { color: var(--dim); overflow: hidden; text-overflow: ellipsis; max-width: 4em; flex-shrink: 0; }
 .wc-model-special { color: var(--fg); font-weight: 600; font-size: 11px; }
@@ -75,7 +85,7 @@ button.wc-model-trigger > svg { width: 11px; height: 11px; color: var(--dim); }
 }
 @container (max-width: 278px) {
   :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger { padding: 0; width: 32px; border-radius: 10px; }
-  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger::before,
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-ring,
   :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-name { display: none; }
   :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-special {
     position: absolute; right: -2px; bottom: -1px; font-size: 0; line-height: 13px; min-width: 13px;
@@ -198,7 +208,7 @@ button.wc-model-trigger > svg { width: 11px; height: 11px; color: var(--dim); }
 .wc-reasoning-stops button[aria-pressed='true'] { color: var(--brand-deep); font-weight: 650; }
 [data-theme='dark'] .wc-reasoning-stops button[aria-pressed='true'] { color: var(--brand-sky); }
 @media (prefers-reduced-motion: reduce) {
-  .wc-model-dialog[data-slot], .wc-model-dialog *, .wc-model-dialog *::before, .wc-model-trigger::before {
+  .wc-model-dialog[data-slot], .wc-model-dialog *, .wc-model-dialog *::before, .wc-model-trigger::before, .wc-model-ring::before {
     animation: none !important; transition: none !important;
   }
 }

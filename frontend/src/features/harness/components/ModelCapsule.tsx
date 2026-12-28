@@ -324,6 +324,7 @@ export function ModelCapsule(props: Props) {
               }
             }}
             style={{ '--model-ink': ink } as CSSProperties}>
+            <span className="wc-model-ring" aria-hidden="true" />
             <BrandMark brand={brand} />
             <span className="wc-model-name">{name}</span>
             {!warning && mode !== 'ultracode' && availableEfforts.length > 0 && (
