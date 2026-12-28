@@ -64,6 +64,15 @@ public class ProjectEnvironmentController {
         return environments.refresh(projectId, envId);
     }
 
+    @PostMapping("/{envId}/capture")
+    public ProjectEnvironmentService.EnvironmentView captureLive(
+            @PathVariable String projectId,
+            @PathVariable String envId,
+            @RequestBody(required = false) ProjectEnvironmentService.CaptureRequest request
+    ) {
+        return environments.captureLive(projectId, envId, request);
+    }
+
     @DeleteMapping("/{envId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void remove(@PathVariable String projectId, @PathVariable String envId) {

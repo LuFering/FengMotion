@@ -1,11 +1,13 @@
 # 项目进度
 
-## 2026-12-28 · 0.2.2 项目环境上下文注入（第一阶段）
+## 2026-12-28 · 0.2.2 项目环境上下文注入（一阶段全维度 + 二阶段活体抓拍）
 
-- **已查验**　在 `feat/v0.2.2-env-injection` 分支新增 `ProjectEnvironmentService` / `ProjectEnvironmentController`（`GET/POST/probe/refresh/DELETE /api/projects/{id}/environments`），支持 `product-ui`、`blender`、`codebase`、`custom` 自动识别与只读快照落盘（`environment/<envId>/ENV_MANIFEST.md`）；`environment/` 已加入 `render-shared.mjs` 的 `SKIP_DIRS` 且不进入 `ProjectSourceLayout` 指纹；`CreateAgentRunner` 自动同步 `environment-in-use.md` 并注入首轮、只读与续轮提示；工作台顶栏新增「环境」按钮与 `EnvironmentInjectDialog` 三主题管理弹窗。
-- **已查验**　安全与诚实边界：禁止注入系统根、项目自身与符号链接，对外 `displaySource` 与清单不暴露 OS 用户名；本机无 Blender CLI 时如实记录 `blenderCli=false` 与 `warnings`。
-- **已通过**　后端定向 Maven 测试（`ProjectEnvironmentServiceTest` 3/3、`AgentGuideRuntimeTest` 16/16、`PreviewRenderServiceTest` 7/7、`ModuleLayoutTest`）、后端打包与 Node 桥接测试（122 项，117 通过 / 5 跳过 / 0 失败）；前端 `tsc -b`、`oxlint`（0 error / 2 warning）、`npm run build`（8334 modules）与全量 Node 单测（1260 项，1252 通过 / 8 跳过 / 0 失败）；本机桌面端部署重启后在 `FengMotion-2` 实测注入成功（60 文件 / 638.9 KB / 40 设计 Token / 零路径泄露），无头 Chromium 核验 `dark` / `light` 弹窗截图无报错。
-- **未执行**　二阶段活体环境桥接（MCP / 实时控窗截帧 / Blender 实时出帧）与安装包公开发布。
+- **已查验**　在 `feat/v0.2.2-env-injection` 分支升级 `ProjectEnvironmentService` / `ProjectEnvironmentController`：支持 `product-ui`、`figma`、`blender`、`codebase`、`custom` 五类适配器；自动提取品牌 Logo/图标/预览图到 `public/env-assets/<envId>/`（Remotion 直接 `staticFile()` 上屏，无需重复上传）；自动生成 `directory-tree.txt`、`design-system.json`（分主题/字体/图标）与 `ui-architecture.json`（模块地图与真实文案样本）；新增二阶段本机活体抓拍脚本 `backend/remotion/env-live-capture.mjs` 与 `POST /{envId}/capture`（严格限制回环地址，输出高清 PNG + DOM 几何布局树）；Blender 存在本机 CLI 时同步尝试 Workbench 低分辨率视口预览图。
+- **已查验**　前端 `EnvironmentInjectDialog` 新增 Figma 类型、品牌资产/活体抓拍展示与「抓拍实时界面」面板，并消除 2 条 `oxlint` `react(set-state-in-effect)` warning。
+- **已通过**　后端 Maven 定向测试（`ModuleLayoutTest`、`ProjectEnvironmentServiceTest`、`AgentGuideRuntimeTest`、`PreviewRenderServiceTest`）与 `mvn -DskipTests package` 已通过；后端 Node 桥接测试 125 项（120 通过 / 0 失败 / 5 跳过，含 `env-live-capture.test.mjs` 3/3 实拍通过）。
+- **已通过**　前端 `npx tsc -b`、`npm run lint`（`oxlint` 0 error / 0 warning）、`npm run build`、全量单元测试 1260 项（1252 通过 / 0 失败 / 8 跳过）已通过。
+- **已通过**　已部署至本机桌面端 `8080` 实例并重启通过 `/api/health` 200；在 `FengMotion-2` 实测刷新提取 16 个品牌/视觉资产（`public/env-assets/ui-8b6d14bd/`，含 `fengmotion-logo.png`、`fengmotion-mark.png`、`favicon.png` 等）与 `directory-tree.txt` / `design-system.json` / `ui-architecture.json`；通过二阶段抓拍接口实拍首页（深色，1440×900，35 节点）与工作台（深色，1440×900，63 节点）高清 PNG 及 DOM 几何树，环境产物与清单无本机用户名泄露。
+- **未执行**　外部应用实时操控协议（MCP 深度联控 Blender 改机位/点击跨进程桌面窗）与安装包公开发布。
 
 ## 2026-12-28 · 长片创作与流畅预览
 

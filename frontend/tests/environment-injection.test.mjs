@@ -16,6 +16,7 @@ after(async () => {
 
 test('projectEnvironments: 类型标签、体积格式化与重点路径解析', () => {
   assert.equal(mod.environmentKindLabel('product-ui'), '产品界面')
+  assert.equal(mod.environmentKindLabel('figma'), 'Figma 设计')
   assert.equal(mod.environmentKindLabel('blender'), 'Blender 3D')
   assert.equal(mod.environmentKindLabel('codebase'), '代码库')
   assert.equal(mod.environmentKindLabel('unknown'), '自定义')
@@ -43,6 +44,7 @@ test('projectEnvironments: HTTP 方法、路径编码与载荷契约', async () 
   await mod.probeProjectEnvironment(http, 'p/1', { sourcePath: '/demo', kind: 'auto' })
   await mod.injectProjectEnvironment(http, 'p/1', { sourcePath: '/demo', kind: 'product-ui', name: 'Demo UI' })
   await mod.refreshProjectEnvironment(http, 'p/1', 'ui-123')
+  await mod.captureProjectEnvironmentLive(http, 'p/1', 'ui-123', { url: 'http://127.0.0.1:5173', theme: 'dark', label: '首页' })
   await mod.removeProjectEnvironment(http, 'p/1', 'ui-123')
 
   assert.deepEqual(calls, [
@@ -50,6 +52,7 @@ test('projectEnvironments: HTTP 方法、路径编码与载荷契约', async () 
     { m: 'POST', url: '/projects/p%2F1/environments/probe', body: { sourcePath: '/demo', kind: 'auto' } },
     { m: 'POST', url: '/projects/p%2F1/environments', body: { sourcePath: '/demo', kind: 'product-ui', name: 'Demo UI' } },
     { m: 'POST', url: '/projects/p%2F1/environments/ui-123/refresh', body: {} },
+    { m: 'POST', url: '/projects/p%2F1/environments/ui-123/capture', body: { url: 'http://127.0.0.1:5173', theme: 'dark', label: '首页' } },
     { m: 'DELETE', url: '/projects/p%2F1/environments/ui-123' },
   ])
 })

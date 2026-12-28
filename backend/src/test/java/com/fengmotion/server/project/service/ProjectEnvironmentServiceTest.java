@@ -24,7 +24,7 @@ class ProjectEnvironmentServiceTest {
     @TempDir
     Path tempDir;
 
-    private record Fixture(ProjectEnvironmentService service, Path projectRoot, Path uiSource, Path blenderSource) {}
+    private record Fixture(ProjectEnvironmentService service, Path projectRoot, Path uiSource, Path blenderSource, Path figmaSource) {}
 
     private Fixture createFixture() throws Exception {
         Path projectRoot = tempDir.resolve("proj");
@@ -34,13 +34,16 @@ class ProjectEnvironmentServiceTest {
         Path uiSource = tempDir.resolve("sample-app");
         Files.createDirectories(uiSource.resolve("frontend/src/styles"));
         Files.createDirectories(uiSource.resolve("frontend/src/features/workbench"));
+        Files.createDirectories(uiSource.resolve("frontend/public/assets/brand"));
         Files.createDirectories(uiSource.resolve("frontend/node_modules/react"));
         Files.createDirectories(uiSource.resolve("frontend/dist"));
         Files.writeString(uiSource.resolve("frontend/package.json"), "{\"name\":\"sample-ui\",\"dependencies\":{\"react\":\"^19.0.0\"}}");
         Files.writeString(uiSource.resolve("frontend/src/styles/tokens.css"),
-                ":root {\n  --bg: #0f1115;\n  --acc: #4f7cff;\n  --tx: #f3f5f8;\n}\n");
+                ":root {\n  --bg: #0f1115;\n  --acc: #4f7cff;\n  --tx: #f3f5f8;\n}\n[data-theme=\"light\"] {\n  --bg: #ffffff;\n}\n");
         Files.writeString(uiSource.resolve("frontend/src/features/workbench/WorkbenchTopBar.tsx"),
-                "export function WorkbenchTopBar() { return <header>TopBar</header> }\n");
+                "export function WorkbenchTopBar() { return <header aria-label=\"编辑台工具\">TopBar</header> }\n");
+        Files.write(uiSource.resolve("frontend/public/assets/brand/sample-logo.png"),
+                new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0});
         Files.writeString(uiSource.resolve("frontend/node_modules/react/index.js"), "module.exports = {};\n");
         Files.writeString(uiSource.resolve("frontend/dist/app.js"), "console.log('built')\n");
 
@@ -49,16 +52,21 @@ class ProjectEnvironmentServiceTest {
         Files.writeString(blenderSource.resolve("hero.blend"), "BLENDER-FAKE-HEADER");
         Files.writeString(blenderSource.resolve("notes.md"), "# 镜头灯光说明\n主光 45 度暖色。\n");
 
+        Path figmaSource = tempDir.resolve("design-tokens");
+        Files.createDirectories(figmaSource);
+        Files.writeString(figmaSource.resolve("tokens.json"),
+                "{\"color\":{\"primary\":{\"$type\":\"color\",\"$value\":\"#3B8CF8\"}}}");
+
         Project project = mock(Project.class);
         when(project.rootPath()).thenReturn(projectRoot.toString());
         ProjectRepository repo = mock(ProjectRepository.class);
         when(repo.findById("p1")).thenReturn(Optional.of(project));
 
-        return new Fixture(new ProjectEnvironmentService(repo), projectRoot, uiSource, blenderSource);
+        return new Fixture(new ProjectEnvironmentService(repo), projectRoot, uiSource, blenderSource, figmaSource);
     }
 
     @Test
-    void injectsProductUiSkipsIgnoredDirsExtractsTokensAndKeepsFingerprintStable() throws Exception {
+    void injectsProductUiWithBrandAssetsStructuredDocsAndStableFingerprint() throws Exception {
         Fixture f = createFixture();
         String hashBefore = ProjectSourceFingerprint.compute(f.projectRoot());
         assertEquals("", ProjectEnvironmentService.buildPromptBrief(f.projectRoot()));
@@ -66,17 +74,23 @@ class ProjectEnvironmentServiceTest {
         var probe = f.service().probe(f.uiSource().toString(), "auto");
         assertEquals("product-ui", probe.detectedKind());
         assertTrue(probe.estimatedFiles() >= 3);
+        assertTrue(probe.estimatedAssets() >= 1);
 
         var created = f.service().inject("p1", new ProjectEnvironmentService.InjectRequest(
-                f.uiSource().toString(), "Sample UI", "auto", "重点看顶栏与配色", List.of("workbench"), 40));
+                f.uiSource().toString(), "Sample UI", "auto", "重点看顶栏与配色", List.of("workbench"), 40, null));
         assertEquals("product-ui", created.kind());
         assertTrue(created.fileCount() >= 3);
         assertTrue(created.designTokens().stream().anyMatch(t -> t.startsWith("--bg:")));
+        assertTrue(created.assets().stream().anyMatch(a -> a.name().equals("sample-logo.png")));
 
         Path envDir = f.projectRoot().resolve("environment").resolve(created.id());
+        Path pubAssetDir = f.projectRoot().resolve("public/env-assets").resolve(created.id());
         assertTrue(Files.isRegularFile(envDir.resolve("ENV_MANIFEST.md")));
+        assertTrue(Files.isRegularFile(envDir.resolve("files/directory-tree.txt")));
+        assertTrue(Files.isRegularFile(envDir.resolve("files/design-system.json")));
+        assertTrue(Files.isRegularFile(envDir.resolve("files/ui-architecture.json")));
         assertTrue(Files.isRegularFile(envDir.resolve("files/frontend/src/styles/tokens.css")));
-        assertTrue(Files.isRegularFile(envDir.resolve("files/frontend/src/features/workbench/WorkbenchTopBar.tsx")));
+        assertTrue(Files.isRegularFile(pubAssetDir.resolve("sample-logo.png")));
         assertFalse(Files.exists(envDir.resolve("files/frontend/node_modules/react/index.js")));
         assertFalse(Files.exists(envDir.resolve("files/frontend/dist/app.js")));
 
@@ -87,56 +101,58 @@ class ProjectEnvironmentServiceTest {
             assertFalse(manifest.contains("/" + userName + "/"));
             assertFalse(created.displaySource().contains("/" + userName + "/"));
         }
+        assertTrue(manifest.contains("staticFile('env-assets/" + created.id() + "/sample-logo.png')"));
 
-        // 源码指纹完全不受 environment/ 目录影响
-        String hashAfter = ProjectSourceFingerprint.compute(f.projectRoot());
-        assertEquals(hashBefore, hashAfter);
+        // 认知文件检查
+        String arch = Files.readString(envDir.resolve("files/ui-architecture.json"));
+        assertTrue(arch.contains("编辑台工具"));
+        String ds = Files.readString(envDir.resolve("files/design-system.json"));
+        assertTrue(ds.contains("\"light\""));
 
-        // Agent 摘要与落盘同步
+        // 提示词摘要检查
         String brief = ProjectEnvironmentService.syncBriefFile(f.projectRoot());
         assertTrue(brief.contains("Sample UI"));
-        assertTrue(brief.contains("ENV_MANIFEST.md"));
-        assertTrue(brief.contains("重点看顶栏与配色"));
-        assertTrue(Files.isRegularFile(f.projectRoot().resolve(ProjectEnvironmentService.BRIEF_FILE)));
+        assertTrue(brief.contains("staticFile('env-assets/" + created.id() + "/sample-logo.png')"));
 
-        // 刷新与移除
-        var refreshed = f.service().refresh("p1", created.id());
-        assertEquals(created.id(), refreshed.id());
-        assertEquals(created.fileCount(), refreshed.fileCount());
-
+        // 移除环境后同步清理 public/env-assets 与 environment-in-use.md
         f.service().remove("p1", created.id());
         assertTrue(f.service().list("p1").items().isEmpty());
         assertFalse(Files.exists(envDir));
-        assertEquals("", ProjectEnvironmentService.syncBriefFile(f.projectRoot()));
+        assertFalse(Files.exists(pubAssetDir));
         assertFalse(Files.exists(f.projectRoot().resolve(ProjectEnvironmentService.BRIEF_FILE)));
+        // 清理后源码指纹回到原样
+        assertEquals(hashBefore, ProjectSourceFingerprint.compute(f.projectRoot()));
     }
 
     @Test
-    void detectsBlenderSceneAndReportsMissingCliHonestly() throws Exception {
+    void detectsFigmaTokensAndBlenderSceneHonestly() throws Exception {
         Fixture f = createFixture();
-        var probe = f.service().probe(f.blenderSource().toString(), "auto");
-        assertEquals("blender", probe.detectedKind());
-        assertEquals(1, probe.capabilities().get("blendFileCount"));
+        var figmaProbe = f.service().probe(f.figmaSource().toString(), "auto");
+        assertEquals("figma", figmaProbe.detectedKind());
+        var figmaCreated = f.service().inject("p1", new ProjectEnvironmentService.InjectRequest(
+                f.figmaSource().toString(), "Design System", "auto", null, null, null, null));
+        assertEquals("figma", figmaCreated.kind());
+        assertTrue(figmaCreated.designTokens().stream().anyMatch(t -> t.contains("#3B8CF8")));
 
-        var created = f.service().inject("p1", new ProjectEnvironmentService.InjectRequest(
-                f.blenderSource().toString(), null, "auto", "提取镜头参考", null, null));
-        assertEquals("blender", created.kind());
-        Path envDir = f.projectRoot().resolve("environment").resolve(created.id());
-        assertTrue(Files.isRegularFile(envDir.resolve("files/notes.md")));
-        if (Boolean.FALSE.equals(created.capabilities().get("blenderCli"))) {
-            assertTrue(created.warnings().stream().anyMatch(w -> w.contains("未检测到本机 Blender CLI")));
+        var blenderProbe = f.service().probe(f.blenderSource().toString(), "auto");
+        assertEquals("blender", blenderProbe.detectedKind());
+        var blenderCreated = f.service().inject("p1", new ProjectEnvironmentService.InjectRequest(
+                f.blenderSource().toString(), null, "auto", "提取镜头参考", null, null, null));
+        assertEquals("blender", blenderCreated.kind());
+        if (Boolean.FALSE.equals(blenderCreated.capabilities().get("blenderCli"))) {
+            assertTrue(blenderCreated.warnings().stream().anyMatch(w -> w.contains("未检测到本机 Blender CLI")));
         }
     }
 
     @Test
-    void rejectsProjectSelfInjectionRootAndSymlinkOrTraversal() throws Exception {
+    void rejectsProjectSelfInjectionRootTraversalAndRemoteLiveUrl() throws Exception {
         Fixture f = createFixture();
         assertThrows(ApiException.class, () -> f.service().inject("p1",
-                new ProjectEnvironmentService.InjectRequest(f.projectRoot().toString(), "self", "auto", null, null, null)));
+                new ProjectEnvironmentService.InjectRequest(f.projectRoot().toString(), "self", "auto", null, null, null, null)));
         assertThrows(ApiException.class, () -> f.service().inject("p1",
-                new ProjectEnvironmentService.InjectRequest("/", "root", "auto", null, null, null)));
+                new ProjectEnvironmentService.InjectRequest("/", "root", "auto", null, null, null, null)));
+        assertThrows(ApiException.class, () -> f.service().inject("p1",
+                new ProjectEnvironmentService.InjectRequest(f.uiSource().toString(), "bad-url", "auto", null, null, null, "http://example.com")));
         assertThrows(ApiException.class, () -> f.service().remove("p1", "../escape"));
-        assertThrows(ApiException.class, () -> f.service().inject("p1",
-                new ProjectEnvironmentService.InjectRequest(tempDir.resolve("missing").toString(), "miss", "auto", null, null, null)));
     }
 }

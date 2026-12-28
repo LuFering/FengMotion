@@ -1,7 +1,26 @@
 import type { HttpClient } from './http'
 
-export type EnvironmentKind = 'product-ui' | 'blender' | 'codebase' | 'custom'
+export type EnvironmentKind = 'product-ui' | 'figma' | 'blender' | 'codebase' | 'custom'
 export type EnvironmentKindInput = 'auto' | EnvironmentKind
+
+export interface EnvironmentAssetEntry {
+  name: string
+  staticPath: string
+  role: string
+  bytes: number
+}
+
+export interface EnvironmentLiveCapture {
+  id: string
+  label: string
+  theme: string
+  imageStaticPath: string
+  domPath: string
+  width: number
+  height: number
+  nodeCount: number
+  capturedAt: string
+}
 
 export interface ProjectEnvironmentItem {
   id: string
@@ -9,6 +28,7 @@ export interface ProjectEnvironmentItem {
   kind: EnvironmentKind
   detectedKind: EnvironmentKind
   displaySource: string
+  liveUrl?: string | null
   note: string
   includePaths: string[]
   maxFiles: number
@@ -17,6 +37,8 @@ export interface ProjectEnvironmentItem {
   manifestPath: string
   summary: string
   designTokens: string[]
+  assets: EnvironmentAssetEntry[]
+  liveCaptures: EnvironmentLiveCapture[]
   capabilities: Record<string, unknown>
   warnings: string[]
   createdAt: string
@@ -34,6 +56,7 @@ export interface ProjectEnvironmentProbe {
   capabilities: Record<string, unknown>
   warnings: string[]
   estimatedFiles: number
+  estimatedAssets?: number
 }
 
 export interface InjectProjectEnvironmentRequest {
@@ -43,10 +66,20 @@ export interface InjectProjectEnvironmentRequest {
   note?: string
   includePaths?: string[]
   maxFiles?: number
+  liveUrl?: string
+}
+
+export interface CaptureProjectEnvironmentRequest {
+  url?: string
+  label?: string
+  theme?: 'dark' | 'light'
+  width?: number
+  height?: number
 }
 
 export const ENVIRONMENT_KIND_LABELS: Record<EnvironmentKind, string> = {
   'product-ui': '产品界面',
+  figma: 'Figma 设计',
   blender: 'Blender 3D',
   codebase: '代码库',
   custom: '自定义',
@@ -55,6 +88,7 @@ export const ENVIRONMENT_KIND_LABELS: Record<EnvironmentKind, string> = {
 export const ENVIRONMENT_KIND_OPTIONS: Array<{ value: EnvironmentKindInput; label: string }> = [
   { value: 'auto', label: '自动识别' },
   { value: 'product-ui', label: '产品界面' },
+  { value: 'figma', label: 'Figma 设计' },
   { value: 'blender', label: 'Blender 3D' },
   { value: 'codebase', label: '代码库' },
   { value: 'custom', label: '自定义' },
@@ -111,6 +145,15 @@ export function refreshProjectEnvironment(
   envId: string,
 ): Promise<ProjectEnvironmentItem> {
   return http.post<ProjectEnvironmentItem>(`${basePath(projectId)}/${encodeURIComponent(envId)}/refresh`, {})
+}
+
+export function captureProjectEnvironmentLive(
+  http: HttpClient,
+  projectId: string,
+  envId: string,
+  payload: CaptureProjectEnvironmentRequest,
+): Promise<ProjectEnvironmentItem> {
+  return http.post<ProjectEnvironmentItem>(`${basePath(projectId)}/${encodeURIComponent(envId)}/capture`, payload)
 }
 
 export function removeProjectEnvironment(

@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 完善 0.2.2「环境注入」一阶段与二阶段核心能力：自动提取品牌 Logo/应用图标/贴图到 `public/env-assets/<envId>/`（Remotion 直接 `staticFile()` 上屏，无需重复上传）；新增 `figma` 设计令牌适配器及 `directory-tree.txt`、`design-system.json`（分主题/字体/图标）、`ui-architecture.json`（模块地图与真实文案样本）；新增二阶段本机活体界面抓拍（`env-live-capture.mjs` + `POST /capture`），严格限制回环地址并同步输出高清 PNG 与 DOM 布局几何树，支持 Blender Workbench 视口预览图自动提取。
 - 新增 0.2.2「环境注入（Environment Context Injection）」第一阶段：支持在工作台顶栏「环境」入口将用户显式授权的外部环境（产品界面源码、Blender 3D 场景、代码库或自定义目录）提取为只读快照与导览清单（`environment/<envId>/ENV_MANIFEST.md`），自动提取设计系统 CSS Token 或调用本机 Blender CLI 读取场景结构（缺失时如实提示）；快照目录排除出源码指纹与 Remotion 打包拷贝，并自动写入只读 `environment-in-use.md` 注入 Agent 创作上下文。
 - 补齐 `frontend/live-preview/harness/audioPeaks.ts` 的 `measureLevels` 导出与 `levels` 审片电平统计（修复升级实时预览整包时遗漏的连续审片电平检测），并兼容轨道锁定提示文案与 `WorkbenchTimeline` 参数签名。
 - 平台级根治 Canvas2D 连续渲染空清屏残影：新增 `backend/remotion/canvas-clear-guard.mjs` 并在 `timelineAdapter` 顶部注入，同时在实时预览壳新增 `frontend/live-preview/harness/canvasClearGuard.ts`（副作用优先导入），对 `clearRect()` 与 `reset()` 执行后补一次无视觉副作用的 `destination-out` 1×1 绘制提交（清除 `filter` / `shadow` 并成对 `save/restore`），防止硬件加速无头 Chromium 复用 `<canvas>` 时保留旧帧纹理跨镜头残影；同步升级 `BUNDLE_CACHE_FORMAT` 至 `4`（并纳入分段代理缓存键）及 `PreviewRenderService` 代理缓存前缀至 `seek-v3:`，自动淘汰已损坏旧代理缓存。
