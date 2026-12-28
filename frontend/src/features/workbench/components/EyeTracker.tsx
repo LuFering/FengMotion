@@ -211,6 +211,7 @@ export function EyeTracker({
   extendToViewportOrigin = false,
   /* Disable click-to-talk bubble when hosted inside a clickable shell like Dynamic Island. */
   interactive = true,
+  smile = false,
   className,
 }: {
   follow?: number;
@@ -226,6 +227,7 @@ export function EyeTracker({
   within?: string;
   extendToViewportOrigin?: boolean;
   interactive?: boolean;
+  smile?: boolean;
   className?: string;
 } = {}) {
   const still = useSyncExternalStore(watchMotion, stillness, () => true);
@@ -531,6 +533,7 @@ export function EyeTracker({
               height={eye.h}
               rx={eye.r}
             />
+            {smile && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
           </g>
         ))}
         </g>

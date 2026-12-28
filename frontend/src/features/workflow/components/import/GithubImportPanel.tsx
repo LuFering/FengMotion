@@ -20,6 +20,7 @@ export function GithubImportPanel(props: {
   open: boolean
   onClose: () => void
   initialPackageId?: string
+  initialRepository?: string
   projects: { id: string; name: string }[]
   onSkillsChanged?: () => void
   onPresetsChanged?: () => void
@@ -32,7 +33,8 @@ export function GithubImportPanel(props: {
   const [details, setDetails] = useState<Record<string, SkillPackage>>({})
   const [availableSkills, setAvailableSkills] = useState<AvailableSkill[] | null>(null)
   const [skillListError, setSkillListError] = useState('')
-  const [selection, setView] = useState<View | null>(() => props.initialPackageId ? { kind: 'package', id: props.initialPackageId } : null)
+  const [selection, setView] = useState<View | null>(() => props.initialPackageId ? { kind: 'package', id: props.initialPackageId }
+    : props.initialRepository ? { kind: 'import' } : null)
   const view = useMemo<View>(() => selection ?? (packages?.length ? { kind: 'package', id: packages[0].id } : { kind: 'import' }), [selection, packages])
   const [listError, setListError] = useState('')
   const [presetListError, setPresetListError] = useState('')
@@ -285,7 +287,7 @@ export function GithubImportPanel(props: {
                   action={{ label: '重试读取预设', onClick: () => void refresh() }} />
               )}
               {view.kind === 'import' && (
-                <ImportAddressStep onEdit={() => { if (!selection) setView({ kind: 'import' }) }} onBusyChange={onAddressBusy} onImported={(res) => {
+                <ImportAddressStep initialRepository={props.initialRepository} onEdit={() => { if (!selection) setView({ kind: 'import' }) }} onBusyChange={onAddressBusy} onImported={(res) => {
                   setDetails((prev) => ({ ...prev, [res.skillPackage.id]: res.skillPackage }))
                   setView({ kind: 'package', id: res.skillPackage.id })
                   /* 导入即可用（契约 skills.md §1）：包里的每个 SKILL.md 立刻进技能清单，不必先生成视频类型 */

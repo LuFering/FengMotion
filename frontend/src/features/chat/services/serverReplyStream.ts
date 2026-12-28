@@ -1,3 +1,5 @@
+import { publishSignal } from '@/shared/lib/islandSignals'
+import { publishDiagnostic } from './runtimeSignals'
 import { notifyCompletion } from '@/features/settings/model/notifications'
 import type * as React from 'react'
 import { studioHttpApi } from '@/api'
@@ -124,7 +126,14 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
     /* 任务清单整表替换：模型每次 todo_write 都给完整清单。 */
     onTodo: (todos) => chat.setAiTodos(aiId, todos),
     /* 压缩 / token 上限 / 重试：不改变正文，但解释了「为什么这次不对劲」。 */
-    onDiagnostic: (kind, detail) => chat.addAiDiagnostic(aiId, kind, detail),
+    onReconnect: (attempt, limit, code) => {
+      const prefix = code ? `HTTP ${code} · ` : ''
+      publishSignal({ id: 'chat:' + aiId, projectId, source: 'health', status: 'done', stage: `${prefix}回复流重连中 ${attempt}/${limit}` })
+    },
+    onDiagnostic: (kind, detail) => {
+      chat.addAiDiagnostic(aiId, kind, detail)
+      publishDiagnostic(projectId, aiId, kind, detail)
+    },
     onCompleted: (message) => {
       chatStreamManager.notifyCompleted(sessionId)
       produced = true

@@ -14,6 +14,8 @@ import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
 import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
+import { IslandPlayback } from './IslandPlayback'
+import { usePlaybackProjectId } from '@/shared/hooks/usePreviewPlayback'
 import { localActivities, type IslandTarget } from './islandActivity'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
@@ -31,7 +33,7 @@ import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
-import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { publishSignal } from '@/shared/lib/islandSignals'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
 import { isTrustedNavMessage } from './navigationMessage'
 import { GlobalTooltipBridge } from './GlobalTooltipBridge'
@@ -628,7 +630,13 @@ function AppContent() {
   useEffect(() => {
     const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
     if (!bridge?.onUpdateStatus) return
-    return bridge.onUpdateStatus((message) => setUpdateStatus(message))
+    return bridge.onUpdateStatus((message) => {
+      setUpdateStatus(message)
+      const progress = message.match(/^正在下载更新 (\d+)%/)
+      publishSignal({ id: 'update', source: 'system', stage: /失败/.test(message) ? '更新下载失败' : message,
+        status: progress ? 'running' : /失败/.test(message) ? 'failed' : /发现新版本/.test(message) ? 'waiting' : 'done',
+        progress: progress ? Number(progress[1]) / 100 : undefined })
+    })
   }, [])
 
   /** 界面字号：同步到根属性，作用于全局与对话正文阅读尺度 */
@@ -647,12 +655,14 @@ function AppContent() {
 
   /** 制作工作台：必须有当前项目（列表已归项目管理，这里不再兼当目录） */
   const isFlow = view === 'production' && current !== null
+  const playbackProject = usePlaybackProjectId()
+  const keepPreview = current?.id === playbackProject
   /** production 无项目时不再落项目列表（已移除），回对话视图 */
   const isCatalog = false
   const SUB_VIEWS = ['assets', 'render']
   const isSub = SUB_VIEWS.includes(view as string)
 
-  const activities = useMemo(() => localActivities(chat.messages, tasks.records, openProject), [chat.messages, tasks.records, openProject])
+  const activities = useMemo(() => localActivities(chat.messages, tasks.records, openProject, tasks.cancel), [chat.messages, tasks.records, openProject, tasks.cancel])
   const [activityRound, setActivityRound] = useState<{ projectId: string; sessionId: string; messageId: string } | null>(null)
   if (activityRound && (view !== 'production' || activityRound.projectId !== openProject)) setActivityRound(null)
   const openMember = (target: MemberTarget, excerpt?: string) => {
@@ -666,11 +676,28 @@ function AppContent() {
       setView('bots')
     })
   }
-  const openActivity = ({ projectId, sessionId, messageId, workflowId, botId }: IslandTarget) => {
+  const openActivity = ({ projectId, sessionId, messageId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
+    if (repository || (destination === 'methods' && !workflowId)) {
+      navigation.request(() => {
+        setWorkflowLaunch({ projectId: projectId ?? '', skills: true, repository })
+        setView('methods')
+      })
+      return
+    }
+    if (destination === 'assets' || destination === 'reference') {
+      navigation.request(() => {
+        if (destination === 'assets') setOpenProject(projectId)
+        setView(destination)
+      })
+      return
+    }
     if (!projectId || !projects.list.some(p => p.id === projectId)) return
     navigation.request(() => {
       if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-      if (botId) {
+      if (registryId) {
+        setBotLaunch({ view: 'crew', projectId, registryId, taskId, trackId, sessionId: sessionId ?? undefined })
+        setView('bots')
+      } else if (botId) {
         setBotLaunch({ view: 'chat', projectId, botId })
         setView('bots')
       } else if (workflowId) {
@@ -712,22 +739,6 @@ function AppContent() {
                 memberProjectId={view === 'bots' ? botProject : view === 'production' ? openProject : undefined}
                 onOpenMember={openMember}
                 onNewProject={openNewProject}>
-
-        {/* 桌面端软件更新通知：等待用户点击执行或关闭，统一位于界面右下侧。 */}
-        {updateStatus && (
-          <NoticeBanner
-            variant="floating"
-            tone="warn"
-            role="status"
-            className="fm-update-notice"
-            title="版本更新通知"
-            body={updateStatus}
-            action={/发现新版本/.test(updateStatus) && window.fengmotion?.downloadUpdate
-              ? { label: '下载更新', icon: 'download', onClick: () => void window.fengmotion?.downloadUpdate?.() }
-              : undefined}
-            dismiss={{ label: '关闭更新提示', onClick: () => setUpdateStatus(null) }}
-          />
-        )}
 
         {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，统一进入工作台并在就绪后自动发送一次。 */}
         {view === 'home' && (
@@ -824,19 +835,20 @@ function AppContent() {
             `token` 能进工作台，其余项目一律显示「尚未接入」。结果是：用户在真实
             项目里点「带着这段对话去工作台」，被带到一堵墙前（真机验收可见）。
             工作台本身是完整的（Workbench.tsx），不该由项目 id 决定能不能进。 */}
-        {isFlow && current && (
-          <div id="pane-flow" data-home-arrival={arrival ? '' : undefined}>
+        {(isFlow || keepPreview) && current && (
+          <div id="pane-flow" inert={!isFlow} data-preview-background={!isFlow || undefined} data-home-arrival={arrival ? '' : undefined}>
             {arrival && <HomeSendTransition arrival={arrival} onFinish={finishArrival} />}
             <Suspense fallback={arrival
               ? <span className="sr-only" role="status">正在打开工作台对话</span>
               : <LoadingState rows={4} variant="list" label="正在加载工作台" />}>
             <Workbench key={openProject!} chat={chat} tasks={tasks}
+                       background={!isFlow} settingsOpen={settingsOpen}
                        activityRound={activityRound}
                        onActivityConsumed={() => setActivityRound(null)}
                        threads={threads}
                        sessionId={activeWorkbenchSessionId}
                        sessionPinned={pinnedBotReturn !== null}
-                       onSelectSession={handleSelectWorkbenchSession}
+                       onSelectSession={isFlow ? handleSelectWorkbenchSession : undefined}
                        onOpenBots={(target) => navigation.request(() => {
                          if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
                          setBotLaunch(target)
@@ -972,6 +984,7 @@ function AppContent() {
         {settingsMounted && (
           <Suspense fallback={null}>
             <SettingsScreen open={settingsOpen} onClose={closeSettings}
+                            playback={<IslandPlayback onReturn={id => { closeSettings(); if (!isFlow) openCreation(id) }} />}
                             settings={settings} onChange={setSettings}
                             persistenceError={!settingsPersisted}
                             onRetrySave={() => setSettingsPersisted(saveSettings(settings))}

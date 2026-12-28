@@ -11,6 +11,7 @@
  * 6. 取消：调用既有 creationJobs 取消接口，只认**明确终态**（不是 running / 不是 awaiting）；
  *    GET 失败一律不当成已取消。
  */
+import { reportWorkflow } from '../services/workflowSignals'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
@@ -264,6 +265,10 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     [steps, state, integrationRevision, projectId, workflowId, skillId, fetchError, loading],
   )
 
+  useEffect(() => {
+    if (state && view.connected) reportWorkflow(state)
+  }, [state, view.connected])
+
   const live = useCallback((at: number) => at === epoch.current, [])
 
   const applyState = useCallback((value: SkillWorkflowState | null, at: number) => {
@@ -379,6 +384,9 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       ...(record.references?.length ? { references: record.references } : {}),
       ...record.engine,
     }), key)
+    // 运行请求已发出才切页时，原台账仍可在顶栏跟踪，但不再改动编辑器状态。
+    if (value?.projectId === projectId && value.workflowId === workflowId && value.skillId === skillId
+        && value.integrationRevision === record.integrationRevision) reportWorkflow(value, record.requestId)
     if (!live(at)) return null
     if (value && value.workflowId !== workflowId) return null
     if (!value) throw new Error('运行回执为空') // 空体不是成功：交给外层按「结果未知」接回

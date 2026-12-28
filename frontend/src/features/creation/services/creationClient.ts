@@ -1,3 +1,5 @@
+import { publishSignal } from '@/shared/lib/islandSignals'
+import { publishSpeechReceipt } from '@/features/chat/services/runtimeSignals'
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { notifyTurn } from '@/features/settings/model/notifications'
 import { jobUpdates } from '@/shared/lib/jobUpdates'
@@ -22,7 +24,7 @@ export interface CreationInput {
   /** 技能选择（契约 skills.md §3）：不带 = 自动（项目已选用的沿用）；'none' 不用；技能 id 强制 */
   skill?: string
 }
-export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string
+export interface CreationJob { progressFrame?: import('@/features/chat/model/creationTurn').ProgressFrameMeta | null; projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string
   selection?: CreationInput['selection'] | null
   queued?: boolean | null
   queueAhead?: number | null
@@ -123,6 +125,7 @@ async function readUntilSettled(input: PollInput, onState: (job: CreationJob) =>
     onState(job)
     if (job.state === 'edited' || job.state === 'rendered' || job.state === 'awaiting_info') {
       if (!job.result) throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
+      publishSpeechReceipt(input.projectId, input.requestId, job.result.resources)
       notifyTurn(input.projectId, input.requestId, job.result)
       return job.result
     }
@@ -198,9 +201,17 @@ export function compactSession(
   sessionId: string,
   options?: { harness?: string; model?: string; reasoningEffort?: string },
 ): Promise<CompactSessionResult> {
+  const task = { id: 'compact:' + sessionId, projectId, source: 'health', status: 'done' } as const
+  publishSignal({ ...task, stage: '正在整理上下文' })
   return studioHttpApi().http.post<CompactSessionResult>(
     `/projects/${encodeURIComponent(projectId)}/chat-sessions/${encodeURIComponent(sessionId)}/compact`,
     options ?? {},
     { timeoutMs: 210_000 },
-  )
+  ).then(result => {
+    publishSignal({ ...task, stage: result?.compacted ? '上下文已整理' : '本次未压缩上下文' })
+    return result
+  }, error => {
+    publishSignal({ ...task, stage: '未能整理上下文' })
+    throw error
+  })
 }

@@ -11,6 +11,9 @@ export type CrewDispatch = { botId: string; trackId?: string; maxChars?: number;
   answer?: string; previousTaskId?: string; selection?: object }
 
 export interface ProjectBotTask {
+  phase?: string
+  partial?: string
+  startedAt?: number
   selection?: { workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number }
   helper?: HelperMount
   helperAdvice?: string

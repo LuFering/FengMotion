@@ -10,6 +10,7 @@
  */
 import type { ApiConfig, ApiConfigPatch, ApiResponse, QueryParams, RequestOptions } from './types'
 import type { ApiErrorDetail } from '@/api/contracts'
+import { observePreviewRender, previewReadFailed } from './previewRenderSignals'
 import { buildApiUrl, newIdempotencyKey } from './config'
 import { ApiError, apiErrorFromDetail } from './errors'
 
@@ -260,8 +261,16 @@ export class HttpClient {
 
   /** 只要数据，不要 ETag（大多数读接口）。 */
   async data<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
-    const response = await this.request<T>(method, path, options)
-    return response.data
+    const response = this.request<T>(method, path, options)
+    if (!path.endsWith('/preview-render')) return (await response).data
+    try {
+      const { data } = await response
+      observePreviewRender(path, options, data)
+      return data
+    } catch (error) {
+      previewReadFailed(path, options.signal)
+      throw error
+    }
   }
 
   get<T>(path: string, options: RequestOptions = {}): Promise<T> {

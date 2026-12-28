@@ -1,3 +1,5 @@
+import { publishSignal } from '@/shared/lib/islandSignals'
+import { publishDiagnostic, publishSpeechReceipt } from './runtimeSignals'
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { notifyTurn } from '@/features/settings/model/notifications'
 import { publishBotProgress } from './botProgress'
@@ -245,6 +247,13 @@ function closeAllStreams(e: Entry): void {
   for (const sid of [...e.streams.keys()]) closeStream(e, sid)
 }
 
+function publishNewDiagnostic(projectId: string, live: CreationProgressLive, prev?: CreationProgressLive) {
+  if (live.activeActivity !== 'diagnostic') return
+  if (prev?.requestId === live.requestId && prev.activeActivity === 'diagnostic'
+      && prev.activeDiagnosticKind === live.activeDiagnosticKind && prev.activeDiagnosticDetail === live.activeDiagnosticDetail) return
+  publishDiagnostic(projectId, live.requestId, live.activeDiagnosticKind, live.activeDiagnosticDetail)
+}
+
 function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
   if (typeof fetch === 'undefined' || pageHidden()) return
   if (e.streams.has(sid)) return
@@ -256,6 +265,7 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
 
   void (async () => {
     let attempt = 0
+    const reconnectLimit = 4
     while (!abort.signal.aborted && e.streams.get(sid) === handle) {
       try {
         const api = studioHttpApi()
@@ -279,6 +289,8 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           if (nextLive !== prevLive) {
             if (nextLive) {
               rememberLiveProgress(nextLive)
+              if (ev.type === 'diagnostic') publishDiagnostic(projectId, nextLive.requestId, ev.diagnosticKind, ev.diagnosticDetail)
+              else if (ev.type === 'snapshot') publishNewDiagnostic(projectId, nextLive, prevLive)
               if (nextLive.toolCalls !== prevLive?.toolCalls) publishBotProgress(projectId, sid, nextLive)
             }
             const nextProgress = { ...e.snap.progress }
@@ -305,10 +317,12 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
         }
       }
       attempt += 1
-      if (attempt > 4) {
+      if (attempt > reconnectLimit) {
         closeStream(e, sid)
         return
       }
+      if (abort.signal.aborted || e.streams.get(sid) !== handle) return
+      publishSignal({ id: 'sse:' + sid, projectId, source: 'health', status: 'done', stage: `进度流重连中 ${attempt}/${reconnectLimit}` })
       await new Promise<void>((resolve) => {
         const t = setTimeout(resolve, Math.min(1000 * attempt, 4000))
         abort.signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
@@ -411,6 +425,7 @@ async function tick(projectId: string): Promise<void> {
     }
     if (e.writes !== writes) { e.again = true; return }
     for (const [sid, live] of Object.entries(progress)) {
+      publishNewDiagnostic(projectId, live, e.snap.progress[sid])
       if (live && live.toolCalls !== e.snap.progress[sid]?.toolCalls) publishBotProgress(projectId, sid, live)
     }
     for (const sid of [...e.streams.keys()]) {
@@ -420,7 +435,10 @@ async function tick(projectId: string): Promise<void> {
       if (isRunningState(j.state)) e.seenRunning.add(j.requestId)
       else if (e.seenRunning.delete(j.requestId)) {
         if (j.state === 'rendered' || j.result?.state === 'rendered') announceRendered(projectId, j.requestId, j.result?.version)
-        if (j.result) notifyTurn(projectId, j.requestId, j.result)
+        if (j.result) {
+          publishSpeechReceipt(projectId, j.requestId, j.result.resources)
+          notifyTurn(projectId, j.requestId, j.result)
+        }
       }
     }
     publish(e, { jobs, progress, loaded: true })

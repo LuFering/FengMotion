@@ -2,7 +2,7 @@ import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
 import { useIslandActivities } from './useIslandActivities'
 import { resolveProjectStatus, sortProjectsByActivity } from '@/features/project/model/projectLiveStatus'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavigationDivider } from './NavigationDivider'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
 import { AppTitleBar } from '@/app/AppTitleBar'
@@ -179,7 +179,11 @@ export function AppShell({
     return () => ro.disconnect()
   }, [updateScrollFade, projects.length])
 
-  const { items: liveActivities } = useIslandActivities(activities, false)
+  const feed = useIslandActivities(activities)
+  const liveActivities = feed.items
+  const settleTimer = useRef<number | undefined>(undefined)
+  const refreshSettled = useEffectEvent(() => onActivitySettled?.())
+  useEffect(() => () => window.clearTimeout(settleTimer.current), [])
   const prevRunningRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     const runningNow = new Set(
@@ -191,8 +195,8 @@ export function AppShell({
     }
     prevRunningRef.current = runningNow
     if (!settled || !onActivitySettled) return
-    const timer = window.setTimeout(onActivitySettled, 400)
-    return () => window.clearTimeout(timer)
+    window.clearTimeout(settleTimer.current)
+    settleTimer.current = window.setTimeout(() => refreshSettled(), 400)
   }, [liveActivities, onActivitySettled])
   /* 侧栏相对时间每分钟轻量刷新，确保「刚刚 / 16 分钟前」持续准确 */
   const [, setTimeTick] = useState(0)
@@ -321,7 +325,7 @@ export function AppShell({
           theme={theme}
           onChangeTheme={onChangeTheme}
           island={{
-            activities, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
+            feed, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
             recent: recentProjects.filter(p => view !== 'production' || p.id !== openProject),
             onOpenSearch: () => setSearchOpen(true),
             blocked: searchOpen || settingsOpen,
@@ -501,6 +505,9 @@ export function AppShell({
           projectStatus={projectStatus}
           onRetryProjects={onRetryProjects}
           openProject={openProject}
+          project={memberProjectId === undefined ? recentProjects[0] : projects.find(p => p.id === memberProjectId)}
+          onOpenMember={onOpenMember}
+          onOpenActivity={onOpenActivity}
           pages={quickPages}
           onOpenProject={onOpenProject}
         />

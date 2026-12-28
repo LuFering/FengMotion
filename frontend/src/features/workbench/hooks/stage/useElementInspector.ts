@@ -19,6 +19,7 @@ export type InspectorTarget =
   | { kind: 'region'; rect: NormRect; frame: number }
 
 export interface UseElementInspectorArgs {
+  shortcuts?: boolean
   projectId: string
   viewedPreview: StageVisual | null
   sceneVersions: ReturnType<typeof useSceneVersions>
@@ -108,7 +109,7 @@ const DRAG_THRESHOLD = 5
  * <p>只按契约做事：命中只认声明里的帧区间与矩形；写回原样带上读到的版本和源码指纹；
  * 不是最新版本、没有声明、读不到声明时都不让直接改，只能交给 AI。</p>
  */
-export function useElementInspector({ projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef, mediaElement, fps, busy, setNotice, showLatest, annotation, worktreeDirty = false }: UseElementInspectorArgs) {
+export function useElementInspector({ shortcuts = true, projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef, mediaElement, fps, busy, setNotice, showLatest, annotation, worktreeDirty = false }: UseElementInspectorArgs) {
   /* ── 这段画面对应哪个场景版本 ──
      场景来源的画面 revision 就是版本号；其他来源按登记的视频路径找，找不到就不是场景版本 */
   const version = useMemo(() => {
@@ -320,11 +321,11 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
 
   /* Esc 收起小窗 */
   useEffect(() => {
-    if (!target) return
+    if (!shortcuts || !target) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) close() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [target, close])
+  }, [shortcuts, target, close])
 
   /* 窗口或画面尺寸变化时，小窗锚点按目标的归一化位置重算：
      松手时记下的是屏幕坐标，改窗口尺寸后它会离开框选框，甚至落到视口外（小窗被裁掉）。 */
@@ -355,7 +356,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
 
   /* 空格切换播放：焦点在输入框里（含对话区 LeiBox 的 Shadow DOM 输入框）时不抢 */
   useEffect(() => {
-    if (!enabled) return
+    if (!shortcuts || !enabled) return
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       const editing = e.composedPath().some((node) => node instanceof HTMLElement
@@ -369,7 +370,7 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [enabled, previewMediaRef])
+  }, [shortcuts, enabled, previewMediaRef])
 
   /** 无位置文字保留实际播放头，避免暂停事件按旧帧号撤销选择。 */
   const pickFromList = (element: SceneEditElement) => {

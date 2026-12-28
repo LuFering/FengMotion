@@ -239,9 +239,10 @@ export function settlePendingSourceRender(http: HttpClient, projectId: string): 
 }
 
 /** 取消当前项目已记住的出片请求；没有进行中的请求时安全返回 null，不发任何请求。 */
-export async function cancelWorktreeRender(http: HttpClient, projectId: string): Promise<RenderJob | null> {
+export async function cancelWorktreeRender(http: HttpClient, projectId: string, expectedId?: string): Promise<RenderJob | null> {
   const request = recalled(projectId)
   if (!request) return null
+  if (expectedId && request.requestId !== expectedId) throw new Error('出片任务已切换，请重新查看')
   const endpoint = `${renderJobPath(projectId, request.requestId)}/cancel`
   try {
     const job = await http.post<RenderJob>(endpoint)

@@ -159,3 +159,9 @@ Java 的职责是本机进程管理和入口校验。预览页面的来源隔离
 iframe画面不能通过父页面SVG/foreignObject克隆伪装截图：实时壳检测`iframe[data-fengmotion-native-film]`时返回`requiresSourceFrame:true`。工作台调用既有`POST /projects/{id}/source/frame`，使用GET source/state取得的版本/源码指纹及准确帧号，响应后再读状态核对；指纹变化、任务开始或返回身份不一致时拒绝引用。返回PNG直接用于修改截图。取帧期间切换项目/画面时不挂旧结果。不创建制作任务、不提交新版本。
 
 本轮原生运行时的完整制片验证尚在进行，不能以组件存在或取帧接口通过推断三套源技能已完整验收。
+
+## 2026-12-28 · 跨页播控与后台进度
+
+播放时切页保留原 MP4 或已握手的实时预览 iframe，隐藏工作台并禁止后台交互。顶栏使用同一播放源的秒数、暂停和续播回调。切换项目、来源或播放结束后放弃旧控制权。打开设置时由设置窗口承载同一组控制。
+
+实时预览首次连接展示不定长进度，握手完成只表示服务已连接。兼容观察器仅在存在 `/projects/{projectId}/preview-render` 实际请求时读取 sourceHash、state、progressPercent、videoPath。当前分支没有该调度器，不主动创建任务，也不将实时连接当作代理已生成。

@@ -18,6 +18,7 @@ export function useAnnotationItems(
   session: ReturnType<typeof useSessionDraft>,
   apply: (draft: SessionDraft, targetChanged: boolean) => void,
   begin: (index: number, source: boolean) => void,
+  shortcuts = true,
 ) {
   const { draft, key } = session
   // 开始重选时重挂浮窗并带入原文。确认成功时保留组件，交给原来的关闭回调收起。
@@ -35,7 +36,7 @@ export function useAnnotationItems(
     setSelectionKey(key => key + 1)
   }
   useEffect(() => {
-    if (!picking) return
+    if (!shortcuts || !picking) return
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
         event.preventDefault()
@@ -44,7 +45,7 @@ export function useAnnotationItems(
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
-  }, [picking])
+  }, [picking, shortcuts])
 
   function change(index: number, instruction: string | null, replacement?: Replacement) {
     if ((replacement || instruction === null) && isRestoringDraftImages(key)) {

@@ -121,6 +121,8 @@ export interface WorkbenchHomeTransfer {
 }
 
 export interface WorkbenchProps {
+  background?: boolean
+  settingsOpen?: boolean
   chat: ChatState
   /** 任务记录（含执行过程）—— 由 App 注入：总览页的「任务活动」读的是同一份 */
   tasks: ReturnType<typeof useAgentTasks>
@@ -193,7 +195,7 @@ function stripOneShotQuery(href: string, keys: string[] = ONE_SHOT_QUERY_KEYS): 
   }
 }
 
-export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
+export function Workbench({ background = false, settingsOpen = false, chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
   // 本机文档在首屏之后才可能就绪。同步完成时一起刷新关联画布和真实运行。
   const { epoch } = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const workflowsSnapshot = useMemo(() => {
@@ -459,7 +461,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   // 跨刷新与多轮可靠恢复待补存回复：以服务端任务记录为依据，合并本地未落盘项
   const { handleRetrySaveReply, handleRetrySaveAllReplies } = useUnsavedReplies({ boundSessionId, projectId, setNotice, setUnsavedReplies, threads, unsavedReplies })
   // 工作台全屏时隐藏主导航栏 hm-sidebar 并清除残留标记，退出时平滑恢复
-  const { realRenderBusy, renderDisconnected, renderStartedAt, cancelProjectRender, cancellingRender, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen, recoveryRequired, setRecoveryRequired, markCurrentCreationRecovered } = useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads })
+  const { realRenderBusy, renderDisconnected, renderStartedAt, cancelProjectRender, cancellingRender, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen, recoveryRequired, setRecoveryRequired, markCurrentCreationRecovered } = useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive: immersive && !background, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads })
   const [manualRecoveryOpen, setManualRecoveryOpen] = useState(false)
   const [dismissedRecoveryKey, setDismissedRecoveryKey] = useState<string | null>(null)
   const autoRecoveryKey = (recoveryRequired || isSourceRecoveryRequired(realModifyError))
@@ -696,7 +698,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     bumpTargetEpoch()
     if (narrow) setPanelOpen(false)
     setNotice(`重选第 ${index + 1} 条批注，请${source ? '在实时画面点选元素' : '框选画面或选择片段、时间段'}，按 Esc 取消。`)
-  })
+  }, !background && !settingsOpen)
   const reselect = annotationItems.picking ? annotationItems.replace : undefined
   /* 引用当前帧 / 框选（R5-F2 + #06）：实时与成片都截当前播放头那一帧，带 sessionId 与单调 targetEpoch 守卫 */
   const frameCapture = useFrameCapture({
@@ -713,7 +715,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     setPreviewLocation, setNotice, focusFeedback,
   })
   /* 画面框选已并进元素点选（拖拽即框选）；这里只保留统一的 Esc 退出（对比、全屏） */
-  useRegionSelect({ comparison, immersive, onExitImmersive: exitImmersive, setComparison, setComparisonAt })
+  useRegionSelect({ comparison, immersive: immersive && !background && !settingsOpen, onExitImmersive: exitImmersive, setComparison, setComparisonAt })
   /* 制作中插话的排队规则：
      任务在跑时新发的不并行启动、不假装已干预 —— 先排队，当前任务结束（完成/失败）
      后按序启动；用户点了停止后，排队的先不动，等用户点「现在开始」或新发指令时
@@ -762,7 +764,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
    * <p>此前所有提交都进演示路径，界面看起来「能用」，实际什么都没改。
    * 现在默认打真实接口；演示入口保留为独立按钮，标注清楚。</p>
    */
-  const { cancelTaskAndHold, handleConfirmWholeProject, startQueued, submit } = useWorkbenchSubmit({ ensureBoundSession, adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, engineBlockReason: resolvedEngine.blockReason, holdQueue, isLiveTask, onTargetEpochBump: bumpTargetEpoch, pendingSubmits, projectId, range, readOnlyPlan: resolvedEngine.readOnlyPlan, readOnlyPlanReason: resolvedEngine.readOnlyPlanReason, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, submissionEngine, submitRealModify, submitTimeSpan, targetEpochRef, targetEvaluation, tasks, threads })
+  const { cancelTaskAndHold, handleConfirmWholeProject, startQueued, submit } = useWorkbenchSubmit({ ensureBoundSession, adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, engineBlockReason: resolvedEngine.blockReason, holdQueue: background || holdQueue, isLiveTask, onTargetEpochBump: bumpTargetEpoch, pendingSubmits, projectId, range, readOnlyPlan: resolvedEngine.readOnlyPlan, readOnlyPlanReason: resolvedEngine.readOnlyPlanReason, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, submissionEngine, submitRealModify, submitTimeSpan, targetEpochRef, targetEvaluation, tasks, threads })
   useEffect(() => { queuedSubmitRef.current = submit }, [submit])
   const { previewActions, runQuickAction, exportDeliverable, exportTarget } = useWorkbenchExport({ projectName: project.name, constraints, deliverableLead, exporting, focusFeedback, openReview, setConstraints, setExporting, setNotice, setWorkbenchDraftText, stageDeliverable, viewedPreview })
 
@@ -784,6 +786,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   const workbenchBusy = Boolean(liveTask) || realRenderBusy || realModifyBusy || remoteCreationBusy || sourceCreationBusy
   const inspector = useElementInspector({
     projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef,
+    shortcuts: !background && !settingsOpen,
     mediaElement: liveFrameReady ? null : availableMedia,
     fps: timelineFps || DEFAULT_TIMELINE_FPS,
     busy: workbenchBusy,
@@ -1073,7 +1076,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
 
   return (
     <CrewContext value={crew}>
-    <Dialog open={reviewDialog?.project === projectId} onOpenChange={open => { if (!open) setReviewDialog(undefined) }}>
+    <Dialog open={!background && reviewDialog?.project === projectId} onOpenChange={open => { if (!open) setReviewDialog(undefined) }}>
       <DialogContent>
         <DialogTitle>出片前审片</DialogTitle>
         <DialogDescription>白白会检查渲染入口、抽样画面和已有字幕。确认后才开始出片。</DialogDescription>
@@ -1099,7 +1102,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             toggleConsole(true)
           }} />
         )}
-        {(panelOpen || (!narrow && !immersive && !editMode)) && <WorkbenchConsole
+        {!background && (panelOpen || (!narrow && !immersive && !editMode)) && <WorkbenchConsole
             collapsed={!panelOpen}
             narrow={narrow}
             onCollapse={() => toggleConsole(false)}
@@ -1421,6 +1424,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             focusFeedback()
           }}/> : (
             <WorkbenchMonitor
+              background={background || settingsOpen}
               currentSessionId={boundSessionId}
               sessionMessages={messages}
               availability={stageAvailability}
@@ -1556,7 +1560,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
 
       <SourceRecoveryDialog
         projectId={projectId}
-        open={sourceRecoveryOpen}
+        open={!background && sourceRecoveryOpen}
         onClose={closeSourceRecovery}
         onRecovered={() => {
           markCurrentCreationRecovered()
@@ -1575,7 +1579,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
       />
 
       <StepBackDialog
-        pending={stepBackPending}
+        pending={background ? null : stepBackPending}
         restoring={sceneVersions.restoring}
         failure={sceneVersions.failure}
         dirtyDraft={draftDirty}
@@ -1590,7 +1594,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
       {/* 从资源库引用：素材/参考片/特效在这里挂到本轮意见上。
           放在工作台根节点，右栏收起时也能打开。 */}
       <ResourcePicker
-        open={resourcePickerOpen}
+        open={!background && resourcePickerOpen}
         onOpenChange={setResourcePickerOpen}
         onAdd={(ref) => {
           referencesEdited.current = true

@@ -1,3 +1,4 @@
+import { publishSignal } from '@/shared/lib/islandSignals'
 import { CLIP_NAME_MAX_LEN, cleanTrackText, qualifiedName } from '../../../../../../backend/remotion/clip-path.mjs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
@@ -563,6 +564,15 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     let alive = true
     let consecutiveFailures = 0
     let starting = false
+    // 只标记首次真实启动。保活心跳、开发态直连均不产生任务。
+    const task = { id: 'live-preview:' + connKey, projectId: connKey, source: 'proxy', startedAt: Date.now() } as const
+    let initial: 'idle' | 'running' | 'settled' = 'idle'
+    const settle = (status: 'done' | 'failed' | 'cancelled') => {
+      if (initial !== 'running') return
+      initial = 'settled'
+      const stage = status === 'done' ? '实时预览服务已连接' : status === 'failed' ? '实时预览服务未连接' : '已离开实时预览'
+      publishSignal({ ...task, status, stage })
+    }
     const pendingCaptures = captures.current
     const activeAborts = inFlightCaptures.current
     const start = () => {
@@ -573,11 +583,17 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       return waitStop.then(() => {
         if (!alive) return null
         /* 等既有停止请求彻底结束后再发起新 POST 并登记 inFlight，避免 stop 等 start、start 又等 stop 的循环死锁 */
+        if (!devUrl && initial === 'idle') {
+          initial = 'running'
+          publishSignal({ ...task, status: 'running', stage: '正在连接实时预览服务' })
+        }
         const actual = studioHttpApi().task.startLivePreview(connKey)
         if (!devUrl) livePreviewLeases.trackRequest(connKey, actual)
         return actual
       }).then((result) => {
-        if (!alive || !result) return
+        if (!alive) return
+        settle(result?.url ? 'done' : 'failed')
+        if (!result) return
         if (result.url) {
           consecutiveFailures = 0
           setConn((prev) => (prev?.key === connKey && prev.url === result.url ? prev : { key: connKey, url: result.url, message: '' }))
@@ -589,6 +605,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         }
       }).catch((error: unknown) => {
         if (!alive) return
+        settle('failed')
         consecutiveFailures += 1
         const isNotFound = error instanceof ApiError && error.code === 'not_found'
         const message = isNotFound
@@ -611,6 +628,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
+      settle('cancelled')
       window.clearInterval(timer)
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
       settlePendingCaptures(pendingCaptures)

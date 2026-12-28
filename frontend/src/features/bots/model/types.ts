@@ -187,6 +187,7 @@ export interface BotTemplate {
 
 /** 工作台只传一次性的导航意图。成员、会话和镜头来源在 Bot 域内重新核对。 */
 export type BotLaunch = { projectId: string } & (
+  | { view: 'crew'; registryId: string; taskId?: string; configure?: boolean; trackId?: string; sessionId?: string }
   | { view: 'members'; assign?: boolean }
   | { view: 'chat'; botId: string }
   | { view: 'template'; templateId: string }

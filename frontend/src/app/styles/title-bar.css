@@ -733,3 +733,59 @@ html[data-theme="tactile"] .fm-island {
   .fm-island-crew[data-delivery] { --crew-slots: 2; gap: 3px; }
   .fm-crew-caption { min-width: 0; }
 }
+
+/* 实况与投递共用主行。窄窗中只滚动内容，前后切换和退出留在两端。 */
+.fm-island[data-files="true"] .fm-island-line,
+.fm-island[data-details="true"] .fm-island-line { max-width: var(--island-limit); width: 460px; }
+.fm-island[data-files="true"] .fm-island-line { width: 410px; }
+.fm-island-rail, .fm-live-track, .fm-live-row {
+  display: flex; align-items: center; gap: 3px; min-width: 0; height: 30px; flex: 1;
+}
+.fm-live-track { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.fm-island-rail:focus { outline: none; }
+.fm-live-row { gap: 5px; font-size: var(--fm-text-sub); }
+.fm-live-row img { width: 34px; height: 22px; object-fit: contain; border-radius: 5px; }
+.fm-live-row button:not(.fm-live-info) { background: var(--wash); flex: none; padding-inline: 8px; }
+.fm-live-row button:not(.fm-live-info):hover { background: var(--over); }
+.fm-live-row button[disabled] { opacity: .55; }
+.fm-live-row button.fm-live-info { min-width: 92px; flex: 1 1 0; padding-inline: 2px; justify-content: flex-start; }
+.fm-live-info span, .fm-live-info b { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fm-live-info b { flex: 0 1 auto; max-width: 65%; color: var(--quiet); font-weight: 500; }
+.fm-live-info span { flex: 1 1 auto; text-align: left; }
+.fm-live-row > :is(img, time, .bt-member-face, .bt-avatar) { flex: none; }
+.fm-live-row time, .fm-island button.fm-island-details { color: var(--quiet); }
+.fm-live-row small { color: var(--bad); }
+@container island-list (width < 128px) {
+  .fm-island-dismiss, .fm-island-recent ~ .fm-island-details { display: none; }
+}
+.fm-island-stage { max-width: 190px; }
+@container island-list (width >= 284px) {
+  .fm-island-content[data-person="true"] .fm-island-stage { max-width: 104px; }
+}
+.fm-island-progress circle { transition: stroke-dasharray .25s ease; }
+.fm-island-progress[data-busy="true"] { animation: fm-island-orbit 1.8s linear infinite; }
+@keyframes fm-island-orbit { to { rotate: 270deg; } }
+.fm-island .fm-island-playback button.fm-playback-name { display: block; min-width: 0; padding-inline: 3px; }
+.fm-island[data-state="waiting"] .eyt-ball { rotate: -12deg; }
+.fm-island[data-state="done"] .eyt-eye { opacity: 0; }
+.fm-island[data-reduced="false"][data-state="done"] .eyt-eye { animation: fm-island-relax .15s 1.2s forwards; }
+.fm-island[data-reduced="false"] .eyt-smile { animation: fm-island-relax .15s 1.2s reverse forwards; }
+.fm-island[data-reduced="false"][data-state="waiting"] .eyt-ball { animation: fm-island-nod .72s ease-out; }
+.fm-island[data-reduced="false"][data-state="failed"] .eyt-ball { animation: fm-island-alert .32s ease-out; }
+.fm-island[data-reduced="false"][data-working="true"] .eyt-ball { animation: fm-island-scan 4s ease-in-out infinite; }
+.fm-island[data-expanded="true"]:not([data-state="idle"]) .fm-island-trigger::after {
+  content: ''; position: absolute; inset: 2px; border: 1px solid color-mix(in srgb, var(--signal) 56%, transparent); border-radius: 50%;
+}
+.fm-island[data-state="waiting"] .fm-island-trigger::after { animation: fm-island-breathe 1.8s ease-in-out infinite alternate; }
+.fm-island[data-state="done"] .fm-island-trigger::after { animation: fm-island-breathe .6s ease-in-out 2 alternate; }
+.fm-island-trigger[aria-keyshortcuts*="Shift"]:active::before {
+  content: ''; position: absolute; inset: 1px; border-radius: 50%; border: 1px dashed var(--quiet);
+  animation: fm-island-hold .33s ease-out;
+}
+@keyframes fm-island-hold { from { scale: .7; opacity: .15; } }
+@keyframes fm-island-relax { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fm-island-nod { 0%, 55% { rotate: 0deg; } 35%, 100% { rotate: -12deg; } }
+@keyframes fm-island-alert { 30% { translate: -2px; } 65% { translate: 2px; } }
+@keyframes fm-island-scan { 0%, 50%, 100% { translate: 0; } 25% { translate: -1.5px; } 75% { translate: 1.5px; } }
+@keyframes fm-island-breathe { from { opacity: .35; } to { opacity: 1; } }
+.fm-island[data-reduced="true"] .fm-island-trigger::before, .fm-island[data-reduced="true"] .fm-island-trigger::after { animation: none; }

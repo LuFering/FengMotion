@@ -1,3 +1,4 @@
+import { skillSignal } from './skillSignals'
 import { PRODUCTION_NAMES } from '../../model/production'
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
@@ -36,10 +37,12 @@ export function SkillArchitectureReview({ skill, projects, onState, onCreateWork
     if (busy) return
     setBusy(true)
     setError('')
+    const task = current && kind !== 'read' && kind !== 'open' ? skillSignal('review:' + skill.id) : null
     try {
       if (kind === 'read') { setFact(await getSkillIntegration(skill.id)); return }
       if (!current) return
       if (kind === 'open') { await onCreateWorkflow(skill, current, true); return }
+      task?.send('running', kind === 'check' ? '正在检查技能条件' : kind === 'save' ? '正在保存接入说明' : '正在解读技能')
       let result: SkillIntegration
       const { engine, feedback: preferences } = architectOptions()
       const expectedRevision = current.revision
@@ -53,12 +56,19 @@ export function SkillArchitectureReview({ skill, projects, onState, onCreateWork
         setFact(draft)
         if (kind === 'save') setJson(null)
         else { setAnswers({}); setFeedback('') }
+        task?.send('running', '正在检查技能条件')
         result = await checkSkillIntegration(skill.id, { expectedRevision: draft.revision })
       }
       setFact(result)
-      if (!result.spec.questions?.length && !workflowGenerationIssue(result)) await onCreateWorkflow(skill, result)
+      if (!result.spec.questions?.length && !workflowGenerationIssue(result)) {
+        task?.send('running', '正在创建工作流')
+        await onCreateWorkflow(skill, result)
+      }
+      if (result.spec.questions?.length) task?.send('waiting', '技能解读需要补充信息')
+      else task?.send('done', '技能解读已完成')
       onSkillsChanged?.()
     } catch (cause) {
+      task?.fail(cause, '技能审阅未完成')
       setError(errorMessage(cause, '析木暂时没有完成审阅。原资料已保留，可重新读取。'))
     } finally { setBusy(false) }
   }

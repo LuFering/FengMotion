@@ -50,6 +50,14 @@ export function initUpdater(onStatus: (message: string) => void,
       autoUpdater.on('update-available', (info) => {
         onStatus(`发现新版本 ${info.version}，可在设置里选择更新`)
       })
+      let lastPercent = -1
+      autoUpdater.on('download-progress', ({ percent }) => {
+        if (!Number.isFinite(percent)) return
+        const progress = Math.max(0, Math.min(100, Math.floor(percent)))
+        if (progress === lastPercent) return
+        lastPercent = progress
+        onStatus(`正在下载更新 ${progress}%`)
+      })
       autoUpdater.on('update-downloaded', (info) => {
         onStatus(`新版本 ${info.version} 已就绪，重启后生效`)
       })

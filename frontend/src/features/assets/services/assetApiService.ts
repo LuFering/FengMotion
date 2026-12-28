@@ -12,6 +12,8 @@
  * 迁移完成前可以并存；迁移后 IndexedDB 只读保留，不再写入。
  */
 import { ApiError, isApiError, studioHttpApi } from '@/api'
+import { toApiError } from '@/api/errors'
+import { reportUploadBatch } from './uploadProgress'
 import { legacyPage, LIBRARY_PAGE_SIZE, type LibraryPage } from '../model/assetPaging'
 import type { Asset as ServerAsset, AssetUpdateRequest, AssetLibraryQuery, Page } from '@/api/contracts'
 import type {
@@ -403,6 +405,7 @@ export async function importFiles(
   const api = studioHttpApi().assets
   const created: MyAsset[] = []
   const failed: ImportFailure[] = []
+  const report = options.keepSeparateRecord ? null : reportUploadBatch(files.length, 'assets', options.projectId)
   for (let index = 0; index < files.length; index += 1) {
     const file = files[index]
     onEvent({ phase: 'reading', name: file.name, index })
@@ -420,9 +423,11 @@ export async function importFiles(
             return api.get(result.assetId)
           })()
       created.push(toMyAsset(asset))
+      report?.('done')
       onEvent({ phase: 'done', name: file.name, index })
     } catch (error) {
       const message = error instanceof Error ? error.message : '导入失败'
+      report?.(toApiError(error).isAborted ? 'cancelled' : 'failed')
       failed.push({ name: file.name, error: message })
       onEvent({ phase: 'error', name: file.name, index, error: message })
     }

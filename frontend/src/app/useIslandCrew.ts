@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 import { maxExcerpt } from '@/features/bots/model/members'
+import { textTransfer, transferText } from './islandDelivery'
 import { toast } from '@/shared/lib/toast'
 
 interface Selection { projectId: string; excerpt?: string }
 interface DragPreview { projectId: string; ready: boolean; member?: string; overSatellite?: boolean }
 export const crewPageDelay = 480
-const plain = (transfer: DataTransfer) => transfer.types.includes('text/plain')
-  && transfer.types.every(type => type === 'text/plain' || type === 'text/html')
 
 // 横向展开时指针下可能换成新头像，Chromium 会在松手前重新派发 dragenter。
 function acceptText(e: DragEvent) {
-  if (!plain(e.dataTransfer)) return false
+  if (!textTransfer(e.dataTransfer)) return false
   e.preventDefault()
   e.stopPropagation()
   e.dataTransfer.dropEffect = 'copy'
@@ -144,6 +143,7 @@ export function useIslandCrew(projectId: string | undefined, root: RefObject<HTM
       onDragEnter: acceptText,
       onDragOver(e: DragEvent) {
         if (!acceptText(e)) return
+        if (e.dataTransfer.types.includes('text/uri-list')) return
         if (!dwell.current) {
           setDrag({ projectId: destination, ready: !!selection })
           const timer = window.setTimeout(() => {
@@ -166,21 +166,21 @@ export function useIslandCrew(projectId: string | undefined, root: RefObject<HTM
       },
       onDrop(e: DragEvent) {
         endDrag()
-        if (!plain(e.dataTransfer)) return
+        if (e.defaultPrevented || !textTransfer(e.dataTransfer)) return
         e.preventDefault()
         e.stopPropagation()
         const target = hit(e)
-        if (!open(e.dataTransfer.getData('text/plain').trim())) return
+        if (!open(transferText(e.dataTransfer))) return
         // 只接收刚才已高亮且松手时仍命中的成员。忙碌时保留文稿，允许换人。
         if (!target || drag?.member !== target.dataset.member) return
         if (target.getAttribute('aria-disabled') === 'true') target.focus({ preventScroll: true })
         else target.click()
       },
       onPaste(e: ClipboardEvent) {
-        if (!plain(e.clipboardData)) return
+        if (e.defaultPrevented || (e.target as Element).closest('input, textarea, [contenteditable], [role=textbox]') || !textTransfer(e.clipboardData)) return
         e.preventDefault()
         e.stopPropagation()
-        open(e.clipboardData.getData('text/plain').trim())
+        open(transferText(e.clipboardData))
       },
     } : {},
   }

@@ -67,3 +67,7 @@
 - `library` 表示当前库。对 library 执行 pick 经原生确认生成 `pendingLibrary`，reset 只取消待迁移计划。旧壳没有该字段时隐藏迁移操作。
 - 可选桥 `asrModels(action)` 只允许 status、download、delete。主进程请求随包后端 `POST /desktop/asr/{action}`，无请求体，带每次启动新生成的 `X-FengMotion-Desktop` 请求头。令牌不返回网页。操作即时生效，返回四个布尔值 `ready`、`downloading`、`failed`、`canDownload`，分别表示文件齐全、正在下载、上次下载失败、下载工具可用。查询不会启动下载。下载在后台执行，重复请求复用正在进行的下载。下载中每两秒查询一次，删除需确认。
 - 未授权返回 403 `forbidden`，未知操作返回 400 `validation_error`，资源占用返回 409 `asr_busy`，工具缺失或文件操作失败返回 503 `capability_unavailable`。异步失败通过状态报告。删除只处理模型、词表和 VAD 文件，保留已有转写。
+
+### 2026-12-28 · 桌面更新状态
+
+可选桥 `onUpdateStatus` 继续发送字符串。发现版本后用户可在横向实况或设置中调用 `downloadUpdate()`。下载期间新增「正在下载更新 N%」消息，N 为 0–100 的整数。界面复用设置状态与外环，取消重复的浮动更新通知。旧壳缺少进度消息时不估计百分比。

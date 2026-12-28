@@ -1,3 +1,6 @@
+import { newPreviews } from '@/features/bots/model/members'
+import { useBotStore } from '@/features/bots/model/botStore'
+import { memberCommands, type CommandContext } from './islandCommands'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { NavGlyph } from '@/shared/icons/NavGlyph'
@@ -12,7 +15,7 @@ import {
   type QuickEntry, type QuickPage, type QuickScope,
 } from '@/app/quickSearchModel'
 
-interface QuickSearchProps {
+interface QuickSearchProps extends CommandContext {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectStatus?: 'loading' | 'failed' | 'ready'
@@ -23,7 +26,7 @@ interface QuickSearchProps {
   onOpenProject?: (id: string) => void
 }
 
-export function QuickSearch({ open, onOpenChange, projects, projectStatus, onRetryProjects, openProject, pages, onOpenProject }: QuickSearchProps) {
+export function QuickSearch({ open, onOpenChange, projects, projectStatus, onRetryProjects, openProject, pages, onOpenProject, ...commands }: QuickSearchProps) {
   const composingRef = useRef(false)
   const returnFocusRef = useRef<HTMLElement | null>(null)
 
@@ -54,7 +57,7 @@ export function QuickSearch({ open, onOpenChange, projects, projectStatus, onRet
         }}
       >
         <DialogTitle className="sr-only">搜索项目与页面</DialogTitle>
-        <QuickSearchPanel
+        <QuickSearchPanel commands={commands}
           projects={projects}
           projectStatus={projectStatus}
           onRetryProjects={onRetryProjects}
@@ -87,7 +90,8 @@ function markedText(text: string, tokens: string[]) {
   return [...parts, text.slice(cursor)]
 }
 
-function QuickSearchPanel({ projects, projectStatus = 'ready', onRetryProjects, openProject, pages, composingRef, onRun }: Pick<QuickSearchProps, 'projects' | 'projectStatus' | 'onRetryProjects' | 'openProject' | 'pages'> & {
+function QuickSearchPanel({ commands, projects, projectStatus = 'ready', onRetryProjects, openProject, pages, composingRef, onRun }: Pick<QuickSearchProps, 'projects' | 'projectStatus' | 'onRetryProjects' | 'openProject' | 'pages'> & {
+  commands: CommandContext
   composingRef: MutableRefObject<boolean>
   onRun: (entry: QuickEntry) => void
 }) {
@@ -99,9 +103,13 @@ function QuickSearchPanel({ projects, projectStatus = 'ready', onRetryProjects, 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
 
-  const result = useMemo(() => buildQuickResult(projects, pages, query, scope), [projects, pages, query, scope])
+  const { bots } = useBotStore()
+  const [previews] = useState(newPreviews)
+  const mention = query.trimStart().startsWith('@')
+  const standard = useMemo(() => buildQuickResult(projects, pages, query, scope), [projects, pages, query, scope])
+  const result = mention ? buildQuickResult([], memberCommands(query, bots, previews, commands), '', 'pages') : standard
   const { flat, tokens } = result
-  const waiting = scope !== 'pages' && projectStatus !== 'ready'
+  const waiting = !mention && scope !== 'pages' && projectStatus !== 'ready'
   const truncated = result.projectCount > result.projects.length
   const current = Math.min(active, Math.max(flat.length - 1, 0))
   const optionId = (index: number) => `${uid}-opt-${index}`
@@ -204,7 +212,7 @@ function QuickSearchPanel({ projects, projectStatus = 'ready', onRetryProjects, 
           aria-activedescendant={flat.length > 0 ? optionId(current) : undefined}
           aria-autocomplete="list"
           aria-label="搜索项目与页面"
-          placeholder={scope === 'projects' ? '搜索片名、简介或状态…' : scope === 'pages' ? '搜索页面或功能…' : '搜索项目与页面…'}
+          placeholder={scope === 'projects' ? '搜索片名、简介或状态…' : scope === 'pages' ? '搜索页面或功能…' : '搜索项目、页面或 @成员…'}
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="go"
@@ -230,7 +238,7 @@ function QuickSearchPanel({ projects, projectStatus = 'ready', onRetryProjects, 
           <Button type="button" size="xs" variant="ghost" className="hm-kcmd-close" aria-label="关闭搜索">关闭</Button>
         </DialogClose>
       </div>
-      <div className="hm-kcmd-options">
+      {!mention && <div className="hm-kcmd-options">
         <ToggleGroup type="single" size="sm" value={scope} aria-label="搜索范围" className="hm-kcmd-scope"
           onValueChange={(value) => {
             const next = SCOPES.find((option) => option.id === value)
@@ -242,7 +250,7 @@ function QuickSearchPanel({ projects, projectStatus = 'ready', onRetryProjects, 
           全部 {result.projectCount} 个项目 <UiIcon icon={SemIcons.chevronRight} size="xs" />
         </Button>}
         {flat.length > 0 && <span className="hm-kcmd-position" aria-hidden="true">{current + 1} / {flat.length}</span>}
-      </div>
+      </div>}
 
       <div className="hm-kcmd-body" ref={bodyRef}>
         {waiting && (
@@ -269,7 +277,7 @@ function QuickSearchPanel({ projects, projectStatus = 'ready', onRetryProjects, 
             )}
             {result.pages.length > 0 && (
               <div className="hm-kcmd-group" role="group" aria-labelledby={pageLabelId}>
-                <span className="hm-kcmd-label" id={pageLabelId}>页面</span>
+                <span className="hm-kcmd-label" id={pageLabelId}>{mention ? '项目成员' : '页面'}</span>
                 {flat.slice(result.projects.length).map((entry, index) => renderRow(entry, result.projects.length + index))}
               </div>
             )}

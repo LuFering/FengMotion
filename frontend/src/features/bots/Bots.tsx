@@ -124,10 +124,11 @@ export function Bots(props: BotsPageProps) {
   const lastLaunch = useRef(props.launch)
   const followActivity = useEffectEvent(() => {
     const target = props.launch
-    if ((target?.view !== 'chat' && target?.view !== 'template') || !props.projects.some(p => p.id === target.projectId)) return
+    if ((target?.view !== 'chat' && target?.view !== 'template' && target?.view !== 'crew') || !props.projects.some(p => p.id === target.projectId)) return
     const member = resolveBotLaunch(target, available, runs)
     if (!member) return
     pickProject(target.projectId)
+    if (member.panel) setPanels({ [member.botId]: member.panel })
     setPicked(prev => ({ ...prev, [target.projectId]: member.botId }))
   })
   useEffect(() => {

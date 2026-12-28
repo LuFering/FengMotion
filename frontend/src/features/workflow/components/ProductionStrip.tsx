@@ -1,5 +1,6 @@
+import { reportWorkflow } from '../services/workflowSignals'
 import { PRODUCTION_NAMES } from '../model/production'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { toast } from '@/shared/lib/toast'
@@ -50,6 +51,10 @@ export function ProductionStrip(props: ProductionProps) {
   const { projectId, workflows, bindingId, chosen, ledger, tasks, onOpen, revision, version, busy } = props
   const wf = resolveProduction(workflows, projectId, bindingId, chosen)
   const { facts, failed } = useProductionFacts(wf ? projectId : null, [revision, busy, version, tasks[0]?.updatedAt].join('/'))
+  useEffect(() => {
+    if (wf && ledger?.projectId === projectId && ledger.workflowId === wf.id && ledger.skillId === wf.sourceSkillId
+      && ledger.integrationRevision === wf.sourceIntegrationRevision) reportWorkflow(ledger)
+  }, [wf, projectId, ledger])
   if (!wf) return null
   const progress = productionProgress(wf, facts, tasks, ledger)
   const stations = wf?.production?.stations ?? []

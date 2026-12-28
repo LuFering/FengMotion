@@ -253,3 +253,15 @@ test('自动更新在首次检查前为独立分区应用代理', async () => {
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(calls, [netSession, 'check'])
 })
+
+test('更新下载按真实整百分比去重，等待就绪事件才提示重启', async () => {
+  const statuses = []
+  const autoUpdater = Object.assign(new EventEmitter(), { checkForUpdates() {} })
+  const { initUpdater } = load('updater', { electron: { app: { isPackaged: true } }, 'electron-updater': { autoUpdater } })
+  initUpdater(message => statuses.push(message), async () => {})
+  await new Promise(resolve => setImmediate(resolve))
+  for (const percent of [NaN, 25.2, 25.8, 100]) autoUpdater.emit('download-progress', { percent })
+  assert.deepEqual(statuses, ['正在下载更新 25%', '正在下载更新 100%'])
+  autoUpdater.emit('update-downloaded', { version: '1.2.3' })
+  assert.match(statuses.at(-1), /重启后生效/)
+})

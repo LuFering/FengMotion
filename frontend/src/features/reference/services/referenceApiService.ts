@@ -13,7 +13,10 @@
  *   - `pending=true` 的维度界面显示「未解析」，不显示 0 或空结论；
  *   - 自动分析未接入前，不假装「已分析」。
  */
-import { studioHttpApi } from '@/api'
+import { studioHttpApi, newIdempotencyKey } from '@/api'
+import type { TaskAcceptedResponse, TaskStatus } from '@/api/contracts'
+import { toApiError } from '@/api/errors'
+import { publishSignal } from '@/shared/lib/islandSignals'
 import type { AnalysisKey, ReferenceStatus } from '@/features/reference/model/referenceLibrary'
 
 /** 服务端视频。 */
@@ -236,5 +239,41 @@ export async function deleteCollection(id: string): Promise<void> {
  * 调用方需要据此告诉用户「还没接入」，而不是显示「分析中」然后永远没有结果。</p>
  */
 export async function analyzeVideo(videoId: string): Promise<void> {
-  await studioHttpApi().library.reference.analyzeVideo(videoId)
+  const api = studioHttpApi()
+  const base = { id: 'analyze:' + newIdempotencyKey(), source: 'media', destination: 'reference', startedAt: Date.now() } as const
+  publishSignal({ ...base, status: 'running', stage: '正在提交参考片分析' })
+  let response: TaskAcceptedResponse | undefined
+  try {
+    response = await api.library.reference.analyzeVideo(videoId) as TaskAcceptedResponse | undefined
+  } catch (error) {
+    const cause = toApiError(error)
+    const stage = cause.isAborted ? '已取消提交参考片分析' : cause.code === 'capability_unavailable' ? '参考片解析未接入' : '参考片分析提交失败'
+    publishSignal({ ...base, status: cause.isAborted ? 'cancelled' : 'failed', stage })
+    throw error
+  }
+  const task = response?.task
+  if (!task?.id || task.kind !== 'analyze') {
+    publishSignal({ ...base, status: 'done', stage: '已提交参考片分析' })
+    return
+  }
+  let terminal = false
+  let progress: number | undefined
+  const report = (state: TaskStatus | null, percent?: number) => {
+    if (terminal) return
+    const status = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : !state || state === 'failed' ? 'failed' : 'running'
+    const stage = !state ? '参考片分析状态待核对' : state === 'queued' ? '参考片分析排队中'
+      : { done: '参考片分析完成', cancelled: '参考片分析已取消', failed: '参考片分析失败', running: '正在分析参考片' }[status]
+    if (typeof percent === 'number' && percent >= 0 && percent <= 100) progress = percent / 100
+    if (status === 'done') progress = 1
+    terminal = status !== 'running'
+    publishSignal({ ...base, status, stage, progress })
+    return status
+  }
+  if (report(task.status, task.progress) !== 'running') return
+  // 202 只代表任务受理。复用已有 SSE 的重连与终态逻辑，切页后继续接收结果。
+  const stream = api.tasks.stream(task.id, {
+    onSnapshot: next => { if (next.id === task.id) report(next.status, next.progress) },
+    onEvent: event => { if (event.taskId === task.id) report(event.status) },
+  })
+  void stream.finished.then(state => report(state), () => report(null))
 }

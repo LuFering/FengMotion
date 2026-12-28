@@ -1,0 +1,43 @@
+.fm-island-playback {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 0;
+  padding-inline: 8px 3px;
+  border-radius: 15px;
+  background: var(--base, var(--fm-monitor));
+  color: var(--island-ink, var(--fm-caption-ink));
+  font-size: var(--fm-text-sub);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+.fm-island-playback .fm-island-eq { color: var(--brand-sky); margin-right: 3px; }
+.fm-island-playback[data-animated="false"] .fm-island-eq i { animation: none; }
+.fm-island-playback .fm-playback-clock { font-variant-numeric: tabular-nums; }
+.fm-island-playback .fm-playback-name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-inline: 4px;
+  opacity: .78;
+}
+.fm-live-track .fm-playback-name { flex: 1; max-width: none; }
+.fm-island-playback button {
+  padding: 0;
+  color: inherit;
+  border-radius: 50%;
+}
+.fm-island-playback button:hover {
+  color: inherit;
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* display:none 会让 Chromium 暂停跨域预览 iframe 的帧时钟。留在视口中，但不参与布局与交互。 */
+#pane-flow[data-preview-background] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}

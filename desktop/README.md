@@ -120,3 +120,7 @@ Codex 配置目录优先使用 `FENGMOTION_HARNESS_CODEX_HOME`，留空继承 `C
 ## 通用技能与检索原文资源（2026-11-28）
 
 资源准备第5步同步capabilities完整源库（排除.git/node_modules/.cache），包含风格说明、镜头卡、组件和共享依赖及许可；来源用FENGMOTION_CAPABILITIES_DIR或工作区capabilities。桌面启动明确传入该根，避免只有索引/海报而无原文。原生自定义驱动与timeline文件随remotion/kit复制。运行状态和本机安装记录以PROGRESS为准。
+
+### 标题栏中的更新进度
+
+`electron/updater.ts` 经既有状态通道转发真实下载百分比，忽略非数值与重复整数。发现版本后仍需用户在标题栏实况或设置中确认下载，下载完成沿用原有重启生效流程。开发态不主动检查更新。

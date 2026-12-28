@@ -166,3 +166,59 @@ test('手动出片等到运行才计时，断线后接回只读终态不冒充�
     assert.equal(seen.reduce((items, item) => model.updateActivities(items, item, 0), [])[0].status, 'done')
   } finally { off(); delete globalThis.window }
 })
+
+test('实际派遣按任务身份和成员区分，后续无身份帧继承派遣，报告不进顶栏', async () => {
+  const { delegationProgress } = await vite.ssrLoadModule('/src/features/chat/services/botProgress.ts')
+  const call = (name, body) => ({ name, done: true, arguments: JSON.stringify(body) })
+  const progress = delegationProgress([call('fm_bot_dispatch', { taskId: 't1', botId: 'visual', state: 'queued' }),
+    call('fm_bot_status', { taskId: 't1', state: 'running', report: 'private' })])
+  assert.equal(progress.botId, 'visual')
+  assert.equal(progress.executing, true)
+  assert.doesNotMatch(JSON.stringify(progress), /字幕|private/)
+})
+
+test('项目快照只唤醒活跃和待处理，独立交付可并存，忽略不在下一帧复活', async () => {
+  const { reconcileTasks, emptyFeed, dismissItem } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const task = (taskId, state) => ({ ...ids, taskId, state, botId: 'script', botName: '小羽', capability: 'script.outline.v1' })
+  const snapshot = { projectId: 'p', items: [task('0','reviewed'), task('1','delivered'), task('2','running')] }
+  let feed = reconcileTasks(emptyFeed, snapshot, [], 1)
+  assert.deepEqual(feed.items.map(a => a.taskId), ['1','2'])
+  feed = dismissItem(feed, feed.items[0].id, 2)
+  feed = reconcileTasks(feed, snapshot, [], 3)
+  assert.deepEqual(feed.items.map(a => a.taskId), ['2'])
+  feed = reconcileTasks(feed, { ...snapshot, items: [task('1','applied'), task('2','failed')] }, [], 4)
+  assert.equal(feed.items[0].status, 'failed')
+  assert.equal(feed.items.some(a => a.taskId === '0'), false)
+})
+
+test('静默进度不抢主行，完成期限固定，历史只保留最近十条导航摘要', async () => {
+  const { emptyFeed, receiveSignal, signalActivity, mainActivities, dismissItem } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const signal = (id, status) => signalActivity({ id, status, source: 'media', projectId: 'p', stage: '素材导入',
+    thumb: 'private', progress: 2, destination: 'assets' }, [])
+  let feed = receiveSignal(emptyFeed, signal('upload', 'running'), 0)
+  assert.equal(feed.items[0].progress, 1)
+  assert.deepEqual(mainActivities(feed.items), [])
+  feed = receiveSignal(feed, signal('upload', 'done'), 1)
+  feed = receiveSignal(feed, signal('upload', 'done'), 800)
+  assert.equal(feed.items[0].expires, 2501)
+  for (let i = 0; i < 12; i++) {
+    const next = signal(String(i), 'failed')
+    feed = receiveSignal(feed, next, 1000 + i)
+    assert.equal(mainActivities(feed.items)[0].id, next.id)
+    feed = dismissItem(feed, next.id, 1000 + i)
+  }
+  assert.equal(feed.history.length, 10)
+  assert.equal(feed.history[0].id, signal('11', 'failed').id)
+  assert.equal(feed.history.at(-1).destination, 'assets')
+  assert.doesNotMatch(JSON.stringify(feed.history), /private/)
+})
+
+test('委托去重限于同项目、会话和任务，另一项并行任务仍可操作', async () => {
+  const { mainActivities } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const parent = { ...activity({}), delegate: { taskId: 'a' } }
+  const child = { ...ids, source: 'bot', status: 'running', taskId: 'a' }
+  const another = { ...child, taskId: 'b' }
+  const otherSession = { ...child, sessionId: 'other' }
+  const delivered = { ...child, status: 'waiting' }
+  assert.deepEqual(mainActivities([parent, child, another, otherSession, delivered]), [parent, another, otherSession, delivered])
+})

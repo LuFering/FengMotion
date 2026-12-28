@@ -1,3 +1,4 @@
+import { reportWorkflow } from './services/workflowSignals'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
@@ -42,6 +43,9 @@ const WorkflowEditor = lazyView('工作流画布', async () => (await import('./
 type Page = { kind: 'home' } | { kind: 'editor'; id: string; step?: WorkflowLaunch['step']; nodeId?: string }
 
 export interface WorkflowLaunch {
+  skills?: boolean
+  packageId?: string
+  repository?: string
   projectId: string
   templateId?: string
   nodeId?: string
@@ -77,7 +81,7 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
   const [failedLaunch, setFailedLaunch] = useState<WorkflowLaunch | null>(null)
   const [retryLaunch, setRetryLaunch] = useState<WorkflowLaunch | null>(null)
   const [revision, setRevision] = useState(0)
-  const [review, setReview] = useState<{ packageId?: string } | null>(null)
+  const [review, setReview] = useState<{ packageId?: string; repository?: string } | null>(null)
   const [skillsTick, setSkillsTick] = useState(0)
   const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState<'library' | 'skills'>('library')
@@ -99,6 +103,7 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
     if (!request || handledLaunchRef.current === request || !library.ready) return
     let alive = true
     const lookup = async () => {
+      if (request.skills) return null
       if (request.templateId) return resolveWorkflowLaunchId(request, workflowService.listWorkflows())
       const target = request.workflowId || (await getProjectWorkflowBinding(request.projectId))?.workflowId
       if (!alive) return null
@@ -109,8 +114,12 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
       if (!alive) return
       handledLaunchRef.current = request
       setRetryLaunch(null)
-      setFailedLaunch(targetId ? null : request)
-      if (targetId) setPage({ kind: 'editor', id: targetId, step: request.step, nodeId: request.nodeId })
+      setFailedLaunch(targetId || request.skills ? null : request)
+      if (request.skills) {
+        setPage({ kind: 'home' })
+        setTab('skills')
+        if (request.packageId || request.repository) setReview({ packageId: request.packageId, repository: request.repository })
+      } else if (targetId) setPage({ kind: 'editor', id: targetId, step: request.step, nodeId: request.nodeId })
       if (launch) onLaunchConsumedRef.current?.()
     })
     return () => { alive = false }
@@ -173,7 +182,7 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
       </div>
     </section>
     {creating && <NewProductionDialog onClose={() => setCreating(false)} onCreated={open} />}
-    {review && <GithubImportPanel open initialPackageId={review.packageId} projects={projects.list} onClose={() => setReview(null)}
+    {review && <GithubImportPanel open initialRepository={review.repository} initialPackageId={review.packageId} projects={projects.list} onClose={() => setReview(null)}
       onSkillsChanged={() => { setSkillsTick(n => n + 1); void refreshSkills() }} onUsePreset={usePreset} onCreateWorkflow={createFromSkill} />}
   </div>
 }
@@ -221,13 +230,18 @@ function ActiveProductions({ projects, workflows, runs, revision, onOpen, onWork
       if (reading || document.hidden || controller.signal.aborted) return
       reading = true
       void listSkillWorkflowSummaries(JSON.parse(ids), { signal: controller.signal }).then(result => {
-        if (!controller.signal.aborted) setSummaries(result.items)
+        if (controller.signal.aborted) return
+        setSummaries(result.items)
+        for (const item of result.items) {
+          if (workflows.some(w => w.id === item.workflowId && w.projectId === item.projectId && w.sourceSkillId === item.skillId
+            && w.sourceIntegrationRevision === item.integrationRevision)) reportWorkflow(item)
+        }
       }).catch(() => {}).finally(() => { reading = false })
     }
     read()
     const timer = window.setInterval(read, 5000)
     return () => { controller.abort(); window.clearInterval(timer) }
-  }, [ids, revision])
+  }, [ids, revision, workflows])
   const active = projects.flatMap(project => {
     const candidates = workflows.filter(w => w.projectId === project.id && w.path !== 'structured')
     const summary = ids !== '[]' ? summaries.find(s => s.projectId === project.id && candidates.some(w => w.id === s.workflowId && w.sourceIntegrationRevision === s.integrationRevision)) : undefined

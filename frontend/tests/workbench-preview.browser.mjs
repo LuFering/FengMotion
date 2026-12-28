@@ -63,9 +63,13 @@ async function open(mode, theme = 'dark', width = 1440, height = 900) {
           report({ type: 'tracks', sequences: [{ id: 't', name: '实时标题', from: 0, duration: 36, type: 'Sequence', parent: null }] })
           report({ type: 'layers', items: [] })
         }
+        let playing = false
         window.addEventListener('message', ({ data }) => {
           if (data.type === 'seek') report({ type: 'frame', frame: data.frame })
-          if (data.type === 'play' || data.type === 'pause') report({ type: 'playing', playing: data.type === 'play' })
+          if (['play', 'pause', 'toggle'].includes(data.type)) {
+            playing = data.type === 'toggle' ? !playing : data.type === 'play'
+            report({ type: 'playing', playing })
+          }
         })
         window.advance = frame => report({ type: 'frame', frame })
         setTimeout(ready, 100)
@@ -78,6 +82,8 @@ async function open(mode, theme = 'dark', width = 1440, height = 900) {
     }
     const send = json => route.fulfill({ json })
     if (req.method() !== 'GET') writes.push(req.method() + ' ' + path)
+    if (path === '/api/bot-members') return send({ revision: 1, members: [] })
+    if (path === '/api/bot-members/sync') return send({ revision: 2 })
     if (path === '/api/projects') return send({ items: [project] })
     if (path === '/api/projects/review') {
       if (req.method() === 'PATCH' && failSave) {
@@ -113,7 +119,7 @@ async function open(mode, theme = 'dark', width = 1440, height = 900) {
     if (path.endsWith('/workflow/film')) return send({ ready: !empty })
     if (path.endsWith('/workflow/preview-image-capability')) return send({ supported: true, baseVersionCheck: true, atomicCorrection: true, correctionRetryId: true })
     if (path.endsWith('/capabilities')) return send({ agent: { available: true }, remotionEditor: { available: true } })
-    if (/\/(creation-jobs|render-jobs|skill-films|local-documents)$/.test(path)) return send([])
+    if (/\/(creation-jobs|render-jobs|skill-films|local-documents|asset-folders|skill-packages)$/.test(path)) return send([])
     if (path.endsWith('/tracks')) return send({ tracks: [] })
     return send({ items: [] })
   })
@@ -397,8 +403,76 @@ try {
     await at('00:02.00')
     await page.close()
   }
+  {
+    const { page, shot } = await open('film', 'light')
+    const video = page.locator('video.fw-stage-media')
+    await page.getByRole('radio', { name: '成片' }).click()
+    // 夹具没有实时服务，先关闭优先展示的连接错误。
+    const dismiss = page.locator('.fm-island-dismiss')
+    if (await dismiss.isVisible()) await dismiss.click()
+    await video.evaluate(async el => {
+      el.playbackRate = 0.1
+      el.currentTime = 1
+      await el.play()
+    })
+    const island = page.locator('.fm-island-line .fm-island-playback')
+    await page.locator('.fw-transport-ctrls [aria-label="暂停"]').waitFor()
+    assert.equal(await island.count(), 0)
+    await page.locator('button.nav-library').evaluate(el => el.click())
+    await island.getByRole('button', { name: '暂停预览' }).click()
+    const paused = await video.evaluate(el => el.currentTime)
+    assert.ok(paused >= 1)
+    assert.ok(await page.locator('#pane-flow').evaluate(el => el.inert))
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })))
+    assert.ok(await video.evaluate(el => el.paused))
+    await shot('17-mini-paused')
+    await island.getByRole('button', { name: '继续预览' }).click()
+    await page.waitForFunction(at => document.querySelector('video.fw-stage-media').currentTime > at, paused)
+    await page.locator('.hm-rail-settings-btn').evaluate(el => el.click())
+    const settings = page.getByRole('dialog', { name: '设置' })
+    await settings.getByRole('button', { name: '暂停预览' }).click()
+    const frame = await video.evaluate(el => el.currentTime)
+    await shot('18-mini-settings')
+    await settings.getByRole('button', { name: '回到当前帧' }).click()
+    await video.waitFor()
+    assert.equal(await video.evaluate(el => el.currentTime), frame)
+    await video.evaluate(el => el.play())
+    await page.locator('.fw-transport-ctrls [aria-label="暂停"]').waitFor()
+    await page.locator('a[href="#methods"]').evaluate(el => el.click())
+    await island.getByRole('button', { name: '暂停预览' }).waitFor()
+    await page.evaluate(() => document.documentElement.dataset.theme = 'dark')
+    await shot('20-mini-workflow')
+    await video.evaluate(el => { el.playbackRate = 1; el.currentTime = el.duration - 0.1 })
+    await page.locator('#pane-flow').waitFor({ state: 'detached' })
+    assert.equal(await island.count(), 0)
+    await page.close()
+  }
+  {
+    const { page, shot } = await open('live', 'tactile', 900, 740)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('button.fw-clock', { hasText: '00:01.25' }).waitFor()
+    await page.locator('.fw-transport-ctrls [aria-label="播放"]').click()
+    await page.locator('.fw-transport-ctrls [aria-label="暂停"]').waitFor()
+    const preview = page.frame({ url: 'http://localhost:5188/' })
+    await page.locator('a[href="#bots"]').evaluate(el => el.click())
+    const island = page.locator('.fm-island-line .fm-island-playback')
+    await preview.evaluate(() => window.advance(18))
+    await island.getByText('0:01.5').waitFor()
+    assert.equal(await island.locator('.fm-island-eq i').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    await shot('19-mini-live')
+    await island.locator('.fm-playback-name').click()
+    const card = page.locator('.fm-island-rail')
+    await card.getByRole('button', { name: '暂停预览' }).click()
+    await island.getByRole('button', { name: '继续预览' }).waitFor()
+    await shot('21-mini-rail')
+    await card.getByRole('button', { name: '退出实况' }).click()
+    await island.getByRole('button', { name: '回到当前帧' }).click()
+    await page.locator('button.fw-clock', { hasText: '00:01.50' }).waitFor()
+    assert.equal(preview.isDetached(), false)
+    await page.close()
+  }
   assert.deepEqual(errors, [])
-  console.log('工作台空项目、保存重试、同帧定位、选段回看、批注草稿、参考轨与整片、实时预览指令、八轨折叠与缩放、三主题和窄窗已通过')
+  console.log('工作台空项目、保存重试、同帧定位、选段回看、批注草稿、参考轨与整片、实时预览指令、跨页播控、八轨折叠与缩放、三主题和窄窗已通过')
 } finally {
   await browser.close()
 }

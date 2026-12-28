@@ -31,6 +31,11 @@ export function useAssetLoad(query: AssetLibraryQuery, selected: Set<string>, de
   const [folderFailure, setFolderFailure] = useState(false)
   const [folderVersion, setFolderVersion] = useState(0)
   const retryFolders = () => setFolderVersion(value => value + 1)
+  useEffect(() => {
+    const refresh = () => setLoadVersion(version => version + 1)
+    window.addEventListener('fm-assets-imported', refresh)
+    return () => window.removeEventListener('fm-assets-imported', refresh)
+  }, [])
 
   // 仅服务端确认过的写操作走这里。保留即时反馈，再核对当前页与全库计数。
   const setAssets = useCallback<Dispatch<SetStateAction<MyAsset[]>>>(action => {

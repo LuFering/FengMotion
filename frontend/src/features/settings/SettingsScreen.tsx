@@ -5,7 +5,7 @@ import { isDesktopShell } from '@/shared/lib/desktopBridge'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
 import '@/features/settings/styles/settings-page-chrome.css'
@@ -41,6 +41,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
 export function SettingsScreen({
   open,
   onClose,
+  playback,
   settings,
   onChange,
   onThemeChange,
@@ -50,6 +51,7 @@ export function SettingsScreen({
 }: {
   open: boolean
   onClose: () => void
+  playback?: ReactNode
   settings: Settings
   onChange: (next: Settings) => void
   /** 主题走 App 的 changeTheme：带全局过渡类，避免切换闪屏 */
@@ -378,6 +380,7 @@ export function SettingsScreen({
               <div className="set-main-head-copy">
                 <h2 className="set-main-title">{activeSection?.label ?? '搜索结果'}</h2>
               </div>
+              {playback}
               <div className="set-main-head-tools">
                 <button type="button" className="set-close-btn" aria-label="关闭设置" onClick={onClose}>
                   <UiIcon icon={SemIcons.close} size="sm" strokeWidth={1.6} />

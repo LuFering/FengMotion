@@ -1,3 +1,4 @@
+import { publishSignal } from '@/shared/lib/islandSignals'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useEffect, useSyncExternalStore } from 'react'
 import { studioHttpApi, ApiError, type HarnessDescriptor, type HarnessModel } from '@/api'
@@ -611,10 +612,13 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
     })
   }
 
+  const checking = setTimeout(() => {
+    if (gen === generation) publishSignal({ id: 'harness-probe', source: 'health', status: 'done', stage: '正在检测本机引擎' })
+  }, 800)
   const [accessResult, listResult] = await Promise.allSettled([
     studioHttpApi().system.capabilities(),
     studioHttpApi().harnesses.list({ refresh: force }),
-  ])
+  ]).finally(() => clearTimeout(checking))
 
   if (gen !== generation) return
   const merged = mergeHarnessProbeResult({

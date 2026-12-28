@@ -81,6 +81,8 @@ export interface ChatStreamHandlers {
     kind: ChatMessageDiagnostic['kind'],
     detail?: string,
   ) => void
+  /** 仅通知即将发生的传输重连。模型诊断与传输状态分别处理。 */
+  onReconnect?: (attempt: number, limit: number, httpStatus?: number) => void
   onState?: (state: ChatStreamState) => void
   onError?: (error: ApiError) => void
 }
@@ -413,6 +415,7 @@ export function openChatSessionStream(
           lastEventId: lastEventId ?? undefined,
           signal,
         })
+        lastTransientError = null
         emitState('streaming')
 
         for await (const message of readSseMessages(response, { signal, idleTimeoutMs })) {
@@ -481,6 +484,7 @@ export function openChatSessionStream(
         emitState('failed')
         return
       }
+      if (!signal.aborted) handlers.onReconnect?.(attempt, reconnectLimit, lastTransientError?.httpStatus ?? undefined)
       await delay(Math.min(1000 * attempt, 5000), signal)
     }
   }

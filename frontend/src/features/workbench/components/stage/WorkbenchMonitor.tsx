@@ -43,6 +43,8 @@ import { LAYER_CLIP_PREFIX, layerClipFor, type LivePreview } from '@/features/wo
 import { sequenceClipKey } from '@/features/workbench/model/sequenceManifest'
 import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
+import { usePublishPreview } from '@/shared/hooks/usePreviewPlayback'
+import { toast } from '@/shared/lib/toast'
 import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlaying'
 import { canUseLiveFilmstrip, nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
 import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
@@ -56,6 +58,7 @@ import { sketchChoiceMessage } from '@/features/chat/model/sketchChoice'
 const NO_TRACKS: ReturnType<typeof useProjectTracks>['tracks'] = []
 
 export interface WorkbenchMonitorProps {
+  background?: boolean
   currentSessionId?: string | null
   sessionMessages?: import('@/features/chat/hooks/useChat').ChatMessage[]
   availability?: StageAvailabilityIssue | null
@@ -170,7 +173,7 @@ export interface WorkbenchMonitorProps {
  * 工作台中间的监看器：画面区，视频预览下方的时间线（片段与轨道操作转成待确认的修改请求），
  * 以及提示、进行中任务和问题列表。
  */
-export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, availability = null, onRetryAvailability, onAnswerQuestion, liveConnection, framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, onCancelRender, cancellingRender = false, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, onTimelineNote, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, renderLabel, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, viewedStanding = 'not_applicable', projectVersion, isHistoricalVersion = true, previewFailed = false, renderBlockedReason = null, draftComposeState }: WorkbenchMonitorProps) {
+export function WorkbenchMonitor({ background = false, currentSessionId = null, sessionMessages, availability = null, onRetryAvailability, onAnswerQuestion, liveConnection, framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, onCancelRender, cancellingRender = false, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, onTimelineNote, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, renderLabel, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, viewedStanding = 'not_applicable', projectVersion, isHistoricalVersion = true, previewFailed = false, renderBlockedReason = null, draftComposeState }: WorkbenchMonitorProps) {
   const threadMessages = sessionMessages ?? chat.messages
   /* 上一轮停在样图确认点：只看当前会话最新一轮；对话里选过就消失 */
   const awaitingSketch = useAwaitingSketch(projectId, currentSessionId, threadMessages)
@@ -446,7 +449,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   useEffect(() => { toggleLiveRef.current = toggleLive })
   /* 空格键切换实时草稿播放：焦点在输入框/按钮/滑块里时不抢（与成片模式 useElementInspector 同规则） */
   useEffect(() => {
-    if (!tl?.meta) return
+    if (background || !tl?.meta) return
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       const editing = e.composedPath().some((node) => node instanceof HTMLElement
@@ -457,16 +460,17 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tl?.meta])
+  }, [background, tl?.meta])
   /* 出片后新版本从 0 自动播放（R6-G1）：顶栏「出片」、对话里的出片都会广播 project-rendered；
      等这一版成了当前画面再播。实时模式发 seek(0) + play，2.5 秒内没进入播放就提示手动播放；
      成片模式先有声播放，被浏览器拦下（无用户手势）就静音重试并提示开声音，仍被拦则提示点播放键。 */
   const livePlaying = useRef(false)
   useEffect(() => { livePlaying.current = !!tl?.playing }, [tl?.playing])
   useEffect(() => onProjectRendered((event) => {
-    if (event.projectId === projectId && typeof event.version === 'number') autoplayFor.current = event.version
-  }), [projectId])
+    if (!background && event.projectId === projectId && typeof event.version === 'number') autoplayFor.current = event.version
+  }), [background, projectId])
   const playNewRender = useEffectEvent(() => {
+    if (background) { autoplayFor.current = null; return }
     const want = autoplayFor.current
     if (want === null || viewedPreview?.origin !== 'scene' || viewedPreview.revision !== want) return
     if (tl?.meta) {
@@ -497,7 +501,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       .catch(() => current() && setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
     return () => { active = false }
   })
-  useEffect(() => playNewRender(), [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
+  useEffect(() => playNewRender(), [background, previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
   /* 画面外顶边一行仅用于运行中（带停止按钮）或出片失败（可关闭）；并入跨页共享的 useActiveCreation，
      确保从对话页发起制作后工作台顶边也能实时跳动当前步骤与最新叙述，不再死停在旧预览画面上。 */
   const creationStatusText = creation
@@ -541,7 +545,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   const toggleFilm = () => {
     const media = previewMediaRef.current
     if (!(media instanceof HTMLVideoElement)) return
-    if (media.paused || media.ended) void media.play().catch(() => setNotice('无法播放'))
+    if (media.paused || media.ended) void media.play().catch(() => background ? toast('无法播放预览，请返回工作台检查') : setNotice('无法播放'))
     else media.pause()
   }
   // 选段、查找和逐帧定位都先停住。成片直接读播放器，避免 timeupdate 延迟导致选到上一段。
@@ -597,6 +601,18 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     currentTime: tl ? tl.time : previewTime, duration: monitorDuration,
     fps: tl?.meta ? tl.fps : timelineFps, disabled: tl ? !tl.meta : !previewReady,
   }
+  usePublishPreview(projectId, () => {
+    const media = previewMediaRef.current
+    const video = media instanceof HTMLVideoElement && previewReady && !previewFailed ? media : null
+    return {
+      projectName, background,
+      identity: tl ? tl.meta : video,
+      playing: transportProps.playing,
+      seconds: tl ? tl.time : video?.currentTime ?? 0,
+      ended: tl?.meta ? tl.reloading || (!tl.playing && tl.frame >= tl.meta.durationInFrames - 1) : !!video?.ended,
+      toggle: transportProps.onToggle,
+    }
+  })
   const transport = (reveal: (time: number) => void, locator: React.ReactNode) => (
     <MonitorTransport key={viewKey} {...transportProps} locator={locator} onSeek={time => { reveal(time); transportSeek(time) }} />
   )

@@ -1,8 +1,12 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import type { Activity } from './islandActivity'
+import { watchProjectTasks, type TaskSnapshot } from '@/features/bots/services/projectTaskStream'
+import { registryId } from '@/features/bots/services/memberProfiles'
+import { featuredTask, projectTaskActive, projectTaskState } from '@/features/bots/model/projectTasks'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button } from '@/shared/ui/button'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { HintTooltip } from '@/shared/ui/tooltip'
-import { MemberFace } from '@/features/bots/components/BotParts'
+import { MemberFace, MemberPortrait } from '@/features/bots/components/BotParts'
 import { useBotStore } from '@/features/bots/model/botStore'
 import { taskKey, useBotDrafts } from '@/features/bots/model/botDrafts'
 import { availableMembers, memberBusy, type MemberTarget, newPreviews } from '@/features/bots/model/members'
@@ -11,12 +15,16 @@ import { projectBotTasks } from '@/features/bots/model/workbench'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { toast } from '@/shared/lib/toast'
 
-export function CrewButton({ project, onOpen }: { project: ProjectSummary; onOpen: () => void }) {
+export function CrewButton({ project, onOpen, activities = [] }: { project: ProjectSummary; onOpen: () => void; activities?: Activity[] }) {
   const [previews] = useState(newPreviews)
   const { bots } = useBotStore()
+  const active = activities.filter(a => a.projectId === project.id && a.registryId && a.face
+    && (a.status === 'running' || a.status === 'waiting'))
+  const people = active.filter((a, i) => active.findIndex(b => b.registryId === a.registryId) === i).slice(0, 2)
   return <HintTooltip label={'找成员 · ' + project.name} meta="长按横滑点名，或拖住文稿移到头像" side="bottom">
     <Button variant="ghost" className="fm-island-team" aria-label={'选择项目成员 ' + project.name} onClick={onOpen}>
-      {availableMembers(bots, previews).slice(0, 2).map(bot => <MemberFace key={bot.id} bot={bot} size={24} />)}
+      {people.length ? people.map(item => <MemberPortrait key={item.id} {...item.face!} size={24} />)
+        : availableMembers(bots, previews).slice(0, 2).map(bot => <MemberFace key={bot.id} bot={bot} size={24} />)}
     </Button>
   </HintTooltip>
 }
@@ -40,6 +48,14 @@ export function IslandCrew({ project, excerpt, dragging, dragMember, onOverflow,
   const { drafts, sending, sendErrors } = useBotDrafts()
   const members = availableMembers(bots, previews)
   const { id: projectId } = project
+  const [snapshot, setSnapshot] = useState<TaskSnapshot>()
+  useEffect(() => watchProjectTasks(projectId, setSnapshot), [projectId])
+  const serverTask = (id: string) => {
+    const bot = members.find(m => m.id === id)
+    if (!bot || snapshot?.projectId !== projectId) return
+    const key = registryId(bot, bots)
+    return featuredTask(snapshot.items.filter(t => t.botId === key && !snapshot.roster?.detached?.includes(t.taskId)))
+  }
   const tasks = projectBotTasks(projectId, bots, runs, adoptions, id => {
     const key = taskKey(projectId, id)
     return { assigning: drafts[key]?.assigning, sending: sending[key], error: sendErrors[key] }
@@ -65,11 +81,16 @@ export function IslandCrew({ project, excerpt, dragging, dragMember, onOverflow,
     return () => observer.disconnect()
   }, [index, members.length, onOverflow])
   const status = (id: string) => {
+    const remote = serverTask(id)
+    if (remote) return projectTaskState(remote).label
     const task = tasks.find(t => t.bot.id === id && !t.history)
     return task ? labels[task.state] : undefined
   }
   const delivery = !!excerpt || dragging
-  const busy = (id: string) => delivery && memberBusy(projectId, id, runs, sending)
+  const busy = (id: string) => {
+    const remote = serverTask(id)
+    return delivery && (!!remote && projectTaskActive(remote) || memberBusy(projectId, id, runs, sending))
+  }
   const detail = identity(selected)
   const hint = busy(selected.id) ? '忙碌中' : dragging ? dragMember ? '松手预填' : '移到头像'
     : excerpt ? '预填草稿' : status(selected.id)

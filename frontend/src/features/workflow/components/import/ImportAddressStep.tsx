@@ -1,3 +1,4 @@
+import { skillSignal } from './skillSignals'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useId, useState, useRef } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -6,13 +7,14 @@ import { extractPresetValidationErrors, type ImportSkillPackageResponse } from '
 import { formatElapsed, parseRepository } from './importDisplay'
 
 /** 第 1 步：填 GitHub 地址。只在本地校验格式（导入预检接口未实现，见契约 §3.3） */
-export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
+export function ImportAddressStep({ onImported, onBusyChange, onEdit, initialRepository }: {
+  initialRepository?: string
   onEdit?: () => void
   onImported: (res: ImportSkillPackageResponse) => void
   /** 下载 / 清点进行中通知父面板：父面板据此拦截「关闭」，避免静默丢掉正在进行的导入（#18） */
   onBusyChange?: (busy: boolean) => void
 }) {
-  const [repo, setRepo] = useState('')
+  const [repo, setRepo] = useState(initialRepository ?? '')
   const [ref, setRef] = useState('')
   const [path, setPath] = useState('')
   const [advanced, setAdvanced] = useState(false)
@@ -40,6 +42,8 @@ export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
     e.preventDefault()
     if (!parsed || importing !== null) return
     const started = Date.now()
+    const task = skillSignal()
+    task.send('running', '正在下载并清点 GitHub 技能包')
     setImporting(started)
     setNow(started)
     setErrors([])
@@ -51,7 +55,9 @@ export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
       })
       setRepo(''); setRef(''); setPath('')
       onImported(res)
+      task.send('done', 'GitHub 技能包已导入')
     } catch (err) {
+      task.fail(err, 'GitHub 技能包导入失败')
       const details = extractPresetValidationErrors(err).filter(item => item.trim())
       setErrors(details.length ? details : ['导入失败，请检查仓库地址和本机服务。'])
     } finally {
@@ -62,7 +68,7 @@ export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
   const busy = importing !== null
   return (
     <form className="gi-address" onInput={onEdit} onSubmit={(e) => void submit(e)}>
-      <h3>从 GitHub 导入技能包</h3>
+      <h3>{initialRepository ? '析木 · 从 GitHub 导入技能包' : '从 GitHub 导入技能包'}</h3>
       <p className="gi-lead">导入后会保留当前版本，并列出仓库里的技能和所需条件。</p>
 
       <label className="gi-field">

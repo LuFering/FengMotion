@@ -1,3 +1,5 @@
+import { skillSignal } from './skillSignals'
+import { STAGE_LABEL } from './importDisplay'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
@@ -47,6 +49,7 @@ export function useMappingGeneration(packageId: string | null, handlers: {
   const [failure, setFailure] = useState<GenerationFailure | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const alive = useRef(true)
+  const activeSignal = useRef<ReturnType<typeof skillSignal> | null>(null)
   const pollTimer = useRef(0)
   /* 正在轮询的作业：同一个作业只开一条轮询链 */
   const polling = useRef<string | null>(null)
@@ -54,7 +57,11 @@ export function useMappingGeneration(packageId: string | null, handlers: {
   useEffect(() => { latest.current = handlers })
   useEffect(() => {
     alive.current = true
-    return () => { alive.current = false; window.clearTimeout(pollTimer.current) }
+    return () => {
+      alive.current = false
+      window.clearTimeout(pollTimer.current)
+      activeSignal.current?.send('cancelled', '已停止跟踪映射作业')
+    }
   }, [])
 
   /* 已用时间：每秒刷一次，只在生成中 */
@@ -85,9 +92,19 @@ export function useMappingGeneration(packageId: string | null, handlers: {
   const poll = useCallback((first: MappingJob, startedAt: number) => {
     if (!alive.current || polling.current === first.id) return
     polling.current = first.id
+    const task = skillSignal('mapping:' + first.id, startedAt)
+    activeSignal.current = task
     const step = (job: MappingJob) => {
       if (!alive.current) return
-      if (TERMINAL.has(job.status)) { void finishJob(job); return }
+      if (TERMINAL.has(job.status)) {
+        activeSignal.current = null
+        if (job.status === 'succeeded' && job.presetId) task.send('done', '技能映射草稿已生成')
+        else if (job.status === 'cancelled') task.send('cancelled', '技能映射已取消')
+        else task.send('failed', '技能映射未完成')
+        void finishJob(job)
+        return
+      }
+      task.send('running', job.stage ? STAGE_LABEL[job.stage] : '技能映射排队中')
       setState((prev) => ({
         packageId: job.skillPackageId,
         skillPath: job.skillPath,
@@ -100,7 +117,14 @@ export function useMappingGeneration(packageId: string | null, handlers: {
       pollTimer.current = window.setTimeout(() => {
         void studioHttpApi().skillPresets.getMappingJob(job.id)
           .then(step)
-          .catch((err) => { polling.current = null; if (alive.current) { setState(null); setFailure(failureFrom(job.skillPath, err)) } })
+          .catch((err) => {
+            polling.current = null
+            if (!alive.current) return
+            activeSignal.current = null
+            task.fail(err, '未能读取技能映射进度')
+            setState(null)
+            setFailure(failureFrom(job.skillPath, err))
+          })
       }, POLL_MS)
     }
     step(first)
@@ -127,16 +151,20 @@ export function useMappingGeneration(packageId: string | null, handlers: {
     setNow(startedAt)
     setState({ packageId, skillPath, mode: 'sync', jobId: null, stage: null, startedAt, cancelling: false })
     const api = studioHttpApi().skillPresets
+    const task = skillSignal()
     try {
       const job = await api.startMappingJob(packageId, skillPath)
       if (job) { poll(job, startedAt); return }
+      task.send('running', '正在生成技能映射')
       const preset = await api.generateMapping(packageId, skillPath)
+      task.send('done', '技能映射草稿已生成')
       if (!alive.current) return
       setState(null)
       latest.current.onDone(preset)
     } catch (err) {
-      if (!alive.current) return
       const jobId = err instanceof ApiError && err.details?.rawCode === 'mapping_in_progress' ? err.details?.jobId : null
+      if (typeof jobId !== 'string') task.fail(err, '技能映射未完成')
+      if (!alive.current) return
       if (typeof jobId === 'string') {
         void api.getMappingJob(jobId).then((job) => poll(job, startedAt)).catch((e) => { setState(null); setFailure(failureFrom(skillPath, e)) })
         return
