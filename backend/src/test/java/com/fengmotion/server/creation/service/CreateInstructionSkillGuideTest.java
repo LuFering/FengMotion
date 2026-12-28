@@ -3,10 +3,14 @@ package com.fengmotion.server.creation.service;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** 制作指令：先读指引，保留原生技能链路与平台出片职责。 */
 class CreateInstructionSkillGuideTest {
@@ -90,5 +94,34 @@ class CreateInstructionSkillGuideTest {
         assertTrue(built.contains("不要求也不生成空轨"), "外部技能不得被要求制造空轨/假轨");
         assertFalse(built.contains("确保 src/index.tsx 里 registerRoot 注册了一个 Composition"));
         assertFalse(built.contains("源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder"));
+    }
+
+    @Test
+    @DisplayName("续轮环境变更感知：首次注入或变更时下发完整指引，未变化时仅保留单行索引")
+    void resumedInstructionSendsFullEnvBriefOnlyWhenChanged(@TempDir Path tempDir) throws Exception {
+        String envBrief = "# 已注入的外部环境上下文（只读）\n\n- 帧驱动 Remotion 界面 Demo\n";
+        assertFalse(CreateAgentRunner.isEnvBriefUnchanged(tempDir, envBrief));
+        assertFalse(CreateAgentRunner.isEnvBriefUnchanged(tempDir, ""));
+
+        String changed = CreateAgentRunner.appendEnvToResumedInstruction("用户原话", envBrief, false);
+        assertTrue(changed.contains("帧驱动 Remotion 界面 Demo"));
+        assertFalse(changed.contains("清单见根目录"));
+
+        Files.writeString(tempDir.resolve(com.fengmotion.server.project.service.ProjectEnvironmentService.BRIEF_FILE),
+                envBrief, StandardCharsets.UTF_8);
+        assertTrue(CreateAgentRunner.isEnvBriefUnchanged(tempDir, envBrief));
+
+        String unchanged = CreateAgentRunner.appendEnvToResumedInstruction("用户原话", envBrief, true);
+        assertTrue(unchanged.contains("environment-in-use.md"));
+        assertFalse(unchanged.contains("帧驱动 Remotion 界面 Demo"));
+
+        String updatedBrief = envBrief + "- 新增活体抓拍\n";
+        assertFalse(CreateAgentRunner.isEnvBriefUnchanged(tempDir, updatedBrief));
+        String updated = CreateAgentRunner.appendEnvToResumedInstruction("用户原话", updatedBrief, false);
+        assertTrue(updated.contains("新增活体抓拍"));
+
+        String none = CreateAgentRunner.appendEnvToResumedInstruction("用户原话", "", false);
+        assertTrue(none.equals("用户原话"));
+        assertTrue(CreateAgentRunner.appendEnvToResumedInstruction(null, envBrief, false) == null);
     }
 }

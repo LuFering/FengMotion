@@ -35,7 +35,7 @@ public final class ProjectNotes {
 
     /** Agent 只读、不写回的文件。 */
     static final Set<String> PROTECTED = Set.of("prompt.original.md", "corrections.md", "AGENTS.md", "CLAUDE.md",
-            "skill-guide.md", "resources-in-use.md", "retrieval-log.md");
+            "skill-guide.md", "resources-in-use.md", "environment-in-use.md", "retrieval-log.md");
     static final long MAX_BYTES = 1_048_576;
     static final int MAX_FILES = 40;
     /** 根目录普通文件名：不以点开头、不含路径分隔符、以 .md 结尾（允许中文）。 */

@@ -7,6 +7,7 @@ import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
 import type { AgentReference } from '@/api/studioApi'
 import type { BotLaunch } from '@/features/bots/model/types'
 import { ProjectBotMenu } from '@/features/bots/components/ProjectBotMenu'
+import { ProjectEnvironmentMenu } from '@/features/workbench/components/EnvironmentInjectDialog'
 import { getBotStoreSnapshot } from '@/features/bots/model/botStore'
 import { adoptedReference } from '@/features/bots/model/workbench'
 import { AnnotationItemsContext, useAnnotationItems } from './hooks/modify-target/useAnnotationItems'
@@ -1278,6 +1279,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
               </TopBarTools>
             ) : null}
             projectSlot={immersive ? undefined : projectBar}
+            environmentSlot={!immersive ? <ProjectEnvironmentMenu key={`env-${projectId}`} projectId={projectId} /> : undefined}
             botSlot={!immersive && onOpenBots && (
               <ProjectBotMenu key={projectId} projectId={projectId} projectName={project.name} onOpen={onOpenBots}
                 onReference={(text, recordId?: string, referenceMode?: 'full' | 'voice') => {

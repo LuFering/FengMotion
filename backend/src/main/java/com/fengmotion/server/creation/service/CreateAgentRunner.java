@@ -2,6 +2,7 @@ package com.fengmotion.server.creation.service;
 
 import com.fengmotion.server.creation.store.CreationProgressStore;
 import com.fengmotion.server.harness.client.CodexTurnTools;
+import com.fengmotion.server.project.service.ProjectEnvironmentService;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
 import com.fengmotion.server.project.service.ProjectSourceFingerprint;
 
@@ -246,10 +247,15 @@ public class CreateAgentRunner {
         /* 对比上一轮 resources-in-use.md，判断本轮资源清单是否未变（供原生持久会话续轮去重，不再每轮重倒 7KB 节拍/歌词）。 */
         boolean resourcesUnchanged = isResourceBriefUnchanged(projectRoot, resources);
 
-        /* 资源清单同时写进项目目录：agent 在会话里能读到，
+        /* 资源清单与已注入环境摘要同时写进项目目录：agent 在会话里能读到，
            下一个人接手（或换个会话再来）也还能看到用户当初指定了什么。
            只塞进这一轮的 prompt，等于这些信息随会话消失。只提问模式不落盘写入项目目录。 */
         if (!readOnly) writeResourceBrief(projectRoot, resources);
+        String envBrief = ProjectEnvironmentService.buildPromptBrief(projectRoot);
+        boolean envUnchanged = isEnvBriefUnchanged(projectRoot, envBrief);
+        if (!readOnly) {
+            ProjectEnvironmentService.syncBriefFile(projectRoot);
+        }
 
         /* 动手之前先留一份源码指纹，用来判断这一轮到底有没有改到画面。 */
         String beforeHash = ProjectSourceFingerprint.compute(projectRoot);
@@ -270,7 +276,8 @@ public class CreateAgentRunner {
                     String resourceBlock = resources != null && resources.available()
                             ? "\n\n用户本轮指定的参考资源：\n" + resources.description()
                             : "";
-                    cachedFull[0] = (intent == null || intent.isBlank() ? "请回答用户的问题。" : intent) + resourceBlock;
+                    String envBlock = envBrief.isBlank() ? "" : "\n\n" + envBrief.strip();
+                    cachedFull[0] = (intent == null || intent.isBlank() ? "请回答用户的问题。" : intent) + resourceBlock + envBlock;
                 } else {
                     // 命中显式外部技能工作流（如 music-mv）时跳过外围语义检索，避免把无关 Remotion/软件宣传片风格塞进提示词串味。
                     String candidates;
@@ -281,6 +288,9 @@ public class CreateAgentRunner {
                         candidates = references.resolveCandidates(projectRoot, intent, Boolean.TRUE.equals(skillsOffTurn.get()));
                     }
                     String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
+                    if (!envBrief.isBlank()) {
+                        built = built + "\n\n" + envBrief.strip();
+                    }
                     // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
                     if (!shotTimeline && !hasSkillGuide && !externalSkillFlow && firstRound(projectRoot, intent)) {
                         built = """
@@ -295,8 +305,9 @@ public class CreateAgentRunner {
             }
             return cachedFull[0];
         };
-        // 续轮只发干净的用户原话与本轮新增/变更资源，未变化的续带资源只给一行索引，不再每轮重倒数千字
-        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
+        // 续轮只发干净的用户原话与本轮新增/变更资源；环境上下文首次注入或发生变化时下发完整指引，未变化时仅保留单行索引
+        String baseResumed = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
+        String resumedInstruction = appendEnvToResumedInstruction(baseResumed, envBrief, envUnchanged);
         Instant startedAt = Instant.now();
         var session = persistentSession.get();
         String reply;
@@ -494,6 +505,27 @@ public class CreateAgentRunner {
                 用户在这一轮创作里明确指定的资源与用途。改动工程时必须遵守这些用途。
 
                 """ + resources.description() + "\n";
+    }
+
+    static boolean isEnvBriefUnchanged(Path projectRoot, String envBrief) {
+        if (projectRoot == null || envBrief == null || envBrief.isBlank()) return false;
+        Path file = projectRoot.resolve(ProjectEnvironmentService.BRIEF_FILE);
+        if (!Files.isRegularFile(file)) return false;
+        try {
+            return Files.readString(file, java.nio.charset.StandardCharsets.UTF_8).equals(envBrief);
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    static String appendEnvToResumedInstruction(String baseResumed, String envBrief, boolean envUnchanged) {
+        if (baseResumed == null) return null;
+        if (envBrief == null || envBrief.isBlank()) return baseResumed;
+        if (envUnchanged) {
+            return baseResumed + "\n\n（项目已注入只读外部环境上下文，清单见根目录 `"
+                    + ProjectEnvironmentService.BRIEF_FILE + "`。）";
+        }
+        return baseResumed + "\n\n" + envBrief.strip();
     }
 
     static boolean isResourceBriefUnchanged(Path projectRoot, ResourceContextBuilder.ResourceContext resources) {

@@ -1,5 +1,26 @@
 # 开发路线图
 
+## 2026-12-28 · 环境勘景 Bot（析境）与全平台 Bot 透明协作
+
+将「外部环境选景、多状态活体抓拍与差异感知」等宽领域预处理迁给架构类 Bot（暂定名「析境」，与「析木」成对），同时对标 T3 Code 守住「薄底座 + 环境所有权归平台 + 透明上下游与原始直查兜底」铁律。
+
+[开发规划](docs/research/2026-12-28-环境勘景Bot开发规划.md) · [工程决策提议](docs/decisions/2026-12-28-Bot透明协作与环境勘景架构.md)
+
+- [ ] 架构基线：落地全平台 Bot 统一透明任务回执（`upstreamInput` / `evidence` / `downstreamArtifacts` / `authority`），严格拆分默认挂载的事实层与按需交付的建议层（`advisory`）。
+- [ ] P0：针对已授权 `envId` 提供受控只读穿透工具（`env_list` / `env_read` / `env_search` 等）并同时开放给主 Harness 与 Bot；注册架构类 `environment`（析境）并与环境注入弹窗共用配置，产出事实索引与交互因果表。
+- [ ] P1：注册 `env.scout.v1` 并扩展 `env-live-capture.mjs` 支持受控声明式只读抓拍步骤（回环校验 + 副作用拦截），打通工作台 `@析境`、灵动岛进度与 Bot 页独立环境工作区。
+- [ ] P2：补齐 Blender 多机位勘景预览、UI 组件骨架参考片段与环境变更差异感知（标记过期截图与重拍清单）。
+
+## 2026-12-28 · 后端架构演进与 TypeScript 迁移（远期）
+
+现阶段保留 Java 21 控制面把核心产品能力与契约沉淀稳定；后期大版本（如 `v1.0`）切换新语言后端时优先选用 TypeScript（Node.js Monorepo），避免长期双后端并行，并仅在局部纯 CPU/IO 热点或去 Electron 重构时考虑 Rust。
+
+[工程决策提议](docs/decisions/2026-12-28-后端演进与TypeScript迁移选型.md)
+
+- [ ] 现阶段（`0.2.x ~ 0.3.x`）：推进桌面端 Java 轻量调优（`jlink` 最小 JRE、合理 `-Xmx` 上限与虚拟线程 IO），并持续固化 HTTP/SSE 契约与 SQLite 表结构。
+- [ ] 远期（`v1.0` 候选）：单切迁移至 TypeScript Monorepo（共享 `packages/contracts`、复用桌面端内置 Node.js 移除随包 JRE、将渲染/抓拍升级为同语言 Worker），不长期双后端并行。
+- [ ] 按需扩展：仅在高频波形峰值提取、大工程指纹哈希、音视频帧索引等纯 CPU/IO 热点（或彻底弃用 Electron 自研原生视频内核）时引入 Rust 原生模块。
+
 ## 2026-12-28 · 长片创作
 
 - [x] 轮次截帧、订阅释放、工作稿与成片进度持久化，窗口失焦和空闲降耗。

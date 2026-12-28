@@ -99,7 +99,7 @@ public final class StepWriteGuard {
         try{
             Set<Path> files=new HashSet<>(ProjectSourceLayout.files(root));
             try(var entries=Files.list(root)){entries.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&p.getFileName().toString().endsWith(".md")
-                    &&!Set.of("retrieval-agent-log.md","reference-usage.md","resources-in-use.md","retrieval-log.md").contains(p.getFileName().toString())).forEach(files::add);}
+                    &&!Set.of("retrieval-agent-log.md","reference-usage.md","resources-in-use.md","environment-in-use.md","retrieval-log.md").contains(p.getFileName().toString())).forEach(files::add);}
             Map<String,String> hashes=new HashMap<>();for(Path file:files){
                 var digest=MessageDigest.getInstance("SHA-256");try(var in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){byte[] bytes=new byte[65536];int read;while((read=in.read(bytes))!=-1)digest.update(bytes,0,read);}
                 hashes.put(root.relativize(file).toString().replace('\\','/'),HexFormat.of().formatHex(digest.digest()));
