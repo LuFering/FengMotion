@@ -1,0 +1,122 @@
+import type { HttpClient } from './http'
+
+export type EnvironmentKind = 'product-ui' | 'blender' | 'codebase' | 'custom'
+export type EnvironmentKindInput = 'auto' | EnvironmentKind
+
+export interface ProjectEnvironmentItem {
+  id: string
+  name: string
+  kind: EnvironmentKind
+  detectedKind: EnvironmentKind
+  displaySource: string
+  note: string
+  includePaths: string[]
+  maxFiles: number
+  fileCount: number
+  totalBytes: number
+  manifestPath: string
+  summary: string
+  designTokens: string[]
+  capabilities: Record<string, unknown>
+  warnings: string[]
+  createdAt: string
+  syncedAt: string
+}
+
+export interface ProjectEnvironmentProbe {
+  exists: boolean
+  isDirectory: boolean
+  displaySource: string
+  suggestedName: string
+  detectedKind: EnvironmentKind
+  effectiveKind: EnvironmentKind
+  summary: string
+  capabilities: Record<string, unknown>
+  warnings: string[]
+  estimatedFiles: number
+}
+
+export interface InjectProjectEnvironmentRequest {
+  sourcePath: string
+  name?: string
+  kind?: EnvironmentKindInput
+  note?: string
+  includePaths?: string[]
+  maxFiles?: number
+}
+
+export const ENVIRONMENT_KIND_LABELS: Record<EnvironmentKind, string> = {
+  'product-ui': '产品界面',
+  blender: 'Blender 3D',
+  codebase: '代码库',
+  custom: '自定义',
+}
+
+export const ENVIRONMENT_KIND_OPTIONS: Array<{ value: EnvironmentKindInput; label: string }> = [
+  { value: 'auto', label: '自动识别' },
+  { value: 'product-ui', label: '产品界面' },
+  { value: 'blender', label: 'Blender 3D' },
+  { value: 'codebase', label: '代码库' },
+  { value: 'custom', label: '自定义' },
+]
+
+export function environmentKindLabel(kind: string): string {
+  return ENVIRONMENT_KIND_LABELS[kind as EnvironmentKind] ?? '自定义'
+}
+
+export function formatEnvironmentBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+export function parseIncludePaths(raw: string): string[] {
+  return raw
+    .split(/[\n,;，；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 24)
+}
+
+const basePath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/environments`
+
+export function listProjectEnvironments(
+  http: HttpClient,
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<{ items: ProjectEnvironmentItem[] }> {
+  return http.get<{ items: ProjectEnvironmentItem[] }>(basePath(projectId), signal ? { signal } : undefined)
+}
+
+export function probeProjectEnvironment(
+  http: HttpClient,
+  projectId: string,
+  payload: { sourcePath: string; kind?: EnvironmentKindInput },
+): Promise<ProjectEnvironmentProbe> {
+  return http.post<ProjectEnvironmentProbe>(`${basePath(projectId)}/probe`, payload)
+}
+
+export function injectProjectEnvironment(
+  http: HttpClient,
+  projectId: string,
+  payload: InjectProjectEnvironmentRequest,
+): Promise<ProjectEnvironmentItem> {
+  return http.post<ProjectEnvironmentItem>(basePath(projectId), payload)
+}
+
+export function refreshProjectEnvironment(
+  http: HttpClient,
+  projectId: string,
+  envId: string,
+): Promise<ProjectEnvironmentItem> {
+  return http.post<ProjectEnvironmentItem>(`${basePath(projectId)}/${encodeURIComponent(envId)}/refresh`, {})
+}
+
+export function removeProjectEnvironment(
+  http: HttpClient,
+  projectId: string,
+  envId: string,
+): Promise<void> {
+  return http.data<void>('DELETE', `${basePath(projectId)}/${encodeURIComponent(envId)}`)
+}

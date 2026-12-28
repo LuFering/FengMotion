@@ -87,6 +87,7 @@ export interface WorkbenchTopBarProps {
 
   stageTools?: React.ReactNode
   projectSlot?: React.ReactNode
+  environmentSlot?: React.ReactNode
   botSlot?: React.ReactNode
   onShowConsole?: () => void
   timelineFps: number
@@ -112,7 +113,7 @@ export function WorkbenchTopBar({
   availableVisuals, liveFrame = false, liveSpec, comparison, comparablePair, live,
   onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, exporting = false, skillFilms = null, filmProject = null,
   stageTools, draft, timelineFps, mediaElement,
-  onResetLayout, sceneEdit, stepBack, onOpenWorkflowPage, onOpenSourceRecovery, sourceRecoveryRequired = false, projectSlot, botSlot, onShowConsole,
+  onResetLayout, sceneEdit, stepBack, onOpenWorkflowPage, onOpenSourceRecovery, sourceRecoveryRequired = false, projectSlot, environmentSlot, botSlot, onShowConsole,
 }: WorkbenchTopBarProps) {
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -262,8 +263,9 @@ export function WorkbenchTopBar({
           </div>
         )}
 
-        {/* ── 右区：「画面」·「对比」│ 单一主操作 ·「···」 ── */}
+        {/* ── 右区：「环境」·「Bot」·「画面」·「对比」│ 单一主操作 ·「···」 ── */}
         <div className="wb-topbar-group wb-topbar-right">
+          {environmentSlot}
           {botSlot}
           {sourceRecoveryRequired && onOpenSourceRecovery && <TopBarIconButton
             label="源码异常恢复" text={compact ? undefined : '恢复源码'}

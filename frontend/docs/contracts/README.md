@@ -13,6 +13,7 @@
 |---|---|---|
 | `README.md`（本文） | 通用约定、错误、分页、SSE、端点总表、跨域状态机 | `Page`、`ApiErrorDetail`、`Capabilities` |
 | `project.md` | 项目、设置、时间线、产物列表；场景/分镜/镜头参数/版本端点已移除（2026-12-24） | `ProjectSummary`、`Scene`、`Timeline`、`WorkbenchArtifact` |
+| [project-environment.md](project-environment.md) | 0.2.2 项目环境上下文注入（只读静态快照）：探测、挂载、同步、移除与隔离契约 | `ProjectEnvironmentItem`、`ProjectEnvironmentProbe` |
 | [scene-edit-metadata.md](scene-edit-metadata.md) | 已实现的版本元素声明读取与文字写回，路径前缀为 `/api`；前端点选面板未限定实现 | `SceneEditMetadata` |
 | [live-preview.md](live-preview.md) | 工程源码实时预览：预览服务脚本、已实现的后端进程管理接口 | `LivePreviewStatus` |
 | [workbench-source.md](workbench-source.md) | 工作稿状态、AI 只改稿、源码目标校验和幂等确认出片 | `SourceState`、`SourceTarget`、`SourceRenderJob` |

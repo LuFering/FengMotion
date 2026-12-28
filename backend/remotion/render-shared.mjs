@@ -40,9 +40,9 @@ import {
  * @param to 目标目录
  */
 /** 复制工程时跳过的目录名。 */
-/* .fengmotion 是后端的源码快照与元数据，工程源码不引用，且每个版本都会变；
-   复制进副本只会让打包缓存键无谓失效。 */
-const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git', '.fengmotion'])
+/* .fengmotion 是后端的源码快照与元数据，environment 是只读外部环境上下文快照，工程源码不引用，
+   复制进副本只会让打包缓存键无谓失效并拖慢渲染拷贝。 */
+const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git', '.fengmotion', 'environment'])
 
 /** 向系统要一个当前空闲的本机端口（监听 0 号端口后立即释放）。 */
 export function freePort() {

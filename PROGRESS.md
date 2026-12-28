@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-28 · 0.2.2 项目环境上下文注入（第一阶段）
+
+- **已查验**　在 `feat/v0.2.2-env-injection` 分支新增 `ProjectEnvironmentService` / `ProjectEnvironmentController`（`GET/POST/probe/refresh/DELETE /api/projects/{id}/environments`），支持 `product-ui`、`blender`、`codebase`、`custom` 自动识别与只读快照落盘（`environment/<envId>/ENV_MANIFEST.md`）；`environment/` 已加入 `render-shared.mjs` 的 `SKIP_DIRS` 且不进入 `ProjectSourceLayout` 指纹；`CreateAgentRunner` 自动同步 `environment-in-use.md` 并注入首轮、只读与续轮提示；工作台顶栏新增「环境」按钮与 `EnvironmentInjectDialog` 三主题管理弹窗。
+- **已查验**　安全与诚实边界：禁止注入系统根、项目自身与符号链接，对外 `displaySource` 与清单不暴露 OS 用户名；本机无 Blender CLI 时如实记录 `blenderCli=false` 与 `warnings`。
+- **已通过**　后端定向 Maven 测试（`ProjectEnvironmentServiceTest` 3/3、`AgentGuideRuntimeTest` 16/16、`PreviewRenderServiceTest` 7/7、`ModuleLayoutTest`）、后端打包与 Node 桥接测试（122 项，117 通过 / 5 跳过 / 0 失败）；前端 `tsc -b`、`oxlint`（0 error / 2 warning）、`npm run build`（8334 modules）与全量 Node 单测（1260 项，1252 通过 / 8 跳过 / 0 失败）；本机桌面端部署重启后在 `FengMotion-2` 实测注入成功（60 文件 / 638.9 KB / 40 设计 Token / 零路径泄露），无头 Chromium 核验 `dark` / `light` 弹窗截图无报错。
+- **未执行**　二阶段活体环境桥接（MCP / 实时控窗截帧 / Blender 实时出帧）与安装包公开发布。
+
 ## 2026-12-28 · 长片创作与流畅预览
 
 - **已查验**　源码已改。创作截帧按真实工作区与轮次计数，Bot 订阅断连只清理一次，草稿和成片更新项目阶段、时间和 etag。工作台展示首次出画前的文件进展，按指纹调度可让位的流畅代理。创作入口提供可排除的风格参考。桌面渲染并发增加自动模式，保留已有上限。
