@@ -9,7 +9,7 @@ import { errorMessage } from '@/shared/lib/errorMessage'
 import { shouldRestoreLatestState, backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { notifyProjectRendered, onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { creationSnapshot } from '@/features/chat/services/creationTurnsStore'
-import { isRunningState } from '@/features/chat/model/creationTurn'
+import { describeFailure, isRunningState } from '@/features/chat/model/creationTurn'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
@@ -268,8 +268,9 @@ export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, edi
       if (belongsToActiveSession) {
         setAwaitingActive(saved.state === 'awaiting_info')
         if (!alreadyRecovered) {
-          setRealModifyError(saved.error ?? '')
-          if (isSourceRecoveryRequired(saved.error)) setRecoveryRequired(true)
+          const isNormalStop = Boolean(saved.error && describeFailure(saved.error).kind === 'stopped')
+          setRealModifyError(isNormalStop ? '' : (saved.error ?? ''))
+          if (!isNormalStop && isSourceRecoveryRequired(saved.error)) setRecoveryRequired(true)
         }
       }
       if (shouldRestoreSavedReferences({

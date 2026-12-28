@@ -277,19 +277,12 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
         />
       ))}
 
-      {/* 失败 / 演示标记：必须可见，不能只靠别处说明 */}
+      {/* 失败 / 演示标记：必须可见，不能只靠别处说明；用户主动停止属于正常操作，不再在下方叠「你停止了这一轮」提示 */}
       {m.failed ? (
         <Notice tone="error" detail={m.failed}
           action={saveRetry ? { label: '重试补存', onClick: saveRetry } : undefined}>
           这条回复没有完成{m.failed.length <= 40 ? `：${m.failed}` : ''}
         </Notice>
-      ) : null}
-      {/* 用户中途停止：已有 outcome（停止/失败行）时不再在上方重复叠一枚「已停止」标记 */}
-      {m.stopped && !m.streaming && !m.failed && outcome?.kind !== 'failed' ? (
-        <p className="cm-stopped cm-stopped-turn">
-          <i className="fm-dot" data-s="idle" aria-hidden="true" />
-          <span>你停止了这一轮</span>
-        </p>
       ) : null}
       {m.demo && !m.streaming && !m.failed ? (
         <Notice role="note">演示回复，未连接 Agent</Notice>

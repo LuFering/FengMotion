@@ -33,6 +33,9 @@ type Props = {
   onStop: () => void
   onFiles?: (files: File[]) => void
   canStop: boolean
+  canRetry?: boolean
+  onRetry?: () => void
+  retryLabel?: string
   stopping: boolean
   busy: boolean
   uploading: boolean
@@ -61,9 +64,11 @@ export function WorkbenchComposer(props: Props) {
   const field = useRef<HTMLTextAreaElement>(null)
   const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
   const [dragOver, setDragOver] = useState(false)
+  const showRetry = !canStop && !draft.trim() && Boolean(props.canRetry && props.onRetry)
+  const retryDisabled = compacting || locked || props.uploading || !!props.blockReason || props.busy
   const blocked = compacting || locked || props.uploading || !draft.trim() || !!props.blockReason || (props.busy && !canStop)
   const send = () => { if (!blocked) props.onSubmit({ text: draft }) }
-  const action = stopping ? '正在停止' : canStop ? '停止生成' : compacting ? '正在压缩上下文' : props.uploading ? '附件上传中' : '发送'
+  const action = stopping ? '正在停止' : canStop ? '停止生成' : compacting ? '正在压缩上下文' : props.uploading ? '附件上传中' : showRetry ? (props.retryLabel || '继续这一轮') : '发送'
   const percentage = props.tokens != null && props.tokens > 0 && props.windowSize
     ? Math.round(100 * props.tokens / props.windowSize) : null
   const contextLabel = percentage != null ? `上下文占用 ${percentage}%` : '上下文用量'
@@ -187,12 +192,15 @@ export function WorkbenchComposer(props: Props) {
           </PopoverContent>
         </Popover>
         {props.modelPicker}
-        <HintTooltip label={canStop ? action : props.blockReason || props.engineStatusLabel || action} side="top"
-          kbd={!canStop && !blocked ? shortcut : undefined}>
+        <HintTooltip label={canStop || showRetry ? action : props.blockReason || props.engineStatusLabel || action} side="top"
+          kbd={!canStop && !showRetry && !blocked ? shortcut : undefined}>
           <span className="wc-send-wrap">
             <Button className="wc-send" variant="default" size="icon-sm" type="button" aria-label={action}
-              disabled={canStop ? stopping : blocked} onClick={canStop ? props.onStop : send}>
-              <UiIcon icon={stopping || (!canStop && props.uploading) ? SemIcons.loading : canStop ? SemIcons.stop : SemIcons.arrowUp} size="md" />
+              data-running={canStop ? 'true' : undefined}
+              data-paused={showRetry ? 'true' : undefined}
+              disabled={canStop ? stopping : showRetry ? retryDisabled : blocked}
+              onClick={canStop ? props.onStop : showRetry ? props.onRetry : send}>
+              <UiIcon icon={stopping || (!canStop && props.uploading) ? SemIcons.loading : canStop ? SemIcons.pause : showRetry ? SemIcons.play : SemIcons.arrowUp} size="md" />
             </Button>
           </span>
         </HintTooltip>

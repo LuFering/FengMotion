@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-28 · 工作台对话停止态与标签精简
+
+- **已查验**　按用户截图反馈完成三处工作台对话 UI 精简：① `RightPanelThread.isGenericTargetReference` 过滤泛化的 `target/project` 默认标签（`'工作台创作修改'` / `'整片工程修改'` / 空标签），且 `submitFilmCorrection.ts` 无局部目标时不再填入泛化 `label`（保留 `action: 'workflow_modify'` 契约）；② `RenderCard` 对主动停止（`failure.kind === 'stopped'`）返回 `null`，`AiMessageBlock` 移除 `你停止了这一轮` 提示行，改为在 `WorkbenchComposer` 原发送按钮位置按播放器语义展示图标（运行中为白底黑双竖线 `SemIcons.pause`，已暂停无输入态为三角 `SemIcons.play` 提示「继续这一轮」，有草稿时切回发送箭头）；③ `RightPanel` 彻底移除输入框底部 `ComposeErrorBar`，`useProjectRender` 恢复状态时将 `cancelled` / `stopped` 视作正常停止不再写入错误状态。
+
 ## 2026-12-28 · 0.2.2 项目环境上下文注入（一阶段全维度 + 二阶段活体抓拍）
 
 - **已查验**　在 `feat/v0.2.2-env-injection` 分支升级 `ProjectEnvironmentService` / `ProjectEnvironmentController`：支持 `product-ui`、`figma`、`blender`、`codebase`、`custom` 五类适配器；自动提取品牌 Logo/图标/预览图到 `public/env-assets/<envId>/`（Remotion 直接 `staticFile()` 上屏，无需重复上传）；自动生成 `directory-tree.txt`、`design-system.json`（分主题/字体/图标）与 `ui-architecture.json`（模块地图与真实文案样本）；新增二阶段本机活体抓拍脚本 `backend/remotion/env-live-capture.mjs` 与 `POST /{envId}/capture`（严格限制回环地址，输出高清 PNG + DOM 几何布局树）；Blender 存在本机 CLI 时同步尝试 Workbench 低分辨率视口预览图。

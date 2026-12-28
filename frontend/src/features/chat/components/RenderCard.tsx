@@ -104,16 +104,16 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
       </section>
     )
   }
-  /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启 / 自己停的，原文只放在悬停提示里。
-     对照 T3 Code：文本态一律用安静的单行内联状态（无大底框），用户主动停止为中性灰字而非报错红。 */
+  /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启，原文只放在悬停提示里。
+     用户主动停止属于正常操作，不在消息下方再挂「你停止了这一轮」提示行；重试入口收口到输入框发送按钮。 */
   const failure = describeFailure(outcome.reason, outcome.errorCode, outcome.draftKept)
-  const isStopped = failure.kind === 'stopped'
+  if (failure.kind === 'stopped') return null
   return (
     <div className="rc-stack">
       <section className="rc rc-inline" data-kind="failed" data-failure={failure.kind} data-variant={variant} aria-label="本轮结果" role="status">
         <div className="rc-foot">
           <span className="rc-meta" title={failure.raw && failure.raw !== failure.text ? failure.raw : undefined}>
-            <i className="fm-dot" data-s={isStopped ? 'idle' : 'failed'} aria-hidden="true" />
+            <i className="fm-dot" data-s="failed" aria-hidden="true" />
             <span>{failure.text}</span>
           </span>
           {onRetry ? <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onRetry}>{failure.retryLabel}</Button> : null}

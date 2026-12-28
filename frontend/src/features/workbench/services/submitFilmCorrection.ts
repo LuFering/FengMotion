@@ -218,13 +218,20 @@ export async function submitFilmCorrection(
     const scopedRequestReferences = filterReferencesForSession(request.references ?? [], projectId, effectiveSid)
       .filter((ref) => !(ref.kind === 'reference' && isSyntheticReferenceSegment(ref.segmentId)))
     const sentUploadIds = scopedRequestReferences.filter((ref) => ref.kind === 'upload').map((ref) => ref.id)
+    const targetLabel = batch
+      ? `${batch.scope.items?.length} 处${previewImage ? '' : '轨道'}批注`
+      : selection?.clip && span
+        ? `${clipTargetLabel(selection.clip.trackName, selection.clip.clipName)}（${formatSelectionRange(span.start, span.end)}）`
+        : span
+          ? `时间段修改（${formatSelectionRange(span.start, span.end)}）`
+          : target?.annotationLabel ?? (previewImage ? scopedRequestReferences.find(ref => ref.role === 'target')?.label : null) ?? ''
     const targetRef: NonNullable<ContractMessage['references']>[number] = {
       id: `ref-target-${projectId}`,
       role: 'target',
       kind: 'project',
       projectId,
-      /* 工作台统一读数 m:ss.s（R5 F4-2）；精确毫秒在结构化 scope.timeRange 里 */
-      label: batch ? `${batch.scope.items?.length} 处${previewImage ? '' : '轨道'}批注` : selection?.clip && span ? `${clipTargetLabel(selection.clip.trackName, selection.clip.clipName)}（${formatSelectionRange(span.start, span.end)}）` : span ? `时间段修改（${formatSelectionRange(span.start, span.end)}）` : target?.annotationLabel ?? (previewImage ? scopedRequestReferences.find(ref => ref.role === 'target')?.label : null) ?? '工作台创作修改',
+      /* 工作台统一读数 m:ss.s（R5 F4-2）；精确毫秒在结构化 scope.timeRange 里；无具体局部目标时留空字符串（气泡侧隐藏） */
+      label: targetLabel,
       action: 'workflow_modify',
     }
     const creationReferences: NonNullable<ContractMessage['references']> = [targetRef,...libraryReferences(scopedRequestReferences)] as NonNullable<ContractMessage['references']>

@@ -92,6 +92,14 @@ function clockOf(at: number): string {
   return new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
+const GENERIC_TARGET_LABELS = new Set(['', '工作台创作修改', '整片工程修改'])
+
+/** 泛化的项目级默认目标引用（未指向具体批注、片段或时间段），不在用户气泡上方展示标签。 */
+function isGenericTargetReference(ref: Pick<ThreadRef, 'role' | 'kind' | 'label'>): boolean {
+  if (ref.role !== 'target' || ref.kind !== 'project') return false
+  return GENERIC_TARGET_LABELS.has((ref.label ?? '').trim())
+}
+
 /** 独立 memo 化的用户消息行：流式输出期间历史用户消息零重渲染。 */
 const UserMessage = memo(function UserMessage({ m, onSeekTime }: { m: ThreadMessage; onSeekTime?: (seconds: number) => void }) {
   const { chips, plain } = useMemo(() => {
@@ -99,6 +107,7 @@ const UserMessage = memo(function UserMessage({ m, onSeekTime }: { m: ThreadMess
     const seen = new Set<string>()
     const nextPlain: ThreadRef[] = []
     for (const ref of m.references ?? []) {
+      if (isGenericTargetReference(ref)) continue
       const chip = frameChipOf(ref)
       if (!chip) { nextPlain.push(ref); continue }
       const key = ref.id || `${chip.time ?? ''}|${chip.version ?? ''}|${chip.title}`

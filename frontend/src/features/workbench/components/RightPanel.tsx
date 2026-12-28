@@ -11,6 +11,7 @@ import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { compactSession, fetchSessionContextUsage, steerCreationJob, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
 import { isApiError, userMessageForError } from '@/api/errors'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
+import { outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
 import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -24,7 +25,6 @@ import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/mod
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
 import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
-import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
 import { dismissToast, toast } from '@/shared/lib/toast'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { AgentReference, AgentTask, ModificationConstraints, TaskRequest } from '@/api/studioApi'
@@ -113,8 +113,8 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   onOpenSettings, references, onRemoveReference,
   onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onOpenResourcePicker,
   onOpenReview, keepNotes, onResumeRequest,
-  realModifyBusy, renderStartedAt = null, realModifyError, onClearRealModifyError,
-  adjustPendingConfirm, canConfirmWholeProject, onConfirmWholeProject,
+  realModifyBusy, renderStartedAt = null, realModifyError: _realModifyError, onClearRealModifyError,
+  adjustPendingConfirm, canConfirmWholeProject: _canConfirmWholeProject, onConfirmWholeProject,
   executionPhase = '', unsavedReplies = [], onRetrySaveReply, onRetrySaveAllReplies,
   getRoundOutcome, onClearRoundOutcome,
   homeTransfer = null, onHomeTransferConsumed,
@@ -534,6 +534,18 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     cancelled: boolean
   } | null>(null)
   const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<PendingWorkbenchHomeAutoSend | null>(null)
+  /* 最近一轮已停止或失败且当前空闲时，在输入框原发送按钮位置直接显示重试图标。 */
+  const canRetryLastRound = useMemo(() => {
+    if (isTurnRunning || sendingQuestion || stopping || creationStopping || pendingHomeAutoSend) return false
+    const lastMsg = messages[messages.length - 1]
+    if (!lastMsg || lastMsg.role !== 'ai') return false
+    const prevUser = [...messages].slice(0, -1).reverse().find((m) => m.role === 'user' && m.text.trim())
+    if (!prevUser) return false
+    const lastOutcome = creation.outcomeOf(prevUser.id)
+      ?? (lastMsg.taskId ? creation.outcomeOf(lastMsg.taskId) : null)
+      ?? outcomeFromStoredRender(lastMsg.render)
+    return Boolean(lastMsg.stopped || lastMsg.failed || lastOutcome?.kind === 'failed')
+  }, [messages, isTurnRunning, sendingQuestion, stopping, creationStopping, pendingHomeAutoSend, creation])
   const pickingNote = useContext(AnnotationItemsContext)?.picking
   const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
   const changeMode = (intentAction: 'modify' | 'query', text: string) => {
@@ -1077,6 +1089,9 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               busy={sendingQuestion || isTurnRunning || stopping || creationStopping}
               /* 会话回复流或创作回合在跑时都给真实停止键；纯渲染等不可由聊天停止的工程任务仍保持锁定。 */
               canStop={canStopCurrent}
+              canRetry={canRetryLastRound}
+              onRetry={handleRetryLastRound}
+              retryLabel="继续这一轮"
               stopping={stopping || creationStopping}
               onStop={() => {
                 if (queuedPrompts.length > 0) {
@@ -1257,9 +1272,6 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               }}
             />
             </div>
-            {realModifyError ? (
-              <ComposeErrorBar adjustPendingConfirm={adjustPendingConfirm} canConfirmWholeProject={canConfirmWholeProject} onClearRealModifyError={onClearRealModifyError} onConfirmWholeProject={onConfirmWholeProject} realModifyError={realModifyError} />
-            ) : null}
           </div>
     </aside>
   )

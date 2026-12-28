@@ -78,6 +78,16 @@
   background: color-mix(in srgb, var(--fg) 7%, transparent);
   color: color-mix(in srgb, var(--fg) 36%, transparent); opacity: 1;
 }
+.wc-send-wrap .wc-send[data-running='true'],
+.wc-send-wrap .wc-send[data-running='true']:disabled {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid color-mix(in srgb, #000000 12%, transparent);
+  opacity: 1;
+}
+.wc-send-wrap .wc-send[data-running='true']:hover {
+  filter: brightness(0.94);
+}
 
 /* 从窄到宽始终是七个同排入口，先收起辅助文字，再缩短模型胶囊。 */
 @container (max-width: 630px) {
