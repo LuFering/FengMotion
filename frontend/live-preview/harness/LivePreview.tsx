@@ -9,6 +9,7 @@
  *
  * 和工作台之间只走 postMessage，格式见 src/features/workbench/model/livePreviewProtocol.ts。
  */
+import './canvasClearGuard'
 import 'fm-project-entry'
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'

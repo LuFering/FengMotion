@@ -1,4 +1,5 @@
 import { cleanTrackText as clipText, qualifiedName } from './clip-path.mjs'
+import { CANVAS_CLEAR_GUARD_SNIPPET } from './canvas-clear-guard.mjs'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -42,6 +43,7 @@ export async function timelineAdapter(workDir, nodeModules, prefix, captions) {
   const real = path.join(nodeModules, 'remotion/dist/esm/index.mjs')
   const file = path.join(workDir, '.fengmotion-timeline.mjs')
   await writeFile(file, `
+${CANVAS_CLEAR_GUARD_SNIPPET}
 import React from 'react';
 import * as Real from ${JSON.stringify(real)};
 export * from ${JSON.stringify(real)};

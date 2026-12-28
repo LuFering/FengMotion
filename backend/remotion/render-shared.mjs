@@ -577,8 +577,9 @@ export function renderQuality(value) {
   }
 }
 
-/** 打包缓存格式版本：改 bundlerOverride 或适配器生成方式时加一，让旧缓存失效。 */
-const BUNDLE_CACHE_FORMAT = 3
+/** 打包缓存格式版本：改 bundlerOverride 或适配器生成方式时加一，让旧缓存失效。
+ *  v4：在 timelineAdapter 顶部注入 Canvas2D 清屏提交防残影守卫（canvas-clear-guard.mjs）。 */
+const BUNDLE_CACHE_FORMAT = 4
 /** 最多保留的打包结果数，按最近使用时间淘汰。 */
 const BUNDLE_CACHE_KEEP = 16
 const BUNDLE_COMPLETE_MARK = '.fengmotion-bundle-complete'
@@ -925,6 +926,7 @@ export async function renderProject(options) {
         const cacheDir = path.join(options.projectDir, '.fengmotion', 'preview-cache', 'shots')
         const baseKey = JSON.stringify({
           quality: quality.name,
+          bundleFormat: BUNDLE_CACHE_FORMAT,
           width: composition.width,
           height: composition.height,
           fps: composition.fps,
