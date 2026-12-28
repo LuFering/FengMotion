@@ -99,7 +99,7 @@ test('Home.tsx：发送与卸载释放 ObjectURL，保留草稿、发送守卫�
   const revokeCalls = code.match(/URL\.revokeObjectURL\(/g) ?? []
   assert.ok(revokeCalls.length >= 4, `应覆盖超限丢弃、单条移除、发送清空、卸载清理四处释放，实际 ${revokeCalls.length}`)
   assert.match(code, /clearHomeDraft\(\)[\s\S]*URL\.revokeObjectURL\(att\.previewUrl\)/)
-  assert.match(code, /HERO_CYCLES[\s\S]*VIDEO_HOLD/)
+  assert.match(code, /HERO_CYCLES[\s\S]*durationSec/)
   assert.match(code, /homeSendGate/)
   assert.match(code, /readHomeDraft/)
 })
