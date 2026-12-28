@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## 工作稿代理与风格参考（2026-12-28）
+
+工作台 usePreviewRender 通过 api/previewRender 调度代理，api/previewRenderSignals 观察已有请求并更新灵动岛。HybridPlayback 管理实时播放器与代理的声音、时钟和同帧交接。首页和工作台共用 features/creation/StyleReferences，按需请求真实检索接口。
+
 本文只描述相对稳定的系统边界、目录职责与核心链路，帮助贡献者判断「一个改动应该落在哪里」。它不替代模块内的设计文档与源码注释；改动不熟悉的模块前，先读对应章节，再用符号搜索定位实现。
 
 ## 桌面设置（2026-12-27）

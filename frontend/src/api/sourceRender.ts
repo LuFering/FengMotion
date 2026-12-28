@@ -349,7 +349,6 @@ function runRender(http: HttpClient, projectId: string, prompt: string, resumeOn
       await wait()
       job = await readRememberedRenderJob(http, projectId, request.requestId)
     }
-    throw new Error('出片尚未确认结束，原请求已保留；请接回原任务，勿重复提交')
   })().catch(error => {
     if (observed) updates.publish({ ...observed, state: 'unknown' })
     throw error

@@ -54,7 +54,10 @@ export function normalizePreferences(raw: Partial<DesktopPreferences>, env = pro
     proxy: typeof raw.proxy === 'string' && !raw.proxy.includes('@') ? raw.proxy : '',
     tray: raw.tray === true, reveal: raw.reveal === true, updates: raw.updates !== false,
     autoAsr: typeof raw.autoAsr === 'boolean' ? raw.autoAsr : !/^(false|off|no|0)$/i.test(env.FENGMOTION_ASR_AUTO_DOWNLOAD ?? ''),
-    concurrency: choice(raw.concurrency, [1, 2, 3, 4], choice(Number(env.FENGMOTION_RENDER_CONCURRENCY), [1, 2, 3, 4], 1)),
+    // 0 仅表示桌面偏好的「自动」。保留旧版保存的单页上限和显式环境配置。
+    concurrency: raw.concurrency === undefined
+      ? choice(Number(env.FENGMOTION_RENDER_CONCURRENCY), [1, 2, 3, 4], 0)
+      : choice(raw.concurrency, [0, 1, 2, 3, 4], 1),
     timeout: choice(raw.timeout, [0, 600, 1800], timeout),
     workspace: directory(raw.workspace) || directory(env.FENGMOTION_WORKSPACE_ROOT) || directory(env.FENGMOTION_WORKSPACEROOT) || path.join(os.homedir(), 'FengMotion', 'projects'),
     codexHome: directory(raw.codexHome), exports: directory(raw.exports), binaries, encrypted,
@@ -101,7 +104,7 @@ export function backendSettings(prefs: DesktopPreferences) {
       ...(prefs.dshHome ? { DSH_HOME: prefs.dshHome } : {}),
       FENGMOTION_HARDWARE_ENCODING: prefs.encoding,
       FENGMOTION_AGENT_TIMEOUT: String(prefs.timeout),
-      FENGMOTION_RENDER_CONCURRENCY: String(prefs.concurrency),
+      FENGMOTION_RENDER_CONCURRENCY: prefs.concurrency ? String(prefs.concurrency) : '',
       FENGMOTION_ASR_AUTO_DOWNLOAD: String(prefs.autoAsr),
     },
   }

@@ -324,6 +324,8 @@ export const PILL_CSS = `
   mask-composite: exclude;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--lbx-engine-color, #4D6BFE) 90%, transparent))
           drop-shadow(0 0 11px color-mix(in srgb, var(--lbx-engine-color, #4D6BFE) 60%, transparent));
+}
+[aria-busy="true"] .lbx-hz-glow-ring {
   animation: lbx-hz-spin-cw 2.8s linear infinite;
 }
 @keyframes lbx-hz-spin-cw { to { --lbx-hz-spin: 360deg; } }
@@ -347,6 +349,9 @@ export const PILL_CSS = `
 /* 角度在主文档注册，光沿胶囊边缘顺时针绕行。 */
 .fm-model-trigger::after {
   background: conic-gradient(from var(--lbx-model-angle), transparent 0deg, transparent 145deg, color-mix(in srgb,var(--lbx-engine-color) 45%,#fff) 235deg, var(--lbx-engine-color) 300deg, #fff 330deg, var(--lbx-engine-color) 348deg, transparent 360deg) !important;
+  animation: none !important;
+}
+.fm-model-trigger[aria-busy="true"]::after {
   animation: lbx-model-flow 3.4s linear infinite !important;
 }
 @keyframes lbx-model-flow { from { --lbx-model-angle: 0deg; } to { --lbx-model-angle: 360deg; } }

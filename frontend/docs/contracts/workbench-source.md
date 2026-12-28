@@ -1,5 +1,12 @@
 # 工作台工作稿、精准修改与确认出片
 
+## 长片创作（2026-12-28）
+
+- GET `/api/projects/{projectId}/workflow/film` 在配置和入口都存在、可读且通过路径检查时返回 ready。可选 latestSource 包含相对路径 file 与 ISO 时间 updatedAt。无可读源码时为空。未就绪时 sourceFiles 仍为空。
+- POST `/api/internal/stills-budget/consume` 仅供创作工具传入 permit 和绝对项目路径 project。两端解析项目根软链接，内部控制目录不允许软链接。返回 ok、used、limit。额度用尽返回 ok=false，轮次失效、路径非法或不匹配返回 403 stills_budget_inactive。
+- 创作进度 SSE 使用已有 diagnostic 事件和 diagnosticKind=retry。对话进度显示简短提示，顶栏只展示允许的状态码和次数。
+- 发送前点击「查看风格参考」调用已有 retrieval/search，限定 capability、skill、technique，最多 9 条，显示去重的能力与技法。字面匹配单独标注。可在正文指定方向，或写入可撤销的独立行 `本轮排除风格：[technique:示例ID]`。排除行不参与检索文本，实际创作按 kind 和 id 过滤所有同源片段。续轮会结合项目上下文，绑定外部技能时可跳过通用检索。
+
 ## 工作台点名与轨道目标（2026-12-28）
 
 制作模式下选择 `@成员` 生成可移除的目标标签。普通输入仍沿用原创作作业，显式点名先保存用户消息，再向[项目委托接口](bots-ui.md#63-成员联结与明确点名2026-12-28)单独派单。正文保留用户原话，不写整片纠偏记录。消息、顶栏与具体轨头共用项目 SSE。

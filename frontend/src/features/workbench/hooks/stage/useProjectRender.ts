@@ -49,6 +49,7 @@ export interface UseProjectRenderArgs {
   /** 用户显式进入的沉浸全屏；控制台收起（含窄窗自动收起）不算全屏 */
   immersive: boolean
   projectId: WorkbenchProps['projectId']
+  sourceCreationBusy: boolean
   realModifyBusy: boolean
   referencesEdited: React.RefObject<boolean>
   remoteCreationBusy: boolean
@@ -71,7 +72,7 @@ export interface UseProjectRenderArgs {
  * 工作台的工程状态与真实渲染：读取 Remotion 工程与创作记录，恢复并回填各轮结论，渲染工程并在出新版本后刷新画面。
  * 另管全屏时隐藏主导航、提示条自动消失、辅助覆盖层与资源库引用面板的开合。
  */
-export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt: restoredCreationAtRef, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation: sourceOperationRef, tasks, threads }: UseProjectRenderArgs) {
+export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt: restoredCreationAtRef, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation: sourceOperationRef, tasks, threads }: UseProjectRenderArgs) {
   /* 沉浸全屏（仅用户显式进入）时隐藏主导航并挂 wb-fullscreen-active；
      退出或工作台卸载时清理，并恢复进入前的 hm-nav-hidden 状态（契约 §3.6）。 */
   const prevNavHiddenRef = useRef<boolean | null>(null)
@@ -113,7 +114,8 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
   /* 项目工程：agent 写的 Remotion 源码。ready=true 表示有可渲染的工程。
      就绪时「真实渲染」渲染的是这份工程，而不是内置标题卡 ——
      后者只是占位，渲出来的不是用户要的片子。 */
-  const [filmProject, setFilmProject] = useState<FilmProjectState | null>(null)
+  const [savedFilm, setFilmProject] = useState<FilmProjectState | null>(null)
+  const filmProject = savedFilm?.projectId === projectId ? savedFilm : null
   const [filmRenderError, setFilmRenderError] = useState('')
   const [recoveryRequiredState, setRecoveryRequiredState] = useState<{ sessionId: string | null; value: boolean }>({ sessionId: boundSessionId, value: false })
   const recoveryRequired = recoveryRequiredState.sessionId === boundSessionId ? recoveryRequiredState.value : false
@@ -184,32 +186,41 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
      没有这个入口时，用户选不到三库资源，只能靠调接口验证 —— 界面上走不通。 */
   const [resourcePickerOpen, setResourcePickerOpen] = useState(false)
   const [usedResources, setUsedResources] = useState<NonNullable<import('@/api/workflowContext').FilmCreateResult['resources']>>([])
+  // 入口落盘后仍可能在等待首次编译。串行读取文件进展，切换项目后丢弃旧响应。
+  const producing = realModifyBusy || remoteCreationBusy || sourceCreationBusy
   useEffect(() => {
     let active = true
-    void studioHttpApi().workflowContext.film(projectId)
-      .then((state) => { if (active) setFilmProject(state) })
-      .catch(() => { if (active) setFilmProject(null) })
-    return () => { active = false }
-  }, [projectId, runsTick, editorExportTick, remoteCreationBusy])
-  /* 首版制作进行中定期轻量探测工作稿入口：源码与 film.config.json 一旦落盘，立刻接入实时预览，不用等整轮结束。 */
-  useEffect(() => {
-    if ((!realModifyBusy && !remoteCreationBusy) || filmProject?.ready) return
-    let active = true
-    const timer = window.setInterval(() => {
-      void studioHttpApi().workflowContext.film(projectId)
-        .then((state) => {
-          if (active && state?.ready) {
-            setFilmProject(state)
-            window.clearInterval(timer)
+    let timer: number | undefined
+    let pending = false
+    const read = async () => {
+      if (!active || pending || document.hidden) return
+      window.clearTimeout(timer)
+      pending = true
+      try {
+        const state = await studioHttpApi().workflowContext.film(projectId)
+        if (!active || state.projectId !== projectId) return
+        setFilmProject(previous => {
+          // 原子保存之间短暂缺文件，保留现有监听器以接收修复后的 reload。
+          if (producing && previous?.projectId === projectId && previous.ready && !state.ready) {
+            return { ...previous, latestSource: state.latestSource }
           }
+          return state
         })
-        .catch(() => undefined)
-    }, 4500)
+      } catch {
+        if (active && !producing) setFilmProject(null)
+      } finally {
+        pending = false
+        if (active && producing) timer = window.setTimeout(read, 4500)
+      }
+    }
+    void read()
+    document.addEventListener('visibilitychange', read)
     return () => {
       active = false
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', read)
     }
-  }, [projectId, realModifyBusy, remoteCreationBusy, filmProject?.ready])
+  }, [projectId, runsTick, editorExportTick, producing])
 
   // 核对结果按会话和任务去重；用户此时选择的目标、草稿与消息取自最新的一次提交。
   const applySavedState = useEffectEvent((saved: CreationState) => {
@@ -276,7 +287,10 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     restoredCreationAtRef.current = null
   }, [boundSessionId, restoredCreationAtRef])
 
-  const refreshScene = useEffectEvent((current: () => boolean) => {
+  const refreshScene = useEffectEvent((current: () => boolean, initial?: CreationState) => {
+    // 挂载时已有版本和场景请求。恢复记录明确指向尚未读到的新成片时仍要补读。
+    if (initial && (initial.state !== 'rendered' || initial.version == null ||
+      sceneVersions.versions.some(v => v.version === initial.version))) return
     void sceneVersions.refresh(true)
     void tasks.currentScene(projectId).then(probe => {
       if (current() && probe.scene) setCurrentSceneState(probe.scene)
@@ -291,11 +305,13 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     })
   }, [projectId, readCurrentScene, refreshVersions, setCurrentSceneState])
 
+  const restoredProject = useRef<string | null>(null)
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let request = 0
     let lastError = ''
+    // 首次挂载已有场景和版本读取。只为后续状态变化、恢复可见或重试补读。
     const restore = async () => {
       if (!active || document.hidden) return
       const id = ++request
@@ -308,6 +324,8 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
           setRealModifyError(existing => existing === resolved ? '' : existing)
           lastError = ''
         }
+        const firstRead = id === 1 && restoredProject.current !== projectId
+        restoredProject.current = projectId
         if (!saved) {
           const snapshot = creationSnapshot(projectId)
           const hasRunning = snapshot.jobs.some(job => isRunningState(job.state))
@@ -317,8 +335,9 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
         }
         applySavedState(saved)
         const running = saved.state === 'running'
-        if (!running) refreshScene(current)
-        else if (!document.hidden) timer = setTimeout(() => void restore(), 4000)
+        if (!running) {
+          refreshScene(current, firstRead ? saved : undefined)
+        } else if (!document.hidden) timer = setTimeout(() => void restore(), 4000)
       } catch (error) {
         if (!current()) return
         lastError = '读取创作记录失败：' + errorMessage(error, '本机服务暂时不可用，恢复连接后会自动重试。')

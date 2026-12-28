@@ -52,6 +52,8 @@ export interface WorkbenchTimelineProps {
   looping: boolean
   maxZoom: number
   onSeek: (seconds: number) => void
+  onScrub?: (seconds: number) => void
+  onScrubEnd?: () => void
   onSpanChange: (span: WorkbenchTimelineSpan | null) => void
   onClearElement: () => void
   annotation: {
@@ -121,7 +123,7 @@ const SNAP_PX = 6
 
 export function WorkbenchTimeline({
   transport, onPause, reviewCues: originalReview, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
-  onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
+  onSeek, onScrub, onScrubEnd, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
   persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
 }: WorkbenchTimelineProps) {
@@ -832,6 +834,8 @@ export function WorkbenchTimeline({
                 limit={limit}
                 minorTicks={minorTicks}
                 onSeek={onSeek}
+                onScrub={onScrub}
+                onScrubEnd={onScrubEnd}
                 onResetZoom={() => { setStart(0); setZoom(1) }}
                 pct={pct}
                 playheadVisible={playheadVisible}

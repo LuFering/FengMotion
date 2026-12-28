@@ -34,6 +34,18 @@
   background: transparent;
 }
 
+/* 同一画幅上覆盖已解码帧，指针直接交给常驻探针，切层不做淡入淡出。 */
+.fw-live-proxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--stage-bg, #101216);
+}
+.fw-live-proxy[data-visible] { opacity: 1; }
+
 /* 启动 / 刷新中：薄薄一层，不挡住上一帧的样子 */
 .fw-live-veil {
   position: absolute;

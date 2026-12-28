@@ -126,8 +126,14 @@ class SourceRenderJobsTest {
 
     @Test void cancellingQueuedJobIsImmediateAndAllowsAnotherRequestForTheProject() throws Exception {
         occupyWorkers();
-        var queued = submitProject("queued-project");
+        var preempted = new CountDownLatch(1);
+        SourceRenderRequest queued;
+        try (var background = operations.participateBackground("queued-project", preempted::countDown)) {
+            queued = submitProject("queued-project");
+            assertEquals(0, preempted.getCount(), "排队出片也有优先权");
+        }
         assertEquals("accepted", jobs.get("queued-project", queued.requestId()).state());
+        assertThrows(ApiException.class, () -> operations.participateBackground("queued-project", () -> {}));
         assertEquals("project_busy", assertThrows(ApiException.class, () -> operations.beginDeletion("queued-project")).getCode());
         assertEquals("cancelled", jobs.cancel("queued-project", queued.requestId()).state());
         try (var deletion = operations.beginDeletion("queued-project")) { assertNotNull(deletion); }

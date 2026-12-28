@@ -1,5 +1,9 @@
 # 后端体系地图
 
+## 长片预览（2026-12-28）
+
+工作台按源码指纹申请后台代理。ProjectOperationLock 让预热在创作、修改与正式出片时让位，PreviewRenderService 在发布缓存前复核指纹。创作工具通过本机内部接口扣减本轮额度。NativeHarnesses 的 retry 诊断经 CreationProgressStore 或 ChatReplyListener 实时送至订阅方。
+
 ### Bot 协作补充（2026-12-28）
 
 成员目录、班底方案和只读试跑从 BotMemberController 进入 BotRegistry、BotTrial。BotTurn 按任务等待终态，BotProjectTasks 在派单快照中经 BotCopyContext 提取文稿事实，BotEvents 将可丢弃的预览与持久任务快照分开发送。工程改动仍由原 BotPatch 校验合入。

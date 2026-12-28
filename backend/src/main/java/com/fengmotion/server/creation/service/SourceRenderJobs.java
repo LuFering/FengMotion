@@ -48,7 +48,7 @@ public class SourceRenderJobs {
             return get(projectId, request.requestId());
         }
         if (closed) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "render_unavailable", "服务正在关闭");
-        var activity = operations.participate(projectId);
+        var activity = operations.participateForeground(projectId);
         boolean submitted = false;
         try {
             var baseline = worktrees.read(projectId);

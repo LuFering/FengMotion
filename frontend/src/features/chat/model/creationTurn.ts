@@ -276,7 +276,7 @@ export function creationLiveAgentPhase(live: {
             : '模型连接波动，正在自动重试'
     return {
       phase: 'diagnostic',
-      label: live.activeDiagnosticDetail?.trim() || fallback,
+      label: live.activeDiagnosticKind === 'retry' ? '网络波动，正在自动重试…' : live.activeDiagnosticDetail?.trim() || fallback,
     }
   }
   if (live.activeActivity === 'thinking') {

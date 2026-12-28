@@ -64,6 +64,13 @@ final class BotEvents {
 
     SseEmitter subscribe(String project, Supplier<List<ObjectNode>> items, Supplier<?> readRoster) {
         var emitter = new SseEmitter(0L);
+        listen(project, items, readRoster, emitter);
+        return emitter;
+    }
+
+    int subscriberCount() { return clients.size(); }
+
+    Thread listen(String project, Supplier<List<ObjectNode>> items, Supplier<?> readRoster, SseEmitter emitter) {
         var client = new Client(project, new ArrayBlockingQueue<>(1), new AtomicBoolean(true));
         clients.add(client);
         client.offer(RELOAD);
@@ -77,13 +84,14 @@ final class BotEvents {
         emitter.onCompletion(close);
         emitter.onTimeout(close);
         emitter.onError(error -> close.run());
-        Thread.startVirtualThread(() -> {
+        java.util.function.BooleanSupplier active = () -> !closed.get() && clients.contains(client);
+        return Thread.startVirtualThread(() -> {
             try {
                 Object roster = null;
                 List<ObjectNode> tasks = null;
-                while (!closed.get()) {
+                while (active.getAsBoolean()) {
                     var dirty = client.dirty.poll(15, TimeUnit.SECONDS);
-                    if (closed.get()) break;
+                    if (!active.getAsBoolean()) break;
                     if (dirty == null) {
                         emitter.send(SseEmitter.event().comment("heartbeat"));
                         continue;
@@ -104,23 +112,18 @@ final class BotEvents {
                         tasks = next;
                     }
                     if (client.rosterDirty.getAndSet(false)) roster = readRoster.get();
-                    if (closed.get()) break;
+                    if (!active.getAsBoolean()) break;
                     emitter.send(SseEmitter.event().name("bot_task.snapshot")
                             .data(Map.of("items", tasks, "roster", roster)));
                 }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
-            } catch (IOException | IllegalStateException disconnected) {
-                // Tomcat 在写失败时已接管异步清理，不能再访问已回收的 AsyncContext。
-            } catch (RuntimeException failure) {
-                if (!closed.get()) {
-                    org.slf4j.LoggerFactory.getLogger(BotEvents.class).warn("Bot 快照读取失败", failure);
-                    try { emitter.complete(); } catch (IllegalStateException ignored) { }
-                }
+            } catch (IOException | RuntimeException disconnected) {
+                close.run();
+                org.slf4j.LoggerFactory.getLogger(BotEvents.class).debug("Bot 订阅已断开：{}", disconnected.toString());
             } finally {
                 close.run();
             }
         });
-        return emitter;
     }
 }

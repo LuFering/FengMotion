@@ -14,6 +14,9 @@ import com.fengmotion.server.project.domain.ProjectSceneVersion;
  * 没有「无条件覆盖」的口子 —— 那是并发下静默丢改动的入口。</p>
  */
 public interface ProjectSceneRepository {
+    /** 工作稿已写回，保留更高阶段。 */
+    void recordDraft(String projectId);
+
 
     /**
      * 读取项目当前场景。

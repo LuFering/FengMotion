@@ -56,6 +56,7 @@ import { WorkbenchPreviewCompare } from '@/features/workbench/components/Workben
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useElementInspector } from '@/features/workbench/hooks/stage/useElementInspector'
 import { useLivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
+import { usePreviewRender } from '@/features/workbench/hooks/stage/usePreviewRender'
 import { useLiveAskAi } from '@/features/workbench/hooks/stage/useLiveAskAi'
 import { useFrameCapture } from '@/features/workbench/hooks/stage/useFrameCapture'
 import type { CompareDiscussMeta } from './components/WorkbenchPreviewCompare'
@@ -463,7 +464,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   // 跨刷新与多轮可靠恢复待补存回复：以服务端任务记录为依据，合并本地未落盘项
   const { handleRetrySaveReply, handleRetrySaveAllReplies } = useUnsavedReplies({ boundSessionId, projectId, setNotice, setUnsavedReplies, threads, unsavedReplies })
   // 工作台全屏时隐藏主导航栏 hm-sidebar 并清除残留标记，退出时平滑恢复
-  const { realRenderBusy, renderDisconnected, renderStartedAt, cancelProjectRender, cancellingRender, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen, recoveryRequired, setRecoveryRequired, markCurrentCreationRecovered } = useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive: immersive && !background, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads })
+  const { realRenderBusy, renderDisconnected, renderStartedAt, cancelProjectRender, cancellingRender, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen, recoveryRequired, setRecoveryRequired, markCurrentCreationRecovered } = useProjectRender({ sourceCreationBusy, boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive: immersive && !background, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads })
   const [manualRecoveryOpen, setManualRecoveryOpen] = useState(false)
   const [dismissedRecoveryKey, setDismissedRecoveryKey] = useState<string | null>(null)
   const autoRecoveryKey = (recoveryRequired || isSourceRecoveryRequired(realModifyError))
@@ -567,10 +568,29 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   const draftDirty = live.worktree?.dirty ?? null
   // 改稿、出片及后台轮次结束时立即核对，避免沿用上一次的指纹。
   const operationRunning = realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy
+  const worktree = live.worktree
+  const proxyFilm = viewedPreview?.origin === 'scene' && viewedPreview.media === 'video' &&
+    worktree && viewedPreview.revision === worktree.version && !viewedPreview.stale &&
+    worktree.renderedSourceHash === worktree.sourceHash &&
+    (!sceneFilmMeta?.sourceHash || sceneFilmMeta.sourceHash === worktree.sourceHash)
+    ? viewedPreview.file : null
+  const proxyEligible = hasLiveDraft && liveMode && live.active && !!live.meta &&
+    viewedStanding !== 'historical' && viewedStanding !== 'older_than_known'
+  const previewRender = usePreviewRender({
+    projectId,
+    enabled: proxyEligible && live.worktreeVerified && !live.reloading && !live.buildError && !live.runtimeError,
+    currentSourceHash: worktree?.sourceHash ?? null,
+    refreshWorktree,
+    draftDirty,
+    filmUrl: proxyFilm ?? null,
+    liveMode,
+    invalidationBusy: operationRunning || !!liveTask || !!worktree?.operationBusy || live.commit.pending || live.adjusting,
+  })
   const refreshDraft = useEffectEvent(() => { void refreshWorktree().catch(() => undefined) })
-  useEffect(() => {
-    if (!operationRunning) refreshDraft()
-  }, [operationRunning, runsTick])
+  const writingDraft = operationRunning || !!liveTask
+  useLayoutEffect(() => {
+    if (!writingDraft) refreshDraft()
+  }, [writingDraft, runsTick])
   /* 技能工作流的步骤状态：只有项目确实绑定了可用的技能工作流（固定了接入说明版本）才读，
      普通项目不发这个请求。只读，不会触发步骤运行；随运行记录刷新与每轮制作结束重新读取。 */
   const projectBinding = useProjectWorkflowBinding(projectId)
@@ -728,7 +748,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   const { showPreview, buildRequest, holdQueue, isLiveTask, pendingSubmits, setHoldQueue, setPendingSubmits, cancelQueued } = useSubmitQueue({ chat, currentProjectRef, defaultTarget, progressWorkflow, projectId, references, scope, scopeFromReferences, selectedId, setBottomTab, setComparison, setEditMode, setPreviewLocation, setSelectedStageVisual, stageLead, tasks, busy: realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy, submit: (prompt) => queuedSubmitRef.current(prompt) })
   /* 出了新版本（顶栏「出片」或对话里的出片）：画面区回到「跟随最新」，退出对比，
      监视器据同一条广播从 0 自动播放新版本（R6-G1）。用户此前手选的旧版本不再挡住新片。 */
-  const followLatest = useEffectEvent(() => { setComparison(null); setSelectedStageVisual(null); setLiveMode(false) })
+  const followLatest = useEffectEvent(() => { setComparison(null); setSelectedStageVisual(null) })
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId === projectId && typeof event.version === 'number') followLatest()
   }), [projectId])
@@ -1555,6 +1575,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
               isHistoricalVersion={isHistoricalVersion}
               previewFailed={previewFailed}
               renderBlockedReason={renderBlockedReason}
+              previewRender={proxyEligible ? previewRender : undefined}
               draftComposeState={{
                 composeMode: selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction),
                 hasLocalTarget: isLocalTargetSnapshot(sessionDraft.draft.targetSnapshot)

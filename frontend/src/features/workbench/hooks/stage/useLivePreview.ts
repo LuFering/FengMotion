@@ -1,6 +1,9 @@
+import { createPlaybackClock } from '../../model/playbackClock'
 import { publishSignal } from '@/shared/lib/islandSignals'
 import { CLIP_NAME_MAX_LEN, cleanTrackText, qualifiedName } from '../../../../../../backend/remotion/clip-path.mjs'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { HybridPlayback } from '../../model/hybridPlayback'
+import { usePlaybackPreference } from '../../model/playbackPreferences'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import { captureWorktreeFrame } from '@/api/sourceRender'
@@ -546,7 +549,7 @@ export function layerClipFor(tracks: SequenceTrack[], chainSrcs: (string | null)
  * <p>只负责连接与状态；画面、小窗怎么画在组件里。</p>
  */
 export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: { projectId: string; enabled: boolean; trackWorktree?: boolean }) {
-  const { state: worktree, failed: worktreeFailed, refresh: refreshWorktree } = useWorktreeState(projectId, trackWorktree)
+  const { state: worktree, failed: worktreeFailed, verified: worktreeVerified, refresh: refreshWorktree } = useWorktreeState(projectId, trackWorktree)
   const devUrl = (import.meta.env.VITE_FENGMOTION_LIVE_PREVIEW_URL as string | undefined)?.trim() || null
 
   /* ── 连接：按项目记账，换项目时旧结果自然作废 ── */
@@ -665,6 +668,13 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const [meta, setMeta] = useState<LiveCompositionMeta | null>(null)
   const [frame, setFrame] = useState(0)
+  const [clock] = useState(createPlaybackClock)
+  const [hybrid] = useState(() => new HybridPlayback())
+  const proxy = useSyncExternalStore(hybrid.subscribe, hybrid.snapshot, hybrid.snapshot)
+  const [muted, setMuted] = usePlaybackPreference('mute')
+  const [repeat, setRepeat] = usePlaybackPreference('repeat')
+  const [adjusting, setAdjusting] = useState(false)
+  const [loop, setLoopSpan] = useState<{ start: number; end: number } | null>(null)
   const [playing, setPlaying] = useState(false)
   const [samples, setSamples] = useState<Record<string, TrackSample>>({})
   const [sequences, setSequences] = useState<LiveSequence[]>([])
@@ -699,6 +709,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [stateFor, setStateFor] = useState(url)
   if (stateFor !== url) {
     setStateFor(url)
+    setAdjusting(false)
     setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
     setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
   }
@@ -730,8 +741,13 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       const frame = iframeRef.current
       if (!frame?.isConnected || e.source !== frame.contentWindow || e.origin !== origin || !isLiveEvent(e.data)) return
       const ev = e.data
+      if (hybrid.receive(ev) && (ev.type === 'frame' || ev.type === 'playing')) {
+        if (ev.type === 'playing') setPlaying(false)
+        return
+      }
       switch (ev.type) {
         case 'ready':
+          setAdjusting(false)
           setPlaying(false)
           /* 原址刷新重连后旧页面不会再发 commit-result：收口挂起的写入锁，避免后续编辑/撤销永久卡死 */
           if (commitInFlight.current) settleCommit()
@@ -824,7 +840,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       settlePendingCaptures(pendingCaptures)
       abortInFlightCaptures(activeAborts)
     }
-  }, [url, origin, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
+  }, [url, origin, hybrid, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
 
   const send = useCallback((cmd: LiveCommand extends infer C ? (C extends { fm: 'live' } ? Omit<C, 'fm'> : never) : never) => {
     if (!origin) return
@@ -841,7 +857,30 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   }, [])
 
   const fps = meta?.fps ?? 30
-  const setLoop = useCallback((span: { start: number; end: number } | null) => send({ type: 'loop', span }), [send])
+  useLayoutEffect(() => {
+    if (proxy.phase === 'live') clock.setTime(frame / fps)
+  }, [clock, frame, fps, proxy.phase])
+  useEffect(() => clock.subscribe(() => {
+    if (hybrid.snapshot().phase !== 'live') setFrame(Math.round(clock.getTime() * fps))
+  }), [clock, hybrid, fps])
+  const setLoop = useCallback((span: { start: number; end: number } | null) => {
+    setLoopSpan(span)
+    send({ type: 'loop', span })
+  }, [send])
+  useLayoutEffect(() => {
+    hybrid.update({ send, clock, fps, frames: meta?.durationInFrames ?? 1, setFrame, muted, repeat, loop })
+  }, [hybrid, send, clock, fps, meta, muted, repeat, loop])
+  useEffect(() => {
+    if (meta) send({ type: 'preferences', muted, repeat })
+  }, [send, meta, muted, repeat])
+  useEffect(() => {
+    const suspend = () => {
+      if (document.documentElement.dataset.windowInactive) hybrid.pause()
+    }
+    window.addEventListener('fm-window-activity', suspend)
+    return () => window.removeEventListener('fm-window-activity', suspend)
+  }, [hybrid])
+  const isPlaying = proxy.phase === 'playing' || (proxy.phase === 'live' && playing)
   const tracks = useMemo(() => liveTracks(sequences.map(s => s.sampleKey && samples[s.sampleKey]
     ? { ...s, sample: samples[s.sampleKey] } : s), fps, layers, meta?.durationInFrames),
   [sequences, samples, fps, layers, meta?.durationInFrames])
@@ -858,24 +897,25 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
     bindFrame, meta, frame, disconnect, setLoop,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */
-    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
+    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing: isPlaying, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
     fps, time: frame / fps, duration: meta ? meta.durationInFrames / fps : 0,
-    play: () => send({ type: 'play' }),
-    pause: () => send({ type: 'pause' }),
-    toggle: () => send({ type: 'toggle' }),
-    seekFrame: (f: number) => send({ type: 'seek', frame: f }),
-    seekSeconds: (s: number) => send({ type: 'seek', frame: Math.round(s * fps) }),
+    hybrid, proxy, adjusting, setAdjusting, muted, setMuted, repeat, setRepeat,
+    play: hybrid.play,
+    pause: hybrid.pause,
+    toggle: () => isPlaying ? hybrid.pause() : hybrid.play(),
+    seekFrame: (f: number) => hybrid.seek(f / fps),
+    seekSeconds: hybrid.seek,
     selectLevel: (level: number) => send({ type: 'select-level', level }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),
     clearSelection: () => { setSelection(null); send({ type: 'clear-selection' }) },
-    edits, commit, worktree, worktreeFailed, refreshWorktree,
+    edits, commit, worktree, worktreeFailed, worktreeVerified, refreshWorktree,
     /** 这次打开以来改过的元素（源码位置）：我手改的和 AI 改的都算，清掉之前一直标着 */
     changed: layerState.changed,
     clearChanges: () => setLayerState((prev) => ({ ...prev, changed: new Set() })),
     /** 拖动中：只改画面，不写源码 */
-    previewStyle: (level: number, key: string, value: string | number) => send({ type: 'preview-style', level, key, value }),
-    previewReset: () => send({ type: 'preview-reset' }),
+    previewStyle: (level: number, key: string, value: string | number) => { setAdjusting(true); send({ type: 'preview-style', level, key, value }) },
+    previewReset: () => { setAdjusting(false); send({ type: 'preview-reset' }) },
     /** 写回源码一个值；成功后预览服务重建、预览窗口刷新并选回原元素 */
     commitEdit: (edit: { src: string; path: string[]; value: string | number | boolean; expect: string | number | boolean | null; expectCode?: string | null; fileHash?: string }) => {
       if (commitInFlight.current || !origin || !iframeRef.current?.contentWindow) return false

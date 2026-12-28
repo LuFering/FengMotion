@@ -878,6 +878,7 @@ public class ProjectCreationService {
                         resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
             }
 
+            if (agentResult.changed()) scenes.recordDraft(projectId);
             if (draftOnly || editedAwaitingDecision) {
                 JsonNode conclusion = renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE);
                 if (!agentResult.sketches().isEmpty() && conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {

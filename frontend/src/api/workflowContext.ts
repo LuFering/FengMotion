@@ -177,6 +177,7 @@ export interface FilmProjectState {
   compositionId: string | null
   /** 参与渲染的源码文件 */
   sourceFiles: string[] | null
+  latestSource?: { file: string; updatedAt: string } | null
 }
 
 /** agent 创作 + 渲染结果。 */

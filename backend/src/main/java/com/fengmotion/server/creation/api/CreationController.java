@@ -363,13 +363,36 @@ public class CreationController {
     @GetMapping("/film")
     public FilmResponse film(@PathVariable String projectId) {
         var state = service.state(projectId);
-        var config = filmConfig.tryRead(java.nio.file.Path.of(state.directory()));
-        if (config.isEmpty()) {
-            return new FilmResponse(projectId, false, null, null, null);
+        var root = java.nio.file.Path.of(state.directory());
+        var config = filmConfig.tryRead(root);
+        List<String> files;
+        try {
+            files = projectRender.sourceFiles(projectId);
+        } catch (ApiException unavailable) {
+            if (config.isPresent() || !"source_unreadable".equals(unavailable.getCode())) throw unavailable;
+            files = List.of();
         }
+        var latest = latestSource(root, files);
+        if (config.isEmpty()) return new FilmResponse(projectId, false, null, null, null, latest);
         var c = config.get();
-        return new FilmResponse(projectId, true, c.entry(), c.compositionId(),
-                projectRender.sourceFiles(projectId));
+        return new FilmResponse(projectId, true, c.entry(), c.compositionId(), files, latest);
+    }
+
+    public record SourceChange(String file, java.time.Instant updatedAt) {}
+
+    static SourceChange latestSource(java.nio.file.Path root, List<String> files) {
+        SourceChange latest = null;
+        for (String file : files) {
+            if (file.startsWith("public/") || !file.matches(".*[.](tsx?|jsx?|mjs|css|json)$")) continue;
+            try {
+                var at = java.nio.file.Files.getLastModifiedTime(root.resolve(file),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS).toInstant();
+                if (latest == null || at.isAfter(latest.updatedAt())) latest = new SourceChange(file, at);
+            } catch (IOException changed) {
+                // 工作稿可能正被替换，下一轮再读。
+            }
+        }
+        return latest;
     }
 
     /**
@@ -382,7 +405,7 @@ public class CreationController {
      * @param sourceFiles   参与渲染的源码文件
      */
     public record FilmResponse(String projectId, boolean ready, String entry,
-                               String compositionId, List<String> sourceFiles) {
+                               String compositionId, List<String> sourceFiles, SourceChange latestSource) {
     }
 
 }

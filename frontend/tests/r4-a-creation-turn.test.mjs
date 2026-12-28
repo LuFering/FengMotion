@@ -88,7 +88,7 @@ test('元信息缺项不补 0；阶段文案只认真实阶段；回合 key 两�
   assert.deepEqual(m.creationLiveAgentPhase({ activeActivity: 'thinking' }), { phase: 'thinking' })
   assert.deepEqual(
     m.creationLiveAgentPhase({ activeActivity: 'diagnostic', activeDiagnosticKind: 'retry', activeDiagnosticDetail: 'falling back to HTTP' }),
-    { phase: 'diagnostic', label: 'falling back to HTTP' },
+    { phase: 'diagnostic', label: '网络波动，正在自动重试…' },
   )
   assert.equal(m.creationLiveAgentPhase({ activeActivity: 'text' }), null)
 })

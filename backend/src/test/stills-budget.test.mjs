@@ -87,3 +87,70 @@ test('render-project --stills refuses with exit code 3 and a Chinese message whe
     assert.match(outcome.stderr, /自检次数已用完/)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test('managed self-check consults the active turn even after the legacy file is edited or removed', async t => {
+  const { createServer } = await import('node:http')
+  const root = await tempProject()
+  const permit = crypto.randomUUID()
+  await mkdir(path.join(root, '.fengmotion'))
+  await writeFile(path.join(root, '.fengmotion/stills-turn'), permit)
+  let calls = 0
+  const server = createServer(async (request, response) => {
+    let body = ''
+    for await (const data of request) body += data
+    assert.equal(request.method, 'POST')
+    assert.equal(request.url, '/api/internal/stills-budget/consume')
+    assert.deepEqual(JSON.parse(body), { permit, project: root })
+    response.end(JSON.stringify({ ok: ++calls === 1, limit: 1, used: 1 }))
+  })
+  t.after(async () => { server.close(); await rm(root, { recursive: true, force: true }) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const env = { FENGMOTION_API_URL: 'http://127.0.0.1:' + server.address().port + '/api' }
+  const alias = path.join(root, 'alias')
+  await (await import('node:fs/promises')).symlink(root, alias)
+  assert.equal((await consumeStillsBudget(alias, env)).remaining, 0)
+  await writeFile(path.join(root, BUDGET_FILE), '{"limit":100,"used":0}')
+  assert.equal((await consumeStillsBudget(root, env)).ok, false)
+  await rm(path.join(root, BUDGET_FILE))
+  assert.equal((await consumeStillsBudget(root, env)).ok, false)
+  await assert.rejects(consumeStillsBudget(root, {}), /预算/)
+  await rm(path.join(root, '.fengmotion'), { recursive: true })
+  await assert.rejects(consumeStillsBudget(root, env), /预算/)
+  assert.equal(calls, 3)
+})
+
+test('managed self-check rejects escaping project, output and symlink paths before charging', async t => {
+  const { symlink } = await import('node:fs/promises')
+  const root = await tempProject()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(path.join(root, 'film.config.json'), '{"entry":"index.tsx","compositionId":"Main"}')
+  await writeFile(path.join(root, 'index.tsx'), '')
+  await symlink(path.dirname(root), path.join(root, 'qa'))
+  for (const [project, out] of [['..', 'qa/passes/01'], ['.', '../out'], ['.', 'qa/passes/01']]) {
+    const stdout = await new Promise(resolve => {
+      execFile(process.execPath, [script, '--project', project, '--stills', '0', '--out-dir', out],
+        { cwd: root, env: { ...process.env, FENGMOTION_API_URL: 'http://127.0.0.1:1/api' } },
+        (_err, stdout) => resolve(stdout))
+    })
+    assert.match(JSON.parse(stdout.trim().split('\n').at(-1)).error, /工作区|符号链接/)
+  }
+})
+
+test('managed stills accept named output folders and reordered options, while protecting source and control files', async t => {
+  const root = await tempProject()
+  t.after(() => rm(root, {recursive: true, force: true}))
+  await writeFile(path.join(root, 'film.config.json'), '{"entry":"index.tsx","compositionId":"Main"}')
+  await writeFile(path.join(root, 'index.tsx'), '')
+  const run = out => new Promise(resolve => {
+    execFile(process.execPath, [script, '--out-dir', out, '--stills', '0,1', '--project', '.'],
+      {cwd: root, env: {...process.env, FENGMOTION_API_URL: 'http://127.0.0.1:1/api'}},
+      (_error, stdout) => resolve(JSON.parse(stdout.trim().split('\n').at(-1)).error))
+  })
+  for (const name of ['qa/passes/rough', 'sketches/样张 A', 'draft-preview/frames']) {
+    // A valid path reaches the budget check, even when no turn is active.
+    assert.match(await run(name), /stills_budget_inactive/)
+  }
+  for (const name of ['src/frames', 'public/frames', '.git/files', '.fengmotion/files', 'renders/frames']) {
+    assert.match(await run(name), /不能放在源码|工作区/)
+  }
+})

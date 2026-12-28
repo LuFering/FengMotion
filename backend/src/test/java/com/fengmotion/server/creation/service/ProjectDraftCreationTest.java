@@ -59,6 +59,7 @@ class ProjectDraftCreationTest {
         assertEquals("edited", states.read(root).state());
         verify(tasks).updateCompleted("draft-request", "edited", "edited", "标题已改短", null, null, false);
         verifyNoInteractions(renders);
+        verify(scenes).recordDraft("project");
         verify(scenes).find("project");
         verify(scenes, never()).commitWithSnapshot(any(), anyLong(), any(), any(), any(), any(), any(), any(), any());
         assertFalse(operations.isBusy("project"));

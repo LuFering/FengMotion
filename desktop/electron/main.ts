@@ -343,7 +343,7 @@ async function configureDesktop() {
         if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
         save({ [key]: value })
         if (key === 'tray' && !value) { tray?.destroy(); tray = null }
-      } else if (typeof value === 'number' && (key === 'concurrency' && [1, 2, 3, 4].includes(value)
+      } else if (typeof value === 'number' && (key === 'concurrency' && [0, 1, 2, 3, 4].includes(value)
         || key === 'timeout' && [0, 600, 1800].includes(value))) save({ [key]: value })
       else throw new Error('无效设置')
     } else if (managed && (key === 'github' || key === 'dashscope') && (action === 'secret' || action === 'test')) {
@@ -454,6 +454,7 @@ function createWindow(): BrowserWindowType {
     },
   })
 
+  win.webContents.setBackgroundThrottling(true)
   watchWindowState(win)
 
   // 禁止渲染层 window.open 弹出未受控的新 Electron 窗口；http/https 外链交由系统浏览器打开

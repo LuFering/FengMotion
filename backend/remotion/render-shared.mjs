@@ -516,6 +516,22 @@ export async function resolveBrowser({ nodeModules, browser }) {
   }
 }
 
+/** 长片代理给前台留出至少一个逻辑核心。每个页面预留约 3 GiB，内存紧张时仍走单页。 */
+export function longProxyConcurrency({
+  cores = os.availableParallelism(), available = process.availableMemory?.() ?? os.freemem(),
+  configured = process.env.FENGMOTION_RENDER_CONCURRENCY,
+} = {}) {
+  const cap = configured ? renderConcurrency(configured) : 3
+  return Math.max(1, Math.min(3, cap, cores - 1, Math.floor(available / (3 * 1024 ** 3))))
+}
+
+function limitEncoderThreads({ args }) {
+  // 并行编码时 x264 在 pre-stitcher，串行时在 stitcher。音频和已编码视频的流复制保持原样。
+  const video = args.indexOf('-c:v')
+  if (video < 0 || args[video + 1] !== 'libx264') return args
+  return [...args.slice(0, -1), '-threads:v', '1', args.at(-1)]
+}
+
 /**
  * 画质档位。不叫 draft：outputMode=draft 已表示「AI 只改工作稿、不出片」。
  *
@@ -524,24 +540,31 @@ export async function resolveBrowser({ nodeModules, browser }) {
  * 耗时主要在浏览器截帧，所以预览档靠 scale 提速。</p>
  *
  * <p>scale 只改输出像素，回报的 composition 宽高不变，后端规格校验照常通过；
- * 预览只用于候选稿查看，确认时按 final 重新渲染。</p>
+ * 长片后台代理进一步缩小并快速编码，确认时按 final 重新渲染。</p>
  */
-const QUALITY_PRESETS = {
-  final: { scale: 1, encoding: {} },
-  preview: { scale: 0.5, encoding: { crf: 28, x264Preset: 'veryfast', jpegQuality: 70 } },
-}
-
 export function renderQuality(value) {
   const name = value === undefined || value === null || value === '' ? 'final' : String(value)
-  const preset = QUALITY_PRESETS[name]
-  if (!preset) throw new Error(`invalid_quality: quality 只能是 preview 或 final，收到 ${name}`)
+  if (!['final', 'preview', 'background'].includes(name)) {
+    throw new Error(`invalid_quality: quality 只能是 preview、background 或 final，收到 ${name}`)
+  }
   return {
     name,
-    /** h264 要求宽高为偶数：缩放后任一边不是偶数整数时不缩放，只放宽编码。 */
-    mediaOptions({ width, height }) {
-      const even = (n) => Number.isInteger(n) && n % 2 === 0
-      const scale = preset.scale !== 1 && even(width * preset.scale) && even(height * preset.scale) ? preset.scale : 1
-      return { ...preset.encoding, ...(scale !== 1 ? { scale } : {}) }
+    mediaOptions({ width, height, fps, durationInFrames }) {
+      if (name === 'final') return {}
+      const long = name === 'background' && fps > 0 && durationInFrames > fps * 60
+      // 长片优先缩至 1/3（1080p → 360p）。非常规尺寸沿用能整除的档位，保持像素比例与偶数边长。
+      const divisor = (long ? [3, 4, 2] : [2]).find(d => width % (2 * d) === 0 && height % (2 * d) === 0)
+      return {
+        crf: 28, x264Preset: long ? 'ultrafast' : 'veryfast', jpegQuality: long ? 60 : 70,
+        // h264 要求宽高为偶数。没有合适的缩放比例时保留原尺寸，避免改变合成布局。
+        ...(divisor ? { scale: 1 / divisor } : {}),
+        // 用合成的实际帧率限制寻帧距离。Remotion 4.0.519 对 .mp4 自动以 -movflags faststart 最终封装。
+        gopSize: Math.max(1, Math.round(fps / 2)),
+        ...(name === 'background' ? {
+          concurrency: long ? longProxyConcurrency() : 1,
+          offthreadVideoThreads: 1, ffmpegOverride: limitEncoderThreads,
+        } : {}),
+      }
     },
   }
 }
@@ -885,11 +908,11 @@ export async function renderProject(options) {
   } else await renderMedia({
     ...shared,
     codec: 'h264',
-    ...quality.mediaOptions(composition),
     hardwareAcceleration: renderAcceleration(),
     /* 桌面同时有制作、自检与预览；Remotion 按 CPU 默认开的页面会让 16GB 机器耗尽内存。
-       默认单页渲染，显式环境变量可调到 2–4；只影响吞吐，不降低输出尺寸或帧率。 */
+       默认单页渲染，显式环境变量可调到 2–4。长片后台代理按剩余资源单独限流。 */
     concurrency: renderConcurrency(),
+    ...quality.mediaOptions(composition),
     outputLocation: options.out,
     /* 进度行兼作心跳：Java 按 stderr 是否增长判断渲染是否卡住。
        原先只在 25% 整数倍写，Autumn 两行间隔约 60 秒，长片更久，不能当心跳；

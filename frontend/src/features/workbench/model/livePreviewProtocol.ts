@@ -119,6 +119,9 @@ export interface LiveCompositionMeta {
 
 /** 预览窗口 → 工作台 */
 export type LiveEvent =
+  | { fm: 'live'; type: 'proxy-interact' }
+  | { fm: 'live'; type: 'proxy-paused'; requestId: number }
+  | { fm: 'live'; type: 'frame-presented'; frame: number; requestId: number }
   | { fm: 'live'; type: 'ready'; composition: LiveCompositionMeta; frame: number }
   | { fm: 'live'; type: 'frame'; frame: number }
   | { fm: 'live'; type: 'playing'; playing: boolean }
@@ -154,7 +157,9 @@ export type LiveCommand =
   | { fm: 'live'; type: 'pause' }
   | { fm: 'live'; type: 'toggle' }
   | { fm: 'live'; type: 'loop'; span: { start: number; end: number } | null }
-  | { fm: 'live'; type: 'seek'; frame: number }
+  | { fm: 'live'; type: 'seek'; frame: number; requestId?: number }
+  | { fm: 'live'; type: 'proxy'; active: boolean; requestId: number }
+  | { fm: 'live'; type: 'preferences'; muted: boolean; repeat: boolean }
   | { fm: 'live'; type: 'clear-selection' }
   /** 在组件链里换一层选中（0 = 页面元素本身） */
   | { fm: 'live'; type: 'select-level'; level: number }

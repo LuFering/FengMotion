@@ -39,6 +39,8 @@
   mask: linear-gradient(white, white) content-box, linear-gradient(white, white);
   mask-composite: exclude;
   pointer-events: none;
+}
+.wc-model-trigger[aria-busy="true"]::before {
   animation: wc-orbit 3.4s linear infinite;
 }
 @keyframes wc-orbit { to { --wc-orbit: 1turn; } }
@@ -50,7 +52,7 @@
 :is(.wc-toolbar,.bt-brief-tools,.bt-studio-input) .wc-model-trigger[data-warning] {
   background: var(--hole); color: var(--dim); border-color: var(--line2); box-shadow: none;
 }
-:is(.wc-toolbar,.bt-brief-tools,.bt-studio-input) .wc-model-trigger:is(:disabled, [data-warning])::before { display: none; }
+:is(.wc-toolbar,.bt-brief-tools,.bt-studio-input) .wc-model-trigger:is(:disabled, [data-warning]:not([aria-busy="true"]))::before { display: none; }
 :is(.wc-toolbar,.bt-brief-tools,.bt-studio-input) .wc-model-trigger > svg { width: 11px; height: 11px; color: var(--dim); }
 .wc-model-effort { color: var(--dim); overflow: hidden; text-overflow: ellipsis; max-width: 4em; flex-shrink: 0; }
 .wc-model-special { color: var(--fg); font-weight: 600; font-size: 11px; }
@@ -161,6 +163,8 @@
     radial-gradient(1px 1px at 6px 14px, white, transparent) 0 0 / 23px 21px,
     linear-gradient(170deg, transparent 42%, #c3e2ff40 50%, transparent 65%);
   opacity: .65;
+}
+.wc-reasoning:active [data-slot='slider-range']::before {
   animation: wc-stars 9s ease-in-out infinite alternate;
 }
 @keyframes wc-stars { to { transform: translateX(46px); } }

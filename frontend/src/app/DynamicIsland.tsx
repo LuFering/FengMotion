@@ -96,7 +96,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   const first = items[0]
   const ambient = feed.all.filter(i => i.ambient)
   const background = ambient.find(i => i.status === 'running')
-  const flash = ambient.find(i => i.status === 'done')
+  const flash = ambient.find(i => i.status === 'done' || i.status === 'failed')
   const player = items.length ? null : playback
   const key = first ? first.id + first.status : player ? 'player:' + player.projectId : undefined
   const priority = first && activityPriority(first)
@@ -142,7 +142,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   const delta = preview || (peeking ? 1 : 0)
   const shown = (index + delta + items.length) % Math.max(1, items.length)
   const current = items[shown]
-  const whisper = current?.status === 'running' && flash?.source === 'health'
+  const whisper = current?.status === 'running' && (flash?.source === 'health' || flash?.source === 'proxy')
     && (!flash.projectId || flash.projectId === current.projectId) ? flash.stage : undefined
   const shownRecent = (recentIndex + preview + recent.length) % Math.max(1, recent.length)
   const visibleProject = onOpenActivity && recent[shownRecent]

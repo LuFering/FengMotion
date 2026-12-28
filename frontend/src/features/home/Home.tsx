@@ -303,18 +303,40 @@ export function Home(props: {
   const [cycle, setCycle] = useState(0)
   const [phase, setPhase] = useState<HeroPhase>('text')
   const [reduced, setReduced] = useState(false)
-  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.hidden)
+  const [hidden, setHidden] = useState(() => document.documentElement.dataset.windowInactive === 'true')
+  const [idle, setIdle] = useState(false)
+  const reel = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    let timer: number
+    const wake = () => {
+      window.clearTimeout(timer)
+      const inactive = document.documentElement.dataset.windowInactive === 'true'
+      setHidden(inactive)
+      setIdle(false)
+      if (!inactive) timer = window.setTimeout(() => setIdle(true), 12_000)
+    }
+    wake()
+    const events = ['fm-window-activity', 'pointermove', 'pointerdown', 'keydown']
+    events.forEach(name => window.addEventListener(name, wake))
+    return () => {
+      window.clearTimeout(timer)
+      events.forEach(name => window.removeEventListener(name, wake))
+    }
+  }, [])
+  useEffect(() => {
+    const video = reel.current
+    if (!video) return
+    if (!hidden && !idle && !reduced) void video.play().catch(() => {})
+    return () => video.pause()
+  }, [phase, cycle, hidden, idle, reduced])
 
   // 页面锁一页 + 首轮就绪；墨线测量搬进 HeroTitle，每轮重跑
   useEffect(() => {
     document.documentElement.classList.add('home-one-page')
     document.body.classList.add('home-one-page')
-    const onVisibilityChange = () => setHidden(document.hidden)
-    document.addEventListener('visibilitychange', onVisibilityChange)
     const timer = window.setTimeout(() => setReady(true), READY_AT)
     return () => {
       window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
       document.documentElement.classList.remove('home-one-page')
       document.body.classList.remove('home-one-page')
     }
@@ -336,7 +358,7 @@ export function Home(props: {
 
   // 右侧轮转：文案完整展示后 3D 翻出 → 10s 视频翻入 → 翻出 → 下一轮文案
   useEffect(() => {
-    if (reduced || hidden) return
+    if (reduced || hidden || idle) return
     const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FLIP_MS
     const id = window.setTimeout(() => {
       if (phase === 'text') setPhase('textOut')
@@ -345,16 +367,16 @@ export function Home(props: {
       else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
     }, hold)
     return () => window.clearTimeout(id)
-  }, [phase, reduced, hidden])
+  }, [phase, reduced, hidden, idle])
 
   /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
-    if (draft || attachments.length || reduced || hidden) return
+    if (draft || attachments.length || reduced || hidden || idle) return
     const id = window.setInterval(() => {
       setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
     }, 4800)
     return () => window.clearInterval(id)
-  }, [draft, attachments.length, reduced, hidden])
+  }, [draft, attachments.length, reduced, hidden, idle])
 
   useEffect(() => {
     const el = taRef.current
@@ -602,7 +624,7 @@ export function Home(props: {
                    className={`hf-panel hf-video-panel${phase === 'videoOut' ? ' is-out' : ''}`} aria-hidden="true">
                 <div className="hf-reel-frame">
                   <video className="hf-reel" src={HERO_CYCLES[cycle].reel}
-                         autoPlay muted loop playsInline preload="auto" />
+                         ref={reel} muted loop playsInline preload="auto" />
                   <span className="hf-reel-tag">演示片段 · 10s</span>
                 </div>
               </div>

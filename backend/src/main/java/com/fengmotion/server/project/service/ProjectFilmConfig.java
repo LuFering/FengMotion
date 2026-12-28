@@ -62,7 +62,7 @@ public class ProjectFilmConfig {
      */
     public FilmConfig read(Path projectRoot) {
         Path file = projectRoot.resolve(FILE_NAME);
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(file)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "film_config_missing",
                     "项目还没有 " + FILE_NAME + "：请在里面声明 entry 与 compositionId，"
                             + "后端才知道该渲染哪个工程入口。");
@@ -112,7 +112,7 @@ public class ProjectFilmConfig {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "film_config_invalid", "entry 不能使用符号链接");
             }
         }
-        if (!Files.isRegularFile(resolved, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.isRegularFile(resolved, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(resolved)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "film_entry_missing",
                     "entry 指向的文件不存在：" + entry);
         }
@@ -226,7 +226,7 @@ public class ProjectFilmConfig {
             current = current.resolve(part);
             if (Files.isSymbolicLink(current)) throw invalidShots("镜头或音轨不能使用符号链接：" + name);
         }
-        if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS)) throw invalidShots("找不到声明的文件：" + name);
+        if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(current)) throw invalidShots("找不到声明的文件：" + name);
     }
 
     private static ApiException invalidShots(String message) {

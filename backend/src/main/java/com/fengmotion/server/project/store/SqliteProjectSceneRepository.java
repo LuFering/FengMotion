@@ -31,6 +31,20 @@ public class SqliteProjectSceneRepository implements ProjectSceneRepository {
     private final ObjectMapper json;
 
     @Override
+    public void recordDraft(String projectId) {
+        recordProgress(projectId, false);
+    }
+
+    private void recordProgress(String projectId, boolean rendered) {
+        jdbc.update("""
+                UPDATE projects SET stage = CASE WHEN ? THEN 'done'
+                    WHEN stage = 'idea' THEN 'draft' ELSE stage END,
+                    updated_at = ?, etag = ?
+                WHERE id = ? AND archived = 0
+                """, rendered, Instant.now().toString(), java.util.UUID.randomUUID().toString(), projectId);
+    }
+
+    @Override
     public Optional<ProjectScene> find(String projectId) {
         List<ProjectScene> rows = jdbc.query(
                 "SELECT project_id, version, film_json, task_id, updated_at FROM project_scenes WHERE project_id = ?",
@@ -123,6 +137,7 @@ public class SqliteProjectSceneRepository implements ProjectSceneRepository {
                 Instant.now().toString());
         if (inserted != 1) throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.CONFLICT,
                 "scene_history_conflict", "该版本历史已存在，当前版本与历史均未覆盖；请核对项目版本记录");
+        if (artifactPath != null && artifactPath.endsWith(".mp4")) recordProgress(projectId, true);
         return committed;
     }
 

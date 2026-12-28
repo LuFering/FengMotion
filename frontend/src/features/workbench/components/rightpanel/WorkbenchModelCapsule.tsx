@@ -276,6 +276,7 @@ export function WorkbenchModelCapsule(props: Props) {
       <HintTooltip label={resolved.blockReason || label} side="top">
         <PopoverTrigger asChild>
           <Button className="wc-model-trigger" variant="ghost" type="button" disabled={disabled}
+            aria-busy={availability.state === 'checking'}
             data-mode={mode} data-warning={warning || undefined} aria-label={'执行引擎与模型 · ' + label}
             style={{ '--model-ink': ink } as CSSProperties}>
             <BrandMark brand={brand} />

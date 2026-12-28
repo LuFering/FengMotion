@@ -1,5 +1,11 @@
 # 契约 · 工程源码实时预览
 
+## 流畅代理（2026-12-28）
+
+已实现。GET、POST、DELETE `/api/projects/{projectId}/preview-render` 分别读取、开始和取消，后台提交携带 background=true、sourceHash 和 requestId，取消只带 background=true 与同一 requestId。状态包含 projectId、sourceHash、state（idle / rendering / ready / cancelled / failed）、progressPercent、videoPath、durationSeconds、width、height、fps、error。就绪后通过同一路径下的 video/{文件名} 读取 MP4。规格表示合成尺寸，缓存命中时元数据可能为空。
+
+播放与拖帧优先用同指纹视频，未就绪或解码失败时保留实时预览。proxy 与 proxy-paused 按 requestId 交接音源，带 requestId 的 seek 经 frame-presented 确认后揭开实时层。编译失败时保持事件连接，成功重载时清除错误。顶栏运行中仅更新外环，完成提示约 2.5 秒。
+
 状态：第一、二期后端接口已实现（2026-11-20）；第三期写回源码由前端预览服务实现（见文末）。前端预览壳位于 `frontend/live-preview/`，Java 按本文协议管理进程；工作台交互验收与后端进程验收分别记录。
 
 ## 目的

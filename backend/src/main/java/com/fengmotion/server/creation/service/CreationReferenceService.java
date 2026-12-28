@@ -34,6 +34,8 @@ public class CreationReferenceService {
     private static final String DIRECTION_CONTEXT_PREFIX = "## " + DirectionContext.HEADING;
 
     private final SemanticIndex semanticIndex;
+    private static final java.util.regex.Pattern EXCLUDED_STYLE = java.util.regex.Pattern.compile(
+            "(?m)^本轮排除风格[：:] *\\[((?:technique|capability):[\\w.:/-]{1,160})\\] *$");
 
     String resolveCandidates(Path projectRoot, String intent) {
         return resolveCandidates(projectRoot, intent, false);
@@ -60,6 +62,11 @@ public class CreationReferenceService {
             result = filterHits(result, hit -> !("capability".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("shotcraft:")));
         }
 
+        var excluded = EXCLUDED_STYLE.matcher(intent == null ? "" : intent).results()
+                .map(match -> match.group(1)).collect(java.util.stream.Collectors.toSet());
+        if (!excluded.isEmpty()) {
+            result = filterHits(result, hit -> !excluded.contains(hit.kind() + ":" + hit.id()));
+        }
         writeRetrievalLog(projectRoot, result);
         log.info("创作检索：status={} query={} 命中 {} 条 {}", result.status(),
                 abbreviate(query, 60), result.hits().size(),
@@ -116,6 +123,7 @@ public class CreationReferenceService {
                     完整检索记录见项目目录的 %s。
                     """.formatted(RETRIEVAL_LOG));
         }
+        candidates.append("相似度仅反映检索相关性。未指定画风时不能将最高分风格当作用户要求，用户指定的方向与排除项优先。\n");
         for (var hit : result.hits()) {
             candidates.append("- [").append(hit.kind()).append("] ").append(hit.id())
                     .append(degraded ? "（字面匹配 " : "（相似度 ")
@@ -151,6 +159,8 @@ public class CreationReferenceService {
                 current = stepUser;
             }
         }
+        if (EXCLUDED_STYLE.matcher(current).find()) current = EXCLUDED_STYLE.matcher(current).replaceAll("").strip();
+        if (EXCLUDED_STYLE.matcher(prompt).find()) prompt = EXCLUDED_STYLE.matcher(prompt).replaceAll("").strip();
         String query=current.isBlank()?prompt:current;
         // Short follow-up corrections still need the subject and visual context of the original brief.
         if(!current.isBlank()&&current.length()<80&&!prompt.isBlank()&&!current.equals(prompt))query=prompt+"\n"+current;

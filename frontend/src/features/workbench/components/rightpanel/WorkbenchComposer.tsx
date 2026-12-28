@@ -1,3 +1,4 @@
+import { StyleReferences } from '@/features/creation/StyleReferences'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
@@ -119,6 +120,7 @@ export function WorkbenchComposer(props: Props) {
           if (submit) { event.preventDefault(); send() }
         }} />
       {dragOver && <div className="wc-drop">松开添加附件</div>}
+      {!locked && !discussing && <StyleReferences draft={draft} change={change} />}
       <div className="wc-toolbar">
         <DropdownMenu>
           <HintTooltip label="添加素材与更多操作" side="top">

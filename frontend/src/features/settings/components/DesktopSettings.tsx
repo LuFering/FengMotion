@@ -254,9 +254,9 @@ export function ServicesSection() {
             { value: 'auto', label: '自动' }, { value: 'software', label: '仅软件' },
           ]} onChange={v => void run('set', 'encoding', v)} />
         </Row>}
-        <Row label="渲染并发上限" hint="同时渲染的页面数，数值越高越占用内存">
+        <Row label="渲染并发上限" hint="自动模式下，长片后台预览按可用资源使用 1–3 页，正式出片用 1 页">
           <Seg ariaLabel="渲染并发上限" value={String(prefs.concurrency)}
-            options={['1', '2', '3', '4'].map(value => ({ value, label: value }))}
+            options={[{ value: '0', label: '自动' }, ...['1', '2', '3', '4'].map(value => ({ value, label: value }))]}
             onChange={v => void run('set', 'concurrency', Number(v))} />
         </Row>
         <details className="set-paths"><summary>高级路径</summary>

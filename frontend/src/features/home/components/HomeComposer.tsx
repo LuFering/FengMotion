@@ -1,3 +1,4 @@
+import { StyleReferences } from '@/features/creation/StyleReferences'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NOTICE_ICONS } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
@@ -216,6 +217,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
             </div>
           )}
         </div>
+        {!starting && !queuedSend && <StyleReferences draft={draft} change={setDraft} />}
         <div className="hf-toolbar">
           <DropdownMenu modal={false} open={menu === 'add'} onOpenChange={open => setMenu(open ? 'add' : null)}>
             <HintTooltip label="添加附件" meta={`${attachments.length} / 6`} side="top">

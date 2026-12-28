@@ -2,7 +2,7 @@
  * 预览窗口里的探针：悬停描边、点选、框选，读出真实元素信息报给工作台。
  *
  * 选中框画在预览窗口自己里面（而不是工作台那层）：元素会动、会缩放旋转，
- * 只有在同一个页面里逐帧量 getBoundingClientRect 才对得齐。
+ * 在选中、样式变更和容器缩放时读取包围盒，暂停时不持续轮询。
  *
  * 元素 → 源码：每个 JSX 元素打包时都被标上 data-fm-src（见 ../annotate.mjs）。
  * 自定义组件收到的同名 prop 留在 React 组件树里，沿 fiber 往上读就是整条「谁调用了谁」的链。
@@ -322,7 +322,6 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
           const key = `${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)}`
           if (key !== lastBox) { lastBox = key; post({ type: 'selection-box', box: { x: box.left, y: box.top, w: box.width, h: box.height } }) }
         }
-        raf = requestAnimationFrame(step)
       }
     }
     raf = requestAnimationFrame(step)
@@ -441,7 +440,9 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     return { x: Math.min(1, Math.max(0, (x - box.left) / box.width)), y: Math.min(1, Math.max(0, (y - box.top) / box.height)) }
   }
 
+  let proxy = false
   const onDown = (e: PointerEvent) => {
+    if (proxy) post({ type: 'proxy-interact' })
     if (e.button !== 0) return
     if (!inCanvas(e.clientX, e.clientY)) { if (selection) clear(); return }
     e.preventDefault()
@@ -463,7 +464,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       }
       return
     }
-    if (playing() || !inCanvas(e.clientX, e.clientY)) { ui.hover.style.display = 'none'; return }
+    if (proxy || playing() || !inCanvas(e.clientX, e.clientY)) { ui.hover.style.display = 'none'; return }
     const target = document.elementFromPoint(e.clientX, e.clientY)
     const el = target ? pickElement(target) : null
     if (!el || (selection && selection.host === el && selection.level === 0)) { ui.hover.style.display = 'none'; return }
@@ -509,7 +510,12 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     if (editing) return
     if (e.key === 'Escape') { clear(); post({ type: 'escape' }); return }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); void undo(); return }
-    if (e.code === 'Space') { e.preventDefault(); player.toggle(); return }
+    if (e.code === 'Space') {
+      e.preventDefault()
+      if (proxy) post({ type: 'proxy-interact' })
+      else player.toggle()
+      return
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
       const step = (e.shiftKey ? Math.round(fps) : 1) * (e.key === 'ArrowLeft' ? -1 : 1)
@@ -529,6 +535,14 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     if (e.source !== window.parent) return
     const cmd = e.data as LiveCommand
     if (!cmd || cmd.fm !== 'live') return
+    if (selection && ['preview-style', 'preview-reset', 'select-level'].includes(cmd.type)) track()
+    if (cmd.type === 'proxy') {
+      proxy = cmd.active
+      if (proxy) {
+        ui.hover.style.display = 'none'
+        if (selection) clear()
+      }
+    }
     if (cmd.type === 'clear-selection') clear(true)
     else if (cmd.type === 'seek' && Math.round(cmd.frame) !== player.getCurrentFrame()
       && (selection || ui.region.style.display === 'block')) clear()
@@ -578,6 +592,9 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
   document.addEventListener('pointerup', onUp, true)
   document.addEventListener('click', onClick, true)
   document.addEventListener('pointerleave', onLeave)
+  const resize = new ResizeObserver(track)
+  resize.observe(document.documentElement)
+  window.addEventListener('resize', track)
   window.addEventListener('keydown', onKey)
   // 在播放器处理 seek 前比较帧号，同帧同步不应清掉批注。
   window.addEventListener('message', onMessage, true)
@@ -589,6 +606,8 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     document.removeEventListener('pointerup', onUp, true)
     document.removeEventListener('click', onClick, true)
     document.removeEventListener('pointerleave', onLeave)
+    resize.disconnect()
+    window.removeEventListener('resize', track)
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('message', onMessage, true)
     player.removeEventListener('play', onState)

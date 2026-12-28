@@ -73,9 +73,18 @@ export function MediaTransport({ mediaRef, mediaKey, fallbackDuration = 0, disab
     const head = headRef.current
     const played = playedRef.current
     let raf = 0
-    const tick = () => { paint(head, played, m.currentTime, total); raf = requestAnimationFrame(tick) }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    const tick = () => {
+      if (m.paused || document.documentElement.dataset.windowInactive) return
+      paint(head, played, m.currentTime, total)
+      raf = requestAnimationFrame(tick)
+    }
+    const sync = () => { cancelAnimationFrame(raf); tick() }
+    sync()
+    window.addEventListener('fm-window-activity', sync)
+    return () => {
+      window.removeEventListener('fm-window-activity', sync)
+      cancelAnimationFrame(raf)
+    }
   }, [mediaRef, playing, scrubbing, total])
 
   const clamp = (s: number) => Math.min(total, Math.max(0, s))

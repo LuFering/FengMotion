@@ -152,6 +152,9 @@
   -webkit-mask:
     radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
   mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+  transform: translate(-50%, -50%);
+}
+[aria-busy="true"] .cc-glow::before {
   animation: cc-spin 4.5s linear infinite;
 }
 

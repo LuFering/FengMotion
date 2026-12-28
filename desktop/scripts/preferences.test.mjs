@@ -104,6 +104,7 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   const frame = { url: 'fengmotion://app/index.html' }
   const sender = Object.assign(new EventEmitter(), {
     mainFrame: frame, session: new EventEmitter(), setWindowOpenHandler() {},
+    setBackgroundThrottling(value) { this.backgroundThrottling = value },
   })
   const handlers = new Map()
   let win, hidden, revealed, request, launch, secure = false
@@ -149,9 +150,13 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   }, runtime)
   boot()
   await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sender.backgroundThrottling, true)
   const ipc = handlers.get('fengmotion:preferences')
   const send = (...args) => ipc({ sender, senderFrame: frame }, ...args)
   await assert.rejects(ipc({ sender, senderFrame: { url: 'https://example.org/' } }, 'read'))
+  assert.equal((await send('set', 'concurrency', 1)).concurrency, 1)
+  assert.equal((await send('set', 'concurrency', 0)).concurrency, 0)
+  await assert.rejects(send('set', 'concurrency', 5))
   const disk = clear => handlers.get('fengmotion:disk')({ sender, senderFrame: frame }, clear)
   const first = disk(false)
   const second = disk(false)
@@ -264,4 +269,16 @@ test('更新下载按真实整百分比去重，等待就绪事件才提示重�
   assert.deepEqual(statuses, ['正在下载更新 25%', '正在下载更新 100%'])
   autoUpdater.emit('update-downloaded', { version: '1.2.3' })
   assert.match(statuses.at(-1), /重启后生效/)
+})
+
+test('自动并发交由渲染器判断，显式单页上限和旧版本偏好保留', t => {
+  const file = path.join(temp(t), 'prefs.json')
+  const auto = prefs.normalizePreferences({}, {})
+  assert.equal(auto.concurrency, 0)
+  prefs.persistPreferences(file, auto)
+  assert.equal(prefs.backendSettings(prefs.loadPreferences(file)).env.FENGMOTION_RENDER_CONCURRENCY, '')
+  const env = { FENGMOTION_RENDER_CONCURRENCY: '2' }
+  assert.equal(prefs.normalizePreferences({}, env).concurrency, 2)
+  const legacy = prefs.normalizePreferences({ concurrency: 1 }, env)
+  assert.equal(prefs.backendSettings(legacy).env.FENGMOTION_RENDER_CONCURRENCY, '1')
 })

@@ -220,6 +220,7 @@ export class HttpClient {
         headers,
         body,
         signal: controller.signal,
+        keepalive: options.keepalive,
         credentials: this.current.credentials,
       })
       const headerRequestId = response.headers.get('x-request-id')

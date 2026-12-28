@@ -20,6 +20,20 @@ import com.fengmotion.server.retrieval.SemanticIndex;
 class CreationReferenceServiceTest {
     @TempDir Path root;
 
+    @Test void excludesEveryChunkOfRejectedStylesFromPromptAndLog() throws Exception {
+        var index = mock(SemanticIndex.class);
+        var hits = List.of(new SemanticIndex.Hit("technique", "cel", 1, "旧画风", 0.99),
+                new SemanticIndex.Hit("technique", "cel", 2, "旧画风", 0.92),
+                new SemanticIndex.Hit("capability", "film", 1, "光影", 0.8));
+        when(index.search("爱情 MV", CreationReferenceService.DEFAULT_KINDS, 9))
+                .thenReturn(new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,
+                        "爱情 MV", CreationReferenceService.DEFAULT_KINDS, hits));
+        String prompt = new CreationReferenceService(index).resolveCandidates(root, "爱情 MV\n本轮排除风格：[technique:cel]");
+        assertFalse(prompt.contains("旧画风"));
+        assertTrue(prompt.contains("光影") && prompt.contains("未指定画风"));
+        assertFalse(Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG)).contains("旧画风"));
+    }
+
     @Test
     void queriesWithIntentAndLogsSuccessfulCandidates() throws Exception {
         var index = mock(SemanticIndex.class);

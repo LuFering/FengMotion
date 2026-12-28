@@ -33,7 +33,7 @@ export const dismissItem = (feed: Feed, id: string, now: number) =>
 function upsert(items: Activity[], next: Activity, now: number) {
   const prev = items.find(i => i.id === next.id)
   if (next.status === 'cancelled') return prev ? items.filter(i => i !== prev) : items
-  const item = { ...next, expires: next.status === 'done' ? prev?.expires ?? now + (next.ambient ? 2500 : 5500) : undefined }
+  const item = { ...next, expires: next.status === 'done' || (next.ambient && next.status === 'failed') ? prev?.expires ?? now + (next.ambient ? 2500 : 5500) : undefined }
   if (prev?.status === item.status) return items.map(i => i === prev ? item : i)
   return [item, ...items.filter(i => i !== prev)].sort((a, b) => activityPriority(a) - activityPriority(b))
 }
@@ -44,7 +44,8 @@ export function signalActivity(signal: IslandSignal, bots: Bot[]): Activity {
   return { ...signal, id: JSON.stringify([source, signal.projectId ?? null, signal.id]), projectId: signal.projectId ?? null,
     progress: progress != null && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : undefined,
     botName: architect?.name, face: architect?.face,
-    ambient: status !== 'waiting' && status !== 'failed' && ['proxy','media','health','system'].includes(source) }
+    ambient: source === 'proxy' && signal.id.startsWith('preview-render:')
+      || status !== 'waiting' && status !== 'failed' && ['proxy','media','health','system'].includes(source) }
 }
 export function receiveSignal(feed: Feed, item: Activity, now: number) {
   return replaceItems(feed, upsert(feed.items, item, now), now)

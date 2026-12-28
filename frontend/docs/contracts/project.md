@@ -1,5 +1,9 @@
 # 契约 · 项目与内容（Project / Timeline / Scene / Artifact）
 
+## 制作后的阶段（2026-12-28）
+
+已实现。工作稿有变更并写回时，仅将 idea 推进到 draft。正式 MP4 版本提交时推进到 done。后续修改不降低阶段，更新 updatedAt 和 etag。已归档项目不变。侧栏与项目列表共用构思、草稿、制作中、渲染中、已完成五种标签，实时活动可暂时覆盖标签。
+
 状态：**待评审冻结**。类型：`ProjectSummary`、`ProjectDetail`、`ProjectSettings`、`Timeline`、`Scene`、`StoryboardEntry`、`ShotOverride`、`WorkbenchArtifact`、`ProjectVersion`。
 
 > **已移除（2026-12-24）**：§4.3 场景列表、§4.4 场景详情、§5 分镜、§6 镜头参数、§7 的产物写入端点、§8 项目版本与恢复，对应后端接口与前端客户端方法已删除，仅作历史记录。版本列表、详情与恢复改走 `/projects/{projectId}/scene/versions`（见 [backend-source-tools.md](backend-source-tools.md)、[workbench-source.md](workbench-source.md)）；封面 `/projects/{projectId}/poster` 仍有效。

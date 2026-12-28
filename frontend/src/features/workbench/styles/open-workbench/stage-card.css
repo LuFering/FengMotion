@@ -423,6 +423,8 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
     radial-gradient(62% 56% at 50% 42%, color-mix(in srgb, var(--acc) 12%, transparent), transparent 72%),
     linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--tx) 4.5%, transparent) 50%, transparent 78%);
   background-size: 100% 100%, 220% 100%;
+}
+.wb-framing-paper[data-busy] .wb-framing-veil {
   animation: wb-framing-shimmer 2.6s ease-in-out infinite;
 }
 .wb-framing-paper[data-tone='warn'] .wb-framing-veil {

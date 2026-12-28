@@ -145,10 +145,6 @@ public class SourceDraftService {
                 ? SourceEditSession.openDirect(snapshots, root, request.sourceHash())
                 : SourceEditSession.open(snapshots, root, request.sourceHash())) {
             boolean direct = workspace.isDirect();
-            /* 截帧自检防死循环上限：直接持久会话放宽为 24 次以支撑 1–4 分钟长片分幕自检；隔离副本沿用默认配置（12/6）。 */
-            boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
-            StillsBudget.write(workspace.path(), direct ? 24 : StillsBudget.limit(edit));
-
             /* 项目笔记与外部技能工作目录：直接工作模式下原地读写零搬运，仅隔离副本模式才需要拷进拷出。 */
             var notes = direct ? null : ProjectNotes.copyIn(root, workspace.path());
             var plannedSkill = SkillBrief.plan(request.skill(), root, skills);
@@ -265,13 +261,18 @@ public class SourceDraftService {
             java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> ask(agent, shotTimeline,
                     workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
             CreateAgentRunner.AgentOutcome outcome;
-            if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
-                try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
-                    outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
+            int stillsUsed;
+            boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
+            try (var budget = StillsBudget.open(workspace.path(), direct ? 24 : StillsBudget.limit(edit))) {
+                if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
+                    try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
+                        outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
+                    }
+                } else {
+                    outcome = usePersistentSession
+                            ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
                 }
-            } else {
-                outcome = usePersistentSession
-                        ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
+                stillsUsed = budget.used();
             }
             requireRunning();
             if(stepBaseline!=null)StepWriteGuard.verify(workspace.path(),stepBaseline,allowedWrites);
@@ -317,14 +318,13 @@ public class SourceDraftService {
             /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
             if (checks != null && requirements.items().stream()
                     .anyMatch(i -> RequirementChecks.CAPTIONS.equals(i.kind()) && "on".equals(i.value()))
-                    && StillsBudget.used(workspace.path()) == 0) {
+                    && stillsUsed == 0) {
                 checks = RequirementChecks.append(checks, new RequirementChecks.Check(RequirementChecks.FRAMES, "字幕截帧确认",
                         RequirementChecks.MISSING, "这一轮没有截过一帧成片看字幕，字幕是否看得见、是否对得上没有确认"));
             }
             /* 核对结果在出片前检查之后才写进 qa/：打包缓存键含工作副本全部内容（qa/ 也在内），
                先写会让检查用不上刚才读合成规格时的打包，实测多花约 40 秒重新打包。 */
             if (checks != null) RequirementChecks.writeResult(workspace.path(), checks);
-            int stillsUsed = StillsBudget.used(workspace.path());
             /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
                所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
             var sketches = step.isPresent() ? java.util.List.<SketchCollector.Sketch>of()

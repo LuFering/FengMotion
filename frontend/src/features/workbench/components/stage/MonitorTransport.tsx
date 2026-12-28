@@ -1,3 +1,5 @@
+import type { PreviewRenderControl } from '../../hooks/stage/usePreviewRender'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
 import type * as React from 'react'
 import { useRef, useState } from 'react'
@@ -9,6 +11,9 @@ import { adjacentCut } from '@/features/workbench/model/timelineGroups'
 import { adjacentFrame, playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
 
 export interface MonitorTransportProps {
+  renderPlay?: PreviewRenderControl
+  onScrub?: (seconds: number) => void
+  onScrubEnd?: () => void
   locator?: React.ReactNode
   immersive: boolean
   onToggleImmersive: () => void
@@ -30,7 +35,7 @@ export interface MonitorTransportProps {
   onSeek: (seconds: number) => void
 }
 
-export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
+export function MonitorTransport({ locator, immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, repeatDisabledReason, cuts, playing, onToggle, muted = false, onToggleMuted, mutedDisabledReason, currentTime, duration, fps, disabled = false, onSeek, onScrub, onScrubEnd, renderPlay }: MonitorTransportProps) {
   const off = disabled || !Number.isFinite(duration) || duration <= 0
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const clockButton = useRef<HTMLButtonElement>(null)
@@ -53,7 +58,7 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
   const seekFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     if (off || rect.width === 0) return
-    onSeek(clamp(((event.clientX - rect.left) / rect.width) * duration))
+    ;(onScrub ?? onSeek)(clamp(((event.clientX - rect.left) / rect.width) * duration))
   }
   const onScrubKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (off) return
@@ -83,6 +88,7 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
           if (rect.width > 0) setHoverTime(clamp((event.clientX - rect.left) * duration / rect.width))
           if (event.currentTarget.hasPointerCapture(event.pointerId)) seekFromPointer(event)
         }}
+        onLostPointerCapture={onScrubEnd}
         onPointerLeave={() => setHoverTime(null)}
         onPointerCancel={() => setHoverTime(null)}
         onKeyDown={onScrubKey}
@@ -170,6 +176,7 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
         </Button>
       </div>
       <div className="fw-transport-side">
+        {renderPlay && <ProxyStatus control={renderPlay} />}
         {locator}
         {!immersive && onToggleTimeline && (
           <Button type="button" variant="ghost" size="sm" className="fw-transport-btn fw-timeline-toggle"
@@ -184,5 +191,27 @@ export function MonitorTransport({ locator, immersive, onToggleImmersive, timeli
         </Button>
       </div>
     </div>
+  )
+}
+
+function ProxyStatus({ control }: { control: PreviewRenderControl }) {
+  const { rendering, video, disabled, failed, progressPercent, trigger } = control
+  const progress = Math.min(100, Math.max(0, progressPercent ?? 0))
+  const label = disabled ? '开启自动流畅预览' : failed ? '代理缓存失败，点击重试'
+    : rendering ? `流畅代理缓存中 ${progress}%，点击取消` : video ? '流畅代理已就绪，点击关闭' : '自动流畅预览已开启，点击关闭'
+  return (
+    <HintTooltip label={label} side="top">
+      <Button type="button" variant="ghost" size="icon-xs" className="fw-transport-render-play"
+              aria-label={label} aria-pressed={!disabled} onClick={trigger}
+              data-active={!!video || undefined} data-rendering={rendering || undefined}>
+        {rendering ? (
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="10" cy="10" r="8" opacity=".22" />
+            <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${progress} 100`} transform="rotate(-90 10 10)" />
+            <path d="M7 7l6 6m0-6-6 6" />
+          </svg>
+        ) : <UiIcon icon={failed ? SemIcons.refresh : video ? SemIcons.check : SemIcons.sparkles} size="xs" />}
+      </Button>
+    </HintTooltip>
   )
 }

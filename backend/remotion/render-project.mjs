@@ -17,7 +17,9 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { resolveProjectRoot } from './stills-budget.mjs'
+import { existsSync, lstatSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { shotAssembly, shotTracks } from './shot-assembly.mjs'
 import { KIT_IMPORT, kitProvenance, projectKitVersion } from './kit/resolve.mjs'
@@ -39,8 +41,42 @@ import {
 
 routeLogsToStderr()
 
+function checkInside(project, target) {
+  const relative = path.relative(project, target)
+  if (!relative || relative.split(path.sep)[0] === '..' || path.isAbsolute(relative)) {
+    throw new Error('自检读写路径必须在当前工作区内')
+  }
+  let current = project
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part)
+    const info = lstatSync(current, { throwIfNoEntry: false })
+    if (info?.isSymbolicLink() || (info?.isFile() && info.nlink > 1)) throw new Error('自检路径不能包含符号链接或硬链接')
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
+  if (args.quality === 'background' && args.out && args.frame === undefined) {
+    // 只调低当前渲染进程，在启动打包器、Chromium 和 FFmpeg 前设置。系统拒绝时仍限制并发。
+    try {
+      // 取低于正常的调度级别。最低优先级在繁忙机器上可能连浏览器心跳都无法及时处理。
+      os.setPriority(Math.max(os.getPriority(), os.constants.priority.PRIORITY_BELOW_NORMAL))
+      process.stderr.write(`stage background priority ${os.getPriority()}\n`)
+    } catch (error) {
+      process.stderr.write(`stage background priority unavailable (${error.code})\n`)
+    }
+  }
+  const managed = Boolean(process.env.FENGMOTION_API_URL)
+  if (managed) {
+    const allowed = ['project', 'entry', 'composition', 'stills', 'out-dir', 'stills-format', 'quality', 'props']
+    if (!args.stills || !args.project || resolveProjectRoot(args.project) !== resolveProjectRoot(process.cwd())
+        || Object.keys(args).some(key => !allowed.includes(key))) {
+      throw new Error('创作自检只允许在当前工作区使用 --stills')
+    }
+    args.project = process.cwd()
+    checkInside(process.cwd(), path.resolve('film.config.json'))
+    if (args.props) checkInside(process.cwd(), path.resolve(args.props))
+  }
 
   const timelineOnly = args['timeline-only'] === 'true'
   /* 只读合成元数据（需求核对用）：不出帧、不出视频。 */
@@ -78,6 +114,7 @@ async function main() {
   /* 入口必须在项目目录内：否则一份被篡改的配置可以让渲染去读任意位置的文件。
      这是执行边界的一部分，不是保险丝。 */
   const entryAbs = path.resolve(projectDir, args.entry)
+  if (managed) checkInside(projectDir, entryAbs)
   if (!entryAbs.startsWith(projectDir + path.sep)) {
     emitResult({ ok: false, error: `入口越界：${args.entry} 不在项目目录内` })
     process.exit(2)
@@ -92,7 +129,15 @@ async function main() {
   const stillsOutDir = stillFrames ? path.resolve(args['out-dir']) : undefined
   if (stillsOutDir) {
     const relative = path.relative(projectDir, stillsOutDir)
-    const first = relative.split(path.sep)[0]
+    if (managed) {
+      checkInside(projectDir, stillsOutDir)
+      if (relative.split(path.sep).some(part => ['.git', '.fengmotion', '.claude', '.codex', '.agents', '.opencode', 'node_modules'].includes(part.toLowerCase()))) {
+        throw new Error('工作区自检输出不能放在工具或控制目录里')
+      }
+      const ext = resolveStillsFormat(args['stills-format']) === 'png' ? 'png' : 'jpg'
+      for (const frame of stillFrames) checkInside(projectDir, path.join(stillsOutDir, 'frame-' + String(frame).padStart(5, '0') + '.' + ext))
+    }
+    const first = relative.split(path.sep)[0].toLowerCase()
     if (!relative.startsWith('..') && !path.isAbsolute(relative)
         && ['', 'src', 'public', 'components', 'scenes', 'styles', 'assets', 'renders'].includes(first)) {
       emitResult({ ok: false, error: `--out-dir 不能放在源码或产物目录里（收到 ${args['out-dir']}），请用 qa/passes/NN 之类的目录` })

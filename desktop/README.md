@@ -1,5 +1,9 @@
 # FengMotion 桌面应用
 
+## 后台节流（2026-12-28）
+
+主窗口显式启用 Chromium 后台节流。前端根据焦点和可见性暂停装饰动画、首页视频和实时画布播放，保留任务订阅。桌面并发偏好 0 表示自动，普通渲染默认单页，超过 60 秒的后台预览按 CPU 和内存使用 1–3 页。保留旧版 1–4 的用户上限。应用打包继续复制 Remotion 脚本与实时预览目录。
+
 本目录维护 Electron 桌面壳、打包配置和安装脚本。应用界面与静态资源在 [frontend/](../frontend/README.md)，后端在 [backend/](../backend/README.md)。已有 Linux AppImage、Windows NSIS / portable 和 macOS DMG / ZIP 配置；2026-11-20 这轮安装态验证覆盖本机 Linux，其他平台不据此宣称已通过。实际发布资产以 [Releases](https://github.com/LuFering/FengMotion/releases) 为准。
 
 ## 桌面偏好（2026-12-27，源码）

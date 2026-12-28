@@ -1,3 +1,4 @@
+import type { PreviewRenderControl } from '../../hooks/stage/usePreviewRender'
 import { MonitorMediaPreview } from '@/features/workbench/components/MonitorZones'
 import { StageFrame } from '@/features/workbench/components/StageFrame'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -98,19 +99,21 @@ export interface MonitorVisualProps {
   timelineFps: WorkbenchMonitorProps['timelineFps']
   usedResources: WorkbenchMonitorProps['usedResources']
   viewedPreview: WorkbenchMonitorProps['viewedPreview']
+  previewRender?: PreviewRenderControl
 }
 
 /**
  * 监看器的画面区：播放选中的素材或当前查看的预览（含框选区域与辅助线），没有画面时显示开始制作的引导；
  * 下方附带本次使用的资源、本轮说明、渲染失败和后端能力不足等提示。
  */
-export function MonitorVisual({ availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, renderBlockedReason = null, onReconnectLive, pendingQuestion = null, onAnswerQuestion, plainAskTurn = false, framing, projectName, inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking: _preferLiveWhileMaking, onPreferLiveWhileMaking: _onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, repeatFilm, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead: _stageLead, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
+export function MonitorVisual({ availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, renderBlockedReason = null, onReconnectLive, pendingQuestion = null, onAnswerQuestion, plainAskTurn = false, framing, projectName, inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking: _preferLiveWhileMaking, onPreferLiveWhileMaking: _onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, repeatFilm, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead: _stageLead, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview, previewRender }: MonitorVisualProps) {
   /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
   const standby = liveStage === 'standby'
   const issue = liveIssue(live, liveStage)
   /* 工作流记录可能仍是 none / awaiting_info，真实创作由独立任务轮询驱动（包含从对话页发起的共享创作任务）。 */
   const realRunning = Boolean(liveTask && !projectTask?.task.mock) || Boolean(creationRunning) || sourceCreationBusy || remoteCreationBusy || realRenderBusy || realModifyBusy || Boolean(progressFrame)
   const liveHidden = standby
+  const change = realRunning && !live?.meta && !viewedPreview ? filmProject?.latestSource : null
   const liveFailureStatus = statusOf('failed')
   return (
     <div className="fw-mon-visual" data-live-standby={liveHidden || undefined}>
@@ -121,7 +124,7 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
         <div className="fw-stage fw-stage-frame fw-stage-live" ref={liveHidden ? undefined : stageRef}
              data-stage-enter={!liveHidden || undefined}
              data-standby={liveHidden || undefined} aria-hidden={liveHidden || undefined} inert={liveHidden}>
-          <LiveStage live={live} loopSpan={loopSpan && !standby ? range.span : null} annotation={liveHidden ? null : inspector.annotation} busy={workbenchBusy} fallbackRatio={liveFallbackRatio} />
+          <LiveStage live={live} previewRender={previewRender} loopSpan={loopSpan && !standby ? range.span : null} annotation={liveHidden ? null : inspector.annotation} busy={workbenchBusy} fallbackRatio={liveFallbackRatio} />
           {!liveHidden && live.meta && (
             <MonitorOverlayGuides
               key={`live:${live.url ?? ''}:${live.meta.width}x${live.meta.height}`}
@@ -198,6 +201,11 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
           body={<div className="fw-live-issue-detail">{issue.detail}</div>}
           action={{ label: '交给 AI 修复', disabled: workbenchBusy,
             onClick: () => void askAiLive(`工程源码${issue.kind === '编译失败' ? '编译失败' : '画面运行出错'}，请修复，不要改动其他画面：\n${issue.detail}`) }} />
+      )}
+      {change && (
+        <div className="fw-mon-notice" role="status">
+          <span>最近更新 · {change.file} · <time dateTime={change.updatedAt}>{new Date(change.updatedAt).toLocaleTimeString()}</time></span>
+        </div>
       )}
       {usedResources.length > 0 && (
       <div className="fw-mon-notice" role="status">

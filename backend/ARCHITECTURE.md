@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+## 长片制作（2026-12-28）
+
+创作模块的 StillsBudgetController 只扣减活跃轮次额度。SourceDraftService 和 SourceTargetService 负责轮次释放。PreviewRenderController、PreviewRenderService 属于 render，复用 ProjectFilmRenderer 与项目操作锁，缓存不写版本。场景仓储在工作稿写回后更新阶段，正式 MP4 与版本快照在同一事务提交。
+
 - 出片前的字幕边界检查由 `BotCaptionReflow` 整理引用轨与句子，`ProjectFilmRenderer.inspectCaptionBounds` 在隔离目录中调用 Remotion。`remotion/timeline.mjs` 在 Chromium 每帧测量匹配的文字范围，返回句子序号与越界帧区间。
 
 - 工作流的项目摘要和模板提炼由 `creation/api/ProductionController` 路由到 `creation/service/ProductionService`。服务读取既有任务与版本记录。辅助技能由 `BotRegistry` 记录成员挂载，`BotHelpers` 在派单前复核版本和来源。

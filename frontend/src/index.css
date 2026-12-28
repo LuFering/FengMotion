@@ -136,3 +136,10 @@ img {
   -webkit-user-drag: none;
 }
 
+
+/* 窗口离开前台时冻结装饰动画，保留任务事件订阅。 */
+html[data-window-inactive] *,
+html[data-window-inactive] *::before,
+html[data-window-inactive] *::after {
+  animation-play-state: paused !important;
+}
