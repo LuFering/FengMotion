@@ -1,5 +1,10 @@
 # 项目进度
 
+## 2026-12-28 · 纯实时草稿画面框选与截帧引用修复
+
+- **已查验**　修复未出片纯实时草稿（`viewedPreview === null`、`worktree.version === 0`）在预览区框选区域或引用当前帧时误报「未能引用当前画面，请检查预览后重试。」及后续目标校验/提交被拦截的问题：① `useFrameCapture`（由 `Workbench` 传入 `projectId`）在 `!viewedPreview && live` 下回退到 `liveVisualId(projectId)` 与工作稿快照；② `useTimelineManifest` 的 `aiModifyTargetCapability` / `spanModifyCapability` 将 `hasPreview` 放宽为 `Boolean(viewedPreview || liveTimeline)`；③ `workbenchTargetEvaluator` 的 `evaluateExecutableLocalTarget` 支持无批注纯实时单帧/框选，`buildCreationScope` 允许 `annotationBase.live` 使用 `baseVersion === 0`（对齐后端 `CreationScope.java`）；④ `useRealModify` 将 `scopeHint?.annotationBase?.live` 纳入 `liveClip` 免除 `viewedPreview?.origin !== 'scene'` 误拦；⑤ `useTargetReferences.locateReference` 与 `Workbench` 的 `useAnnotationItems` 回调兼容 `worktree:<projectId>` 定位。
+- **已通过**　前端 `npx tsc -b`、`npm run lint`（`oxlint` 0 warning / 0 error）、`npm run build`、全量单元测试 1263 项（1255 通过 / 0 失败 / 8 跳过，含新增 `r5-f2-live-capture.test.mjs` 与 `r5-f3-send-scope.test.mjs` 纯实时草稿用例）。
+
 ## 2026-12-28 · 工作台对话停止态与标签精简
 
 - **已查验**　按用户截图反馈完成三处工作台对话 UI 精简：① `RightPanelThread.isGenericTargetReference` 过滤泛化的 `target/project` 默认标签（`'工作台创作修改'` / `'整片工程修改'` / 空标签），且 `submitFilmCorrection.ts` 无局部目标时不再填入泛化 `label`（保留 `action: 'workflow_modify'` 契约）；② `RenderCard` 对主动停止（`failure.kind === 'stopped'`）返回 `null`，`AiMessageBlock` 移除 `你停止了这一轮` 提示行，改为在 `WorkbenchComposer` 原发送按钮位置按播放器语义展示图标（运行中为白底黑双竖线 `SemIcons.pause`，已暂停无输入态为三角 `SemIcons.play` 提示「继续这一轮」，有草稿时切回发送箭头）；③ `RightPanel` 彻底移除输入框底部 `ComposeErrorBar`，`useProjectRender` 恢复状态时将 `cancelled` / `stopped` 视作正常停止不再写入错误状态。

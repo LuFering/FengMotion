@@ -110,7 +110,7 @@ export function useRealModify(args: UseRealModifyArgs) {
     if (!prompt.trim()) { setRealModifyError('请先写下制作要求'); focusFeedback(); return false }
     /* 时间段修改的基准是**当前工程版本**，不是画面列表首项：
        首项可能是编辑器试片，拿它比会把「看着当前工程版本」误判成历史。 */
-    const liveClip = batch?.live || selection && (!selection.clip || selection.clip.origin === 'live')
+    const liveClip = Boolean(batch?.live || scopeHint?.annotationBase?.live || (selection && (!selection.clip || selection.clip.origin === 'live')))
     if (span && !liveClip && (!viewedPreview || viewedPreview.id !== projectVersionLead?.id || !Number.isFinite(previewDuration) || span.start < 0 || span.end <= span.start || span.end > previewDuration)) {
       setRealModifyError('请选择当前最新视频中有效的时间范围；历史版本请先恢复后再修改。')
       return false

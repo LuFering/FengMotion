@@ -70,6 +70,7 @@ export async function runGuardedFrameCapture<T>(args: {
 }
 
 export interface UseFrameCaptureArgs {
+  projectId?: string
   filmHash?: string | null
   liveTimeline?: LiveClipTimeline | null
   viewedPreview: StageVisual | null
@@ -154,8 +155,8 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
   const captureSeqRef = useRef(0)
   const inFlightTokenRef = useRef<FrameCaptureToken | null>(null)
   const latestBaseRef = useRef<{ projectId: string; sessionId: string | null; visualId: string; mode: 'live' | 'film' } | null>(null)
-  const visualId = viewedPreview?.id
-  const sourceProjectId = viewedPreview && previewSource(viewedPreview).projectId
+  const visualId = viewedPreview?.id ?? (live && args.projectId ? liveVisualId(args.projectId) : undefined)
+  const sourceProjectId = viewedPreview ? previewSource(viewedPreview).projectId : (live ? args.projectId : undefined)
   const mode = live ? 'live' : 'film'
   useLayoutEffect(() => {
     latestBaseRef.current = visualId && sourceProjectId
@@ -175,21 +176,25 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
   /** 挂成本轮修改目标：id 同时写进 capturedPreview，发送层的评估器按 id 认图 */
   const captureHash = live ? args.liveTimeline?.sourceHash : args.filmHash
   const attach = (c: FrameCapture, token: FrameCaptureToken, note?: RegionNote, startedHash?: string | null) => {
-    if (!viewedPreview) return
+    if (!viewedPreview && c.source !== 'live') return
     const seconds = c.atMs / 1000
     const bbox = c.region ? toNormRegion(c.region, c.frameWidth, c.frameHeight) : undefined
-    const id = `preview:${viewedPreview.id}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
+    const targetVisualId = viewedPreview?.id ?? liveVisualId(token.projectId)
+    const id = `preview:${targetVisualId}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
     if (note && captureHash !== startedHash) throw new Error('取帧期间画面已变化，请重新选择。')
-    const label = `${versionBadgeLabel(viewedPreview)} · ${formatTenths(seconds)}${c.region ? ' · ' + (note?.label || '框选区域') : ''}`
-    const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds: seconds, bbox, label }
-    const { image: _image, ...meta } = c
-    const version = viewedPreview.revision ?? stageLead?.revision ?? null
     const worktree = c.source === 'live' ? args.liveTimeline : null
+    const version = viewedPreview?.revision ?? stageLead?.revision ?? worktree?.version ?? null
     const noteVersion = worktree?.version ?? version
+    const baseLabel = viewedPreview ? versionBadgeLabel(viewedPreview) : '工作稿'
+    const label = `${baseLabel} · ${formatTenths(seconds)}${c.region ? ' · ' + (note?.label || '框选区域') : ''}`
+    const liveSource: PreviewSource = { projectId: token.projectId, visualId: liveVisualId(token.projectId), revision: noteVersion ?? 0, media: 'video', file: '' }
+    const targetSource: PreviewSource = viewedPreview ? previewSource(viewedPreview) : liveSource
+    const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: targetSource, timeSeconds: seconds, bbox, label }
+    const { image: _image, ...meta } = c
     const entry = {
       ...targetRef, capture: meta,
-      source: worktree ? { projectId: token.projectId, visualId: liveVisualId(token.projectId), revision: worktree.version, media: 'video', file: '' } : targetRef.source,
-      label: bbox ? `${worktree ? '工作稿 · ' + formatTenths(seconds) + ' · ' + note?.label : label} · ${Math.round((bbox.x + bbox.w / 2) * 100)}%, ${Math.round((bbox.y + bbox.h / 2) * 100)}%` : label,
+      source: worktree ? { projectId: token.projectId, visualId: liveVisualId(token.projectId), revision: worktree.version, media: 'video' as const, file: '' } : targetRef.source,
+      label: bbox ? `${worktree ? '工作稿 · ' + formatTenths(seconds) + ' · ' + (note?.label || '框选区域') : label} · ${Math.round((bbox.x + bbox.w / 2) * 100)}%, ${Math.round((bbox.y + bbox.h / 2) * 100)}%` : label,
     }
     if (note?.reselect) {
       if (!c.region) throw new Error('请框选画面区域。')
@@ -200,7 +205,7 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
     if (note?.combine && !notes) throw new Error('没有取得有效的画面区域，请重新选择。')
     capturedPreviewRef.current = { id, image: c.image, capture: c, sessionId: token.sessionId, targetEpoch: token.targetEpoch }
     rememberFrameCapture(id, c)
-    setPreviewLocation({ visualId: viewedPreview.id, timeSeconds: seconds, bbox })
+    setPreviewLocation({ visualId: targetVisualId, timeSeconds: seconds, bbox })
     setTargetReference(targetRef)
     sessionDraft.updateDraft({
       ...(note ? { intentAction: 'modify', continuationScopeMode: null } : {}),
@@ -211,8 +216,8 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
           noteImages: { ...(note?.combine ? sessionDraft.draft.targetSnapshot?.noteImages : {}), [id]: c.image },
         } : {}),
         version: notes ? noteVersion : version,
-        versionSeries: versionSeriesOf(viewedPreview),
-        versionConfirmed: projectVersion.authoritative,
+        versionSeries: viewedPreview ? versionSeriesOf(viewedPreview) : 'scene',
+        versionConfirmed: viewedPreview ? projectVersion.authoritative : Boolean(worktree),
         scope: c.region ? 'selection' : 'scene',
         rangeSpan: null,
         bbox: bbox ? [bbox.x, bbox.y, bbox.w, bbox.h] : null,
@@ -238,7 +243,7 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
   useLayoutEffect(() => { attachRef.current = attach })
 
   const capture = async (rect?: NormRectLike | null, note?: RegionNote): Promise<FrameCapture | null> => {
-    if (!viewedPreview) return null
+    if (!viewedPreview && !live) return null
     if (!aiModifyTargetCapability.allowed) { setNotice(aiModifyTargetCapability.reason || '当前画面无法作为修改目标'); return null }
     const startedToken = readCurrentToken()
     if (!startedToken) return null

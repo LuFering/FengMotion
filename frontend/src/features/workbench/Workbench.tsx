@@ -707,8 +707,9 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
       const ref = snapshot?.references?.find(item => item.role === 'target') as AgentReference | undefined
       referencesEdited.current = true
       capturedPreview.current = null
-      setPreviewLocation(ref?.kind === 'preview' && ref.bbox && viewedPreview
-        ? { visualId: viewedPreview.id, timeSeconds: ref.timeSeconds, bbox: ref.bbox } : null)
+      const locVisualId = viewedPreview?.id ?? (ref?.kind === 'preview' ? ref.source?.visualId : undefined)
+      setPreviewLocation(ref?.kind === 'preview' && ref.bbox && locVisualId
+        ? { visualId: locVisualId, timeSeconds: ref.timeSeconds, bbox: ref.bbox } : null)
       setLoopSpan(false)
       if (snapshot?.rangeSpan) range.setSpan(snapshot.rangeSpan)
       else range.reset()
@@ -725,6 +726,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   const reselect = annotationItems.picking ? annotationItems.replace : undefined
   /* 引用当前帧 / 框选（R5-F2 + #06）：实时与成片都截当前播放头那一帧，带 sessionId 与单调 targetEpoch 守卫 */
   const frameCapture = useFrameCapture({
+    projectId,
     liveTimeline, filmHash: sceneFilmMeta?.sourceHash ?? timelineManifest?.sourceHash,
     viewedPreview, previewMediaRef,
     live: liveFrameReady ? { fps: live.fps, frame: live.frame, pause: live.pause, capture: live.capture } : null,
