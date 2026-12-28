@@ -1,4 +1,3 @@
-import { isLiveShortcut } from '../../../../../live-preview/harness/bridge'
 import { createPlaybackClock } from '../../model/playbackClock'
 import { publishSignal } from '@/shared/lib/islandSignals'
 import { CLIP_NAME_MAX_LEN, cleanTrackText, qualifiedName } from '../../../../../../backend/remotion/clip-path.mjs'
@@ -470,7 +469,6 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
       sortKey: native ? `native:${native.id}:${seq.id}` : identity,
       ancestorNames,
       clip: { id: clipId, name: rawName, kind, start: frames.start / fps, duration: frames.duration / fps,
-        ...(seq.src && kind !== 'audio' ? { src: seq.src } : {}),
         ...(seq.mediaName ? { mediaName: seq.mediaName } : {}),
         ...(seq.sample?.image ? { thumbnail: seq.sample.image } : {}),
         ...(seq.sample?.audio ? { audio: seq.sample.audio } : {}) },
@@ -539,10 +537,6 @@ export function layerClipFor(tracks: SequenceTrack[], chainSrcs: (string | null)
     for (const t of tracks) for (const c of t.clips) {
       if (!c.id.startsWith(`${LAYER_CLIP_PREFIX}${src}@`)) continue
       if (seconds >= c.start - 1e-6 && seconds < c.start + c.duration + 1e-6) return { trackId: t.id, clipId: c.id }
-    }
-    for (const t of tracks) for (const c of t.clips) {
-      if (c.src !== src) continue
-      if (seconds >= c.start - 1e-6 && seconds < c.start + c.duration - 1e-6) return { trackId: t.id, clipId: c.id }
     }
   }
   return null
@@ -775,16 +769,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           break
         case 'select': setSelection({ kind: 'element', fromTimeline: ev.fromTimeline, element: ev.element, anchor: toPage(ev.client), box: boxToPage(ev.element.box) }); break
         case 'region': {
-          // 新壳按画布实测（含上下或两侧留白），旧壳按 iframe 近似还原。
-          const { x, y, w, h } = ev.rect
-          const box = boxToPage(ev.box ?? { x: x * frame.clientWidth, y: y * frame.clientHeight, w: w * frame.clientWidth, h: h * frame.clientHeight })
-          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: toPage(ev.client), box })
-          break
-        }
-        case 'shortcut': {
-          if (!isLiveShortcut(ev) || document.activeElement !== frame) break
-          const { key, code, shiftKey, ctrlKey, metaKey, repeat } = ev
-          document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, shiftKey, ctrlKey, metaKey, repeat, bubbles: true, cancelable: true }))
+          /* 框选区域：工具条按区域本身摆（归一化矩形换回 iframe 里画布的像素位置） */
+          const a = toPage(ev.client)
+          setSelection({ kind: 'region', rect: ev.rect, frame: ev.frame, anchor: a, box: { left: a.x, top: a.y, width: 0, height: 0 } })
           break
         }
         case 'selection-box': setSelection((prev) => (prev ? { ...prev, box: boxToPage(ev.box) } : prev)); break
@@ -876,21 +863,6 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   useEffect(() => clock.subscribe(() => {
     if (hybrid.snapshot().phase !== 'live') setFrame(Math.round(clock.getTime() * fps))
   }), [clock, hybrid, fps])
-  const depthSeq = useRef(0)
-  const inspectFrame = useCallback((sources: string[], receive: (depths: Record<string, number>) => void) => {
-    if (!origin || playing || !sources.length) return
-    const requestId = ++depthSeq.current
-    const listener = (e: MessageEvent) => {
-      const ev = e.data
-      if (e.source !== iframeRef.current?.contentWindow || e.origin !== origin || !isLiveEvent(ev) ||
-          ev.type !== 'frame-depth' || ev.requestId !== requestId || ev.frame !== frame) return
-      window.removeEventListener('message', listener)
-      receive(ev.depths)
-    }
-    window.addEventListener('message', listener)
-    send({ type: 'frame-depth', frame, requestId, sources })
-    return () => window.removeEventListener('message', listener)
-  }, [frame, origin, playing, send])
   const setLoop = useCallback((span: { start: number; end: number } | null) => {
     setLoopSpan(span)
     send({ type: 'loop', span })
@@ -933,8 +905,6 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     toggle: () => isPlaying ? hybrid.pause() : hybrid.play(),
     seekFrame: (f: number) => hybrid.seek(f / fps),
     seekSeconds: hybrid.seek,
-    inspectFrame,
-    selectOverlap: (token: number, index: number) => send({ type: 'select-overlap', token, index }),
     selectLevel: (level: number) => send({ type: 'select-level', level }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),

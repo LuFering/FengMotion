@@ -79,9 +79,6 @@ export interface SequenceEntry {
   fmDeclaredDuration?: number | null
   duration: number
   src?: string
-  /** JSX 源码位置。src 是媒体 URL，不能传给选中命令。 */
-  fmSource?: string
-  fmChildType?: unknown
   playbackRate?: number
   startMediaFrom?: number
   refForOutline?: { current: Element | null } | null
@@ -94,20 +91,8 @@ const sequences = new Map<string, SequenceEntry>()
 const sequenceListeners = new Set<Listener>()
 export function onSequencesChange(fn: Listener) { sequenceListeners.add(fn); return () => { sequenceListeners.delete(fn) } }
 export function registerSequence(seq: SequenceEntry) { sequences.set(seq.id, seq); for (const fn of sequenceListeners) fn() }
-export function unregisterSequence(id: string) {
-  if (!sequences.delete(id)) return
-  names.delete(id)
-  for (const fn of sequenceListeners) fn()
-}
+export function unregisterSequence(id: string) { sequences.delete(id); for (const fn of sequenceListeners) fn() }
 export function getSequences() { return sequences }
-
-/** 优先取登记时的源码位置，老版本的登记器也可从当前帧补到。 */
-export function sequenceSource(seq: SequenceEntry) {
-  if (seq.type === 'audio' || seq.fmNativeKind === 'audio') return undefined
-  if (typeof seq.fmSource === 'string' && seq.fmSource) return seq.fmSource
-  const host = seq.refForOutline?.current
-  return host?.getAttribute('data-fm-src') ?? host?.querySelector('[data-fm-src]')?.getAttribute('data-fm-src') ?? undefined
-}
 
 /**
  * 是不是用户意义上的「片段」：Remotion 4.0.519 的可交互组件（<AbsoluteFill>、<Interactive.Div>…）

@@ -1,6 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
-import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
-import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { SemIcons, UiIcon, type IconSource } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
@@ -26,8 +25,7 @@ export function BotComposer({ bot, draftKey, text, modelPicker, running, canStop
   addMenu: { id: string; label: string; hint?: string; icon: IconSource; separatorBefore?: boolean; disabled?: boolean; onSelect: () => void }[]
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
-  const ime = useImeGuard()
-  const sendKey = useSyncExternalStore(subscribeSettings, () => loadSettings().sendKey, () => 'enter')
+  const { compositionProps, onSendKeyDown } = useSendShortcut()
   const blocked = sendDisabled || running || !text.trim()
   const send = () => { if (!blocked) onSubmit(text) }
   useEffect(() => { if (focusKey) field.current?.focus() }, [focusKey])
@@ -36,14 +34,9 @@ export function BotComposer({ bot, draftKey, text, modelPicker, running, canStop
       <div className="bt-studio-input">
         <Textarea ref={field} rows={2} aria-label="直接对话" value={text}
           placeholder={'和' + identity(bot).name + '聊聊创作想法…'}
-          {...ime.compositionProps}
+          {...compositionProps}
           onChange={event => setBotDraftText(draftKey, event.currentTarget.value, text)}
-          onKeyDown={event => {
-            const submit = sendKey === 'mod-enter'
-              ? event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !ime.isImeEnter(event)
-              : ime.isSubmitEnter(event)
-            if (submit) { event.preventDefault(); send() }
-          }} />
+          onKeyDown={event => onSendKeyDown(event, send)} />
         <div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

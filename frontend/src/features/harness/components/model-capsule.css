@@ -54,32 +54,34 @@ button.wc-model-trigger:is(:disabled, [data-warning])::before { display: none; }
 button.wc-model-trigger > svg { width: 11px; height: 11px; color: var(--dim); }
 .wc-model-effort { color: var(--dim); overflow: hidden; text-overflow: ellipsis; max-width: 4em; flex-shrink: 0; }
 .wc-model-special { color: var(--fg); font-weight: 600; font-size: 11px; }
-.wc-toolbar .wc-model-trigger { max-width: min(210px, 42cqi); }
+:is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger { max-width: min(210px, 42cqi); }
 @container (max-width: 510px) {
-  .wc-toolbar .wc-model-trigger { padding-inline: 8px; gap: 5px; max-width: 46cqi; }
-  .wc-toolbar .wc-model-trigger[data-mode='fast'] .wc-model-effort { display: none; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger { padding-inline: 8px; gap: 5px; max-width: 46cqi; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger[data-mode='fast'] .wc-model-effort { display: none; }
 }
 @container (max-width: 415px) {
-  .wc-toolbar .wc-model-trigger { max-width: 175px; }
-  .wc-toolbar .wc-model-trigger > svg, .wc-toolbar .wc-model-trigger .wc-model-effort { display: none; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger { max-width: 175px; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger > svg,
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-effort { display: none; }
 }
 @container (max-width: 355px) {
-  .wc-toolbar .wc-model-trigger { padding-inline: 6px; }
-  .wc-toolbar .wc-model-trigger[data-mode='ultracode'] .wc-model-name { display: none; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger { padding-inline: 6px; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger[data-mode='ultracode'] .wc-model-name { display: none; }
 }
 @container (max-width: 316px) {
-  .wc-toolbar .wc-model-trigger[data-mode='fast'] .wc-model-name { display: none; }
-  .wc-toolbar .wc-model-trigger[data-mode='ultracode'] .wc-model-special { font-size: 0; }
-  .wc-toolbar .wc-model-trigger[data-mode='ultracode'] .wc-model-special::after { content: 'U'; font-size: 11px; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger[data-mode='fast'] .wc-model-name { display: none; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger[data-mode='ultracode'] .wc-model-special { font-size: 0; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger[data-mode='ultracode'] .wc-model-special::after { content: 'U'; font-size: 11px; }
 }
 @container (max-width: 278px) {
-  .wc-toolbar .wc-model-trigger { padding: 0; width: 32px; border-radius: 10px; }
-  .wc-toolbar .wc-model-trigger::before, .wc-toolbar .wc-model-trigger .wc-model-name { display: none; }
-  .wc-toolbar .wc-model-trigger .wc-model-special {
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger { padding: 0; width: 32px; border-radius: 10px; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger::before,
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-name { display: none; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-special {
     position: absolute; right: -2px; bottom: -1px; font-size: 0; line-height: 13px; min-width: 13px;
     border-radius: 4px; background: var(--fg); color: var(--surf);
   }
-  .wc-toolbar .wc-model-trigger .wc-model-special::after { content: '快'; font-size: 10.5px; }
+  :is(.wc-toolbar, .bt-brief-tools, .bt-studio-input) .wc-model-trigger .wc-model-special::after { content: '快'; font-size: 10.5px; }
 }
 
 /* 弹层右下角与胶囊重合，定位与溢出翻转交给 Popover。 */

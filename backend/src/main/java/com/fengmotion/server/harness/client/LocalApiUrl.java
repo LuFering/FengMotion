@@ -29,8 +29,8 @@ public class LocalApiUrl implements ApplicationListener<WebServerInitializedEven
     @Value("${fengmotion.workflow.dir:}") private String workflow = "";
 
     private static void location(Map<String, String> env, String name, String value) {
-        if (value.isBlank()) env.remove(name);
-        else env.put(name, Path.of(value).toAbsolutePath().normalize().toString());
+        if (value == null || value.isBlank()) return;
+        env.put(name, Path.of(value).toAbsolutePath().normalize().toString());
     }
     private com.fengmotion.server.common.SkillRuntimeEnvironment runtime;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -57,7 +57,7 @@ public class LocalApiUrl implements ApplicationListener<WebServerInitializedEven
         location(environment, "FENGMOTION_NODE_MODULES", modules);
         location(environment, "FENGMOTION_WORKFLOW_DIR", workflow);
         location(environment, "FENGMOTION_CHROME", browser);
-        environment.put("FENGMOTION_NODE", node);
+        if (node != null && !node.isBlank()) environment.put("FENGMOTION_NODE", node);
         String value = url;
         if (value == null) environment.remove(ENV);
         else environment.put(ENV, value);

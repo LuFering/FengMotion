@@ -4,6 +4,7 @@
 @import "./home-film/hero.css";      /* 首屏与动效、窄屏 */
 @import "./home-film/themes.css";    /* 三套主题 */
 @import "./home-film/composer.css";  /* 输入框样本、引擎光效、拖放 */
+@import "./home-film/tactile-workdir.css";/* 触感主题、工作目录菜单、雾现提示、多行输入 */
 @import "./home-film/brand-line.css";/* 左侧模块与品牌行 */
 @import "./home-film/rotation.css";  /* 右侧文案与视频轮转 */
 @import "./home-film/composer-attach.css";/* 附件 chips、加号与 AI 菜单 */
