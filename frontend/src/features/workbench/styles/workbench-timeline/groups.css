@@ -146,6 +146,33 @@
   color: var(--tx);
   background: var(--c-well);
 }
+#pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl[data-kind='solo'] {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  width: 20px;
+}
+#pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl[data-kind='solo'][data-on] {
+  color: #fff;
+  background: var(--acc);
+}
+#pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl[data-kind='lock'][data-on] {
+  color: var(--warn, #d97706);
+  background: color-mix(in srgb, var(--warn, #d97706) 16%, transparent);
+}
+#pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl[data-kind='lock']:not([data-on]) {
+  opacity: 0.45;
+}
+#pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row):hover .wb-tl-track-ctl[data-kind='lock'] {
+  opacity: 1;
+}
+#pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row)[data-solo-dimmed] {
+  opacity: 0.38;
+}
+#pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row)[data-locked] :is(.wb-tl-group-label, .wb-tl-lane-label) {
+  box-shadow: inset 2px 0 var(--warn, #d97706);
+}
 #pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl svg { width: 14px; height: 14px; }
 .wb-tl-track-flag { display: inline-grid; place-items: center; flex: none; color: var(--tx3); }
 #pane-flow .wb-a2 .wb-tl-track-ctls[data-static] .wb-tl-track-flag { width: 22px; height: 22px; color: var(--tx3); }

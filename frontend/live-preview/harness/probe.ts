@@ -935,6 +935,45 @@ export function installProbe({ player, durationInFrames }: { player: PlayerRef; 
     else if (cmd.type === 'preview-reset') resetPreview()
     else if (cmd.type === 'commit') void commit(cmd)
     else if (cmd.type === 'undo') void undo()
+    else if (cmd.type === 'select-seq') {
+      /* 从时间线点选 <Sequence> 片段：跳到合理帧并定位高亮对应画面容器（单 Canvas 透明层尝试自动框选物体） */
+      clear(true)
+      const mine = selectSeq
+      player.pause()
+      player.seekTo(Math.max(0, Math.min(durationInFrames - 1, cmd.frame)))
+      let tries = 0
+      const find = () => {
+        if (mine !== selectSeq || playing()) return
+        const entry = registry.getSequences().get(cmd.seqId)
+        const host = entry?.refForOutline?.current
+        if (host && host.getBoundingClientRect().width > 0) {
+          const innerCanvas = host instanceof HTMLCanvasElement ? host : host.querySelector('canvas')
+          const box = host.getBoundingClientRect()
+          if (innerCanvas && !readHostHitRegions(innerCanvas, player.getCurrentFrame()).length) {
+            const cx = box.left + box.width * 0.5
+            const cy = box.top + box.height * 0.5
+            const hit = probeCanvasAt(innerCanvas, cx, cy, player.getCurrentFrame())
+            if (hit?.kind === 'blob') {
+              const label = registry.displayNameOf(cmd.seqId) || entry?.displayName || registry.sequenceName(entry!) || '画布物体'
+              const reg: HitRegionEntry = {
+                id: `auto-seq:${cmd.seqId}`,
+                label,
+                rect: hit.rect,
+                z: 0,
+                kind: 'shape',
+                ...(host.getAttribute('data-fm-src') ? { src: host.getAttribute('data-fm-src')! } : {}),
+              }
+              void select(host, box.right, box.top, 0, true, undefined, reg, innerCanvas)
+              return
+            }
+          }
+          void select(host, box.right, box.top, 0, true)
+          return
+        }
+        if (tries++ < 12) requestAnimationFrame(find)
+      }
+      requestAnimationFrame(() => requestAnimationFrame(find))
+    }
     else if (cmd.type === 'select-src') {
       /* 从轨道选元素：跳到它出现的那一帧，等画面更新后找到它（组件调用处没有自己的节点，就找链上含它的那个） */
       clear(true)

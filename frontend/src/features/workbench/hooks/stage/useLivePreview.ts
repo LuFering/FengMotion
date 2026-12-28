@@ -375,8 +375,9 @@ export function mergeMediaWrappers(sequences: LiveSequence[]) {
  * - 同组同名重叠场景子片段按最短足以区分所有重叠兄弟的可见祖先路径命名（如「父名 · 片段名」或「左区 · 卡片 · 标签」），保留原始 ID。
  * 同一组内按起点排，放进第一条放得下的轨（同一轨内不重叠）。
  */
-export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveLayerItem[] = [], durationInFrames?: number): SequenceTrack[] {
+function buildLiveTracks(sequences: LiveSequence[], fps: number, layers: LiveLayerItem[] = [], durationInFrames?: number): { tracks: SequenceTrack[]; clipSeqIds: Map<string, string> } {
   sequences = mergeMediaWrappers(sequences)
+  const clipSeqIds = new Map<string, string>()
   const byId = new Map(sequences.map((s) => [s.id, s]))
   const limit = typeof durationInFrames === 'number' && Number.isFinite(durationInFrames) && durationInFrames > 0
     ? durationInFrames : null
@@ -459,6 +460,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     const identity = identities.get(seq.id)!
     const rawClipId = `seq:${identity}`
     const clipId = native ? seq.id : rawClipId.length <= 240 ? rawClipId : `seq:h:${hashClipIdentity(identity)}`
+    clipSeqIds.set(clipId, seq.id)
     const label = native?.name ? cleanTrackText(native.name, 60, `场景层 ${depth}`) : (kindMedia ? kindMedia[0] : `场景层 ${depth}`)
     pending.push({
       group: native ? `native:${native.id}` : kindMedia ? kindMedia[0] : `场景层 ${depth}`,
@@ -524,19 +526,55 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
   })
   // 先分配稳定 ID 再按画面顺序展示，样本到达时不能把选区换到另一条轨。
   const drawingOrder = new Map(tracks.map((track, i) => [track, lanes[i].p]))
-  return tracks.sort((a, b) => {
+  tracks.sort((a, b) => {
     const left = drawingOrder.get(a)!, right = drawingOrder.get(b)!
     return left.order - right.order || (right.stackOrder ?? 0) - (left.stackOrder ?? 0)
   })
+  return { tracks, clipSeqIds }
 }
 
-/** 选中的元素对应元素轨上的哪个片段：链上任一层的源码位置对得上，且当前帧落在片段里 */
-export function layerClipFor(tracks: SequenceTrack[], chainSrcs: (string | null)[], seconds: number): { trackId: string; clipId: string } | null {
+export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveLayerItem[] = [], durationInFrames?: number): SequenceTrack[] {
+  return buildLiveTracks(sequences, fps, layers, durationInFrames).tracks
+}
+
+/** 选中的元素对应轨道上的哪个片段：优先匹配元素轨，其次按所属 Sequence 的 id / src / name 匹配 */
+export function layerClipFor(
+  tracks: SequenceTrack[],
+  chainSrcs: (string | null)[],
+  seconds: number,
+  sequence?: { id?: string; name?: string; src?: string } | null,
+  clipSeqIds?: ReadonlyMap<string, string>,
+): { trackId: string; clipId: string } | null {
   for (const src of chainSrcs) {
     if (!src) continue
     for (const t of tracks) for (const c of t.clips) {
       if (!c.id.startsWith(`${LAYER_CLIP_PREFIX}${src}@`)) continue
       if (seconds >= c.start - 1e-6 && seconds < c.start + c.duration + 1e-6) return { trackId: t.id, clipId: c.id }
+    }
+  }
+  if (sequence) {
+    const inRange = (c: SequenceTrack['clips'][number]) => seconds >= c.start - 1e-6 && seconds < c.start + c.duration + 1e-6
+    if (sequence.id) {
+      let fallback: { trackId: string; clipId: string } | null = null
+      for (const t of tracks) for (const c of t.clips) {
+        if ((clipSeqIds?.get(c.id) ?? c.id) === sequence.id) {
+          if (inRange(c)) return { trackId: t.id, clipId: c.id }
+          fallback ??= { trackId: t.id, clipId: c.id }
+        }
+      }
+      if (fallback) return fallback
+    }
+    if (sequence.src) {
+      for (const t of tracks) for (const c of t.clips) {
+        if (c.id.startsWith(LAYER_CLIP_PREFIX)) continue
+        if (c.src === sequence.src && inRange(c)) return { trackId: t.id, clipId: c.id }
+      }
+    }
+    if (sequence.name) {
+      for (const t of tracks) for (const c of t.clips) {
+        if (c.id.startsWith(LAYER_CLIP_PREFIX)) continue
+        if ((c.name === sequence.name || c.displayName === sequence.name) && inRange(c)) return { trackId: t.id, clipId: c.id }
+      }
     }
   }
   return null
@@ -693,6 +731,8 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [buildError, setBuildError] = useState<string | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const [selection, setSelection] = useState<LiveSelection | null>(null)
+  const [soloTrackId, setSoloTrackId] = useState<string | null>(null)
+  const lastSoloKeyRef = useRef<string>('')
   const [edits, setEdits] = useState(0)
   const [commit, setCommit] = useState<CommitState>({ pending: false, error: null })
   const settleCommit = useCallback((opts?: { error?: { code?: string; message: string } | null }) => {
@@ -712,7 +752,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     setStateFor(url)
     setAdjusting(false)
     setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setPartialLayers(null); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
-    setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
+    setRuntimeError(null); setSelection(null); setSoloTrackId(null); setEdits(0); setCommit({ pending: false, error: null })
   }
   /* 地址换了（换项目 / 重连后端口变了）：上一条连接里等回话的写回与截帧全部作废。
      ref 只在 effect 里写，不在渲染期碰它。 */
@@ -889,9 +929,41 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     return () => window.removeEventListener('fm-window-activity', suspend)
   }, [hybrid])
   const isPlaying = proxy.phase === 'playing' || (proxy.phase === 'live' && playing)
-  const tracks = useMemo(() => liveTracks(sequences.map(s => s.sampleKey && samples[s.sampleKey]
+  const { tracks, clipSeqIds } = useMemo(() => buildLiveTracks(sequences.map(s => s.sampleKey && samples[s.sampleKey]
     ? { ...s, sample: samples[s.sampleKey] } : s), fps, layers, meta?.durationInFrames),
   [sequences, samples, fps, layers, meta?.durationInFrames])
+  const toggleSoloTrack = useCallback((track: SequenceTrack | null) => {
+    if (!track || track.id === soloTrackId) {
+      setSoloTrackId(null)
+      lastSoloKeyRef.current = ''
+      send({ type: 'track-solo', seqIds: null })
+      return
+    }
+    const seqIds = track.clips
+      .filter((c) => !c.id.startsWith(LAYER_CLIP_PREFIX) && c.kind !== 'audio')
+      .map((c) => clipSeqIds.get(c.id) ?? c.id)
+    if (!seqIds.length) return
+    setSoloTrackId(track.id)
+    lastSoloKeyRef.current = seqIds.join('\n')
+    send({ type: 'track-solo', seqIds })
+  }, [soloTrackId, clipSeqIds, send])
+  useEffect(() => {
+    if (!soloTrackId) return
+    const target = tracks.find((t) => t.id === soloTrackId)
+    if (!target) {
+      lastSoloKeyRef.current = ''
+      send({ type: 'track-solo', seqIds: null })
+      return
+    }
+    const seqIds = target.clips
+      .filter((c) => !c.id.startsWith(LAYER_CLIP_PREFIX) && c.kind !== 'audio')
+      .map((c) => clipSeqIds.get(c.id) ?? c.id)
+    const key = seqIds.join('\n')
+    if (key && key !== lastSoloKeyRef.current) {
+      lastSoloKeyRef.current = key
+      send({ type: 'track-solo', seqIds })
+    }
+  }, [soloTrackId, tracks, clipSeqIds, send])
 
   return {
     reconnect: () => {
@@ -905,7 +977,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
     bindFrame, meta, frame, disconnect, setLoop,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */
-    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing: isPlaying, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
+    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing: isPlaying, tracks, clipSeqIds, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
     fps, time: frame / fps, duration: meta ? meta.durationInFrames / fps : 0,
     hybrid, proxy, adjusting, setAdjusting, muted, setMuted, repeat, setRepeat,
     play: hybrid.play,
@@ -917,6 +989,10 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     selectOverlap: (token: number, index: number) => send({ type: 'select-overlap', token, index }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),
+    /** 从轨道选 Sequence 片段：跳到这一帧并高亮对应画面容器/物体 */
+    selectSequence: (clipOrSeqId: string, atFrame: number) => send({ type: 'select-seq', seqId: clipSeqIds.get(clipOrSeqId) ?? clipOrSeqId, frame: atFrame }),
+    soloTrackId,
+    toggleSoloTrack,
     clearSelection: () => { setSelection(null); send({ type: 'clear-selection' }) },
     edits, commit, worktree, worktreeFailed, worktreeVerified, refreshWorktree,
     /** 这次打开以来改过的元素（源码位置）：我手改的和 AI 改的都算，清掉之前一直标着 */

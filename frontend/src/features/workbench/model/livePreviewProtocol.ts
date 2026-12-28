@@ -184,6 +184,10 @@ export type LiveCommand =
   | { fm: 'live'; type: 'undo' }
   /** 从轨道选元素：跳到这一帧并选中源码位置为 src 的元素（组件调用处也行） */
   | { fm: 'live'; type: 'select-src'; src: string; frame: number }
+  /** 从轨道选中指定 Sequence 片段（反向定位高亮画面） */
+  | { fm: 'live'; type: 'select-seq'; seqId: string; frame: number }
+  /** 实时单轨独显（Solo）：只保留指定序列及其祖先/后代，null 恢复全部；不改工程源码 */
+  | { fm: 'live'; type: 'track-solo'; seqIds: string[] | null }
   /**
    * 截取一帧（2026-11-26 新增）：给了 frame 先暂停并跳到那一帧，否则截当前帧。
    * 结果以 capture-result 回报；旧外壳不认识这条命令，工作台等不到回话按超时处理。

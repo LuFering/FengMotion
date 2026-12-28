@@ -18,6 +18,7 @@ import { buildCreationScope, clipTargetLabel, scopeDiffers, SCOPE_MISMATCH_NOTE 
 import { withCorrectionClientRequestId, type CreationScope } from '@/api/workflowContext'
 import { getSkillChoice, moveSkillChoice, skillRequestField, workbenchProjectSkillKey, type SkillChoice } from '@/features/skills/model/skillChoice'
 import { previewReferencesBrief } from '@/features/workbench/model/referenceBrief'
+import { getLockedTracks, lockedTracksConstraint } from '@/features/workbench/model/lockedTracks'
 import { findStoredReply } from '@/features/chat/services/sendSupport'
 import { consumeSessionUploads, filterReferencesForSession } from '@/features/workbench/hooks/review/useReviewContext'
 import { isSyntheticReferenceSegment } from '@/features/workbench/model/draftReferences'
@@ -184,6 +185,16 @@ export async function submitFilmCorrection(
     }
     if (mentionedBotId && (scope?.items?.length ?? 0) > 1) throw new Error('请逐个选中轨道或片段委托成员')
     if (mentionedBotId && (!threads || prompt.length > 8000)) throw new Error(!threads ? '请先连接项目会话' : '成员委托请控制在 8000 字以内')
+    const lockedTracks = getLockedTracks(projectId)
+    const targetTrackId = selection?.clip?.trackId ?? scope?.clip?.trackId ?? scope?.items?.[0]?.scope?.clip?.trackId
+    if (targetTrackId) {
+      const hitLocked = lockedTracks.find((item) => item.id === targetTrackId)
+      if (hitLocked) {
+        setRealModifyError(`轨道「${hitLocked.name}」已锁定，请先在时间线解锁后再修改。`)
+        return false
+      }
+    }
+    const lockGuard = lockedTracksConstraint(lockedTracks)
     // 确保有绑定的服务端会话，若无则自动为当前项目创建；失败则明确报错阻断
     const sessionResult = await ensureBoundSession(prompt)
     if (sessionResult.error || !sessionResult.sessionId) {
@@ -271,7 +282,7 @@ export async function submitFilmCorrection(
     if (mentionedBotId) {
       const selected = scope?.items?.[0]?.scope ?? scope
       const result = await studioHttpApi().http.post<ProjectBotTask>(projectPath(projectId), {
-        key: idempotencyKey, botId: mentionedBotId, mentionedBotId, sessionId: effectiveSid, userMessageId, text: prompt,
+        key: idempotencyKey, botId: mentionedBotId, mentionedBotId, sessionId: effectiveSid, userMessageId, text: lockGuard ? `${prompt}\n\n${lockGuard}` : prompt,
         harness: submissionEngine?.harness, model: submissionEngine?.model, reasoningEffort: submissionEngine?.reasoningEffort,
         trackId: selected?.clip?.trackId,
         selection: { sourceHash: draftBaseline.sourceHash, clipId: selected?.clip?.clipId, timeRange: selected?.timeRange,
@@ -323,6 +334,7 @@ export async function submitFilmCorrection(
     const referenceBrief = previewReferencesBrief(selection || target || batch ? allRefs.filter(ref => ref.role !== 'target') : allRefs)
     const baseIntent = [
       creationIntent(prompt, allRefs.filter((ref) => ref.kind !== 'preview'), constraints, review.keepNotes),
+      lockGuard,
       target?.sourceTargets ? '按编号逐项调整已选元素，保留其他代码。' :
       target?.annotationLabel ? '画面批注目标「' + target.annotationLabel + '」。只调整该处，保留其他实例。' : referenceBrief,
     ].filter(Boolean).join('\n\n')

@@ -100,7 +100,7 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
   const fontValue = fs.mode === 'literal' ? splitUnit(fs.value)?.n ?? fontPx : fontPx
   const colorHex = el && !activeHitRegion ? hexOf(el.style.color) : null
   const hasText = Boolean(el?.text && !activeHitRegion)
-  const clip = el && layerClipFor(live.tracks, el.chain.slice(el.level).map(item => item.src), live.time)
+  const clip = el && layerClipFor(live.tracks, el.chain.slice(el.level).map(item => item.src), live.time, el.sequence, live.clipSeqIds)
   const role = !el ? 'review' : (activeHitRegion?.kind === 'text' || hasText || el.sequence?.fmNativeKind === 'text') ? 'subtitle' : 'visual'
 
   const selected = el?.chain[el.level]

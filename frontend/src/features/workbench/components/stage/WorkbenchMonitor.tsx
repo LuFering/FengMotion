@@ -42,6 +42,7 @@ import { Button } from '@/shared/ui/button'
 import type { ElementInspector } from '@/features/workbench/hooks/stage/useElementInspector'
 import { LAYER_CLIP_PREFIX, layerClipFor, type LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
 import { sequenceClipKey } from '@/features/workbench/model/sequenceManifest'
+import { toggleLockedTrack, useLockedTracks } from '@/features/workbench/model/lockedTracks'
 import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import { usePublishPreview } from '@/shared/hooks/usePreviewPlayback'
@@ -198,6 +199,8 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
   /* 实时预览启动失败但已有成片可回看：由画面下方的状态条呈现（MonitorVisual），
      切到历史版本、对比模式或重连成功后自动收起。 */
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
+  const lockedTracksMap = useLockedTracks(projectId)
+  const lockedTrackIds = useMemo(() => new Set(lockedTracksMap.keys()), [lockedTracksMap])
   const [timelineOpen, setTimelineOpen] = useState(true)
   // 折叠、全屏时播放工具栏会在时间线内外切换，重挂载后把键盘焦点交还给同一个控件。
   const transportFocus = useRef<string | null>(null)
@@ -734,25 +737,33 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
         /* 实时模式：点元素轨上的片段，跳到它出现处并在画面里选中它；画面里选中元素时，轨道上高亮它那一段 */
         onClipPick={tl ? (clip, _track, atSeconds) => {
           if (tl.selection) tl.clearSelection()
-          if (!clip.id.startsWith(LAYER_CLIP_PREFIX)) return
-          const body = clip.id.slice(LAYER_CLIP_PREFIX.length)
-          const src = body.slice(0, body.lastIndexOf('@'))
           const from = Math.round(clip.start * tl.fps)
           const span = Math.round(clip.duration * tl.fps)
           /* 指定了时刻（点疏密条、选区里的元素）就落在那一刻；否则落在片段靠前的位置而不是第一帧 ——
              很多元素第一帧还在淡入，几乎看不见 */
           const at = atSeconds !== undefined ? Math.round(atSeconds * tl.fps) : from + Math.min(Math.max(1, Math.round(span / 3)), 15)
-          tl.selectSource(src, Math.min(Math.max(at, from), from + Math.max(0, span - 1)))
+          const targetFrame = Math.min(Math.max(at, from), from + Math.max(0, span - 1))
+          if (clip.id.startsWith(LAYER_CLIP_PREFIX)) {
+            const body = clip.id.slice(LAYER_CLIP_PREFIX.length)
+            const src = body.slice(0, body.lastIndexOf('@'))
+            tl.selectSource(src, targetFrame)
+          } else if (clip.kind !== 'audio') {
+            tl.selectSequence(clip.id, targetFrame)
+          }
         } : inspector.close}
+        soloTrackId={tl?.meta ? tl.soloTrackId : null}
+        onToggleSolo={tl?.meta ? tl.toggleSoloTrack : undefined}
+        lockedTrackIds={lockedTrackIds}
+        onToggleLock={projectId ? (track) => { toggleLockedTrack(projectId, { id: track.id, name: track.name }) } : undefined}
         persistKey={projectId || undefined}
         changed={tl?.meta ? tl.changed : undefined}
         onClearChanges={tl?.clearChanges}
         previewNote={tl ? '上次出片' : undefined}
         /* 实时预览下视频是上次出片、时长按当前工作稿排布：停用会被拉伸错位的成片混音波形 */
         filmMix={!tl?.meta}
-        /* 画面里选中的元素对应轨道上的哪一段：按时间线实际展示的轨道列表匹配 */
+        /* 画面里选中的元素对应轨道上的哪一段：按时间线实际展示的轨道列表匹配（含非 DOM 画布与 Sequence） */
         externalPick={tl && tl.selection?.kind === 'element' && !tl.selection.fromTimeline ? (() => {
-          const hit = layerClipFor(monitorTracks, tl.selection.element.chain.slice(tl.selection.element.level).map((c) => c.src), tl.time)
+          const hit = layerClipFor(monitorTracks, tl.selection.element.chain.slice(tl.selection.element.level).map((c) => c.src), tl.time, tl.selection.element.sequence, tl.clipSeqIds)
           return hit ? sequenceClipKey(hit.trackId, hit.clipId) : null
         })() : null}
         /* 元素时段标记按成片帧率换算，只适用于成片模式；实时模式由 externalPick 在元素轨上高亮那一段 */

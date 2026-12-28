@@ -58,6 +58,10 @@ export interface TimelineRowsProps {
   currentTime?: number
   /** 轨头的显示 / 隐藏、静音：生成确认请求交给 AI，不直接改工程 */
   onTrackAction?: (action: 'toggle-visibility' | 'toggle-muted', track: SequenceTrack) => void
+  soloTrackId?: string | null
+  onToggleSolo?: (track: SequenceTrack | null) => void
+  lockedTrackIds?: ReadonlySet<string>
+  onToggleLock?: (track: SequenceTrack) => void
 }
 
 /** 清理轨道名中的分类前缀（兼容「类别 · 名称」及真实后端「文字 1 / 场景层 1 / 音频」等任意写法） */
@@ -115,7 +119,7 @@ type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
 export function TimelineRows(props: TimelineRowsProps) {
   const { groups, videoUrl, duration, hasMainFilm, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart, currentTime = -1 } = props
   const crew = useCrew()
-  const { review, onSeek, laneWidth, onTrackAction } = props
+  const { review, onSeek, laneWidth, onTrackAction, soloTrackId, onToggleSolo, lockedTrackIds, onToggleLock } = props
 
   const comments = review && onSeek && !unavailable ? commentsInView(review.cues, viewStart, viewEnd) : []
   // 沿用原来的名称和折叠控件，点击名称时按播放头选择真实片段。
@@ -375,7 +379,9 @@ export function TimelineRows(props: TimelineRowsProps) {
               data-active={active || undefined}
             >
               <div className="wb-tl-group-head-row" data-live={(!collapsed || single) && trackLive(firstTrack) || undefined}
-                data-off={(!collapsed || single) && firstTrack.hidden || undefined}>
+                data-off={(!collapsed || single) && firstTrack.hidden || undefined}
+                data-solo-dimmed={(!collapsed || single) && Boolean(soloTrackId && soloTrackId !== firstTrack.id && group.category !== 'audio') || undefined}
+                data-locked={(!collapsed || single) && Boolean(firstTrack.locked || lockedTrackIds?.has(firstTrack.id)) || undefined}>
                 <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed ? `${group.label} · ${countText}` : firstTrack.name}>
                   {collapsed && !single ? <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
@@ -413,7 +419,9 @@ export function TimelineRows(props: TimelineRowsProps) {
                   )}
                   {(!collapsed || single)
                     ? <TrackControls track={firstTrack} title={firstTitle} audio={group.category === 'audio'}
-                        disabled={unavailable} onTrackAction={onTrackAction} />
+                        disabled={unavailable} onTrackAction={onTrackAction}
+                        isSolo={soloTrackId === firstTrack.id} onToggleSolo={onToggleSolo}
+                        userLocked={Boolean(lockedTrackIds?.has(firstTrack.id))} onToggleLock={onToggleLock} />
                     : linked ? <Button variant="ghost" size="xs" className="bt-linked-count" aria-label={`展开${group.label}，${linked} 条轨道已连接`}
                         onClick={() => onToggleGroup(group)}><UiIcon icon={SemIcons.link} size="xs" />{linked}</Button>
                     : <span className="wb-tl-track-ctls" data-placeholder aria-hidden="true" />}
@@ -426,7 +434,9 @@ export function TimelineRows(props: TimelineRowsProps) {
               </div>
               {!single && !collapsed && group.tracks.slice(1).map((track, subIdx) => (
                 <div className="wb-tl-lane-row" key={track.id} data-last={subIdx === group.tracks.length - 2 || undefined}
-                  data-live={trackLive(track) || undefined} data-off={track.hidden || undefined}>
+                  data-live={trackLive(track) || undefined} data-off={track.hidden || undefined}
+                  data-solo-dimmed={Boolean(soloTrackId && soloTrackId !== track.id && group.category !== 'audio') || undefined}
+                  data-locked={Boolean(track.locked || lockedTrackIds?.has(track.id)) || undefined}>
                   <div className="wb-tl-lane-label" title={track.name}>
                     <TrackCrew id={track.id} name={track.name} disabled={unavailable}
                       text={track.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
@@ -440,7 +450,9 @@ export function TimelineRows(props: TimelineRowsProps) {
                       <CountBadge count={track.clips.length} title={`${track.clips.length} 段`} />
                     </span>
                     <TrackControls track={track} title={cleanTrackName(track.name, group.label)} audio={group.category === 'audio'}
-                      disabled={unavailable} onTrackAction={onTrackAction} />
+                      disabled={unavailable} onTrackAction={onTrackAction}
+                      isSolo={soloTrackId === track.id} onToggleSolo={onToggleSolo}
+                      userLocked={Boolean(lockedTrackIds?.has(track.id))} onToggleLock={onToggleLock} />
                   </div>
                   <div className="wb-tl-lane">
                     {gapNodes(track)}
@@ -468,28 +480,59 @@ export function TimelineRows(props: TimelineRowsProps) {
  * 锁定的轨道按钮禁用并说明原因。没有 onTrackAction（轨道未核对）时退回成纯状态标记。
  * 按钮列固定两格宽、靠右：眼睛永远在最右一格，静音在它左边，各行眼睛上下对齐。
  */
-export function TrackControls({ track, title, audio, disabled, onTrackAction }: {
+export function TrackControls({ track, title, audio, disabled, onTrackAction, isSolo = false, onToggleSolo, userLocked = false, onToggleLock }: {
   track: SequenceTrack
   title: string
   audio: boolean
   disabled: boolean
   onTrackAction?: (action: 'toggle-visibility' | 'toggle-muted', track: SequenceTrack) => void
+  isSolo?: boolean
+  onToggleSolo?: (track: SequenceTrack | null) => void
+  userLocked?: boolean
+  onToggleLock?: (track: SequenceTrack) => void
 }) {
-  const locked = !!track.locked
+  const locked = Boolean(track.locked || userLocked)
+  const canSolo = Boolean(onToggleSolo && !audio && track.clips.some((c) => !c.id.startsWith('el:') && c.kind !== 'audio'))
   const flag = (icon: typeof SemIcons.eyeOff, label: string) => (
     <span className="wb-tl-track-flag" role="img" aria-label={label} title={label}><UiIcon icon={icon} size="xs" /></span>
   )
-  // 轨道未核对时没有可提交的来源，只显示工程声明的状态。
+  const soloBtn = canSolo ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className="wb-tl-icon wb-tl-track-ctl" data-kind="solo" data-on={isSolo || undefined}
+          aria-pressed={isSolo} aria-label={isSolo ? `取消独显「${title}」` : `独显轨道「${title}」`}
+          disabled={disabled}
+          onClick={(e) => { e.stopPropagation(); onToggleSolo?.(isSolo ? null : track) }}>
+          S
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{isSolo ? '退出独显，恢复显示全部轨道' : '独显此轨试看（不改源码），再点恢复全部'}</TooltipContent>
+    </Tooltip>
+  ) : null
+  const lockBtn = onToggleLock ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className="wb-tl-icon wb-tl-track-ctl" data-kind="lock" data-on={userLocked || undefined}
+          aria-pressed={userLocked} aria-label={userLocked ? `解锁轨道「${title}」` : `锁定轨道「${title}」`}
+          onClick={(e) => { e.stopPropagation(); onToggleLock(track) }}>
+          <UiIcon icon={SemIcons.lock} size="xs" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{userLocked ? '已锁定：AI 改稿与 Bot 派单将保护此轨不被改动，点击解锁' : '锁定此轨：防止 AI 改稿与 Bot 派单误动'}</TooltipContent>
+    </Tooltip>
+  ) : null
+  // 轨道未核对时没有可提交的来源，只显示工程声明状态 + 实时独显 / 保护锁。
   if (!onTrackAction || !track.clips.length) {
     return (
       <span className="wb-tl-track-ctls" data-static>
-        {locked && flag(SemIcons.lock, '已锁定')}
+        {soloBtn}
+        {lockBtn ?? (locked && flag(SemIcons.lock, '已锁定'))}
         {track.muted && flag(SemIcons.mute, '已静音')}
         {track.hidden && flag(SemIcons.eyeOff, '已隐藏')}
       </span>
     )
   }
-  const lockNote = '轨道已锁定，不能切换'
+  const lockNote = '已锁定：AI 改稿与 Bot 派单将保护此轨不被改动'
   const viaAi = '确认后交给 AI 修改工程源码，不是即时开关'
   const visLabel = track.hidden ? `请求 AI 显示轨道「${title}」` : `请求 AI 隐藏轨道「${title}」`
   const muteLabel = track.muted ? `请求 AI 取消静音「${title}」` : `请求 AI 静音「${title}」`
@@ -509,6 +552,8 @@ export function TrackControls({ track, title, audio, disabled, onTrackAction }: 
   )
   return (
     <span className="wb-tl-track-ctls" role="group" aria-label={`${title}轨道控制`} data-locked={locked || undefined}>
+      {soloBtn}
+      {lockBtn}
       {audio && button('toggle-muted', !!track.muted, muteLabel, track.muted ? SemIcons.mute : SemIcons.volume,
         track.muted ? '请求 AI 取消这条轨的静音' : '请求 AI 静音这条轨')}
       {button('toggle-visibility', !!track.hidden, visLabel, track.hidden ? SemIcons.eyeOff : SemIcons.eye,

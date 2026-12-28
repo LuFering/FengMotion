@@ -229,11 +229,81 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     let muted = false
     let proxy = false
     let paint = 0
+    let soloSeqIds: Set<string> | null = null
+    const applyTrackSolo = (nextIds?: string[] | null) => {
+      if (nextIds !== undefined) {
+        soloSeqIds = nextIds && nextIds.length > 0 ? new Set(nextIds) : null
+      }
+      const rows = registry.getSequences()
+      const restore = (el: Element | null | undefined) => {
+        if (!(el instanceof HTMLElement)) return
+        if (el.dataset.fmSoloHidden) {
+          el.style.visibility = ''
+          el.style.pointerEvents = ''
+          delete el.dataset.fmSoloHidden
+        }
+      }
+      if (!soloSeqIds) {
+        for (const seq of rows.values()) restore(seq.refForOutline?.current)
+        return
+      }
+      const keep = new Set<string>()
+      const addAncestors = (id: string) => {
+        let cur: string | null = id
+        let guard = 0
+        while (cur && guard++ < 40) {
+          keep.add(cur)
+          cur = rows.get(cur)?.parent ?? null
+        }
+      }
+      for (const id of soloSeqIds) {
+        if (rows.has(id)) addAncestors(id)
+      }
+      // 保留选中序列的可见后代
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const seq of rows.values()) {
+          if (seq.parent && soloSeqIds.has(seq.parent) && !keep.has(seq.id)) {
+            keep.add(seq.id); changed = true
+          } else if (seq.parent && keep.has(seq.parent) && !soloSeqIds.has(seq.parent) && seq.type === 'sequence') {
+            // 仅当祖先本身也被显式 solo 时才保留后代；这里不把兄弟全放出来
+          }
+        }
+      }
+      // 对明确 solo 的节点，向下递归放行全部后代
+      const allowedSubtree = new Set<string>(soloSeqIds)
+      let grown = true
+      while (grown) {
+        grown = false
+        for (const seq of rows.values()) {
+          if (seq.parent && allowedSubtree.has(seq.parent) && !allowedSubtree.has(seq.id)) {
+            allowedSubtree.add(seq.id); keep.add(seq.id); grown = true
+          }
+        }
+      }
+      for (const seq of rows.values()) {
+        if (!registry.isTimelineSequence(seq) || seq.type !== 'sequence') continue
+        const el = seq.refForOutline?.current
+        if (!(el instanceof HTMLElement)) continue
+        if (keep.size === 0 || keep.has(seq.id)) {
+          restore(el)
+        } else {
+          el.dataset.fmSoloHidden = 'true'
+          el.style.visibility = 'hidden'
+          el.style.pointerEvents = 'none'
+        }
+      }
+    }
+    const unsubSolo = registry.onSequencesChange(() => { if (soloSeqIds) applyTrackSolo() })
     const onMessage = (e: MessageEvent) => {
       if (e.source !== window.parent) return
       const cmd = e.data as LiveCommand
       if (!cmd || cmd.fm !== 'live') return
-      if (cmd.type === 'proxy') {
+      if (cmd.type === 'track-solo') {
+        applyTrackSolo(cmd.seqIds)
+      }
+      else if (cmd.type === 'proxy') {
         proxy = cmd.active
         if (proxy) {
           player.pause()
@@ -303,6 +373,8 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
       player.removeEventListener('pause', onPause)
       player.removeEventListener('ended', onPause)
       window.removeEventListener('message', onMessage)
+      unsubSolo()
+      applyTrackSolo(null)
       tracks.disconnect()
       uninstall()
     }

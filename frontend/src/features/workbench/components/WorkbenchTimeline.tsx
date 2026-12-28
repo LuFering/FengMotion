@@ -76,6 +76,10 @@ export interface WorkbenchTimelineProps {
   onPendingAccept?: () => void
   onPendingDrop?: () => void
   onTrackAction?: (action: 'toggle-visibility' | 'toggle-muted', track: SequenceTrack) => void
+  soloTrackId?: string | null
+  onToggleSolo?: (track: SequenceTrack | null) => void
+  lockedTrackIds?: ReadonlySet<string>
+  onToggleLock?: (track: SequenceTrack) => void
   timelineOpsCapability?: CapabilityResult
   trackClipCapability?: CapabilityResult
   /** 画面上选中的元素出现的时间段：只画一条标记，不当成修改选区 */
@@ -126,6 +130,7 @@ export function WorkbenchTimeline({
   onSeek, onScrub, onScrubEnd, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
   persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
+  soloTrackId, onToggleSolo, lockedTrackIds, onToggleLock,
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
   const [dense, setDense] = usePlaybackPreference('dense')
@@ -1051,6 +1056,10 @@ export function WorkbenchTimeline({
           viewStart={viewStart}
           currentTime={currentTime}
           onTrackAction={safeTrackAction}
+          soloTrackId={soloTrackId}
+          onToggleSolo={onToggleSolo}
+          lockedTrackIds={lockedTrackIds}
+          onToggleLock={onToggleLock}
         />
 
         {hover && videoUrl && !dragging && !unavailable && <HoverFrame src={videoUrl} time={hover.time} ratio={hover.ratio} fps={frameFps} note={previewNote} />}
