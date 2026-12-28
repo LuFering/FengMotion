@@ -1,5 +1,9 @@
 # 后端体系地图
 
+### Bot 协作补充（2026-12-28）
+
+成员目录、班底方案和只读试跑从 BotMemberController 进入 BotRegistry、BotTrial。BotTurn 按任务等待终态，BotProjectTasks 在派单快照中经 BotCopyContext 提取文稿事实，BotEvents 将可丢弃的预览与持久任务快照分开发送。工程改动仍由原 BotPatch 校验合入。
+
 核对日期：**2026-11-23**。基于当前工作区源码、Controller、存储实现及本轮测试。持续核验见 [后端补齐台账](docs/audits/2026-11-23-backend-completion.md)，未接入的新产品能力另列。
 
 [运行说明](README.md) · [目录架构](ARCHITECTURE.md) · [开发指南](DEVELOPMENT.md) · [本轮核对记录](docs/audits/2026-11-20-system-baseline.md) · [项目进度](../PROGRESS.md)

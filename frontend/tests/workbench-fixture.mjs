@@ -16,7 +16,7 @@ const session = { projectId: project.id, id: 'wave', title: '海浪声', created
 const errors = []
 const browser = await chromium.launch()
 
-async function fixture(theme, history = false, override) {
+async function fixture(theme, history = false, override, view = 'production') {
   const page = await browser.newPage({ viewport: { width: 1440, height: 796 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(30000)
   page.on('pageerror', error => errors.push(error.message))
@@ -36,6 +36,8 @@ async function fixture(theme, history = false, override) {
       const path = url.pathname.slice(4)
       const reply = json => route.fulfill({ json })
       if (override && await override({ path, reply, request: route.request(), route })) return
+      if (path === '/bot-members') return reply({ revision: 1, members: [] })
+      if (path === '/bot-members/sync') return reply({ saved: true, revision: 2 })
       if (path === '/projects') return reply({ items: [project] })
       if (path === '/projects/coast') return reply(project)
       if (path.endsWith('/chat-sessions')) return reply({ items: history ? [session, { ...session, id: 'rain' }] : [session] })
@@ -56,8 +58,8 @@ async function fixture(theme, history = false, override) {
     if (!file.startsWith(root + sep) || url.origin !== origin) return route.abort()
     try { await route.fulfill({ path: file }) } catch { await route.abort() }
   })
-  await page.goto(origin + '/?view=production&project=coast')
-  await page.locator('.wb-compose-box').waitFor()
+  await page.goto(origin + '/?view=' + view + '&project=coast')
+  await page.locator(view === 'bots' ? '.bt-stage' : '.wb-compose-box').waitFor()
   await page.evaluate(() => document.fonts.ready)
   return page
 }

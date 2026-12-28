@@ -16,7 +16,7 @@ public interface CodexTurnTools extends AutoCloseable {
     static ObjectNode trace(ObjectNode result) {
         // Record only trusted identifiers and status, never the supplied subtitle text.
         ObjectNode trace = JsonNodeFactory.instance.objectNode();
-        for (String field : new String[]{"taskId", "state", "capability", "botId"}) {
+        for (String field : new String[]{"taskId", "state", "capability", "botId", "engine", "model", "phase", "elapsedMs"}) {
             if (result.has(field)) trace.set(field, result.get(field));
         }
         if (result.has("error")) trace.put("error", result.has("capability") ? "task_failed" : result.path("error").asText());
@@ -35,6 +35,9 @@ public interface CodexTurnTools extends AutoCloseable {
             result = json.objectNode().put("error", "capability_unavailable");
         } else {
             result = tools.invoke(name, params.path("arguments"));
+            if (("fm_bot_result".equals(name) || "fm_bot_list".equals(name)) && !result.has("error")) {
+                result = result.deepCopy().put("formatHint", "JSON 对象。JS 若收到字符串先 JSON.parse，再读 bots / copy / report 等字段。");
+            }
             var trace = trace(result);
             listener.onToolCall(callId, name, trace.toString());
             listener.onToolResult(callId, trace.toString(), result.has("error"));

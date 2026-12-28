@@ -45,6 +45,8 @@ export function useTaskConnection(projectId: string | null) {
     },
     disconnect: (trackId: string, botId: string | undefined, taskIds: string[], keepBinding = false) =>
       updateRoster('/bindings/disconnect', { trackId, botId, taskIds, ...(keepBinding && { keepBinding }) }),
+    unmount: (botId: string, skillId: string, revision: number) => updateRoster('/helpers', { botId, skillId, revision, remove: true }),
+    bindFree: (items: TrackBinding[]) => updateRoster('/bindings/free', items),
     bind: (input: TrackBinding) => updateRoster('/bindings', input),
   }
 }

@@ -20,7 +20,6 @@ interface Target {
   selection?: object
   disabled?: boolean
   label?: string
-  tracks?: { id: string; role: CrewRole }[]
 }
 
 export function TrackCrew({ fallback, ...target }: Target & { fallback?: React.ReactNode }) {
@@ -45,7 +44,7 @@ export function TrackCrew({ fallback, ...target }: Target & { fallback?: React.R
     {!link && fallback}
     <HintTooltip label={title}><PopoverTrigger asChild>
       <Button type="button" variant="ghost" size="xs" data-link={state}
-        className={'bt-crew-trigger' + (target.id && !link ? ' bt-connect-track' : '')}
+        data-crew-track={target.id} className={'bt-crew-trigger' + (target.id && !link ? ' bt-connect-track' : '')}
         disabled={!link && target.disabled} aria-label={title}>
         {link && fallback}
         <UiIcon icon={SemIcons.link} size="sm" className="bt-link-symbol" />
@@ -70,7 +69,9 @@ export function TrackCrew({ fallback, ...target }: Target & { fallback?: React.R
         })}>断开连接</Button>
       </header>}
       {error && <p role="alert">{error}</p>}
-      {link?.tasks.map(item => <CrewCard key={item.taskId} task={item} crew={crew} />)}
+      {binding && crew.openMember && <Button size="xs" variant="ghost"
+      onClick={() => crew.openMember?.(binding.botId, undefined, true, target.id)}>配置此成员</Button>}
+    {link?.tasks.map(item => <CrewCard key={item.taskId} task={item} crew={crew} />)}
       {task && <div className="bt-crew-actions">
         {binding && status?.s !== 'running' && <Button size="xs" variant="ghost" disabled={pending}
           onClick={() => void run(() => crew.disconnect(target.id!, binding.botId, [task.taskId], true))}>关闭本次结果，保留连接</Button>}
@@ -107,17 +108,6 @@ function TrackForm({ target, crew, binding }: { target: Target; crew: Crew; bind
   }
   return <div className="bt-crew-form">
     {!binding && <strong>{target.name}</strong>}
-    {!!target.tracks?.length && <details>
-      <summary>班底模板 · 仅分配空闲轨道</summary>
-      <div className="bt-crew-actions">
-        {[['产品宣传', 14], ['知识口播', 16], ['双语短剧', 12]].map(([label, width]) =>
-          <Button key={label} variant="outline" size="xs" disabled={pending} onClick={() => void run(async () => {
-            const open = target.tracks!.filter(t => !crew.roster!.bindings.some(b => b.trackId === t.id))
-            for (const t of open) await crew.bind({ trackId: t.id, botId: t.role, mode: 'review', maxChars: Number(width) })
-            setNotice('已为 ' + open.length + ' 条轨道分配成员，字幕每行 ' + width + ' 字')
-          })}>{label}</Button>)}
-      </div>
-    </details>}
     <MenuSelect field label="成员" ariaLabel="选择轨道成员" value={botId} options={crew.roster!.members.map(m => ({ value: m.botId, label: m.name }))}
       onChange={value => { setBot(value); setHelperId(''); setMode('review'); setNotice('') }} />
     <small>{member.description || roleTitle(member.role)}</small>
@@ -145,6 +135,7 @@ function TrackForm({ target, crew, binding }: { target: Target; crew: Crew; bind
         setNotice('已委托' + member.name + '，可在顶栏查看进度')
       })}>{oneOff ? '仅委托一次' : '委托' + member.name}</Button>
     </div>
+    {target.id && crew.openPresets && <Button variant="ghost" size="xs" onClick={crew.openPresets}>项目班底方案</Button>}
     {notice && <small role="status">{notice}</small>}
     {(error || crew.error) && <p role="alert">{error || crew.error}</p>}
   </div>

@@ -1,5 +1,5 @@
 /**
- * Bot 本机持久化（localStorage `fengmotion:bots:v1`）。
+ * 成员定义由服务端管理。运行、会话和成员离线快照（localStorage `fengmotion:bots:v1`）。
  *
  * 模块级 store + useSyncExternalStore：页面与后台运行器订阅同一份快照。
  * 读取损坏或版本不符时按空文档显示并给出 saveError（不静默吞掉）；
@@ -188,7 +188,7 @@ function parseAdoption(value: unknown, index: number): BotAdoption {
   }
 }
 
-function parseBot(value: unknown, index: number): Bot {
+export function parseBot(value: unknown, index: number): Bot {
   const label = `第 ${index + 1} 个 Bot`
   if (!isRecord(value)) throw new Error(`${label}不是有效对象`)
   if (!isString(value.id) || !value.id) throw new Error(`${label}缺少 id`)
@@ -394,6 +394,13 @@ function commit(bots: Bot[], runs: BotRun[], adoptions: BotAdoption[]): void {
   const saveError = persist(bots, runs, adoptions)
   storeSnapshot = { bots, runs, adoptions, saveError }
   emit()
+}
+
+/** 仅替换成员定义，保留本机对话锚点和历史记录。 */
+export function installMemberCatalog(members: Bot[]): void {
+  const { bots, runs, adoptions } = ensureLoaded()
+  const threads = new Map(bots.map(bot => [bot.id, bot.threads]))
+  commit(members.map(bot => ({ ...bot, threads: threads.get(bot.id) ?? {} })), runs, adoptions)
 }
 
 function byStartedAtDesc(a: BotRun, b: BotRun): number {

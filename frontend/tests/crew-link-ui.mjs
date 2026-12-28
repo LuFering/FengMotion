@@ -30,7 +30,8 @@ try {
     const page = activePage = await fixture(theme, true, async ({ path, request, reply, route }) => {
       const post = request.method() === 'POST'
       const body = post && request.postData() ? request.postDataJSON() : null
-      if (path.endsWith('/scene')) await reply({ projectId: 'coast', initialized: true, version: 1, film, artifactPath })
+      if (path === '/skill-packages' || path === '/skills') await reply([])
+      else if (path.endsWith('/scene')) await reply({ projectId: 'coast', initialized: true, version: 1, film, artifactPath })
       else if (path.endsWith('/scene/versions')) await reply({ items: [{ version: 1, createdAt: now, source: 'create', artifactPath, film }] })
       else if (path.endsWith('/source/state')) await reply({ projectId: 'coast', version: 1, dirty: true, status: 'dirty', sourceHash, artifactPath, operationBusy: false })
       else if (path.endsWith('/live-preview')) await reply({ url: 'http://localhost:5188/' })
@@ -43,7 +44,7 @@ try {
         snapshot.roster.members = [...builtins, ...body.members.filter(m => m.id.startsWith('member-')).map(m => ({
           ...m, botId: m.id, capability: builtins.find(b => b.role === m.role).capability,
         }))]
-        await reply({ saved: true })
+        await reply({ saved: true, revision: 2 })
       } else if (path.endsWith('/previews')) await reply([{ frame: 10, jpeg: preview }])
       else if (path.includes('/bot-tasks') && post) {
         writes.push(body)
@@ -124,6 +125,13 @@ try {
     assert.equal(await link.locator('.bt-link-symbol').count(), 1)
     assert.equal(await link.locator('.bt-member-face').evaluate(e => e.offsetWidth), 20)
     await shot('02-bound')
+    await link.click()
+    await panel.getByText('配置此成员').click()
+    await page.getByRole('complementary', { name: '小字 · 编辑资料' }).waitFor()
+    await button('连接与技能').click()
+    await button('去工作台定位').click()
+    await head.locator('[data-link="idle"]').waitFor()
+    await page.locator('.wb-tl-group[data-cat="text"] .wb-tl-lane-row').first().waitFor()
     await button('收起文字').click()
     await textGroup.locator('.bt-linked-count').waitFor()
     assert.equal(await textGroup.locator('.bt-member-face').count(), 0)
@@ -144,6 +152,11 @@ try {
     await panel.locator('img[alt*="试渲"]').waitFor()
     await panel.getByText('采用到工作稿').waitFor()
     await shot('04-diff')
+    await panel.getByText('在 Bot 页查看').click()
+    const record = page.locator('[data-task-id="' + delivery.taskId + '"]')
+    await record.getByText('对照断行').waitFor()
+    await record.getByText('回到工作台').click()
+    await head.locator('[data-link="waiting"]').click()
     await panel.getByText('断开连接').click()
     await panel.waitFor({ state: 'hidden' })
     await page.mouse.move(600, 360)
@@ -178,12 +191,13 @@ try {
     assert.equal(await head.locator('.bt-member-face').count(), 0)
     await page.locator('.bt-project-trigger').click()
     await button('管理 Bot 成员').click()
-    await page.locator('.bt-task-name').filter({ hasText: '析木 · 技能架构师' }).first().waitFor()
-    await page.getByText('析木 · 技能架构师', { exact: true }).first().click()
+    await page.locator('.bt-task-trigger').first().click()
+    await page.locator('[data-person="architect"]').click()
+    await page.getByText('析木 · 技能架构师', { exact: true }).first().waitFor()
     await page.getByText(/已委托小字/).first().waitFor({ state: 'hidden' })
     await shot('06-architect')
-    await button('项目成员').click()
-    await button('添加成员').click()
+    await page.locator('.bt-task-trigger').first().click()
+    await button('新建成员').click()
     await page.getByText('自己定义一个').click()
     const saved = page.waitForRequest(r => r.url().endsWith('/bot-members/sync') && r.postData()?.includes('海风编辑'))
     await page.locator('input[id$="bt-p-name"]').fill('海风编辑')

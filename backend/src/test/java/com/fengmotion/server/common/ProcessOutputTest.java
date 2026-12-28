@@ -28,6 +28,23 @@ class ProcessOutputTest {
     }
 
     @Test
+    void enumeratesOnlyThisTasksChildrenAndGrandchildrenWhenInterrupted() throws Exception {
+        var parent = new ProcessBuilder("/bin/sh", "-c",
+                "(sleep 30 & echo $!; wait) & echo $!; wait").start();
+        try (var reader = parent.inputReader()) {
+            var expected = java.util.Set.of(Long.parseLong(reader.readLine()), Long.parseLong(reader.readLine()));
+            Thread.currentThread().interrupt();
+            var ids = ProcessOutput.descendants(parent).stream().map(ProcessHandle::pid).toList();
+            assertTrue(Thread.interrupted());
+            assertEquals(2, ids.size());
+            assertEquals(expected, java.util.Set.copyOf(ids));
+        } finally {
+            Thread.interrupted();
+            ProcessOutput.terminate(parent);
+        }
+    }
+
+    @Test
     void terminateKillsProcessAndDescendantsAndPreservesInterrupt() throws Exception {
         Path pidFile = temp.resolve("child.pid");
         Process parent = new ProcessBuilder("/bin/sh", "-c",

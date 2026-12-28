@@ -18,7 +18,9 @@ import java.util.function.Supplier;
 /** 每个订阅只有一个写线程。慢客户端丢弃中间状态，下一次直接读完整快照。 */
 @Component
 final class BotEvents {
-    private record Change(ObjectNode created) {}
+    private record Change(ObjectNode created, Map<String, String> preview) {
+        Change(ObjectNode created) { this(created, null); }
+    }
     private static final Change RELOAD = new Change(null);
     private record Client(String project, ArrayBlockingQueue<Change> dirty, AtomicBoolean rosterDirty) {
         synchronized void offer(Change change) {
@@ -42,6 +44,12 @@ final class BotEvents {
         }
     }
 
+    // 增量预览是可丢弃的尾部片段，永远不挤掉持久快照。
+    void preview(String project, String taskId, String text) {
+        var change = new Change(null, Map.of("taskId", taskId, "text", text));
+        for (var client : clients) if (project.equals(client.project)) client.dirty.offer(change);
+    }
+
     void tasksChanged(String project, ObjectNode created) {
         signal(project, false, created == null ? RELOAD : new Change(created));
     }
@@ -59,7 +67,13 @@ final class BotEvents {
         var client = new Client(project, new ArrayBlockingQueue<>(1), new AtomicBoolean(true));
         clients.add(client);
         client.offer(RELOAD);
-        Runnable close = () -> { clients.remove(client); client.offer(RELOAD); };
+        var closed = new AtomicBoolean();
+        Runnable close = () -> {
+            if (closed.compareAndSet(false, true)) {
+                clients.remove(client);
+                client.offer(RELOAD);
+            }
+        };
         emitter.onCompletion(close);
         emitter.onTimeout(close);
         emitter.onError(error -> close.run());
@@ -67,11 +81,15 @@ final class BotEvents {
             try {
                 Object roster = null;
                 List<ObjectNode> tasks = null;
-                while (clients.contains(client)) {
+                while (!closed.get()) {
                     var dirty = client.dirty.poll(15, TimeUnit.SECONDS);
-                    if (!clients.contains(client)) break;
+                    if (closed.get()) break;
                     if (dirty == null) {
                         emitter.send(SseEmitter.event().comment("heartbeat"));
+                        continue;
+                    }
+                    if (dirty.preview() != null) {
+                        emitter.send(SseEmitter.event().name("bot_task.preview").data(dirty.preview()));
                         continue;
                     }
                     // 新任务已经持久化。用已脱敏的返回值补齐当前快照，省去首条通知回查整个任务表。
@@ -86,13 +104,19 @@ final class BotEvents {
                         tasks = next;
                     }
                     if (client.rosterDirty.getAndSet(false)) roster = readRoster.get();
+                    if (closed.get()) break;
                     emitter.send(SseEmitter.event().name("bot_task.snapshot")
                             .data(Map.of("items", tasks, "roster", roster)));
                 }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
-            } catch (IOException | RuntimeException disconnected) {
-                emitter.completeWithError(disconnected);
+            } catch (IOException | IllegalStateException disconnected) {
+                // Tomcat 在写失败时已接管异步清理，不能再访问已回收的 AsyncContext。
+            } catch (RuntimeException failure) {
+                if (!closed.get()) {
+                    org.slf4j.LoggerFactory.getLogger(BotEvents.class).warn("Bot 快照读取失败", failure);
+                    try { emitter.complete(); } catch (IllegalStateException ignored) { }
+                }
             } finally {
                 close.run();
             }

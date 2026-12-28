@@ -1,20 +1,20 @@
 # Bot 界面契约
 
-手动 Bot 会话与本机配方见第 1–4 节。工作台自动派遣和直接委托由后端创作域承载，见第 5–6 节。决策见 [Bot 复用创作作业](../../../docs/decisions/2026-12-25-Bot复用创作作业.md)。
+手动 Bot 会话与全局成员见第 1–4 节。工作台自动派遣和直接委托由后端创作域承载，见第 5–6 节。决策见 [Bot 复用创作作业](../../../docs/decisions/2026-12-25-Bot复用创作作业.md)。
 类型见 `src/features/bots/model/types.ts` 和 `projectTasks.ts`。
 
 ## 1. 数据与持久化
 
 | 项 | 规则 |
 |---|---|
-| 存储 | `localStorage` 键 `fengmotion:bots:v1`，文档 `{ schemaVersion: 1, bots, runs, adoptions }` |
+| 存储 | SQLite 的 `bot_definitions` 为跨项目成员配置的权威来源。`localStorage` 的 `fengmotion:bots:v1` 保留缓存、会话索引、直接对话记录与采用历史。 |
 | 运行记录 | 每个成员在每个项目按 `startedAt` 倒序独立保留最近 20 条。额外保留仍在运行、状态未知和已采用的原文，撤销删除沿用同一规则 |
 | 镜头来源 | `BotRun.shot?` 含来源 `botId`、`runId`、从零起算的行序 `index` 与 `number`、`name`、`scene` 展示快照。仅保存在本机，缺失或无效时按普通运行读取 |
 | 读取失败 | 损坏或版本不符时按空列表显示，并显示 `saveError` |
 | 写入失败 | 内存态保留，显示「Bot 未能保存到本机：…」，下次成功写入后清除 |
 | 草稿 | 分配草稿、发送中状态和报错只保存在当前浏览器窗口内存，按项目与 Bot 隔离。跨 Bot / 工作台页面切换保留，刷新或关闭窗口不承诺恢复 |
-| 同步 | 本机成员配置通过 `POST /api/bot-members/sync` 注册到本地服务，跨项目复用。稿件、草稿、对话线与采用记录不进入成员定义。 |
-| 角色文案 | 保留自定义 `greeting`。脚本的默认开场白结合项目名和时长展示。`ideas` 保留兼容，首屏不展示示例选题 |
+| 同步 | 启动读取 `GET /api/bot-members`。首次迁移旧成员，配置写入 `POST /api/bot-members/sync`。离线编辑按成员 ID 合并。旧修订冲突保留本机副本，重新读取服务端配置。线程字段不参与注册。 |
+| 角色文案 | 保留自定义 `greeting`，小羽首屏展示创作方向和片长选择，已设置项目片长时自动带入。 |
 
 ## 2. 运行链路（消费的已有接口）
 
@@ -60,7 +60,7 @@
 - 默认留在对话。最新一轮完成且正文可用时，可主动展开稿件，读取本机会话运行记录中的 `reply`，并可回看同一会话中留存的正文。复制取原文，采用只开放给最新可采用结果。继续修改仍发送到原会话，切换稿件不回滚上下文。
 - 运行时点击角色名旁的状态，在右栏打开执行流。主页面过滤未完成的 AI 消息和过程叙述，保留用户要求、最终回复、提问和交付操作。任务结束后通过状态入口回看。主对话与执行流独立记忆阅读位置。
 - 成员资料在项目间共用。删除需明确确认将从所有项目移除成员和本机任务、采用记录，可撤销。已有工作台会话和写入项目的方案保留。
-- 点击顶部头像、名字或回复旁的头像打开角色概览。「任务」按本机日期列出该成员在当前项目的运行，点击记录在工作台打开原会话。「已采用」显示本项目采用记录，原运行已淘汰时只展示标题和时间。同一会话里提问后一轮提交了表单答案时，记录标记「已回答」，显示所选内容。消息原文不变。「专长」显示制作环节、交付物、输出方式与输入要求。铅笔进入资料编辑，分配任务沿用原确认流程。
+- 点击角色头像和名字或更多菜单中的「资料与配置」打开抽屉。历史入口查看项目记录，回复旁头像打开概览。
 - 角色概览、编辑、执行流与工程详情在同一嵌入栏互相切换。视口宽度不超过 960px 时单栏查看。主输入框保持挂载，追问复用工作台编辑器，单行起步并随内容增高。手动任务先显示本轮进度，可展开完整执行记录。首轮重试要求指令、补充要求与写入权限能原样恢复。
 - 执行流复用工作台的消息组件、创作回合、工具记录、排队提示和实时计时。按会话读取已保存消息与现有创作进度流，按请求匹配实时增量。首轮气泡使用用户要求摘要。未收到详细过程时只显示真实阶段，切换成员、项目或会话时收起。关闭不会停止任务或重发输入。
 - 首轮长文本输入可引用当前项目其他 Bot 最近一次采用的本机快照。按 `projectId`、`botId` 与 `runId` 匹配，原文缺失时不回退到旧稿。记录不随项目文件后续手动修改而同步。脚本模板中唯一且结构明确的「镜号 / 画面 / 口播 / 时长」表可选择只取口播，默认始终可选全文。引用后可编辑，不自动提交。
@@ -132,7 +132,7 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 - 工作台 [creation-jobs](workbench-source.md) 改稿显式启用 `botDispatch`。Codex 新建与恢复线程均传 dynamicTools。Claude Code、OpenCode ACP、DSH 等可用整条 JSON 响应 `{"fm_bot":"fm_bot_list","arguments":{}}` 调用本轮工具。可兼容只包裹该对象的一层 json 代码围栏。只接受受支持的调用、无额外字段和尾随内容，最多 32 次交换。工具轨迹只记录宿主返回的标识、状态与错误码。普通提问、工作流与技能步骤不启用。精确源码目标在隔离工作区执行，禁止 Bot 直接采用。
 - 服务端在 Codex 的 `item/tool/call` 中逐次核验线程、回合和本次委托作用域。客户端无需调用额外 HTTP 端点。工具调用记录沿用助手消息的 `toolCalls`，只记工具名和任务标识、状态或错误，不复制字幕正文。输入内容仍会随原始会话发送给选定模型。
 - `fm_bot_list` 返回内置小字 `subtitle` 的能力 `subtitle.line_length.v1`。`fm_bot_dispatch` 接收 `botId`、`capability`、`key`、`text`、`maxChars`。每轮最多 8 个键，键须匹配 `[a-zA-Z0-9._-]{1,64}`。正文上限 16384 个 UTF-16 单元、256 行，每行限制为 1–200 个 Unicode 码点。保留行内空格、标点和中间空行，末尾换行不额外计行。
-- `fm_bot_status`、`fm_bot_result`、`fm_bot_cancel` 仅接收本轮 `taskId`。状态为 `queued`、`running`、`cancelling`、`cancelled`、`delivered` 或 `failed`。已交付任务重复取消仍返回已交付。父回合取消或结束时停止未完成任务。进程重启不重放。
+- `fm_bot_status`、`fm_bot_result`、`fm_bot_cancel` 必填本轮 `taskId`。状态为 `queued`、`running`、`cancelling`、`cancelled`、`delivered` 或 `failed`。已交付任务重复取消仍返回已交付。父回合取消或结束时停止未完成任务。进程重启不重放。 状态可传整数 `waitSeconds`（0–8，缺省立即返回，建议 5），结果可传 `untilReady:true` 等待最多 30 秒。两者均在回合锁外等待，中断唤醒。返回对象在 JS 沙箱被封成字符串时先 `JSON.parse`。
 - 取回已交付结果时返回 `artifact`（项目相对路径）和已核对的 `report`，含输入指纹、父请求、会话、项目、成员、任务、能力、字数限制、每行字数及从 1 开始的超限行号。报告保存在 `.fengmotion/bot-reports/`，未接入视频版本。在线验收见[核验记录](../../../backend/docs/audits/2026-12-26-Bot派遣核验.md)。
 - 同一轮同键同内容复用任务，换内容返回 `task_idempotency_conflict`。其余工具错误包括 `invalid_arguments`、`capability_unavailable`、`task_not_found`、`turn_closed`、`task_budget_exceeded`、`report_failed` 和 `report_unavailable`，通过原生工具结果返回。报告在取回时缺失或内容不符，返回 `report_unavailable`，不交付未经验证的文件。
 
@@ -183,11 +183,20 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 ### 6.3 成员、联结与明确点名（2026-12-28）
 
-- `POST /api/bot-members/sync` 接收 `{members,removed}`，返回 `{saved:true}`。每个成员为 `{id,name,role,instruction,harness?,model?,reasoningEffort?}`，最多 200 名，名称 1–40 字符，偏好最多 16384 字符。内置配置按角色标识覆盖，自定义成员使用 `member-<UUID>`。仅删除显式列出的配置。内置配置移除后使用原默认值。旧的项目级 `POST /members` 保持兼容。
+- `POST /api/bot-members/sync` 接收 `{members, removed, revision?, recipes?}`，返回 `{saved:true, revision}`。成员执行字段为 `{id, name, role, instruction, harness?, model?, reasoningEffort?}`。`recipes` 按成员标识保存可编辑的头像、输入项、指令、偏好等定义，排除 `threads` 和任务内容。写入带服务端修订号，旧客户端可省略。
 - 析木单列在 `roster.architect`，不进入五种工程执行器的派单清单。Bot 页和 GitHub 导入共用模型、思考强度和解读偏好，未设置时跟随全局。
 - 时间范围与折叠组始终使用分类图标，汇总数字按已联结轨道去重。具体轨道只有持久绑定、执行中、未答追问、待采用交付或待看建议才展示联结。任务依据精确 `trackId` 匹配。已采用、停止、失败、已答复、无改动和已关闭的单次任务不保留头像。
 - 断开会撤销该轨绑定，将本次关闭的任务 ID 放入项目的 `detached` 列表，保留最近 100 个。顶栏仍能核对任务和候选，停止运行另用取消接口。已断开或规则已变的任务不再沿用旧规则自动合入。
 - 显式点名的派单要求 `mentionedBotId === botId`，`sessionId` 和 `userMessageId` 匹配本项目的用户消息。正文 `text` 最多 8000 字符。选区含 `selection.sourceHash`，可含 `clipId` 和毫秒 `timeRange`，片段必须携带顶层 `trackId`。点名与续答互斥，续答沿用原会话及选区。未经持久授权的点名默认人工采用。
+
+### 6.4 角色首页与成员服务（2026-12-28）
+
+- `GET /api/bot-members` 返回 `{revision,members}`，成员可含 `recipe`。服务启动或首次读取补齐五位制作成员与析木，缺少详细配方时用内置表单补齐显示字段。首屏不要求先打开 Bot 页。全局配置独立于项目轨道和挂载关系。
+- `GET /api/bot-members/presets` 读取 `{revision,items}`。同路径 POST 提交完整的三套 `{name,maxChars,mode,roles}`，按分类配置成员，空字符串表示跳过。`POST /api/projects/{projectId}/bot-tasks/bindings/free` 接收绑定数组，返回名册和 `assigned`。服务端跳过已有绑定和占用中的轨道。`POST .../bot-tasks/helpers` 可传 `{botId,skillId,revision,remove:true}` 卸载。
+- `POST /api/bot-members/trial` 接收 `{name,instruction,text,harness,model?,reasoningEffort?}`，返回 `{engine,model,elapsedMs,text}`。样本限 1200 字符。使用独立只读模型调用，不创建项目任务。参数错误为 400 `invalid_arguments`，并发超限为 429 `trial_busy`，没有有效输出为 422 `trial_failed`。
+- 文稿派单采用 `script.outline.v1` 和 `copy.polish.v1`，兼容 `polish.copy.v1`。受控上下文含项目名、规格、创作约束、工作稿摘要、素材总数和至多 64 项上传清单。支持时附带当前帧和 PNG 或 JPEG 文件，图像总数上限 4。原始上下文不进入公开任务快照。
+- `bot_task.snapshot` 仍是完整快照。任务附带 `engine`、`model`、`startedAt`（Unix 毫秒）、`elapsedMs` 和 `phase`。`bot_task.preview` 的 `{taskId,text}` 只替换运行中任务的临时尾段，允许丢弃，终态以快照为准。取消和重连不改变原工程采用契约。
+- 首屏沿用居中角色和一体式输入框。已有委派时直接展示中央时间线，标识「工作台派遣」「轨道委派」「直接对话」。工作台可带 `projectId`、`registryId`、`taskId` 和 `trackId` 定位任务或配置。返回携带来源会话、轨道、片段、秒数及可选草稿，不会自动发送。没有项目时仅开放成员、方案、技能和试跑。
 
 ## 7. 后续规划
 

@@ -337,7 +337,7 @@ class BotCrewTest {
         selection.putObject("timeRange").put("startMs", 10).put("endMs", 230);
         var body = new BotProjectTasks.Dispatch("mention", id, "text", null, "原稿", "codex", null, null, null, selection,
                 id, "chat", "message", null);
-        when(editor.writeCopy(eq(writer), eq(new NativeHarnesses.Selection("dsh-sdk", "writer", "high")), eq("原稿"), anyString()))
+        when(editor.writeCopy(eq(writer), eq(new NativeHarnesses.Selection("dsh-sdk", "writer", "high")), eq("原稿"), anyString(), any(BotCopyContext.class), any()))
                 .thenReturn(json.createObjectNode().put("copy", "短句"));
         var job = tasks.dispatch("p", body);
         verify(sessions).validate("p", "chat", "message");
@@ -373,7 +373,7 @@ class BotCrewTest {
         String member = roster.path("members").get(5).get("botId").asText();
         registry.bind("p", new BotRegistry.Binding("music", member, 16, "advisory", null));
         var writer = new NativeHarnesses.Selection("dsh-sdk", "writer", null);
-        when(editor.writeCopy(any(), eq(writer), eq("原稿"), anyString())).thenReturn(json.createObjectNode().put("copy", "成稿"));
+        when(editor.writeCopy(any(), eq(writer), eq("原稿"), anyString(), any(BotCopyContext.class), any())).thenReturn(json.createObjectNode().put("copy", "成稿"));
         for (String engine : List.of("codex", "claude", "opencode", "dsh-sdk")) {
             ObjectNode payload = json.valueToTree(request);
             payload.remove("workflow");
@@ -392,7 +392,7 @@ class BotCrewTest {
                 assertEquals("成稿", done.path("copy").asText());
             }
         }
-        verify(editor, times(4)).writeCopy(any(), eq(writer), eq("原稿"), anyString());
+        verify(editor, times(4)).writeCopy(any(), eq(writer), eq("原稿"), anyString(), any(BotCopyContext.class), any());
     }
 
     @Test void onlyAWholeJsonEnvelopeInvokesAndTheTraceExcludesArguments() {
@@ -437,5 +437,94 @@ class BotCrewTest {
                 return "完成";
             }));
         }
+    }
+    @Test void shortWaitReleasesTheTurnLockAndCancellationWakesIt() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(renders.prepare(any(), any())).thenAnswer(call -> {
+            entered.countDown();
+            release.await(8, TimeUnit.SECONDS);
+            return json.createObjectNode();
+        });
+        try (var turn = new BotTurn(root, "p", request, tasks, ResourceContextBuilder.ResourceContext.EMPTY)) {
+            Files.writeString(root.resolve("film.config.json"), "{}");
+            var input = json.readTree("""
+                    {"key":"waiting","botId":"review","capability":"render.repair.v1","input":{}}
+                    """);
+            var task = turn.invoke("fm_bot_dispatch", input);
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            var id = json.createObjectNode().put("taskId", task.get("taskId").textValue());
+            assertEquals("invalid_arguments", turn.invoke("fm_bot_status", id.deepCopy().put("waitSeconds", 9)).path("error").asText());
+            assertEquals("invalid_arguments", turn.invoke("fm_bot_result", id.deepCopy().put("waitSeconds", 2)).path("error").asText());
+            var waiting = new java.util.concurrent.FutureTask<>(() -> turn.invoke("fm_bot_status", id.deepCopy().put("waitSeconds", 8)));
+            Thread thread = Thread.startVirtualThread(waiting);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (thread.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline)
+                java.util.concurrent.locks.LockSupport.parkNanos(200_000);
+            assertFalse(waiting.isDone());
+            long start = System.nanoTime();
+            turn.invoke("fm_bot_cancel", id);
+            var stopped = waiting.get(100, TimeUnit.MILLISECONDS);
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue(elapsed < 100, "取消唤醒耗时 " + elapsed);
+            assertTrue(List.of("cancelled", "cancelling").contains(stopped.path("state").asText()));
+            assertFalse(stopped.has("input"));
+            System.out.println("Bot 等待取消唤醒 ms=" + elapsed);
+            for (int i = 0; i < 200 && !"cancelled".equals(tasks.list("p").getFirst().get("state").asText()); i++)
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L);
+            assertEquals("cancelled", tasks.list("p").getFirst().get("state").asText());
+        } finally { release.countDown(); }
+    }
+
+    @Test void injectedCopyContextAndProgressAreBoundToTheFrozenProject() throws Exception {
+        var dir = Files.createDirectories(root.resolve("public/uploads"));
+        for (var name : List.of("brand.png", "logo.png", "detail.png"))
+            javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(24, 24, 1), "png", dir.resolve(name).toFile());
+        Files.writeString(root.resolve("film.config.json"), """
+                {"compositionId":"Main","width":1080,"height":1920,"fps":25,"durationInFrames":750,"token":"should-not-leak"}
+                """);
+        var resources = new ResourceContextBuilder.ResourceContext(true, "hidden", List.of(
+                new ResourceContextBuilder.ResolvedResource("upload", "id", "品牌原图.png", "仅作参考", "public/uploads/logo.png", null, null)));
+        var captured = org.mockito.ArgumentCaptor.forClass(BotCopyContext.class);
+        when(editor.writeCopy(any(), any(), anyString(), anyString(), captured.capture(), any()))
+                .thenReturn(json.createObjectNode().put("copy", "成稿").put("summary", "稿件已交付"));
+        try (var turn = new BotTurn(root, "p", request, tasks, resources)) {
+            var task = turn.invoke("fm_bot_dispatch", json.readTree("""
+                    {"key":"brand","botId":"script","capability":"script.outline.v1","input":{"text":"介绍品牌"}}
+                    """));
+            var result = turn.invoke("fm_bot_result", json.createObjectNode().put("taskId", task.get("taskId").asText()).put("untilReady", true));
+            assertEquals("成稿", result.path("copy").asText());
+            var facts = captured.getValue().facts();
+            assertEquals(3, facts.path("uploadCount").asInt());
+            assertEquals(3, captured.getValue().images().size());
+            assertTrue(facts.toString().contains("品牌原图.png"));
+            assertFalse(facts.toString().contains("should-not-leak"));
+            assertFalse(facts.toString().contains(root.toString()));
+            assertEquals(25, facts.at("/draft/fps").asInt());
+            assertEquals("codex", result.get("engine").textValue());
+            assertTrue(result.hasNonNull("model"));
+            assertTrue(result.get("elapsedMs").asLong() >= 0);
+            assertEquals("稿件已交付", result.get("phase").asText());
+            assertEquals(result.get("elapsedMs").asLong(), tasks.list("p").getFirst().get("elapsedMs").asLong());
+        }
+    }
+
+    @Test void catalogAndPresetsPersistAndNeverReplaceAnExistingBinding() {
+        registry.initializeMembers();
+        var catalog = registry.global();
+        assertEquals(6, catalog.path("members").size());
+        assertEquals(catalog, registry.global());
+        var custom = new BotRegistry.Definition("script", "导演", "script", "少用形容词", "codex", "editor");
+        registry.sync(new BotRegistry.Profiles(List.of(custom), List.of(), catalog.get("revision").longValue(), null));
+        assertThrows(ApiException.class, () -> registry.sync(new BotRegistry.Profiles(List.of(), List.of("script"), catalog.get("revision").longValue(), null)));
+        assertEquals(custom, registry.member("other", "script"));
+        var presets = registry.savePresets(registry.presets());
+        assertEquals(presets, registry.presets());
+        registry.bind("p", new BotRegistry.Binding("a", "script", 12, "review", null));
+        var applied = registry.bindFree("p", List.of(new BotRegistry.Binding("a", "visual", 14, "review", null),
+                new BotRegistry.Binding("b", "subtitle", 14, "review", null)));
+        assertEquals(1, applied.path("assigned").asInt());
+        assertEquals("script", registry.binding("p", "a").botId());
+        assertEquals("subtitle", registry.binding("p", "b").botId());
     }
 }

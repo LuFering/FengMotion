@@ -186,8 +186,18 @@ export interface BotTemplate {
 }
 
 /** 工作台只传一次性的导航意图。成员、会话和镜头来源在 Bot 域内重新核对。 */
+export interface CrewDestination {
+  projectId: string
+  sessionId?: string
+  trackId?: string
+  clipId?: string
+  seconds?: number
+  draft?: string
+}
+
 export type BotLaunch = { projectId: string } & (
   | { view: 'crew'; registryId: string; taskId?: string; configure?: boolean; trackId?: string; sessionId?: string }
+  | { view: 'presets' }
   | { view: 'members'; assign?: boolean }
   | { view: 'chat'; botId: string }
   | { view: 'template'; templateId: string }
@@ -197,6 +207,8 @@ export type BotLaunch = { projectId: string } & (
 /** App 注入给 Bot 页的上下文（Bot 页不直接依赖 app/ 层）。 */
 export interface BotsPageProps {
   launch?: BotLaunch
+  onLocate: (location: CrewDestination) => void
+  onSkills: (packageId?: string) => void
   onProjectChange?: (projectId: string | null) => void
   workbench?: { projectId: string; onReturn: () => void }
   /** 真实项目列表（App 的 useProjects） */

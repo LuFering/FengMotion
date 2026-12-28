@@ -6,15 +6,22 @@ export type CrewRole = 'subtitle' | 'visual' | 'review' | 'script' | 'polish'
 export type CrewMember = { botId: string; role: CrewRole; name: string; capability: string; description?: string; instruction?: string; harness?: string; model?: string }
 export type TrackBinding = { trackId: string; botId: string; mode: 'advisory' | 'review' | 'auto'; maxChars: number; track?: string }
 export type HelperMount = { botId: string; skillId: string; revision: number; name: string; packageId: string }
-export type Roster = { detached?: string[]; helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
+export type Roster = { assigned?: number; detached?: string[]; helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
 export type CrewDispatch = { botId: string; trackId?: string; maxChars?: number; text?: string; harness?: string; model?: string
   answer?: string; previousTaskId?: string; selection?: object }
 
 export interface ProjectBotTask {
+  engine?: string
+  model?: string
   phase?: string
   partial?: string
+  elapsedMs?: number
   startedAt?: number
-  selection?: { workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number }
+  finishedAt?: number
+  mentionedBotId?: string
+  scope?: { atMs?: number; startMs?: number }
+  sampleMs?: number
+  selection?: { timeRange?: { startMs: number; endMs: number }; atSeconds?: number; clipId?: string; workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number }
   helper?: HelperMount
   helperAdvice?: string
   taskId: string
@@ -100,6 +107,7 @@ export const roleFor = (task: ProjectBotTask) => (task.botId?.startsWith('member
 export const knownProjectTask = (task: ProjectBotTask) => !!task.botId && Object.hasOwn(capabilities, roleFor(task))
   && capabilities[roleFor(task)].id === task.capability
 export const roleTitle = (role: CrewRole) => capabilities[role]?.title
+export const projectTaskSource = (task: ProjectBotTask) => task.manual && !task.mentionedBotId && task.trackId ? '轨道委派' : '工作台派遣'
 export const projectTaskTitle = (task: ProjectBotTask) => roleTitle(roleFor(task)) || '工作台任务'
 
 /** 仅缩写后端为本任务生成的字幕副本。原始相对路径保留在文件详情。 */

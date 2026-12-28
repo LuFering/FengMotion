@@ -9,8 +9,6 @@ import { BOT_TEMPLATES } from '../model/templates'
 import type { Bot, BotsPageProps } from '../model/types'
 import { identity, primaryField, type ComposerDraft } from '../model/team'
 import { Assignment } from './Assignment'
-import type { BotEngineView } from './useBotEngine'
-import { BrandMark } from './BotParts'
 import { fmtStamp } from './botFormat'
 
 const direction: Record<string, string> = {
@@ -35,7 +33,7 @@ const prompts: Record<string, { field: string; question: string; choices: string
   review: { field: 'notes', question: '这次想让我重点看什么？', choices: ['故事逻辑', '剪辑节奏', '声音搭配'] },
 }
 
-export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, engine, onEngine, disabled, running, block, onStart, focusKey, recent, delegated, idPrefix = 'bt-' }: {
+export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, modelPicker, disabled, running, block, onStart, focusKey, recent, delegated, idPrefix = 'bt-' }: {
   bot: Bot
   project: BotsPageProps['projects'][number]
   draft: ComposerDraft
@@ -43,8 +41,7 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
   sources: ReturnType<typeof adoptedSources>
   note?: string | null
   notice: ReactNode
-  engine: BotEngineView
-  onEngine: () => void
+  modelPicker: ReactNode
   disabled: boolean
   running: boolean
   block: string | null
@@ -144,15 +141,7 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
           <span>{expanded ? '收起要求' : settingsLabel}</span>
         </Button>
       )}
-      <Button type="button" variant="ghost" size="xs" className="bt-engine" onClick={onEngine} aria-label="更改引擎、模型或输出方式">
-        <BrandMark harness={engine.harness} />
-        <span>
-          {engine.modelInvalid
-            ? `${engine.modelLabel}（需重选）`
-            : [engine.modelLabel || engine.harness?.short, engine.effortLabel].filter(Boolean).join(' · ') || '选择引擎'}
-        </span>
-        <UiIcon icon={SemIcons.chevronDown} size="xs" />
-      </Button>
+      {modelPicker}
     </div>
   )
 

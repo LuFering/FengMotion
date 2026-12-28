@@ -373,13 +373,22 @@ public class NativeHarnesses {
         return runDetailed(s, cwd, prompt, (java.util.function.Supplier<String>) null, images, listener, budget, registered, creationNetwork, false, resumeSessionId, null);
     }
 
-    private static final class TextListener extends NoopListener { }
+    private static final class TextListener extends NoopListener {
+        private final Consumer<String> output;
+        TextListener(Consumer<String> output) { this.output = output; }
+        @Override public void onTextDelta(String text) { output.accept(text); }
+    }
 
     /** Untrusted input is delivered over the protocol only. Never resume or pool this session. */
     public String readText(Selection selection, String prompt, Duration budget, String cancelKey) throws IOException {
+        return readText(selection, prompt, budget, cancelKey, List.of(), ignored -> {});
+    }
+
+    public String readText(Selection selection, String prompt, Duration budget, String cancelKey,
+                           List<DshSdkSession.InlineImage> images, Consumer<String> output) throws IOException {
         Path scratch = Files.createTempDirectory("fm-analysis-");
         try {
-            return runDetailed(selection, scratch, prompt, null, List.of(), new TextListener(), budget,
+            return runDetailed(selection, scratch, prompt, null, images, new TextListener(output), budget,
                     ignored -> {}, false, true, null, cancelKey).answer();
         } finally {
             org.springframework.util.FileSystemUtils.deleteRecursively(scratch);

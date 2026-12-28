@@ -27,8 +27,9 @@ import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hook
 import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+import { useMemberSync } from '@/features/bots/services/memberProfiles'
 import { prepareMember, type MemberTarget } from '@/features/bots/model/members'
-import type { BotLaunch } from '@/features/bots/model/types'
+import type { BotLaunch, CrewDestination } from '@/features/bots/model/types'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
@@ -80,6 +81,7 @@ export default function App() {
 }
 
 function AppContent() {
+  useMemberSync()
   const navigation = useNavigationGuard()
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
   /* 只在首次渲染读一次：之后会清掉地址栏里的调试参数，深链逻辑仍要用到首次的值 */
@@ -308,6 +310,8 @@ function AppContent() {
   // 离开工作台时清掉未消费的首页交接，防止跨视图残留后回到工作台误自动发送。
   if (view !== 'production' && homeTransfer) setHomeTransfer(null)
   const [botProject, setBotProject] = useState<string | null>(null)
+  const [crewDestination, setCrewDestination] = useState<CrewDestination>()
+  if (view !== 'production' && crewDestination) setCrewDestination(undefined)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
@@ -849,6 +853,7 @@ function AppContent() {
                        sessionId={activeWorkbenchSessionId}
                        sessionPinned={pinnedBotReturn !== null}
                        onSelectSession={isFlow ? handleSelectWorkbenchSession : undefined}
+                       crewDestination={crewDestination} onCrewLocated={() => setCrewDestination(undefined)}
                        onOpenBots={(target) => navigation.request(() => {
                          if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
                          setBotLaunch(target)
@@ -956,6 +961,20 @@ function AppContent() {
               {view === 'bots' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
                   <Bots projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
+                        onSkills={packageId => navigation.request(() => {
+                          setWorkflowLaunch({ projectId: botProject ?? '', skills: true, packageId })
+                          setView('methods')
+                        })}
+                        onLocate={target => navigation.request(() => {
+                          const id = target.projectId
+                          const sessionId = target.sessionId ?? (returnLocation?.project === id && returnLocation.view === 'production'
+                            ? returnLocation.session : sessionForProject(id))
+                          setCrewDestination({ ...target, sessionId: sessionId ?? undefined })
+                          setOpenProject(id)
+                          setBotReturnSession({ projectId: id, sessionId: sessionId ?? null })
+                          threads.setActiveId(sessionId ?? null)
+                          setView('production')
+                        })}
                         launch={botLaunch} onProjectChange={setBotProject}
                         workbench={returnLocation?.view === 'production' && returnLocation.project && returnToCreation
                           ? { projectId: returnLocation.project, onReturn: returnToCreation.onReturn } : undefined}

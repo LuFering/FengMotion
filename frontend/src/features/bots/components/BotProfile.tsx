@@ -1,3 +1,4 @@
+import { TrialPanel } from './StudioTools'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -57,7 +58,8 @@ export type ProfileSection = 'who' | 'asks' | 'how' | 'advanced'
  * 右栏编辑页：用白话分组编辑 Bot，改动即时保存到本机。
  * 变量 key 与指令模板只出现在默认折叠的「高级」里。
  */
-export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, probe, engine, values, extra, onPatch, onDuplicate, onDelete }: {
+export function BotProfile({ connections, onBack, onClose, focus, bot, issues, saveError, probe, engine, values, extra, onPatch, onDuplicate, onDelete }: {
+  connections?: React.ReactNode
   onBack: () => void
   onClose: () => void
   /** 打开时滚动到的分组 */
@@ -170,6 +172,15 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
           <UiIcon icon={SemIcons.close} size="sm" />
         </Button>
       </div>
+      <nav className="bt-profile-tabs" aria-label="配置分区" onClick={e => {
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-to]')?.dataset.to
+        if (target) e.currentTarget.nextElementSibling?.querySelector<HTMLElement>('[data-section="' + target + '"]')?.scrollIntoView({ block: 'start' })
+      }}>
+        <Button variant="ghost" size="xs" data-to="who">人设</Button>
+        <Button variant="ghost" size="xs" data-to="how">模型</Button>
+        {connections && <Button variant="ghost" size="xs" data-to="links">连接与技能</Button>}
+        <Button variant="ghost" size="xs" data-to="trial">快速试跑</Button>
+      </nav>
       <div className="bt-sheet-body" ref={scrollTo}>
         <div data-section="who">
           <ProfileGroup title="它是谁">
@@ -358,11 +369,9 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
                 </ProfileField>
               ) : null
             )}
-            <ProfileField label="什么时候做" inline hint="定时与事件触发：规划中">
-              <span className="bt-readonly">你发消息时</span>
-            </ProfileField>
           </ProfileGroup>
         </div>
+        {connections}
         <div data-section="advanced" className="bt-advanced">
           <Button type="button" variant="ghost" size="sm" className="bt-adv-toggle" aria-expanded={advanced}
                   onClick={() => setAdvanced(!advanced)}>
@@ -407,17 +416,18 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
             </ProfileGroup>
           )}
         </div>
+        <TrialPanel key={bot.id} bot={bot} />
       </div>
       <footer className="bt-sheet-foot">
         <span className="bt-saved" data-error={saveError ? '' : undefined} role="status">
-          {saveError ? <><UiIcon icon={SemIcons.warning} size="xs" />{saveError}</> : '本机保存 · 所有项目共用'}
+          {saveError ? <><UiIcon icon={SemIcons.warning} size="xs" />{saveError}</> : '全局配置 · 跨项目共用'}
         </span>
-        <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" onClick={onDuplicate}>
+        <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" disabled={bot.templateId === 'architect'} onClick={onDuplicate}>
           <UiIcon icon={SemIcons.copy} size="xs" />复制
         </Button>
-        <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" data-danger="" onClick={onDelete}>
+        {(!bot.templateId || bot.copyOfTemplate) && <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" data-danger="" onClick={onDelete}>
           <UiIcon icon={SemIcons.trash} size="xs" />删除成员…
-        </Button>
+        </Button>}
       </footer>
     </>
   )

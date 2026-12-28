@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { MarkdownText } from '@/features/chat/components/MarkdownText'
+import { toast } from '@/shared/lib/toast'
 import { studioHttpApi } from '@/api'
 import { projectPath } from '../services/projectTasks'
 import { Button } from '@/shared/ui/button'
 import { formatTenths } from '@/shared/lib/time'
-import { canApplyTask, canCancelTask, projectTaskState, projectTaskTitle, roleFor, type CrewRole, type ProjectBotTask } from '../model/projectTasks'
+import { canApplyTask, canCancelTask, projectTaskSource, projectTaskState, projectTaskTitle, roleFor, type CrewRole, type ProjectBotTask } from '../model/projectTasks'
 import { useBotStore } from '../model/botStore'
 import { primaryProfile } from '../services/memberProfiles'
 import { MemberFace, MemberPortrait } from './BotParts'
@@ -17,7 +19,28 @@ export function CrewFace({ role, botId }: { role: CrewRole; botId?: string }) {
   return <MemberPortrait portrait={role} icon="bot" tone={0} size={24} />
 }
 
-export function CrewCard({ task, crew }: { task: ProjectBotTask; crew: Crew }) {
+function ExecutionMeta({ task }: { task: ProjectBotTask }) {
+  const active = task.state === 'running' || task.state === 'queued' || task.state === 'cancelling'
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active || !task.startedAt) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [active, task.startedAt])
+  const ms = active && task.startedAt ? Math.max(0, now - task.startedAt) : task.elapsedMs
+  const info = [task.engine, task.model, ms != null && (active ? '已用 ' : '') + (ms / 1000).toFixed(1) + ' 秒',
+    projectTaskSource(task)].filter(Boolean)
+  return <small className="bt-exec-meta">{info.join(' · ')}</small>
+}
+
+export function CopyOutput({ text }: { text: string }) {
+  return <Button type="button" variant="ghost" size="xs" onClick={() => void navigator.clipboard.writeText(text)
+    .then(() => toast('已复制全文'), () => toast('复制失败，请选择文字复制'))}>复制全文</Button>
+}
+
+export function CrewCard({ task, crew, studio, handoff, locate, details }: {
+  task: ProjectBotTask; crew: Crew; studio?: boolean; handoff?: (text: string) => void; locate?: () => void; details?: () => void
+}) {
   const [images, setImages] = useState<{ frame: number; jpeg: string }[]>([])
   const status = projectTaskState(task)
   const { pending, run, error } = useCrewAction()
@@ -26,17 +49,21 @@ export function CrewCard({ task, crew }: { task: ProjectBotTask; crew: Crew }) {
   return <section className="bt-crew-card" aria-label={projectTaskTitle(task)}>
     <div className="bt-crew-line">
       <CrewFace role={roleFor(task)} botId={task.botId} />
-      <strong>{task.botName ?? projectTaskTitle(task)}</strong>
+      {details ? <Button className="bt-delivery-info" variant="ghost" size="xs" onClick={details}>
+        {task.botName || projectTaskTitle(task)} · {projectTaskSource(task)}
+        <span>任务详情</span>
+      </Button> : <strong>{task.botName ?? projectTaskTitle(task)}</strong>}
       <span className="bt-crew-state" role="status"><i className="fm-dot" data-s={status.s} />{status.label}</span>
     </div>
-    <p>{task.summary}</p>
+    <p>{task.phase && status.s === 'running' ? task.phase : task.summary}</p>
+    {task.partial && status.s === 'running' && <div className="bt-preview-text">{task.partial}</div>}
     {task.helper && <small>辅助技能 · {task.helper.name} · v{task.helper.revision}</small>}
     {task.helperAdvice && <details><summary>查看技能建议</summary><p>{task.helperAdvice}</p>
       {crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.helperAdvice!)}>放入草稿</Button>}
     </details>}
     {task.track && <small>{task.track} {task.maxChars && ' · 每行 ' + task.maxChars + ' 字'}</small>}
-    {task.copy && <details><summary>阅读稿件</summary><p>{task.copy}</p></details>}
-    {!!task.diff?.length && <details><summary>对照断行</summary>{task.diff.map((d, i) =>
+    {task.copy && <Manuscript task={task} text={task.copy} studio={studio} />}
+    {!!task.diff?.length && <details open={studio || undefined}><summary>对照断行</summary>{task.diff.map((d, i) =>
       <div key={i} className="bt-crew-diff">
         <Button size="xs" variant="ghost" disabled={!crew.seek} onClick={() => crew.seek?.(d.time)}>{formatTenths(d.time)}</Button>
         <span>{d.before}</span><strong>{d.after}</strong>
@@ -61,10 +88,28 @@ export function CrewCard({ task, crew }: { task: ProjectBotTask; crew: Crew }) {
         {task.field === 'maxChars' ? '每行 ' + choice + ' 字' : choice}</Button>)}
       {canCancelTask(task) && <Button type="button" size="xs" variant="outline" disabled={disabled} onClick={() => void run(() => crew.change(task, 'cancel'))}>停止</Button>}
       {canApplyTask(task) && <Button type="button" size="xs" disabled={disabled} onClick={() => void run(() => crew.change(task, 'apply'))}>采用到工作稿</Button>}
-      {task.copy && crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.copy!)}>放入草稿</Button>}
+      {task.copy && <CopyOutput text={task.copy} />}
+      {task.copy && crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.copy!)}>{studio ? '放入工作台草稿' : '放入草稿'}</Button>}
+      {handoff && status.s !== 'running' && status.s !== 'failed' && task.state !== 'cancelled' &&
+        <Button variant="ghost" size="xs" onClick={() => handoff(task.copy || [task.summary, ...(task.diff ?? []).map(d => d.after)].join('\n'))}>交给下一位成员</Button>}
+      {locate && <Button variant="ghost" size="xs" onClick={locate}>回到工作台</Button>}
+      {crew.openMember && <Button variant="ghost" size="xs" onClick={() => crew.openMember?.(task.botId, task.taskId, false, task.trackId)}>在 Bot 页查看</Button>}
     </div>
+    <ExecutionMeta task={task} />
     {error && <p role="alert">{error}</p>}
   </section>
+}
+
+export function Manuscript({ text, task, studio }: { text: string; task: Pick<ProjectBotTask, 'projectId'>; studio?: boolean }) {
+  const [open, setOpen] = useState(false)
+  return <div className="bt-delivery-copy">
+    {(open || studio) && <div className="bt-copy-body" data-folded={!open || undefined}>
+      <MarkdownText projectId={task.projectId} text={open ? text : text.slice(0, 650)} />
+    </div>}
+    <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? '收起稿件' : '阅读全文'} · {text.length.toLocaleString()} 字
+    </Button>
+  </div>
 }
 
 export function RoundCrew({ messageId, sessionId }: { messageId: string; sessionId?: string }) {

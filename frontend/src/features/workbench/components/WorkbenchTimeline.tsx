@@ -1,3 +1,4 @@
+import { rememberTracks } from '@/features/bots/services/crewTracks'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { quietSpans } from '../model/crewReview'
 import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
@@ -5,7 +6,7 @@ import { TimelineFilmstrip } from './Filmstrip'
 import { useAudioPeaks } from '../hooks/useAudioPeaks'
 import { AudioWaveform } from './timeline/AudioWaveform'
 import type { TimelinePlayback } from '@/features/workbench/components/timeline/TimelineHead'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
 import { usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
@@ -362,6 +363,11 @@ export function WorkbenchTimeline({
   const crew = useCrew()
   const setCrewPick = crew?.setPicked
   const { sourceHash, version, origin } = crew?.timeline ?? {}
+  const crewProject = crew?.projectId
+  useEffect(() => {
+    if (crewProject && tracksVerified && rowGroups.length) rememberTracks(crewProject, rowGroups, sourceHash)
+  }, [crewProject, rowGroups, tracksVerified, sourceHash])
+
   // 仅分享已核验的片段给显式委托。普通输入仍由原来的引用与批注决定范围。
   useEffect(() => {
     if (!setCrewPick || !sourceHash || version == null || !origin || !tracksVerified
@@ -410,6 +416,30 @@ export function WorkbenchTimeline({
     if (g && isCollapsed(g)) setCollapsedFor(g.category, false)
     pickClip(clip, row)
   }
+  const destination = crew?.destination
+  const visited = useRef<typeof destination>(undefined)
+  const locateCrew = useEffectEvent(() => {
+    if (unavailable || !destination || visited.current === destination) return
+    const row = tracks.find(t => t.id === destination.trackId)
+    if (destination.trackId && (!tracksVerified || !row)) return
+    const time = destination.seconds
+    const clip = row && (row.clips.find(c => c.id === destination.clipId)
+      ?? row.clips.find(c => time != null && c.start <= time && c.start + c.duration > time) ?? row.clips[0])
+    visited.current = destination
+    if (row && clip) {
+      const group = groups.find(g => g.tracks.includes(row))
+      if (group && isCollapsed(group)) setCollapsedFor(group.category, false)
+      pickClip(clip, row, time)
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-crew-track="' + CSS.escape(row.id) + '"]')
+        ?.scrollIntoView({ block: 'nearest' }))
+    } else if (time != null) { onSeek(time); reveal(time) }
+    crew?.located?.()
+  })
+  useEffect(() => {
+    if (unavailable || !destination || (destination.trackId && !tracksVerified)) return
+    const frame = requestAnimationFrame(locateCrew)
+    return () => cancelAnimationFrame(frame)
+  }, [destination, unavailable, tracksVerified, tracks])
   const safeSearchIndex = hits && searchIndex >= 0 && searchIndex < hits.length ? searchIndex : -1
   const stepSearch = (direction: -1 | 1) => {
     if (!hits?.length) return

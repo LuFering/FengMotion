@@ -247,6 +247,7 @@ function isMissingSessionError(error: unknown): boolean {
 }
 
 export interface SendToBotArgs {
+  direct?: boolean
   shot?: BotRun['shot']
   bot: Bot
   projectId: string
@@ -291,11 +292,16 @@ export async function sendToBot(args: SendToBotArgs): Promise<BotRun> {
     turn = 'followup'
   } else {
     const missing = missingRequired(bot.inputs, values)
-    if (missing.length > 0) {
+    if (!args.direct && missing.length > 0) {
       throw new Error(`还有必填项没有填写：${missing.join('、')}`)
     }
     prompt = renderBrief(bot, values, extra)
     userText = briefUserText(bot.inputs, values, extra)
+    if (args.direct) {
+      userText = args.text?.trim() ?? ''
+      if (!userText) throw new Error('请先写下你想说的话')
+      if (!prompt.includes(userText)) prompt += '\n' + userText
+    }
     turn = 'brief'
   }
 

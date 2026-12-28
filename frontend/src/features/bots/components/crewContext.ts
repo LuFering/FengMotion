@@ -6,6 +6,11 @@ import type { useProjectTasks } from './useProjectTasks'
 export type CrewClip = ClipSelection & { span: { start: number; end: number } }
 
 export type Crew = ReturnType<typeof useProjectTasks> & {
+  projectId?: string
+  openMember?: (id: string, taskId?: string, configure?: boolean, trackId?: string) => void
+  openPresets?: () => void
+  destination?: import('../model/types').CrewDestination
+  located?: () => void
   timeline?: { origin: 'film' | 'live'; sourceHash: string; version: number }
   picked?: CrewClip
   setPicked?: (clip?: CrewClip) => void

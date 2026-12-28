@@ -20,7 +20,8 @@ const modes = { standard: '标准', fast: '快速', ultracode: 'Ultracode' }
 interface Props {
   probe: ReturnType<typeof useHarnesses>
   resolved: ResolvedEngineSelection
-  onModeChange: (mode: ExecutionMode) => void
+  bot?: { followsGlobal: boolean; onFollowGlobal: () => void }
+  onModeChange?: (mode: ExecutionMode) => void
   onSelect: (selection: HarnessSelection) => void
   onOpenSettings?: () => void
   disabled: boolean
@@ -46,15 +47,15 @@ function IconAction({ label, icon, onClick, busy }: {
   )
 }
 
-function ModelControls({ resolved, probe, onModeChange, onSelect }: Props) {
-  const mode = resolved.submission.executionMode
+function ModelControls({ resolved, probe, onModeChange, onSelect, bot }: Props) {
+  const mode = onModeChange ? resolved.submission.executionMode : undefined
   const { harnessId, modelId, matchedModel, availableEfforts, optionState, effectiveEffort } = resolved
   if (!matchedModel || resolved.availability.state !== 'available' || resolved.catalog.state !== 'ready') return null
   const options = matchedModel.executionModes ?? []
-  const changeEffort = (reasoningEffort?: string) => onSelect({ harness: harnessId, model: modelId, reasoningEffort })
+  const changeEffort = (reasoningEffort?: string) => onSelect({ harness: harnessId, model: bot && !bot.followsGlobal ? resolved.explicitModel : modelId, reasoningEffort })
   return (
     <>
-      {options.length > 1 && (
+      {onModeChange && options.length > 1 && (
         <div className="wc-model-modes" role="group" aria-label="运行模式">
           <span>运行模式</span>
           <div>
@@ -246,6 +247,11 @@ function CapsuleMenu(props: Props & { close: () => void }) {
             </>
           )}
         </header>
+        {props.bot && <div className="wc-model-scope">
+          <span>{props.bot.followsGlobal ? '跟随全局选择' : '仅此 Bot'}</span>
+          {!props.bot.followsGlobal && <Button variant="ghost" type="button" size="xs"
+            onClick={() => { props.bot?.onFollowGlobal(); close() }}>跟随全局</Button>}
+        </div>}
         <div className="wc-model-list">
           {items.some(Boolean) ? items : <p className="wc-model-note">{isSearching ? '没有匹配的可用模型' : '引擎已断开，请返回重选。'}</p>}
         </div>
@@ -257,7 +263,7 @@ function CapsuleMenu(props: Props & { close: () => void }) {
 
 export function WorkbenchModelCapsule(props: Props) {
   const { resolved, disabled } = props
-  const mode = resolved.submission.executionMode
+  const mode = props.onModeChange ? resolved.submission.executionMode : undefined
   const [open, setOpen] = useState(false)
   const { brand, availability, modelInvalid, availableEfforts } = resolved
   const warning = availability.state !== 'available' || modelInvalid

@@ -41,7 +41,7 @@ export function BotOverview({ delegated = [], dispatchError, reload, onTask, bot
   const ability = projectTaskAbility(bot)
   const applied = delegated.filter((task) => task.state === 'applied')
   const taskLink = (task: ProjectBotTask) => <ProjectTaskLink key={task.taskId} task={task} onOpen={() => onTask(task)} />
-  const groups = new Map<string, BotRun[]>()
+  const groups = new Map<string, (BotRun | ProjectBotTask)[]>()
   // 运行按时间倒序。和消息气泡一样，只认同一会话紧随提问的回答。
   const answered = new Set<string>()
   const following = new Map<string, BotRun>()
@@ -49,9 +49,12 @@ export function BotOverview({ delegated = [], dispatchError, reload, onTask, bot
     const next = following.get(run.sessionId)
     if (run.state === 'awaiting_info' && next && isFormAnswersMessage(next.prompt)) answered.add(run.id)
     following.set(run.sessionId, run)
-    const day = fmtDay(run.startedAt)
+  }
+  const timeOf = (item: BotRun | ProjectBotTask) => 'taskId' in item ? item.startedAt ?? Date.parse(item.updatedAt) : Date.parse(item.startedAt)
+  for (const entry of [...runs, ...delegated].sort((a, b) => timeOf(b) - timeOf(a))) {
+    const day = fmtDay(new Date(timeOf(entry)).toISOString())
     const group = groups.get(day) ?? []
-    group.push(run)
+    group.push(entry)
     groups.set(day, group)
   }
 
@@ -80,24 +83,18 @@ export function BotOverview({ delegated = [], dispatchError, reload, onTask, bot
               <span>工作台任务读取失败 · {dispatchError}</span>
               <Button type="button" variant="ghost" size="xs" onClick={reload}>重新读取</Button>
             </div>}
-            {!!delegated.length && <div className="bt-delegated">
-              <h3>工作台派遣</h3>
-              {delegated.slice(0, 3).map(taskLink)}
-              {delegated.length > 3 && <details><summary>更早的派遣 · {delegated.length - 3} 项<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
-                {delegated.slice(3).map(taskLink)}
-              </details>}
-            </div>}
             <div className="bt-duty">
-              <div><h3>{ability ? '手动分配' : bot.deliverable || '项目任务'}</h3><p>{member.specialty || BOT_STAGE_LABEL[bot.stage]}</p></div>
+              <div><h3>{bot.deliverable || '项目任务'}</h3><p>{member.specialty || BOT_STAGE_LABEL[bot.stage]}</p></div>
               <Button type="button" variant="ghost" size="sm" onClick={onAssign} disabled={running}>
                 {running ? '进行中' : assigning ? '继续分配' : '分配任务'}
               </Button>
             </div>
-            {!runs.length && <p className="bt-overview-empty">{ability ? '还没有任务记录，手动分配后会在这里显示进度。' : '还没有任务记录，分配后会在这里显示进度。'}</p>}
+            {!groups.size && <p className="bt-overview-empty">还没有任务记录，分配后会在这里显示进度。</p>}
             {[...groups].map(([day, items]) => (
               <details open key={day}>
                 <summary>{day}<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
                 {items.map((run) => {
+                  if ('taskId' in run) return taskLink(run)
                   const adopted = adoptions.some((a) => a.runId === run.id)
                   const state = adopted ? { s: 'done', label: '已采用' }
                     : answered.has(run.id) ? { s: 'done', label: '已回答' } : runStateView(run.state)
@@ -105,7 +102,7 @@ export function BotOverview({ delegated = [], dispatchError, reload, onTask, bot
                     <Button key={run.id} type="button" variant="ghost" className="bt-record" onClick={() => onOpenRun(run)}>
                       <span className="bt-record-icon"><UiIcon icon={run.turn === 'brief' ? SemIcons.fileText : SemIcons.text} size="sm" /></span>
                       <span><b>{plainFirstLine(run.userText) || bot.deliverable || '项目任务'}</b>
-                        <small><i className="fm-dot" data-s={state.s} aria-hidden="true" />{state.label} · {fmtHm(run.startedAt)}</small>
+                        <small><i className="fm-dot" data-s={state.s} aria-hidden="true" />{state.label} · 直接对话 · {fmtHm(run.startedAt)}</small>
                       </span>
                       <UiIcon icon={SemIcons.external} size="xs" /><span className="sr-only">在工作台打开</span>
                     </Button>
@@ -146,7 +143,7 @@ export function BotOverview({ delegated = [], dispatchError, reload, onTask, bot
         {tab === 'role' && (
           <section className="bt-expertise" aria-label="角色专长">
             {ability && <><h3>工作台派遣 · {ability.title}</h3><p>{ability.description}</p></>}
-            <h3>{ability ? '手动分配' : BOT_STAGE_LABEL[bot.stage]}</h3>
+            <h3>{BOT_STAGE_LABEL[bot.stage]}</h3>
             <p>{member.specialty || bot.greeting}</p>
             <h3>交付内容</h3>
             <p>{bot.deliverable || '按你的要求创作'} · {OUTPUT_LABEL[bot.outputMode]}</p>

@@ -259,3 +259,30 @@ test('存在普通版本或单个项目工作流不代表已绑定，未配置�
   workflow.production = { stations: [], members: { start: { botId: 'subtitle', role: 'subtitle' } } }
   assert.match(render(h(ProductionStrip, visible)), /bt-member-face/)
 })
+
+test('服务端配方优先于旧缓存，首次迁移补全本机成员，离线改动只合并对应成员', async () => {
+  const { readMembers, reconcileMembers } = await server.ssrLoadModule('/src/features/bots/services/memberProfiles.ts')
+  const { BOT_TEMPLATES } = await server.ssrLoadModule('/src/features/bots/model/templates.ts')
+  const custom = botModel.newBotFromTemplate(null, task.updatedAt, 'c8887404-b70d-4374-8893-2edddc3d9cd4')
+  const local = { ...bot, name: '本机旧字幕' }
+  const recipe = { ...bot, name: '精简双语', engine: { harness: 'codex', model: 'studio' } }
+  const catalog = { revision: 3, members: [
+    { id: 'subtitle', role: 'subtitle', name: recipe.name, recipe },
+    { id: 'script', role: 'script', name: '小羽' },
+    { id: 'architect', role: 'architect', name: '析木' },
+  ] }
+  const migrated = readMembers(catalog, [local, custom], true)
+  assert.equal(migrated.length, 4)
+  assert.equal(migrated[0].name, recipe.name)
+  assert.equal(migrated[0].engine.model, 'studio')
+  assert.equal(migrated[2].templateId, 'architect')
+  const read = readMembers(catalog, [local, custom], false)
+  assert.equal(read.length, 3)
+  assert.equal(read[1].instruction, BOT_TEMPLATES.find(t => t.id === 'script').instruction)
+  const pending = reconcileMembers(catalog, [local, custom], false, { updated: ['member-' + custom.id], removed: [] })
+  assert.equal(pending[0].name, recipe.name)
+  assert.equal(pending.at(-1).id, custom.id)
+  const restored = reconcileMembers(catalog, [local], false, { updated: ['subtitle'], removed: [] })
+  assert.equal(restored[0].name, local.name)
+  assert.equal(restored[1].templateId, 'script')
+})

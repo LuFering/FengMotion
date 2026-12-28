@@ -5,13 +5,12 @@ import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { createBot, getBotStoreSnapshot, updateBot, useBotStore } from '../model/botStore'
 import { identity } from '../model/team'
-import { architectTemplate, primaryProfile, useMemberSync } from '../services/memberProfiles'
+import { architectTemplate, primaryProfile } from '../services/memberProfiles'
 import type { Bot } from '../model/types'
 import '../styles/crew.css'
 
 export function ArchitectSettings({ disabled }: { disabled?: boolean }) {
   const { bots } = useBotStore()
-  useMemberSync()
   const global = useHarnessSelection()
   const member = primaryProfile(bots, 'architect')
   const title = member ? identity(member).title : '析木 · ' + architectTemplate.name
@@ -36,7 +35,7 @@ export function ArchitectSettings({ disabled }: { disabled?: boolean }) {
           <Textarea rows={4} value={member?.instruction ?? architectTemplate.instruction} maxLength={2000}
             onChange={e => patch({ instruction: e.target.value })} />
         </label>
-        <small>与 Bot 页共用配置。保留 {'{{guide}}'} 可在成员对话中代入技能说明。</small>
+        <small>与 Bot 工作室共用配置，解读时自动带入技能说明。</small>
       </PopoverContent>
     </Popover>
   </div>

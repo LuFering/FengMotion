@@ -135,6 +135,8 @@ export interface WorkbenchProps {
   onUpdatePictureSpec?: (projectId: string, spec: ProjectPictureSpecPatch) => Promise<ProjectPictureSpecSaveResult>
   /** 打开全局设置（如引擎未就绪时引导配置） */
   onOpenSettings?: () => void
+  crewDestination?: import('@/features/bots/model/types').CrewDestination
+  onCrewLocated?: () => void
   onOpenBots?: (target: BotLaunch) => void
   /** 打开当前项目的工作流页面；给了就直达该项目的工作流（带 workflowId 时定位到那一份），不给则回到制作方式页 */
   onOpenWorkflow?: (target: WorkflowLaunch) => void
@@ -195,7 +197,7 @@ function stripOneShotQuery(href: string, keys: string[] = ONE_SHOT_QUERY_KEYS): 
   }
 }
 
-export function Workbench({ background = false, settingsOpen = false, chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
+export function Workbench({ background = false, settingsOpen = false, chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, crewDestination, onCrewLocated, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
   // 本机文档在首屏之后才可能就绪。同步完成时一起刷新关联画布和真实运行。
   const { epoch } = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const workflowsSnapshot = useMemo(() => {
@@ -959,7 +961,23 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
     ? { origin: 'live', version: liveTimeline.version, sourceHash: liveTimeline.sourceHash }
     : !liveFrameReady && timelineManifest?.sourceHash && projectVersionNumber != null && !isHistoricalVersion
       ? { origin: 'film', version: projectVersionNumber, sourceHash: timelineManifest.sourceHash } : undefined
-  const crew: Crew = { ...delegated, timeline, setPicked: setPickedClip,
+  const destination = crewDestination?.projectId === projectId ? crewDestination : undefined
+  const appended = useRef<typeof destination>(undefined)
+  useEffect(() => {
+    if (!destination || (destination.sessionId && boundSessionId !== destination.sessionId)) return
+    if (destination.draft && appended.current !== destination) {
+      appended.current = destination
+      appendWorkbenchDraftText(destination.draft)
+      setSideTab('chat')
+    }
+    if (!destination.trackId && destination.seconds == null) onCrewLocated?.()
+  }, [destination, boundSessionId, appendWorkbenchDraftText, onCrewLocated])
+  const crew: Crew = { ...delegated, timeline, setPicked: setPickedClip, projectId,
+    destination, located: onCrewLocated,
+    openMember: onOpenBots && ((registryId, taskId, configure, trackId) => onOpenBots({
+      view: 'crew', projectId, registryId, taskId, configure, trackId, sessionId: boundSessionId ?? undefined,
+    })),
+    openPresets: onOpenBots && (() => onOpenBots({ view: 'presets', projectId })),
     picked: pickedClip && timeline?.sourceHash === pickedClip.sourceHash ? pickedClip : undefined,
     workflowActions: !activeLine && onOpenWorkflow && <ProductionActions {...production} onOpen={onOpenWorkflow} />,
     preflight: preflightProject === projectId,

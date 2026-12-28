@@ -5,7 +5,7 @@ import { isApiError } from '@/api/errors'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { Button } from '@/shared/ui/button'
-import { canApplyTask, canCancelTask, projectFileLabel, projectTaskState, projectTaskTitle, roleFor, type ProjectBotTask } from '../model/projectTasks'
+import { canApplyTask, canCancelTask, projectFileLabel, projectTaskSource, projectTaskState, projectTaskTitle, roleFor, type ProjectBotTask } from '../model/projectTasks'
 import type { Bot } from '../model/types'
 import type { TaskAction } from '../services/projectTasks'
 import { identity } from '../model/team'
@@ -26,7 +26,7 @@ export function ProjectTaskLink({ task, onOpen, expanded, projectName }: {
       <span className="bt-record-icon"><UiIcon icon={icons[roleFor(task)]} size="md" /></span>
       <span>
         <b>{projectTaskTitle(task)}{projectName && ' · ' + projectName}</b>
-        <small><i className="fm-dot" data-s={state.s} aria-hidden="true" />{state.label}
+        <small><i className="fm-dot" data-s={state.s} aria-hidden="true" />{state.label} · {projectTaskSource(task)}
           {projectName && <span>{task.question || task.summary || '工作台派遣'}</span>}
         </small>
       </span>
@@ -75,7 +75,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
         <MemberFace bot={bot} size={40} />
         <div>
           <h2>{task.botName ?? identity(bot).name} · {projectTaskTitle(task)}</h2>
-          <p>工作台派遣 · {fmtStamp(task.updatedAt)}</p>
+          <p>{projectTaskSource(task)} · {fmtStamp(task.updatedAt)}</p>
         </div>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="收起派遣详情" onClick={onClose}>
           <UiIcon icon={SemIcons.close} size="sm" />

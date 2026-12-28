@@ -53,6 +53,11 @@ public class BotTaskController {
         return registry.disconnect(projectId, body);
     }
 
+    @PostMapping("/bindings/free")
+    public ObjectNode bindFree(@PathVariable String projectId, @RequestBody List<BotRegistry.Binding> bindings) {
+        return registry.bindFree(projectId, bindings);
+    }
+
     @PostMapping("/bindings")
     public ObjectNode bind(@PathVariable String projectId, @RequestBody BotRegistry.Binding binding) {
         return registry.bind(projectId, binding);

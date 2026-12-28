@@ -72,3 +72,7 @@
 .bt-mention { max-height: 116px; overflow: auto; padding: 4px 8px; }
 .bt-mention [data-slot="button"] { max-width: 100%; }
 .bt-mention [data-slot="button"] > span { overflow: hidden; text-overflow: ellipsis; }
+.bt-preview-text { max-height: 132px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tx); }
+.bt-crew-card > * { min-width: 0; }
+.bt-crew-card .bt-copy-body { max-width: 100%; overflow: auto; }
+.bt-crew-card .bt-copy-body[data-folded] { overflow-y: hidden; }

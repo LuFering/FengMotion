@@ -12,12 +12,20 @@ import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
 import type { ChatMessage as ViewMessage } from '@/features/chat/hooks/useChat'
 import type { Bot, BotRun } from '../model/types'
 import { Delivery } from './Delivery'
+import { Manuscript } from './CrewCards'
+import { fmtStamp } from './botFormat'
 import { MemberFace } from './BotParts'
 import { identity } from '../model/team'
 import type { BotThreadState } from './useBotThread'
 
 /** 主对话保留用户要求、最终回复和交付操作。实时过程由右侧工作台线程独立展示。 */
-export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onOverview, onOpenWorkbench, onRetryLast, running, turns, extraFor, followSignal }: {
+export function BotThread({ previous, delegated, filter, adopted, target, renderTask, bot, projectId, sessionId, thread, runs, onSend, onOverview, onOpenWorkbench, onRetryLast, running, turns, extraFor, followSignal }: {
+  delegated: import('../model/projectTasks').ProjectBotTask[]
+  filter: string
+  adopted: Set<string>
+  target?: string
+  renderTask: (task: import('../model/projectTasks').ProjectBotTask) => ReactNode
+  previous: BotRun[]
   bot: Bot
   projectId: string
   sessionId: string | null
@@ -45,6 +53,31 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
   const activeUserId = latest?.state === 'running' || latest?.state === 'submitting' ? latest.userMessageId : undefined
   const items = useMemo(() => conversationItems(thread.messages, turns, activeUserId), [thread.messages, turns, activeUserId])
   const lastItem = items.at(-1)
+  const showLocal = filter !== 'workbench'
+  const visible = items.flatMap((item, index) => {
+    if (!showLocal) return []
+    const run = runByUser.get(item.kind === 'user' ? item.m.id : item.userMessageId ?? '')
+    if (filter === 'adopted' && (!run || !adopted.has(run.id))) return []
+    return [{ item, index, at: run ? Date.parse(run.startedAt) : Number(item.m.at ?? 0) }]
+  })
+  const archive = showLocal ? previous.filter(r => r.state === 'completed' && r.reply?.trim() && (filter !== 'adopted' || adopted.has(r.id)))
+    .map(run => ({ run, at: Date.parse(run.startedAt) })) : []
+  const timeline = [...visible, ...archive, ...delegated.filter(task => filter !== 'adopted' || task.state === 'applied')
+    .map(task => ({ task, at: task.startedAt ?? Date.parse(task.updatedAt) }))]
+    .sort((a, b) => a.at - b.at)
+  const focused = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!target || focused.current === target || !thread.loaded) return
+    const row = contentRef.current?.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(target) + '"]')
+    if (row) {
+      const frame = requestAnimationFrame(() => {
+        row.focus({ preventScroll: true })
+        row.scrollIntoView({ block: 'center' })
+        focused.current = target
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [target, thread.loaded, delegated])
 
   /* 发出新一轮或显式发送时回到底部 */
   const prevRunning = useRef(running)
@@ -83,7 +116,17 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
                 </Button>
               </div>
             )}
-            {items.map((item, index) => item.kind === 'user' ? (
+            {!timeline.length && !thread.error && filter !== 'all' && <p className="bt-no-delivery">这个筛选下暂无交付记录</p>}
+            {timeline.map(entry => {
+              if ('run' in entry) return <details key={entry.run.id} className="bt-archive">
+                <summary>直接对话 · {fmtStamp(entry.run.startedAt)} · {entry.run.userText.slice(0, 70) || '查看交付'}</summary>
+                <Manuscript task={entry.run} text={entry.run.reply!} />
+                {extraFor(entry.run.userMessageId, false)}
+              </details>
+              if ('task' in entry) return <article tabIndex={-1} data-task-id={entry.task.taskId} key={entry.task.taskId}
+                className="bt-studio-delivery">{renderTask(entry.task)}</article>
+              const { item, index } = entry
+              return item.kind === 'user' ? (
               <BotUserTurn key={item.key} m={item.m} run={runByUser.get(item.m.id) ?? null} />
             ) : (() => {
               const isLast = index === items.length - 1
@@ -120,7 +163,8 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
                   {message}
                 </details>
               ) : message
-            })())}
+            })()
+            })}
           </div>
         )}
       </div>
@@ -150,6 +194,7 @@ function BotUserTurn({ m, run }: { m: ViewMessage; run: BotRun | null }) {
   const brief = run?.turn === 'brief' && run.userText.trim()
   return (
     <div ref={row} className="bt-user-turn">
+      <small className="bt-source">直接对话</small>
       {source ? <ShotLink source={source} /> : <ChatMessage role="user" text={brief ? run.userText : stripEchoedRange(m.text, m.references)} at={m.at}
                    attachments={m.attachments} referenceSummary={m.references?.map((r) => r.label || r.kind)} />}
       {(brief || source) && (

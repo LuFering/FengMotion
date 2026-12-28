@@ -10,7 +10,7 @@
 
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 
-- **角色空间**　`features/bots/components/useProjectTasks.ts` 在页面可见时共享项目任务轮询。`services/projectTasks.ts` 负责查询、停止、采用和响应身份校验，`model/projectTasks.ts` 负责成员归属、追问关联与状态映射。`ProjectTask.tsx` 显示工程任务与工作稿操作，手动任务继续沿用本机记录和项目方案。
+- **角色空间**　BotWorkspace 维护单人和并肩模式。BotBrief 保留居中首屏。BotThread 按时间合并派单与直接对话，CrewCards 复用交付操作。StudioTools 管理班底方案、连接、试跑和析木的技能包。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
@@ -42,7 +42,7 @@
 - **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
 - **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
 - **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。工作流首页由 Workflow 管理目录和选择，components/WorkflowOverview 使用 model/graphLayout 绘制只读预览。components/import/SkillImportCenter 展示导入入口与包列表，components/editor/ProductionCanvas 与 components/ProductionStrip 共享 model/production 和 hooks/useProduction 的制片状态。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
-- **成员配置与点名**　`features/bots/services/memberProfiles` 从 Bot 页提取共享定义并串行同步。导入卡片的 `ArchitectSettings` 和技能解读使用同一份析木设置。`WorkbenchTimeline` 只共享核验后的片段身份，`RightPanel` 保存可移除的成员标签，`submitFilmCorrection` 复核版本并在用户消息持久化后直接派单。未选定制片线时由顶栏菜单承载 `ProductionActions`。
+- **成员配置与点名**　`features/bots/services/memberProfiles` 在应用启动时读取 SQLite 名册并串行提交配置修改。导入卡片的 `ArchitectSettings` 和技能解读使用同一份析木设置。`WorkbenchTimeline` 只共享核验后的片段身份，`RightPanel` 保存可移除的成员标签，`submitFilmCorrection` 复核版本并在用户消息持久化后直接派单。未选定制片线时由顶栏菜单承载 `ProductionActions`。
 - **项目 Bot 协作**　`features/bots/components/useProjectTasks` 订阅项目任务与班底，`crewContext` 在工作台共享连接及定位、草稿和采用操作。`ProjectBotMenu` 聚合项目委托与本机创作记录。`TrackCrew` 处理轨头和画布的成员选择、模板与规则，`CrewCards` 处理协作卡、追问、成员和点名。`useProjectTasks` 收到新任务时优先提交协作卡，历史快照和进度更新继续批处理。`live-preview/harness/audioPeaks` 每 100 毫秒汇总全部声道的均方根和接近满幅的采样比例，`workbench/model/crewReview` 按持续时间生成试听提示。原有 `model/workbench` 继续校验本机配方、会话和运行来源。
 - **工作台与引用**　workbench/model 中 homeTransfer、monitorStatus、timelineControls 分别负责首页交接、监看状态和时间线控制。hooks/stage/useStageTimeRange 处理选段，ResourcePicker 独立加载每页 40 项。
 

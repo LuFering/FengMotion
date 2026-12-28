@@ -24,6 +24,20 @@ async function tool(action, args) {
 
 async function turn(prompt) {
   if (!hasTools) {
+    if (prompt.includes('独立的只读样本试跑')) {
+      assert(prompt.includes('清晨的茶园'))
+      return '茶园迎来晨光。'
+    }
+    if (prompt.includes('项目事实：')) {
+      const facts = JSON.parse(prompt.split('项目事实：')[1].split('\n创作偏好')[0])
+      assert.equal(facts.uploadCount, 3)
+      assert.equal(facts.draft.width, 640)
+      assert.equal(facts.draft.height, 360)
+      assert.equal(facts.draft.fps, 10)
+      assert.deepEqual(facts.uploads.map(x => x.name), ['brand.png', 'finish.png', 'stage.png'])
+      send({ method: 'item/agentMessage/delta', params: { threadId, turnId, delta: '正在编写分镜' } })
+      return 'FengMotion 是视频创作工作室，3 张图片 ' + facts.uploads.map(x => x.name).join('、') + '，640×360，10 fps。'
+    }
     // 小字在独立子会话只接收句子，不能再次派遣。
     const marker = 'CUES_JSON='
     const at = prompt.lastIndexOf(marker)

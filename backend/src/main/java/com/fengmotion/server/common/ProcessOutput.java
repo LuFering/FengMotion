@@ -4,9 +4,13 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -43,12 +47,51 @@ public final class ProcessOutput {
         }
     }
 
+    /** Linux 上 JDK 的 descendants 会扫描整台主机。取消时只走本次任务的进程树。 */
+    public static List<ProcessHandle> descendants(Process process) {
+        if (!process.isAlive()) return List.of();
+        if (Files.isRegularFile(Path.of("/proc/thread-self/children"))) {
+            try {
+                var tree = new ArrayList<ProcessHandle>();
+                var seen = new HashSet<Long>();
+                tree.add(process.toHandle());
+                for (int i = 0; i < tree.size(); i++) {
+                    var parent = tree.get(i);
+                    var tasks = Path.of("/proc", Long.toString(parent.pid()), "task");
+                    // 子进程归属于创建它的线程，不能只查主线程。校验父句柄以防 PID 复用。
+                    try (var threads = Files.newDirectoryStream(tasks)) {
+                        for (var thread : threads) {
+                            try (var input = new java.io.FileInputStream(thread.resolve("children").toFile())) {
+                                var children = new String(input.readAllBytes(), StandardCharsets.US_ASCII).trim();
+                                if (children.isEmpty()) continue;
+                                for (String token : children.split("\\s+")) {
+                                    long pid = Long.parseLong(token);
+                                    if (seen.add(pid)) ProcessHandle.of(pid)
+                                            .filter(child -> child.parent().filter(parent::equals).isPresent())
+                                            .ifPresent(tree::add);
+                                }
+                            } catch (java.io.FileNotFoundException gone) {
+                                if (!Files.notExists(thread)) throw gone;
+                            }
+                        }
+                    } catch (NoSuchFileException gone) {
+                        if (parent.isAlive()) throw gone;
+                    }
+                }
+                return List.copyOf(tree.subList(1, tree.size()));
+            } catch (IOException | java.nio.file.DirectoryIteratorException | NumberFormatException unavailable) {
+                // 受限的 procfs 或不支持 children 的内核沿用 JDK 实现。
+            }
+        }
+        return process.descendants().toList();
+    }
+
     /** 终止进程及其所有后代，等待内核回收并保留当前线程的中断标记。 */
     public static void terminate(Process process) {
         if (process == null) return;
         List<ProcessHandle> descendants = List.of();
         try {
-            descendants = process.descendants().toList();
+            descendants = descendants(process);
         } catch (RuntimeException ignored) { }
         boolean interrupted = Thread.interrupted();
         try {
@@ -63,7 +106,7 @@ public final class ProcessOutput {
                 }
                 // 渲染器在等待期间可能重建了工作进程。
                 if (process.isAlive()) {
-                    try { process.descendants().forEach(ProcessHandle::destroyForcibly); }
+                    try { descendants(process).forEach(ProcessHandle::destroyForcibly); }
                     catch (RuntimeException ignored) { }
                 }
             }

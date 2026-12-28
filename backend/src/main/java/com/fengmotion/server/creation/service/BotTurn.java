@@ -72,8 +72,8 @@ final class BotTurn implements CodexTurnTools {
         if (engineering != null) {
             var dispatch = (ObjectNode)tools.get(1);
             dispatch.put("description", "委托项目成员。按 list 的能力传入 botId、capability、key 和 input。仅字数核查改传 text 和 maxChars。");
-            ((ObjectNode)tools.get(2)).put("description", "立即返回任务进度。工程试渲可能持续数分钟，queued 或 running 时继续查询。");
-            ((ObjectNode)tools.get(3)).put("description", "取回已完成的检查报告或工程候选，未完成时继续查询进度。");
+            ((ObjectNode)tools.get(2)).put("description", "返回 {taskId,state,phase,engine,model,elapsedMs}。waitSeconds 为 0–8 秒，默认立即返回，推荐传 5。长任务直接用 result 并设 untilReady=true。");
+            ((ObjectNode)tools.get(3)).put("description", "返回 {taskId,state,copy?,summary?,report?,choices?,diff?}，稿件在 copy。untilReady=true 最多等 30 秒。JS 收到字符串先 JSON.parse。");
             var schema = (ObjectNode)dispatch.path("inputSchema");
             schema.putArray("required").add("key").add("botId").add("capability");
             var fields = ((ObjectNode)schema.path("properties")).putObject("input").put("type", "object").put("additionalProperties", false).putObject("properties");
@@ -104,19 +104,22 @@ final class BotTurn implements CodexTurnTools {
                 调整已有字幕的断句或分行、找回或补齐缺图、试渲检查或修复工程入口与合成时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
                 track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
                 参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。每个目标仅派遣一次。不要用命令探查文件、猜选路径、按备选项拆单或代做。
-                每次先用 fm_bot_status 查询。实际试渲可能需要几分钟，running/queued 时隔 2 秒再查到终态，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
+                每次先用 fm_bot_status 传 waitSeconds=5 查询。实际试渲可能需要几分钟，running/queued 时使用 fm_bot_result({taskId,untilReady:true}) 等待至终态，禁止空转轮询，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
                 delivered 代表候选已试渲。用户要求修改时请调用 fm_bot_apply 并确认 applied 才能说已用于工作稿，尚未出片。用户只检查或要求先看候选时不调用 apply。
                 failed、cancelled 或能力不可用时说明原因并停止，不擅自代做或重复委托。与以上能力无关的需求照常处理。""");
     }
 
     private static ArrayNode definitionsForTurn() {
         var tools = JSON.arrayNode();
-        define(tools, "list", "发现本回合可委托的 Bot、能力和输入限制。");
+        define(tools, "list", "返回 {bots:[{botId,capability,description}]}。JS 收到字符串先 JSON.parse。");
         define(tools, "dispatch", "委托字幕字数检查。key 是本轮唯一重试键，text 是按原行分隔的字幕正文，maxChars 是每行字数上限。",
                 "key", "botId", "capability", "text", "maxChars");
-        define(tools, "status", "查询本轮任务状态，running 时可稍后再查。", "taskId");
-        define(tools, "result", "取回已交付的 JSON 检查报告。running 时稍后重试。", "taskId");
+        define(tools, "status", "等待任务状态，waitSeconds 为 0–8 秒，默认立即返回，推荐传 5。", "taskId");
+        define(tools, "result", "返回 {taskId,state,report?,artifact?}。JS 收到字符串先 JSON.parse。untilReady=true 最多等 30 秒。", "taskId");
         define(tools, "cancel", "停止指定任务，重复取消安全。", "taskId");
+        ((ObjectNode) tools.get(2).path("inputSchema").path("properties")).putObject("waitSeconds")
+                .put("type", "integer").put("minimum", 0).put("maximum", 8);
+        ((ObjectNode) tools.get(3).path("inputSchema").path("properties")).putObject("untilReady").put("type", "boolean");
         return tools;
     }
 
@@ -132,7 +135,46 @@ final class BotTurn implements CodexTurnTools {
         }
     }
 
+    // 只短暂持锁查句柄。父回合关闭、独立取消和任务终态都会唤醒等待者。
     @Override public ObjectNode invoke(String name, JsonNode args) {
+        if (args == null || !args.isObject()) return error("invalid_arguments");
+        boolean status = "fm_bot_status".equals(name);
+        boolean result = "fm_bot_result".equals(name);
+        if (status || result) {
+            String option = status ? "waitSeconds" : "untilReady";
+            if (!args.path("taskId").isTextual() || args.size() != (args.has(option) ? 2 : 1)) return error("invalid_arguments");
+            if (args.has(option) && (status ? !args.get(option).isInt() : !args.get(option).isBoolean())) return error("invalid_arguments");
+            int seconds = status ? args.path(option).asInt(0) : args.path(option).asBoolean() ? 30 : 0;
+            if (status && (seconds < 0 || seconds > 8)) return error("invalid_arguments");
+            String id = args.get("taskId").textValue();
+            java.util.concurrent.CountDownLatch ready;
+            synchronized (this) {
+                var work = projectTasks.get(id);
+                var task = byId.get(id);
+                ready = work != null ? work.ready : task == null ? null : task.ready;
+            }
+            if (ready != null && seconds > 0) {
+                long end = System.nanoTime() + seconds * 1_000_000_000L;
+                try {
+                    while (!closed && !CreationCancellation.isCancelled() && System.nanoTime() < end) {
+                        if (ready.await(Math.min(40_000_000L, end - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS)) break;
+                    }
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                    return error("turn_closed");
+                }
+                if (closed || CreationCancellation.isCancelled()) return error("turn_closed");
+            }
+            args = JSON.objectNode().put("taskId", id);
+        }
+        var response = execute(name, args);
+        if (status && response.has("capability")) {
+            response.retain("taskId", "botId", "state", "capability", "phase", "engine", "model", "elapsedMs", "error");
+        }
+        return response;
+    }
+
+    private ObjectNode execute(String name, JsonNode args) {
         if (engineering != null && args != null && args.isObject() && !closed) {
             try {
                 var project = projectTool(name, args);
@@ -254,6 +296,7 @@ final class BotTurn implements CodexTurnTools {
             executor.execute(task);
         } catch (java.util.concurrent.RejectedExecutionException failure) {
             task.state = "failed";
+            task.ready.countDown();
         }
         return task.snapshot(false);
     }
@@ -274,6 +317,7 @@ final class BotTurn implements CodexTurnTools {
     private final class Task implements Runnable {
         final String id = UUID.randomUUID().toString();
         final Input input;
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
         String state = "queued";
         Thread worker;
         ObjectNode report;
@@ -281,6 +325,7 @@ final class BotTurn implements CodexTurnTools {
         Task(Input input) { this.input = input; }
 
         void cancel() {
+            ready.countDown();
             if (state.equals("queued")) state = "cancelled";
             if (state.equals("running")) {
                 state = "cancelling";
@@ -329,6 +374,7 @@ final class BotTurn implements CodexTurnTools {
                 }
                 synchronized (BotTurn.this) {
                     worker = null;
+                    ready.countDown();
                     if (state.equals("cancelling")) state = "cancelled";
                 }
             }

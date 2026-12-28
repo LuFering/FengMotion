@@ -1,24 +1,20 @@
-import { useMemo } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
+import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
+import { SemIcons, UiIcon, type IconSource } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { Textarea } from '@/shared/ui/textarea'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/shared/ui/dropdown-menu'
 import { identity } from '../model/team'
-import { LeiBoxComposer, type ComposerAddMenuItem } from '@/features/chat/components/LeiBoxComposer'
-import { AVAILABILITY_LABEL, ensureModelOptions, matchHarness, modelsOf, type HarnessProbe } from '@/features/harness/hooks/useHarnesses'
-import { toComposerHarnesses } from '@/features/harness/model/selection'
-import { HarnessModelPicker } from '@/features/harness/components/HarnessModelPicker'
 import { setBotDraftText } from '../model/botDrafts'
-import { updateBot } from '../model/botStore'
 import type { Bot } from '../model/types'
-import type { BotEngineView } from './useBotEngine'
 
-/**
- * 输入区：工作台同款 LeiBoxComposer + 共享 HarnessModelPicker（支持固定/跟随当前选择、搜索、ACP 懒加载强度与失效模型保护）。
- * 选择写回 Bot 自己的 engine（每个 Bot 可固定引擎或恢复跟随全局），不改全局选择。
- */
-export function BotComposer({ bot, draftKey, text, probe, engine, running, canStop, stopping, sendDisabled, block, onSubmit, onStop, focusKey, addMenu }: {
+// 采用工作台的输入法与发送键约定，模型选择只写入成员配置。
+export function BotComposer({ bot, draftKey, text, modelPicker, running, canStop, stopping, sendDisabled, block, onSubmit, onStop, focusKey, addMenu }: {
   bot: Bot
   draftKey: string
   text: string
-  probe: HarnessProbe
-  engine: BotEngineView
+  modelPicker: ReactNode
   running: boolean
   canStop: boolean
   stopping: boolean
@@ -27,70 +23,47 @@ export function BotComposer({ bot, draftKey, text, probe, engine, running, canSt
   onSubmit: (text: string) => void
   onStop: () => void
   focusKey: number
-  /**
-   * 输入框左下「+」的菜单。必须传非空：LeiBox 不传 addMenu 时会露出官方「+」，
-   * 它只会打开本机文件选择、包装层并不读取，等于一个没反应的按钮。
-   */
-  addMenu: ComposerAddMenuItem[]
+  addMenu: { id: string; label: string; hint?: string; icon: IconSource; separatorBefore?: boolean; disabled?: boolean; onSelect: () => void }[]
 }) {
-  const harnesses = useMemo(() => toComposerHarnesses(probe), [probe])
-  const selected = matchHarness(probe.harnesses, engine.selection.harness)
-  const backendModels = modelsOf(probe, selected?.id ?? engine.selection.harness).models
-  const effectiveModel = engine.resolved.modelId
-  const statusLabel = engine.modelInvalid
-    ? '模型已失效'
-    : (engine.state !== 'available' && engine.state !== 'checking' ? AVAILABILITY_LABEL[engine.state] : null)
-
+  const field = useRef<HTMLTextAreaElement>(null)
+  const ime = useImeGuard()
+  const sendKey = useSyncExternalStore(subscribeSettings, () => loadSettings().sendKey, () => 'enter')
+  const blocked = sendDisabled || running || !text.trim()
+  const send = () => { if (!blocked) onSubmit(text) }
+  useEffect(() => { if (focusKey) field.current?.focus() }, [focusKey])
   return (
     <div className="bt-composer-wrap">
-      <div className="bt-lbx" data-blocked={sendDisabled || undefined}>
-        <LeiBoxComposer
-          focusRequestKey={focusKey}
-          placeholder={`继续和${identity(bot).name}聊…`}
-          harnesses={harnesses}
-          harnessLoading={probe.listState === 'loading'}
-          engineStatusLabel={statusLabel}
-          harness={selected?.id ?? engine.resolved.harnessId}
-          onHarnessChange={(id) => {
-            const models = modelsOf(probe, id).models
-            const chosen = models.find((m) => m.default) ?? models[0]
-            updateBot(bot.id, { engine: { harness: id, model: chosen?.id, reasoningEffort: undefined } })
-            if (chosen?.id) void ensureModelOptions(id, chosen.id)
-          }}
-          selectedModel={backendModels.length && !engine.modelInvalid ? effectiveModel : undefined}
-          onModelChange={(model) => {
-            const target = backendModels.find((m) => m.id === model)
-            const nextEffort = engine.selection.reasoningEffort && target?.reasoningEfforts?.includes(engine.selection.reasoningEffort)
-              ? engine.selection.reasoningEffort
-              : undefined
-            updateBot(bot.id, { engine: { harness: engine.resolved.harnessId, model, reasoningEffort: nextEffort } })
-            void ensureModelOptions(engine.resolved.harnessId, model)
-          }}
-          onThinkingChange={(level) => updateBot(bot.id, { engine: { ...engine.resolved.submission, reasoningEffort: level || undefined } })}
-          selectedEffort={engine.resolved.effectiveEffort ?? null}
-          modelTrigger="pill"
-          modelPicker={
-            <HarnessModelPicker
-              selection={engine.selection}
-              followsGlobal={engine.followsGlobal}
-              onFollowGlobal={() => updateBot(bot.id, { engine: null })}
-              onSelect={(next) => updateBot(bot.id, { engine: next })}
-              variant="pill"
-              disabled={running}
-            />
-          }
-          showContextRing={false}
-          busy={running}
-          canStop={canStop}
-          stopping={stopping}
-          onStop={onStop}
-          draft={text}
-          // 每次输入同步写入内存。发送/停止切换会重挂输入框，卸载时不再回写旧值。
-          onDraftChange={(next) => setBotDraftText(draftKey, next, text)}
-          onSubmit={(payload) => onSubmit(payload.text)}
-          addMenu={addMenu}
-          addMenuLabel="Bot 设置与对话操作"
-        />
+      <div className="bt-studio-input">
+        <Textarea ref={field} rows={2} aria-label="直接对话" value={text}
+          placeholder={'和' + identity(bot).name + '聊聊创作想法…'}
+          {...ime.compositionProps}
+          onChange={event => setBotDraftText(draftKey, event.currentTarget.value, text)}
+          onKeyDown={event => {
+            const submit = sendKey === 'mod-enter'
+              ? event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !ime.isImeEnter(event)
+              : ime.isSubmitEnter(event)
+            if (submit) { event.preventDefault(); send() }
+          }} />
+        <div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Bot 设置与对话操作"><UiIcon icon={SemIcons.plus} size="md" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" collisionPadding={10}>
+              {addMenu.map(item => <div key={item.id}>
+                {item.separatorBefore && <DropdownMenuSeparator />}
+                <DropdownMenuItem onSelect={item.onSelect} disabled={item.disabled} title={item.hint}>
+                  <UiIcon icon={item.icon} size="sm" />{item.label}
+                </DropdownMenuItem>
+              </div>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {modelPicker}
+          <Button size="icon-sm" aria-label={canStop ? '停止生成' : '发送'} disabled={canStop ? stopping : blocked}
+            onClick={canStop ? onStop : send}>
+            <UiIcon icon={stopping ? SemIcons.loading : canStop ? SemIcons.stop : SemIcons.arrowUp} size="md" />
+          </Button>
+        </div>
       </div>
       {block && !running && <p className="bt-composer-hint" role="status">{block}</p>}
       {bot.outputMode === 'draft' && <p className="bt-composer-hint" data-tone="warn">这个 Bot 会直接改项目的工作稿</p>}

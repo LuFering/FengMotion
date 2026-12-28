@@ -19,8 +19,8 @@ if (offline && kind === 'subtitle') cases.push('distinct', 'crew', 'parallel', '
 if (flag === '--case' && !offline && kind === 'render') cases.push('first', 'interrupt')
 assert((offline || mode === '--live') && jar && existsSync(jar), '需显式指定 --protocol 或 --live 及后端 JAR')
 assert(['subtitle', 'asset', 'render'].includes(kind), '请指定 subtitle、asset 或 render')
-assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && (cases.includes(selected) || selected === 'browser' || (offline && kind === 'subtitle' && selected === 'latency'))),
-  '可选 --extended 或 --case ' + [...cases, 'browser', 'latency'].join('|'))
+assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && (cases.includes(selected) || selected === 'browser' || selected === 'studio' || (offline && kind === 'subtitle' && selected === 'latency'))),
+  '可选 --extended 或 --case ' + [...cases, 'browser', 'studio', 'latency'].join('|'))
 const kinds = {
   subtitle: ['subtitle', 'subtitle.reflow.v1', '字幕太挤，请按语义分成两行，每行最多 10 个字，不改原文和时间。'],
   asset: ['visual', 'asset.repair.v1', '片头的图片缺了，请帮我恢复。'],
@@ -40,6 +40,7 @@ console.log(offline ? '离线协议替身' : '真实 Codex 模型', kind, '隔�
 const launch = () => spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
   '-jar', resolve(jar), '--server.address=127.0.0.1', '--server.port=0',
   '--fengmotion.data-dir=' + join(output, 'data'),
+  '--fengmotion.upload-root=' + join(output, 'uploads'),
   '--fengmotion.workspace-root=' + join(output, 'projects'),
   '--fengmotion.retrieval.enabled=false', '--fengmotion.retrieval.embedding.api-key=',
   '--fengmotion.workflow.dir=' + join(frontend, 'workflow-v0.1.1'),
@@ -683,7 +684,64 @@ async function checkBounds() {
   await checkUnchanged(project)
 }
 
+async function checkStudio() {
+  const db = join(output, 'data', 'fengmotion.db')
+  const count = () => Number(execFileSync('sqlite3', [db,
+    "SELECT count(*) FROM bot_definitions,json_each(bot_definitions.data) WHERE namespace='bot-profile' AND document_id='global'"], { encoding: 'utf8' }))
+  assert.equal(await until(count, n => n === 6, 5000, 100), 6)
+  const project = await fixture('studio')
+  const path = project.path + '/bot-tasks'
+  const uploads = join(project.root, 'public/uploads')
+  mkdirSync(uploads, { recursive: true })
+  for (const [index, name] of ['brand.png', 'stage.png', 'finish.png'].entries()) {
+    const data = png(['navy', 'green', 'maroon'][index])
+    const form = new FormData()
+    form.set('file', new Blob([data], { type: 'image/png' }), name)
+    const response = await fetch(base + '/uploads', { method: 'POST', body: form })
+    assert(response.ok, '上传失败 ' + response.status)
+    const upload = await response.json()
+    assert.equal(upload.sha256.toLowerCase(), digest(data))
+    // 将上传回执对应的文件放入隔离工作稿，模拟前一回合已提交的入片附件。
+    writeFileSync(join(uploads, name), data)
+  }
+  const before = await project.state()
+  for (let i = 0; i < 20; i++) {
+    const abort = new AbortController()
+    const response = await fetch(base + path + '/stream', { signal: abort.signal })
+    const reader = response.body.getReader()
+    assert(!(await reader.read()).done)
+    abort.abort()
+    await api(path + '/bindings', { botId: 'script', trackId: 'crew', mode: 'review', maxChars: i + 2 })
+  }
+  const dispatch = await api(path, { ...engine, botId: 'script', key: randomUUID(),
+    text: '用一句话核对 FengMotion 的产品定位、上传图片数量（阿拉伯数字）、每个文件全名、像素宽高和帧率。再给一句开场分镜。不要输出其他解释。' })
+  const task = await until(async () => (await api(path)).items.find(t => t.taskId === dispatch.taskId),
+    t => !['queued', 'running'].includes(t.state), 130000, 180)
+  save('studio-result', task)
+  assert.equal(task.state, 'reviewed', task.summary)
+  assert.equal(task.engine, engine.harness)
+  assert.equal(task.model, engine.model)
+  assert(task.elapsedMs > 0 && task.phase && !task.input)
+  for (const part of ['brand.png','stage.png','finish.png','640','360','10']) assert(task.copy.includes(part), part)
+  assert.match(task.copy, /3\s*张/)
+  assert.match(task.copy, /视频/)
+  assert.doesNotMatch(task.copy, /IDE|代码编辑器/)
+  const trial = await api('/bot-members/trial', { ...engine, name: '小羽', instruction: '把样本改成一句简短的视频口播。', text: '清晨的茶园里迎来了第一缕阳光。' })
+  assert(trial.elapsedMs > 0 && trial.text.includes('茶'))
+  assert.equal((await project.state()).sourceHash, before.sourceHash)
+  assert.equal((await api(path)).items.length, 1)
+  await shutdown()
+  base = await ready()
+  assert.equal(await until(count, n => n === 6, 5000, 100), 6)
+  assert.equal((await api('/bot-members')).members.length, 6)
+  assert.equal((await api(path)).items[0].elapsedMs, task.elapsedMs)
+  const logText = readFileSync(join(output, 'server.log'), 'utf8')
+  assert.equal((logText.match(/IllegalStateException/g) ?? []).length, 0)
+  console.log('已验证 20 次强制断开与重连、重启后 6 位成员、3 张上传图和画幅、试跑无写入', task.elapsedMs, trial.elapsedMs)
+}
+
 async function run(scenario) {
+  if (scenario === 'studio') return checkStudio()
   if (scenario === 'bounds') return checkBounds()
   if (scenario === 'interrupt') return dispatch(await fixture(scenario))
   if (scenario === 'first') {

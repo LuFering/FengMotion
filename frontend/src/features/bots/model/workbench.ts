@@ -15,7 +15,7 @@ export function pairSource(projectId: string, bot: Bot, run: BotRun, bots: Bot[]
 }
 
 export function resolveBotLaunch(launch: BotLaunch | undefined, bots: Bot[], runs: BotRun[]) {
-  if (!launch || launch.view === 'members') return
+  if (!launch || launch.view === 'members' || launch.view === 'presets') return
   if (launch.view === 'crew') {
     const target = bots.find(b => launch.registryId === (b.templateId && !b.copyOfTemplate ? b.templateId : 'member-' + b.id))
     return target && { botId: target.id, panel: launch.configure ? { view: 'edit' as const, focus: null }

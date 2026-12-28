@@ -106,8 +106,13 @@ public class BotProjectTasks {
 
     private ObjectNode view(JsonNode data) {
         ObjectNode node = data.deepCopy();
+        if (data.has("startedAt") && !data.has("finishedAt")) node.put("elapsedMs", elapsed(data));
         node.remove(List.of("snapshot", "input", "patch", "dispatch", "previews", "requiresConfig"));
         return node;
+    }
+
+    private static long elapsed(JsonNode row) {
+        return Math.max(0L, System.currentTimeMillis() - row.path("startedAt").asLong());
     }
 
     private LocalStateStore.Document read(String projectId, String id) {
@@ -117,6 +122,14 @@ public class BotProjectTasks {
 
     private LocalStateStore.Document save(ObjectNode row, long revision) {
         row.put("updatedAt", Instant.now().toString());
+        if (row.has("startedAt")) {
+            row.put("phase", row.path("state").asText().equals("applied") ? "已采用" : row.path("summary").asText());
+            if (!row.has("finishedAt")) {
+                row.put("elapsedMs", elapsed(row));
+                if (!Set.of("queued", "running", "cancelling").contains(row.path("state").asText()))
+                    row.put("finishedAt", System.currentTimeMillis());
+            }
+        }
         var saved = documents.put(STORE, row.path("taskId").asText(), row.path("projectId").asText(), revision, row, false);
         events.tasksChanged(saved.projectId(), revision == 0 ? view(saved.data()) : null);
         return saved;
@@ -318,7 +331,9 @@ public class BotProjectTasks {
         var member = registry.member(projectId, args.path("botId").textValue());
         var binding = registry.binding(projectId, trackId);
         if (binding != null && !binding.botId().equals(member.id())) binding = null;
-        var ability = ABILITIES.stream().filter(a -> a.bot.equals(member.role()) && a.id.equals(args.path("capability").textValue()))
+        String requested = args.path("capability").textValue();
+        var ability = ABILITIES.stream().filter(a -> a.bot.equals(member.role())
+                && a.id.equals("polish.copy.v1".equals(requested) ? "copy.polish.v1" : requested))
                 .findFirst().orElseThrow(() -> new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "capability_unavailable", "该成员暂不支持本次委托"));
         if (!(args.get("input") instanceof ObjectNode data) || args.size() != 4 || data.toString().length() > 16384)
             throw invalid();
@@ -443,11 +458,17 @@ public class BotProjectTasks {
         // 模型可能换键猜选多条字幕轨。校验并合并续答后，在父回合锁内复用同一项工作。
         for (var task : turnTasks) if (sameDispatch(row, task.document.data())) return task;
         String id = manual == null ? UUID.randomUUID().toString() : request.requestId();
-        row.put("taskId", id);
+        var engine = member.harness() == null
+                ? new NativeHarnesses.Selection(request.harness(), request.model(), request.reasoningEffort())
+                : new NativeHarnesses.Selection(member.harness(), member.model(), member.reasoningEffort());
+        String model = engine.model() == null ? editor.model(engine) : engine.model();
+        row.put("taskId", id).put("startedAt", System.currentTimeMillis())
+                .put("engine", com.fengmotion.server.harness.domain.HarnessEngine.selected(engine.harness()).id)
+                .put("model", model == null ? "default" : model);
         // 在派单返回前固定当前工作稿。即使并发配额耗尽，排队不会漂移到后续编辑。
         String frozen = snapshots.captureVerified(root, source);
         try {
-            var work = new Work(projectId, root, request, id, ability, input, save(row, 0), frozen, member);
+            var work = new Work(projectId, root, request, id, ability, input, save(row, 0), frozen, member, engine, resources);
             if (ability.bot.equals("visual") || ability.bot.equals("subtitle")) {
                 work.entryRepair = turnTasks.stream().filter(t -> t.ability.bot.equals("review")
                         && source.equals(t.document.data().path("sourceHash").asText())).findFirst().orElse(null);
@@ -505,13 +526,21 @@ public class BotProjectTasks {
         final Ability ability;
         final BotRegistry.Definition member;
         final ObjectNode input;
+        final NativeHarnesses.Selection engine;
+        final ResourceContextBuilder.ResourceContext resources;
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        private final StringBuilder partial = new StringBuilder();
+        private long lastPreview;
         final Thread worker;
         private final CompletableFuture<byte[]> config = new CompletableFuture<>();
         private Work entryRepair;
         private volatile boolean stopped;
         private volatile LocalStateStore.Document document;
 
-        Work(String projectId, Path root, CreateRequest request, String id, Ability ability, ObjectNode input, LocalStateStore.Document doc, String frozen, BotRegistry.Definition member) {
+        Work(String projectId, Path root, CreateRequest request, String id, Ability ability, ObjectNode input, LocalStateStore.Document doc, String frozen, BotRegistry.Definition member,
+             NativeHarnesses.Selection engine, ResourceContextBuilder.ResourceContext resources) {
+            this.engine = engine;
+            this.resources = resources;
             this.member = member;
             this.frozen = frozen;
             this.projectId = projectId;
@@ -540,6 +569,7 @@ public class BotProjectTasks {
         synchronized void stop() {
             if (stopped || !List.of("queued", "running").contains(document.data().path("state").asText())) return;
             stopped = true;
+            ready.countDown();
             update("cancelling", json.createObjectNode().put("summary", "正在停止任务"));
             ActiveProcessRegistry.cancel(id);
             worker.interrupt();
@@ -558,6 +588,18 @@ public class BotProjectTasks {
             ObjectNode row = document.data().deepCopy();
             row.setAll(detail);
             document = save(row.put("state", state), document.revision());
+            if (!state.equals("running")) ready.countDown();
+        }
+
+        private void preview(String delta) {
+            if (delta == null || stopped) return;
+            partial.append(delta);
+            if (partial.length() > 800) partial.delete(0, partial.length() - 800);
+            long now = System.nanoTime();
+            if (lastPreview == 0 || now - lastPreview >= 200_000_000L) {
+                events.preview(projectId, id, partial.toString());
+                lastPreview = now;
+            }
         }
 
         @Override public void run() {
@@ -571,11 +613,11 @@ public class BotProjectTasks {
                 String source = document.data().path("sourceHash").asText();
                 try (var session = snapshots.createWorkspace(root, frozen, source)) {
                     Path workspace = session.path();
-                    var engine = member.harness() == null
-                            ? new NativeHarnesses.Selection(request.harness(), request.model(), request.reasoningEffort())
-                            : new NativeHarnesses.Selection(member.harness(), member.model(), member.reasoningEffort());
                     if (ability.fields.contains("text")) {
-                        var result = editor.writeCopy(member, engine, input.path("text").asText(), id);
+                        var context = BotCopyContext.build(json, projects.findById(projectId).orElseThrow(BotProjectTasks::invalid),
+                                workspace, request, resources, engine.harness());
+                        update("running", json.createObjectNode().put("summary", "已核对素材，正在" + ability.action));
+                        var result = editor.writeCopy(member, engine, input.path("text").asText(), id, context, this::preview);
                         update("reviewed", result);
                         return;
                     }
@@ -618,6 +660,7 @@ public class BotProjectTasks {
                     selectSample(document.data(), result, meta);
                     if (ability.bot.equals("review") && document.data().path("selection").path("beforeRender").asBoolean())
                         result.put("beforeRender", true);
+                    CreationCancellation.requireRunning();
                     probe(workspace, result, meta);
                     if (repaired != null) {
                         if (!result.path("requiresConfig").asText().equals(UploadReferences.sha256(file)))
@@ -668,6 +711,7 @@ public class BotProjectTasks {
                     Thread.interrupted();
                     update("cancelled", json.createObjectNode().put("summary", "任务已停止，未应用改动。"));
                 }
+                ready.countDown();
                 live.remove(id, this);
             }
         }

@@ -121,7 +121,10 @@ public class LocalStateStore {
                 String state = obj.path("state").asText("");
                 if ("accepted".equals(state) || "queued".equals(state) || "running".equals(state) || "bot-task".equals(item[0]) && "cancelling".equals(state)) {
                     obj.put("state", "interrupted");
-                    if ("bot-task".equals(item[0])) obj.put("updatedAt", now).put("summary", "服务已重启，任务中断，请重新委托。");
+                    if ("bot-task".equals(item[0])) {
+                        obj.put("updatedAt", now).put("summary", "服务已重启，任务中断，请重新委托。").put("phase", "任务中断");
+                        if (obj.has("startedAt")) obj.put("finishedAt", System.currentTimeMillis());
+                    }
                     if (!obj.hasNonNull("error") || obj.path("error").asText("").isBlank()) {
                         obj.put("error", "应用在制作过程中重启，未完成的改动未生效，可以重新发送");
                     }

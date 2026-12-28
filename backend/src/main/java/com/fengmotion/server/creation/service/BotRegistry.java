@@ -29,15 +29,49 @@ public class BotRegistry {
             this(id, name, role, instruction, harness, model, null);
         }
     }
-    public record Profiles(List<Definition> members, List<String> removed) {}
+    public record Profiles(List<Definition> members, List<String> removed, Long revision, ObjectNode recipes) {
+        public Profiles(List<Definition> members, List<String> removed) { this(members, removed, null, null); }
+    }
     private static final Definition ARCHITECT = new Definition("architect", "析木", "architect", "解读技能包，梳理制作步骤与使用条件。", null, null);
 
+    private void defaults(ObjectNode profiles) {
+        var abilities = json.createArrayNode();
+        BotProjectTasks.listAbilities(abilities);
+        for (var ability : abilities) {
+            String role = ability.path("role").asText();
+            if (!profiles.has(role)) profiles.set(role, json.valueToTree(new Definition(role,
+                    ability.path("name").asText(), role, "", null, null)));
+        }
+        if (!profiles.has("architect")) profiles.set("architect", json.valueToTree(ARCHITECT));
+    }
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public synchronized void initializeMembers() { catalog(); }
+
+    private synchronized LocalStateStore.Document catalog() {
+        var current = documents.find("bot-profile", "global");
+        ObjectNode profiles = current.map(d -> (ObjectNode)d.data().deepCopy()).orElseGet(json::createObjectNode);
+        defaults(profiles);
+        if (current.isPresent() && profiles.equals(current.get().data())) return current.get();
+        return documents.put("bot-profile", "global", "@global", current.map(LocalStateStore.Document::revision).orElse(0L), profiles, false);
+    }
+
+    public synchronized ObjectNode global() {
+        var doc = catalog();
+        var result = json.createObjectNode().put("revision", doc.revision());
+        var members = result.putArray("members");
+        doc.data().forEach(members::add);
+        return result;
+    }
+
     private ObjectNode profiles() {
-        return documents.find("bot-profile", "global").map(d -> (ObjectNode)d.data()).orElseGet(json::createObjectNode);
+        ObjectNode data = catalog().data().deepCopy();
+        data.forEach(entry -> ((ObjectNode)entry).remove("recipe"));
+        return data;
     }
 
     /** 只同步可派遣的配置字段，稿件、项目会话和运行记录仍归本机。 */
-    public synchronized void sync(Profiles input) {
+    public synchronized long sync(Profiles input) {
         if (input == null || input.members == null || input.removed == null
                 || input.members.size() > 200 || input.removed.size() > 200) throw invalid();
         var doc = documents.find("bot-profile", "global");
@@ -50,18 +84,57 @@ public class BotRegistry {
                     || !(ROLES.contains(profile.role) && (profile.role.equals(profile.id)
                          || profile.id.matches("member-[a-f0-9-]{36}"))
                          || "architect".equals(profile.id) && "architect".equals(profile.role))) throw invalid();
-            profiles.set(profile.id, json.valueToTree(profile));
+            ObjectNode definition = json.valueToTree(profile);
+            if (input.recipes != null && input.recipes.has(profile.id)) {
+                var recipe = input.recipes.get(profile.id);
+                if (!recipe.isObject() || recipe.toString().length() > 48000 || recipe.has("threads") || recipe.has("thread")
+                        || !recipe.path("id").isTextual() || !recipe.path("instruction").isTextual()
+                        || !recipe.path("inputs").isArray() || !recipe.path("name").isTextual()) throw invalid();
+                definition.set("recipe", recipe);
+            }
+            profiles.set(profile.id, definition);
         }
+        defaults(profiles);
         if (profiles.size() > 200) throw invalid();
-        if (doc.isPresent() && doc.get().data().equals(profiles)) return;
-        documents.put("bot-profile", "global", "@global", doc.map(LocalStateStore.Document::revision).orElse(0L), profiles, false);
+        if (doc.isPresent() && doc.get().data().equals(profiles)) return doc.get().revision();
+        long expected = input.revision == null ? doc.map(LocalStateStore.Document::revision).orElse(0L) : input.revision;
+        var saved = documents.put("bot-profile", "global", "@global", expected, profiles, false);
         events.profilesChanged();
+        return saved.revision();
     }
 
-    private boolean validEngine(Definition body) {
+    static boolean validEngine(Definition body) {
         return (body.harness == null || com.fengmotion.server.harness.domain.HarnessEngine.find(body.harness).isPresent())
                 && (body.model == null || body.harness != null && body.model.matches("[a-zA-Z0-9._:/-]{1,128}"))
                 && (body.reasoningEffort == null || body.harness != null && body.reasoningEffort.matches("[a-zA-Z0-9_-]{1,32}"));
+    }
+
+    public record Preset(String name, int maxChars, String mode, java.util.Map<String, String> roles) {}
+    public record Presets(long revision, List<Preset> items) {}
+
+    public synchronized Presets presets() {
+        var doc = documents.find("bot-profile", "presets");
+        if (doc.isPresent()) return new Presets(doc.get().revision(), json.convertValue(doc.get().data(),
+                new com.fasterxml.jackson.core.type.TypeReference<List<Preset>>() {}));
+        var roles = java.util.Map.of("scene", "review", "media", "visual", "text", "subtitle",
+                "shape", "visual", "background", "visual", "audio", "polish");
+        return new Presets(0, List.of(new Preset("产品宣传", 14, "review", roles),
+                new Preset("知识口播", 16, "review", roles), new Preset("双语短剧", 12, "review", roles)));
+    }
+
+    public synchronized Presets savePresets(Presets input) {
+        if (input == null || input.items == null || input.items.size() != 3) throw invalid();
+        var current = presets();
+        for (int i = 0; i < input.items.size(); i++) {
+            var item = input.items.get(i);
+            if (item == null || !current.items.get(i).name.equals(item.name) || item.maxChars < 2 || item.maxChars > 80
+                    || !("advisory".equals(item.mode) || "review".equals(item.mode)) || item.roles == null
+                    || !item.roles.keySet().equals(current.items.get(i).roles.keySet())
+                    || !item.roles.values().stream().allMatch(id -> id != null && (ROLES.contains(id) || id.isEmpty()
+                    || id.matches("member-[a-f0-9-]{36}")))) throw invalid();
+        }
+        var saved = documents.put("bot-profile", "presets", "@global", input.revision, json.valueToTree(input.items), false);
+        return new Presets(saved.revision(), input.items);
     }
 
     public record Binding(String trackId, String botId, int maxChars, String mode, String track) {}
@@ -171,8 +244,38 @@ public class BotRegistry {
         return roster(project);
     }
 
+    public synchronized ObjectNode bindFree(String project, List<Binding> assignments) {
+        projects.requireProject(project);
+        if (assignments == null || assignments.isEmpty() || assignments.size() > 200) throw invalid();
+        var occupied = new java.util.HashSet<String>();
+        var roster = roster(project);
+        roster.path("bindings").forEach(binding -> occupied.add(binding.path("trackId").asText()));
+        var hidden = new java.util.HashSet<String>();
+        roster.path("detached").forEach(task -> hidden.add(task.asText()));
+        for (var task : documents.list("bot-task", project, 100)) {
+            var row = task.data();
+            if (!hidden.contains(task.id()) && List.of("running", "queued", "cancelling", "delivered", "awaiting_info")
+                    .contains(row.path("state").asText())) occupied.add(row.path("trackId").asText());
+        }
+        var free = new java.util.ArrayList<Binding>();
+        for (var item : assignments) {
+            if (item == null || "auto".equals(item.mode) || item.track != null) throw invalid();
+            validateBinding(project, item);
+            if (occupied.add(item.trackId)) free.add(item);
+        }
+        if (documents.list("bot-binding", project, 200).size() + free.size() > 200) throw invalid();
+        for (var item : free) save(project, "bot-binding", item.trackId, json.valueToTree(item), 200);
+        return roster(project).put("assigned", free.size());
+    }
+
     public synchronized ObjectNode bind(String project, Binding body) {
         projects.requireProject(project);
+        validateBinding(project, body);
+        save(project, "bot-binding", body.trackId, json.valueToTree(body), 200);
+        return roster(project);
+    }
+
+    private void validateBinding(String project, Binding body) {
         if (body == null || body.trackId == null || body.trackId.isBlank() || body.trackId.length() > 512
                 || body.maxChars < 2 || body.maxChars > 80 || body.mode == null
                 || !List.of("advisory", "review", "auto").contains(body.mode)
@@ -180,8 +283,6 @@ public class BotRegistry {
         var member = member(project, body.botId);
         if (!ROLES.contains(member.role)) throw invalid();
         if ("auto".equals(body.mode) && (!"subtitle".equals(member.role) || body.track == null)) throw invalid();
-        save(project, "bot-binding", body.trackId, json.valueToTree(body), 200);
-        return roster(project);
     }
 
     public record Disconnect(String trackId, String botId, List<String> taskIds, boolean keepBinding) {

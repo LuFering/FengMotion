@@ -5,10 +5,9 @@ import { openBotPage } from './bot-browser.mjs'
 /** 使用同一隔离项目及生产构建，核对待采用、展开指纹、采用结果和实际请求次数。 */
 export async function adoptFromRole(origin, engine, task, output) {
   const { browser, page } = await openBotPage(origin, engine)
-  const button = name => page.getByRole('button', { name, exact: true })
   const details = page.locator('.bt-dispatch .bt-flow-summary')
-  const link = page.locator('.bt-brief .bt-dispatch-link')
-  const adopt = button('采用到工作稿')
+  const link = page.locator('.bt-studio-delivery .bt-crew-card').first()
+  const adopt = page.locator('.bt-side').getByRole('button', { name: '采用到工作稿', exact: true })
   const posts = [], errors = []
   page.on('request', request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname) })
   page.on('pageerror', error => errors.push(error.message))
@@ -54,9 +53,9 @@ export async function adoptFromRole(origin, engine, task, output) {
     await page.goto(origin + '/?view=bots')
     await link.filter({ hasText: '待应用' }).waitFor()
     assert((await link.innerText()).includes(task.summary))
-    assert.match(await page.locator('.bt-brief .bt-note').innerText(), /工作台发起/)
+    assert.match(await link.innerText(), /工作台派遣/)
     await capture('dispatch')
-    await link.click()
+    await link.locator('.bt-delivery-info').click()
     await adopt.waitFor()
     await capture('delivered')
     await details.locator('summary').click()
