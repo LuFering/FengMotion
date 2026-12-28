@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.fengmotion.server.creation.domain.CreateRequest;
+import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
 import com.fengmotion.server.project.service.ProjectWorktreeService;
 import com.fengmotion.server.project.service.SourceEditSession;
@@ -23,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SourceDraftService {
     private final ProjectSourceSnapshots snapshots;
+    @Autowired(required = false) private DraftBuildCheck draftBuild;
     @Autowired private BotProjectTasks botTasks;
     private com.fengmotion.server.creation.domain.CreationSessionAccess sessionAccess;
 
@@ -334,6 +336,11 @@ public class SourceDraftService {
             step.ifPresent(context -> requireStepReport(workspace.path(), context));
             awaitingSkillDecision=skillProgress!=null&&!"ready".equals(skillProgress.path("state").asText());
 
+            if (request.draftOnly() && !nativePage && !shotTimeline && draftBuild != null
+                    && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
+                draftBuild.verify(workspace.path());
+                requireRunning();
+            }
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
             if (changed && direct) {

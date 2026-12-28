@@ -405,7 +405,7 @@ public class NativeHarnesses {
             return acp.readText(s, cwd, prompt, listener, budget, cancelKey);
         if (HarnessEngine.selected(s.harness()).acp()) {
             return acp.run(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered,
-                    resumeSessionId, cancelKey, readOnlyPlan);
+                    resumeSessionId, cancelKey, creationNetwork, readOnlyPlan);
         }
         boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
         long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();

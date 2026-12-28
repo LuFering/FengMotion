@@ -153,10 +153,10 @@ final class AcpHarnesses {
 
     RunResult run(Selection selection, Path cwd, String prompt, Supplier<String> fallback,
                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener, Duration budget,
-                  Consumer<DshProcess> registered, String resumeId, String cancelKey, boolean readOnly) throws IOException {
+                  Consumer<DshProcess> registered, String resumeId, String cancelKey, boolean creation, boolean readOnly) throws IOException {
         if (readOnly) throw new IOException("当前引擎无法保证只读，请切换到支持只提问的引擎");
         var process = open(selection.harness(), cwd);
-        var session = new AcpSession(process, json);
+        var session = new AcpSession(process, json, creation ? WorkspacePermissions::acp : (root, tool) -> false);
         try {
             registered.accept(process);
             try (var registration = ActiveProcessRegistry.register(cancelKey, session::cancel, process::close)) {

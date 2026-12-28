@@ -31,7 +31,7 @@ public class ProjectSourceSnapshots {
     static final int MAX_RECOVERY_BYTES = 1_048_576;
     /** 超过 1MB 的大文件（上传音视频/高清图/字体）通过独立只读对象池硬链接复用，避免每轮全字节重拷百兆媒体。 */
     static final long LARGE_MEDIA_THRESHOLD_BYTES = 1_048_576L;
-    private record CachedHash(long size, long mtimeMs, String sha256) { }
+    private record CachedHash(ProjectSourceFingerprint.Stamp stamp, String sha256) { }
     private static final int LARGE_HASH_CACHE_MAX = 512;
     private static final long OBJECT_GC_GRACE_MS = 60_000L;
     private static final java.util.Map<Path, CachedHash> LARGE_FILE_HASHES = java.util.Collections.synchronizedMap(
@@ -48,13 +48,13 @@ public class ProjectSourceSnapshots {
     }
 
     public String captureVerified(Path root, String expectedHash) {
-        if (!expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw sourceChanged();
+        if (!expectedHash.equals(ProjectWorktreeService.fingerprintFresh(root))) throw sourceChanged();
         String relative = capture(root);
         try {
             // capture 已对落盘快照计算并写入 source.sha256，直接读回比对 + 末次复核工作目录，免去 3 遍冗余全盘 SHA-256
             String recorded = Files.readString(root.resolve(relative).resolve("source.sha256")).trim();
             if (!expectedHash.equals(recorded)
-                    || !expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw sourceChanged();
+                    || !expectedHash.equals(ProjectWorktreeService.fingerprintFresh(root))) throw sourceChanged();
             return relative;
         } catch (IOException | RuntimeException failure) {
             discard(root, relative);
@@ -86,7 +86,7 @@ public class ProjectSourceSnapshots {
                 Path source = sourceRoot.resolve(name);
                 if (Files.exists(source, LinkOption.NOFOLLOW_LINKS)) copyForSnapshot(source, target.resolve(name), objectStore);
             }
-            String hash = ProjectSourceFingerprint.compute(target);
+            String hash = ProjectSourceFingerprint.computeFresh(target);
             if (hash.startsWith("error:")) throw new IOException("工程指纹读取失败");
             Files.writeString(target.resolve("source.sha256"), hash);
             Files.writeString(target.resolve(LAYOUT_MARKER), "2");
@@ -107,7 +107,7 @@ public class ProjectSourceSnapshots {
                     Path entry = source.resolve(name);
                     if (Files.exists(entry, LinkOption.NOFOLLOW_LINKS)) copy(entry, workspace.resolve(name));
                 }
-                String actual = ProjectSourceFingerprint.compute(workspace);
+                String actual = ProjectSourceFingerprint.computeFresh(workspace);
                 if (!versionHash.equals(actual)) throw new IOException("隔离工作区与版本快照不一致");
                 return new Workspace(workspace);
             } catch (IOException | RuntimeException failure) {
@@ -146,7 +146,7 @@ public class ProjectSourceSnapshots {
                     Path entry = source.resolve(name);
                     if (Files.exists(entry, LinkOption.NOFOLLOW_LINKS)) copy(entry, workspace.resolve(name));
                 }
-                String actual = ProjectSourceFingerprint.compute(workspace);
+                String actual = ProjectSourceFingerprint.computeFresh(workspace);
                 if (!versionHash.equals(actual)) throw new IOException("隔离工作区与版本快照不一致");
                 return new Workspace(workspace, true);
             } catch (IOException | RuntimeException failure) {
@@ -278,7 +278,7 @@ public class ProjectSourceSnapshots {
             try (var files = Files.walk(source)) {
                 if (files.anyMatch(Files::isSymbolicLink)) throw new IOException("工程快照不能包含符号链接");
             }
-            String actual = ProjectSourceFingerprint.compute(source);
+            String actual = ProjectSourceFingerprint.computeFresh(source);
             if (actual.startsWith("error:") || !expected.equals(actual)) throw new IOException("内容校验不一致");
         } catch (IOException | UncheckedIOException failure) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "snapshot_corrupt", "工程快照不可用：" + failure.getMessage());
@@ -319,10 +319,10 @@ public class ProjectSourceSnapshots {
             Path original = recovery.backup.resolve("original");
             Files.createDirectory(original);
             for (String name : sourceEntries) if (Files.exists(root.resolve(name), LinkOption.NOFOLLOW_LINKS)) copy(root.resolve(name), original.resolve(name));
-            String beforeHash = ProjectWorktreeService.fingerprint(original);
+            String beforeHash = ProjectWorktreeService.fingerprintFresh(original);
             if ((expectedSourceHash != null && !expectedSourceHash.equals(beforeHash))
-                    || !beforeHash.equals(ProjectWorktreeService.fingerprint(root))
-                    || !expectedHash.equals(ProjectWorktreeService.fingerprint(staged))) {
+                    || !beforeHash.equals(ProjectWorktreeService.fingerprintFresh(root))
+                    || !expectedHash.equals(ProjectWorktreeService.fingerprintFresh(staged))) {
                 throw new ApiException(HttpStatus.CONFLICT, "source_changed", "准备恢复时工程或快照已变化，未替换工作稿");
             }
             recovery.journal = JSON.createObjectNode().put("state", "prepared").put("pid", ProcessHandle.current().pid())
@@ -344,7 +344,7 @@ public class ProjectSourceSnapshots {
                 if (Files.exists(staged.resolve(name), LinkOption.NOFOLLOW_LINKS)) Files.move(staged.resolve(name), current);
                 recovery.installed.add(name);
             }
-            if (!expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw new ApiException(HttpStatus.CONFLICT,
+            if (!expectedHash.equals(ProjectWorktreeService.fingerprintFresh(root))) throw new ApiException(HttpStatus.CONFLICT,
                     "source_changed", "恢复结果与快照不一致，已尝试还原原工作稿");
             recovery.journal.remove("replacing");
             recovery.persist("applied");
@@ -367,6 +367,11 @@ public class ProjectSourceSnapshots {
         } else {
             if(!Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS)) throw new IOException("工程中存在特殊文件："+source);
             Files.copy(source, destination);
+            // 独立工作副本与恢复目录需要可编辑。不要改动快照和对象池共享的只读 inode。
+            if (Files.size(destination) > LARGE_MEDIA_THRESHOLD_BYTES && !Files.isWritable(destination)
+                    && !destination.toFile().setWritable(true, true)) {
+                throw new IOException("无法恢复大素材副本的写权限");
+            }
         }
     }
 
@@ -386,18 +391,18 @@ public class ProjectSourceSnapshots {
         if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) throw new IOException("工程中存在特殊文件：" + source);
         long size = Files.size(source);
         if (size > LARGE_MEDIA_THRESHOLD_BYTES && objectStore != null && !Files.isSymbolicLink(objectStore)) {
-            if (tryLinkViaObjectStore(source, destination, objectStore, size)) {
+            if (tryLinkViaObjectStore(source, destination, objectStore)) {
                 return;
             }
         }
         Files.copy(source, destination);
     }
 
-    private static boolean tryLinkViaObjectStore(Path source, Path destination, Path objectStore, long size) {
+    private static boolean tryLinkViaObjectStore(Path source, Path destination, Path objectStore) {
         try {
             Path normSource = source.toAbsolutePath().normalize();
-            long mtimeMs = Files.getLastModifiedTime(normSource, LinkOption.NOFOLLOW_LINKS).toMillis();
-            String sha256 = resolveLargeFileHash(normSource, size, mtimeMs);
+            var stamp = ProjectSourceFingerprint.Stamp.read(normSource);
+            String sha256 = resolveLargeFileHash(normSource, stamp);
             if (sha256 == null) return false;
             Files.createDirectories(objectStore);
             Path obj = objectStore.resolve(sha256);
@@ -428,9 +433,9 @@ public class ProjectSourceSnapshots {
         }
     }
 
-    private static String resolveLargeFileHash(Path normSource, long size, long mtimeMs) throws IOException {
+    private static String resolveLargeFileHash(Path normSource, ProjectSourceFingerprint.Stamp stamp) throws IOException {
         CachedHash cached = LARGE_FILE_HASHES.get(normSource);
-        if (cached != null && cached.size() == size && cached.mtimeMs() == mtimeMs) {
+        if (cached != null && stamp.changed() != null && stamp.equals(cached.stamp())) {
             return cached.sha256();
         }
         java.security.MessageDigest digest;
@@ -445,7 +450,8 @@ public class ProjectSourceSnapshots {
             while ((n = in.read(buf)) > 0) digest.update(buf, 0, n);
         }
         String hex = java.util.HexFormat.of().formatHex(digest.digest());
-        LARGE_FILE_HASHES.put(normSource, new CachedHash(size, mtimeMs, hex));
+        if (!stamp.equals(ProjectSourceFingerprint.Stamp.read(normSource))) throw new IOException("复制时素材发生变化");
+        LARGE_FILE_HASHES.put(normSource, new CachedHash(stamp, hex));
         return hex;
     }
 

@@ -3,6 +3,8 @@ package com.fengmotion.server.harness.client;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.time.Duration;
+import java.nio.file.Path;
+import java.util.function.BiPredicate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,6 +52,8 @@ public final class AcpSession {
         @Override public void onIdle() { }
     };
 
+    private final BiPredicate<Path, JsonNode> permissions;
+    private Path workspace;
     private final DshProcess process;
     private final ObjectMapper json;
     private final LinkedBlockingQueue<JsonNode> incoming = new LinkedBlockingQueue<>(2048);
@@ -68,6 +72,11 @@ public final class AcpSession {
     private boolean supportsDelete;
 
     public AcpSession(DshProcess process, ObjectMapper json) {
+        this(process, json, WorkspacePermissions::acp);
+    }
+
+    AcpSession(DshProcess process, ObjectMapper json, BiPredicate<Path, JsonNode> permissions) {
+        this.permissions = Objects.requireNonNull(permissions);
         this.process = Objects.requireNonNull(process, "process");
         this.json = Objects.requireNonNull(json, "json");
     }
@@ -143,7 +152,12 @@ public final class AcpSession {
         String effectivePrompt = resumed
                 ? (prompt == null ? "" : prompt)
                 : resolvePrompt(prompt, fallbackPrompt);
-        return promptTurn(sessionId, effectivePrompt, safeImages, active, budget, overallDeadline, resumed);
+        workspace = cwd.toAbsolutePath().normalize();
+        try {
+            return promptTurn(sessionId, effectivePrompt, safeImages, active, budget, overallDeadline, resumed);
+        } finally {
+            workspace = null;
+        }
     }
 
     /** 发送协议级取消通知。可在任意线程调用，不抛受检异常。 */
@@ -686,26 +700,20 @@ public final class AcpSession {
         response.set("id", frame.get("id"));
 
         if ("session/request_permission".equals(method)) {
-            String rejectId = !cancelRequested && params.path("sessionId").asText("").equals(activeSessionId)
-                    ? rejectOptionId(params.path("options")) : null;
-            ObjectNode result = response.putObject("result");
-            ObjectNode outcome = result.putObject("outcome");
-            if (rejectId != null) {
-                outcome.put("outcome", "selected");
-                outcome.put("optionId", rejectId);
-            } else {
+            boolean current = workspace != null && !cancelRequested && params.path("sessionId").asText("").equals(activeSessionId);
+            boolean allowed = current && permissions.test(workspace, params.path("toolCall"));
+            String option = current ? optionId(params.path("options"), allowed ? "allow_once" : "reject_once") : null;
+            ObjectNode outcome = response.putObject("result").putObject("outcome");
+            if (cancelRequested || option == null) {
                 outcome.put("outcome", "cancelled");
+            } else {
+                outcome.put("outcome", "selected").put("optionId", option);
             }
             process.writeLine(response);
-            String title = params.path("toolCall").path("title").asText("");
-            if (title.isBlank()) {
-                title = params.path("toolCall").path("toolCallId").asText("");
-            }
-            String detail = rejectId != null
-                    ? "已拒绝权限请求" + (title.isBlank() ? "" : "：" + title)
-                    : "权限请求已取消" + (title.isBlank() ? "" : "：" + title);
             if (listener != null) {
-                listener.onDiagnostic("permission", ProcessOutput.redact(detail));
+                String detail = !outcome.has("optionId") ? "权限请求已取消"
+                        : allowed ? "已单次允许项目内操作" : "已拒绝权限请求，操作超出项目范围或无法确认安全性";
+                listener.onDiagnostic("permission", detail);
             }
             return;
         }
@@ -716,15 +724,14 @@ public final class AcpSession {
         process.writeLine(response);
     }
 
-    private static String rejectOptionId(JsonNode options) {
+    private static String optionId(JsonNode options, String kind) {
         if (options == null || !options.isArray()) {
             return null;
         }
         for (JsonNode option : options) {
             String id = option.path("optionId").asText("");
-            if ("reject_once".equals(option.path("kind").asText()) && !id.isBlank()) return id;
+            if (kind.equals(option.path("kind").asText()) && !id.isBlank()) return id;
         }
-        // 不替用户保存永久拒绝规则。
         return null;
     }
 

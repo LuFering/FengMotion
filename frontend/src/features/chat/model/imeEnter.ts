@@ -1,3 +1,5 @@
+import type { SendKeyMode } from '@/features/settings/model/settings-model'
+
 /**
  * 输入法（IME）回车判定 —— 首页、对话输入框、行内改名共用一套。
  *
@@ -14,8 +16,17 @@ export const IME_SETTLE_MS = 80
 export interface EnterKeyLike {
   key: string
   shiftKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  altKey?: boolean
   isComposing?: boolean
   keyCode?: number
+}
+
+/** 保留默认模式下 Ctrl/⌘+Enter 也可提交的习惯。换行和组字留给输入框。 */
+export function matchesSendKey(e: EnterKeyLike, mode: SendKeyMode): boolean {
+  if (e.key !== 'Enter' || e.shiftKey || e.altKey) return false
+  return mode === 'enter' || !!(e.ctrlKey || e.metaKey)
 }
 
 /**

@@ -469,6 +469,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
       sortKey: native ? `native:${native.id}:${seq.id}` : identity,
       ancestorNames,
       clip: { id: clipId, name: rawName, kind, start: frames.start / fps, duration: frames.duration / fps,
+        ...(seq.src && kind !== 'audio' ? { src: seq.src } : {}),
         ...(seq.mediaName ? { mediaName: seq.mediaName } : {}),
         ...(seq.sample?.image ? { thumbnail: seq.sample.image } : {}),
         ...(seq.sample?.audio ? { audio: seq.sample.audio } : {}) },
@@ -537,6 +538,10 @@ export function layerClipFor(tracks: SequenceTrack[], chainSrcs: (string | null)
     for (const t of tracks) for (const c of t.clips) {
       if (!c.id.startsWith(`${LAYER_CLIP_PREFIX}${src}@`)) continue
       if (seconds >= c.start - 1e-6 && seconds < c.start + c.duration + 1e-6) return { trackId: t.id, clipId: c.id }
+    }
+    for (const t of tracks) for (const c of t.clips) {
+      if (c.src !== src) continue
+      if (seconds >= c.start - 1e-6 && seconds < c.start + c.duration - 1e-6) return { trackId: t.id, clipId: c.id }
     }
   }
   return null
@@ -863,6 +868,21 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   useEffect(() => clock.subscribe(() => {
     if (hybrid.snapshot().phase !== 'live') setFrame(Math.round(clock.getTime() * fps))
   }), [clock, hybrid, fps])
+  const depthSeq = useRef(0)
+  const inspectFrame = useCallback((sources: string[], receive: (depths: Record<string, number>) => void) => {
+    if (!origin || playing || !sources.length) return
+    const requestId = ++depthSeq.current
+    const listener = (e: MessageEvent) => {
+      const ev = e.data
+      if (e.source !== iframeRef.current?.contentWindow || e.origin !== origin || !isLiveEvent(ev) ||
+          ev.type !== 'frame-depth' || ev.requestId !== requestId || ev.frame !== frame) return
+      window.removeEventListener('message', listener)
+      receive(ev.depths)
+    }
+    window.addEventListener('message', listener)
+    send({ type: 'frame-depth', frame, requestId, sources })
+    return () => window.removeEventListener('message', listener)
+  }, [frame, origin, playing, send])
   const setLoop = useCallback((span: { start: number; end: number } | null) => {
     setLoopSpan(span)
     send({ type: 'loop', span })
@@ -905,6 +925,8 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     toggle: () => isPlaying ? hybrid.pause() : hybrid.play(),
     seekFrame: (f: number) => hybrid.seek(f / fps),
     seekSeconds: hybrid.seek,
+    inspectFrame,
+    selectOverlap: (token: number, index: number) => send({ type: 'select-overlap', token, index }),
     selectLevel: (level: number) => send({ type: 'select-level', level }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),

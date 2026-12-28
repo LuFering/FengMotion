@@ -51,3 +51,16 @@ test('tracker: start → Enter blocked → end → echo blocked → later Enter 
   t = 900
   assert.equal(tr.isSubmitEnter(enter()), true)
 })
+
+test('首页、工作台和 Bot 的两档发送键保留换行与修饰键', () => {
+  for (const mode of ['enter', 'mod-enter']) {
+    assert.equal(ime.matchesSendKey(enter(), mode), mode === 'enter')
+    assert.equal(ime.matchesSendKey({ key: 'Tab' }, mode), false)
+    for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }]) {
+      assert.equal(ime.matchesSendKey(enter({ ...modifiers, shiftKey: true }), mode), false)
+      assert.equal(ime.matchesSendKey(enter({ ...modifiers, altKey: true }), mode), false)
+    }
+    assert.ok(ime.matchesSendKey(enter({ ctrlKey: true }), mode))
+    assert.ok(ime.matchesSendKey(enter({ metaKey: true }), mode))
+  }
+})

@@ -24,6 +24,8 @@ export interface SequenceEntry {
   kind: SequenceKind
   /** 仅供显示的离屏采样，不参与片段身份或清单写回。 */
   thumbnail?: string
+  /** 离屏采样得到的语义显著度，仅用于折叠轨点选。 */
+  prominence?: number
   mediaName?: string
   displayName?: string
   audio?: import('../hooks/useAudioPeaks').AudioPeaksResult

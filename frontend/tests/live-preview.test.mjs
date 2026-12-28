@@ -61,6 +61,23 @@ test('live tracks follow the render-time rules: scene layers by depth, media by 
 
 const clip = (id, start, duration, extra = {}) => ({ id, name: id, kind: 'shape', start, duration, ...extra })
 
+test('实时场景可在元素采集前按源码定位，纯音频永不拿媒体 URL 做源码位置', () => {
+  const src = 'src/Main.tsx:7:3'
+  const rows = [
+    { id: 'scene', name: '卡片', type: 'sequence', parent: null, from: 10, duration: 20, src },
+    { id: 'voice', name: '朗读', type: 'audio', parent: null, from: 0, duration: 90, src: '/public/audio.wav' },
+  ]
+  const tracks = live.liveTracks(rows, 30)
+  assert.equal(tracks[0].clips[0].src, src)
+  assert.equal(tracks[1].clips[0].src, undefined)
+  const hit = live.layerClipFor(tracks, [null, src], .5)
+  assert.equal(hit.trackId, tracks[0].id)
+  assert.equal(live.layerClipFor(tracks, [src], 1), null)
+  const label = 'src/Main.tsx:8:4'
+  const complete = live.liveTracks(rows, 30, [{ key: label, src: label, name: 'Title', kind: 'text', ranges: [[12, 24]] }])
+  assert.equal(live.layerClipFor(complete, [label, src], .5).clipId, `el:${label}@12`)
+})
+
 test('a primary sequence must continuously cover the actual film and have an unambiguous identity', () => {
   const main = { id: 'seq', name: '场景 · 主序列', clips: [clip('first', 0, 4), clip('next', 4, 5.2)] }
   const overlay = { id: 'overlay', name: '场景 · 叠化', clips: [clip('transition', 0, 0.8)] }
@@ -89,7 +106,7 @@ test('native authored ranges keep separate track identities and subtitle semanti
   assert.deepEqual([tracks[1].clips[0].start, tracks[1].clips[0].duration], [1, 1])
 })
 
-test('tracks group into category drawers; busy categories start collapsed, scenes stay open', () => {
+test('tracks group into category drawers; three or more rows start collapsed', () => {
   const tracks = [
     { id: 's1', name: '场景层 1', category: 'scene', clips: [clip('Hook', 0, 3)] },
     { id: 's2', name: '场景层 2', category: 'scene', clips: [clip('In', 0, 1)] },
@@ -101,7 +118,7 @@ test('tracks group into category drawers; busy categories start collapsed, scene
   ]
   const g = groups.groupTracks(tracks)
   assert.deepEqual(g.map((x) => [x.category, x.tracks.length, x.count]), [['scene', 3, 3], ['text', 3, 3], ['audio', 1, 1]])
-  assert.equal(groups.defaultCollapsed(g[0]), false)
+  assert.equal(groups.defaultCollapsed(g[0]), true)
   assert.equal(groups.defaultCollapsed(g[1]), true)
   assert.equal(groups.categoryOf({ id: 'x', name: '成片', clips: [] }), 'scene')
   const bins = groups.densityBins(g[1], 0, 4, 4)

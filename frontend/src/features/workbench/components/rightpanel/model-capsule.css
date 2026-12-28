@@ -39,8 +39,6 @@
   mask: linear-gradient(white, white) content-box, linear-gradient(white, white);
   mask-composite: exclude;
   pointer-events: none;
-}
-.wc-model-trigger[aria-busy="true"]::before {
   animation: wc-orbit 3.4s linear infinite;
 }
 @keyframes wc-orbit { to { --wc-orbit: 1turn; } }

@@ -1,6 +1,5 @@
 /**
- * 元素轨采集：在看不见的缩略画面里逐帧走一遍，记下「每个由源码写出来的元素」真正出现在画面上的帧段，
- * 报给工作台排成元素轨（同时出现的元素分到不同的轨上 —— PRODUCT.md：同时出现的内容需要分轨）。
+ * 离屏缩略画面分两轮采样，按创作对象记录可见帧段。命中与源码选择仍使用原始组件链。
  *
  * 为什么不用 <Sequence> 登记：coffee 这类工程里的标题、标签、图表是靠帧数算透明度和位移做动画的，
  * 根本没有 Sequence，只看登记的话轨道上只剩几个场景。这里看的是渲染出来的真实页面。
@@ -8,94 +7,119 @@
  * 用 Remotion 的 <Thumbnail> 单独渲染（使用独立的片段登记表），放在屏幕外，
  * 用户看到的实时画面不受影响。每次源码刷新后重新采集。
  */
-import { Internals } from 'remotion'
+import { Internals, useCurrentFrame } from 'remotion'
 import { createTrackSampler } from './trackSamples'
-import { useEffect, useRef, useState, type ComponentType } from 'react'
-import { Thumbnail } from '@remotion/player'
+import { useEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
+import { Thumbnail, type PlayerRef } from '@remotion/player'
 import { post, SAMPLE_ATTR } from './bridge'
-import { chainOf, fiberOf, hostsOf, type Level } from './probe'
+import { chainOf, hostsOf, type Fiber } from './probe'
+import type { LiveLayerItem } from '../../src/features/workbench/model/livePreviewProtocol'
 
-/** 最多采这么多帧：30 秒 / 30fps 的片子隔 2 帧采一次 */
-const MAX_SAMPLES = 450
-/** 缩略画面第一次挂出来之前最多等这么久（次数 × 间隔 = 6 秒）；等不到就照旧往下采 */
-const MAX_WAITS = 120
-const WAIT_MS = 50
+const COARSE_SAMPLES = 24
+const MAX_SAMPLES = 120
+const MAX_LAYERS = 160
+const SLICE_MS = 6
 /** 这些组件只是排版或分段用的壳，不当成元素 */
 const STRUCTURAL = /^(AbsoluteFill|Sequence|Series|Fragment|Component|Freeze|Loop|Folder)$/
-const MEDIA = new Set(['img', 'video', 'canvas', 'svg', 'picture'])
-
-export interface LayerItem {
-  key: string
-  src: string
-  name: string
-  kind: 'text' | 'shape' | 'image' | 'video'
-  ranges: [number, number][]
-  text?: string
-  full?: boolean
-}
-
-interface Owner { key: string; src: string; name: string; kind: LayerItem['kind']; text?: string; full?: boolean }
+type Owner = Omit<LiveLayerItem, 'ranges'>
+const TITLE = /title|caption|heading|headline|标题|字幕/i
+const MODULE = /^(section|figure|article|aside|nav|table|ul|ol|fieldset)$/i
 
 const snippet = (t: string) => {
   const s = t.replace(/\s+/g, ' ').trim()
   return s.length > 40 ? `${s.slice(0, 40)}…` : s
 }
 
-/** 节点自己画了东西：底色、渐变 / 背景图、边框，或者本身是图片、视频、图形 */
-function paints(el: Element): boolean {
-  if (MEDIA.has(el.tagName.toLowerCase())) return true
+function paints(el: Element) {
+  if (el instanceof SVGSVGElement) return true
   const cs = getComputedStyle(el)
-  return cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0
+  return cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' ||
+    [cs.borderTopWidth, cs.borderLeftWidth, cs.borderBottomWidth, cs.borderRightWidth].some(w => parseFloat(w) > 0)
 }
 
-/** 组件收的 children 是元素（不是一段文字）：它是个包内容的壳 */
-function isWrapper(props: Record<string, unknown> | null): boolean {
-  const children = props?.children
-  if (children == null || typeof children === 'string' || typeof children === 'number') return false
-  return true
-}
-
-function hasOwnText(el: Element) {
-  for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim()) return true
+function ownText(el: Element) {
+  for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) return true
   return false
 }
 
-/**
- * 一个页面节点算哪个元素：组件链上第一个「项目源码里写的、不是排版壳」的组件；
- * 但如果那个组件铺满整个画面（场景、包装层）而这个节点只是其中一小块，就把节点自己当元素 ——
- * 否则一整个场景里直接写的标签、横线都会被并成一个「Scene」。
- */
-function ownerOf(el: Element, levels: Level[], root: DOMRect, sceneNames: Set<string>): Owner | null {
-  const area = root.width * root.height
-  const host = levels[0]
-  if (!host?.item.src) return null
-  const box = el.getBoundingClientRect()
-  const hostFull = box.width * box.height >= area * 0.9
-  for (const level of levels) {
-    if (level.item.kind !== 'component' || !level.item.src) continue
-    if (STRUCTURAL.test(level.item.name)) continue
-    if (sceneNames.has(level.item.name)) break
-    /* 包内容的壳（<In><div>单份浓缩</div></In>）：内容是在调用处写的，算内容自己，不算壳 */
-    if (isWrapper(level.fiber.memoizedProps)) break
-    const comp = hostsOf(level.fiber)
-    const r = comp[0]?.getBoundingClientRect()
-    const compFull = r ? r.width * r.height >= area * 0.9 : false
-    if (compFull && !hostFull) break
-    /* 铺满画面的组件只有真的画了东西（底色、渐变、图片）才算元素，例如背景；纯排版的场景壳不算 */
-    if (compFull && !paints(el)) return null
-    const text = snippet(comp.map((h) => h.textContent ?? '').join(' '))
-    return { key: level.item.src, src: level.item.src, name: level.item.name, kind: text ? 'text' : 'shape', ...(text ? { text } : {}), ...(compFull ? { full: true } : {}) }
+/** 每个采样帧独立记住模块边界，后续刻度、图标与小字直接复用。只保留源码坐标，不跨帧持有 DOM。 */
+function frameOwners(root: Element, bounds: DOMRect, scenes: Set<string>) {
+  const modules = new WeakMap<Element, Owner>()
+  const components = new WeakMap<Fiber, { owner: Owner; host: Element } | null>()
+  const area = bounds.width * bounds.height
+  const full = (box: DOMRect) => box.width * box.height >= area * .9
+  const component = (el: Element) => {
+    for (const { item, fiber } of chainOf(el)) {
+      if (item.kind !== 'component' || !item.src || STRUCTURAL.test(item.name)) continue
+      if (components.has(fiber)) return components.get(fiber)
+      const children = fiber.memoizedProps?.children
+      const host = hostsOf(fiber)[0]
+      const shell = !host || scenes.has(item.name) || full(host.getBoundingClientRect()) ||
+        (children != null && typeof children === 'object')
+      const owner: Owner = { key: item.src, src: item.src, name: item.name, kind: 'shape', prominence: 2 }
+      const result = shell ? null : { owner, host }
+      components.set(fiber, result)
+      return result
+    }
   }
-  /* 没有合适的组件：节点本身是「叶子」（有文字、是媒体、或者画了底色 / 边框）才算元素 */
-  const tag = el.tagName.toLowerCase()
-  const painted = paints(el)
-  if (MEDIA.has(tag)) return { key: host.item.src, src: host.item.src, name: tag === 'img' ? '图片' : tag === 'video' ? '视频' : '图形', kind: tag === 'img' ? 'image' : tag === 'video' ? 'video' : 'shape' }
-  if (hasOwnText(el)) {
-    const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-    return { key: host.item.src, src: host.item.src, name: t.length > 14 ? `${t.slice(0, 14)}…` : t, kind: 'text', text: snippet(t) }
+  return (el: Element): Owner | null => {
+    const src = el.getAttribute('data-fm-src')
+    if (!src) return null
+    const tag = el.tagName.toLowerCase()
+    const label = el.getAttribute('aria-label')?.trim() || el.getAttribute('title')?.trim()
+    const box = el.getBoundingClientRect()
+    const fraction = box.width * box.height / area
+    const key = src
+    // 真实媒体不跟随外层图表或卡片合并。picture 的实际图像由内部 img 代表。
+    if (tag === 'img' || tag === 'video' || tag === 'canvas') {
+      const name = label || el.getAttribute('alt') || (tag === 'canvas' ? '画布' : tag === 'video' ? '视频' : '图片')
+      return { key, src, name: snippet(name), kind: tag === 'video' ? 'video' : 'image', prominence: 3 }
+    }
+    const text = ownText(el) ? snippet(el.textContent ?? '') : ''
+    const painted = paints(el)
+    if (full(box) && painted && !text) return { key, src, name: label || '背景', kind: 'shape', full: true, prominence: 3 }
+
+    let parent: Owner | undefined
+    for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+      parent = modules.get(p)
+      if (parent) break
+    }
+    const interactive = el.matches('button,a[href],input,[role="button"],[tabindex]')
+    const tiny = fraction < .00045 || box.width / bounds.width < .003 || box.height / bounds.height < .004
+    if (!text && tiny && !label && !interactive) return painted ? parent ?? null : null
+
+    // 逐字动画的 span 共享整行标题，画布探针仍然能选到每个字。
+    if (parent?.kind === 'text' && !interactive && !label) return parent
+    const named = component(el)
+    const module = named && named.owner.src !== parent?.src ? named.owner : null
+    const atCall = named?.host === el ? module : null
+    const heading = el.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')
+    const title = heading || TITLE.test([el.id, el.getAttribute('class'), label, atCall?.name].join(' '))
+    const value = text || (title ? snippet(el.textContent ?? '') : '')
+    // 全幅布局里没有模块边界的密集小刻度也不单独铺轨。
+    const tick = !parent && !module && !title && !label && !interactive && value.length <= 4 &&
+      box.height < bounds.height * .03 && (el.parentElement?.childElementCount ?? 0) >= 10
+    if (tick && value) return null
+    if (value && (title || interactive || label || (!parent && (!module || atCall)) || box.height >= bounds.height * .055)) {
+      const target = atCall ? atCall.src : src
+      const name = value.length > 14 ? value.slice(0, 14) + '…' : value
+      const owner: Owner = { key: target, src: target, name, kind: 'text', text: value, prominence: heading ? 5 : title ? 4 : 1 }
+      modules.set(el, owner)
+      return owner
+    }
+    if (parent && !label && !interactive && fraction < .005) return painted || text ? parent : null
+    const block = !full(box) && (MODULE.test(tag) || label || interactive ||
+      !parent && el.childElementCount >= 3 && fraction >= .005)
+    if (module || block) {
+      const owner: Owner = module ?? { key, src, name: snippet(label || '图形组'), kind: 'shape', prominence: 2 }
+      modules.set(el, owner)
+      return painted || text ? owner : null
+    }
+    if (!painted && !text) return null
+    if (parent) return parent
+    if (fraction < .002 && !interactive) return null
+    return { key, src, name: '图形', kind: 'shape', prominence: fraction >= .04 ? 1 : 0 }
   }
-  if (painted && !hostFull) return { key: host.item.src, src: host.item.src, name: '形状', kind: 'shape' }
-  return null
 }
 
 /** 节点在这一帧看不看得见：有大小、在画面里、自身与所有上层的透明度乘积不为 0、没被隐藏 */
@@ -115,16 +139,118 @@ function visible(el: Element, root: Element, rootBox: DOMRect, opacity: Map<Elem
   return effective(el) > 0.03
 }
 
-function yieldOnce() {
-  return new Promise<void>((resolve) => {
-    const ch = new MessageChannel()
-    ch.port1.onmessage = () => { ch.port1.close(); resolve() }
-    ch.port2.postMessage(null)
+// 空闲时每片至多 6ms。每处理一个节点后检查预算，暂停时作废尚未运行的任务。
+function runWhenIdle(work: Generator<void | 'wait'>, signal: AbortSignal) {
+  let id = 0
+  const run = (deadline?: IdleDeadline) => {
+    const end = performance.now() + SLICE_MS
+    do {
+      if (signal.aborted) return
+      const next = work.next()
+      if (next.done) return
+      if (next.value === 'wait') break
+    } while (performance.now() < end && (!deadline || deadline.timeRemaining() > 1))
+    schedule()
+  }
+  const idle = typeof window.requestIdleCallback === 'function'
+  const schedule = () => {
+    id = idle ? window.requestIdleCallback(run, { timeout: 100 }) : window.setTimeout(run, 16)
+  }
+  schedule()
+  return () => { if (idle) window.cancelIdleCallback(id); else window.clearTimeout(id) }
+}
+
+/** 播放、指针操作与后台标签页都卸载 Thumbnail，保留队列，回到空闲态续采。 */
+function useSamplingWindow(playerRef: RefObject<PlayerRef | null>, done: boolean) {
+  const [signal, setSignal] = useState<AbortSignal | null>(null)
+  useEffect(() => {
+    const player = playerRef.current
+    if (!player || done) return
+    let timer = 0
+    let controller: AbortController | undefined
+    let pressed = false
+    let proxy = false
+    const suspend = () => {
+      window.clearTimeout(timer)
+      controller?.abort()
+      controller = undefined
+      setSignal(null)
+    }
+    const resume = () => {
+      suspend()
+      timer = window.setTimeout(() => {
+        if (document.hidden || pressed || proxy || player.isPlaying()) return
+        controller = new AbortController()
+        setSignal(controller.signal)
+      }, 100)
+    }
+    const down = () => { pressed = true; suspend() }
+    const up = () => { pressed = false; resume() }
+    const interact = (e: MessageEvent) => {
+      if (e.source === window.parent && e.data?.fm === 'live' && e.data.type === 'proxy') {
+        proxy = e.data.active
+        if (proxy) suspend()
+        else resume()
+      }
+      if (e.source === window.parent && e.data?.fm === 'live' &&
+        ['seek', 'select-src', 'preview-style', 'capture'].includes(e.data.type)) resume()
+    }
+    player.addEventListener('play', suspend)
+    player.addEventListener('pause', resume)
+    player.addEventListener('ended', resume)
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    window.addEventListener('wheel', resume, true)
+    window.addEventListener('message', interact)
+    resume()
+    return () => {
+      window.clearTimeout(timer)
+      controller?.abort()
+      player.removeEventListener('play', suspend)
+      player.removeEventListener('pause', resume)
+      player.removeEventListener('ended', resume)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      window.removeEventListener('wheel', resume, true)
+      window.removeEventListener('message', interact)
+    }
+  }, [playerRef, done])
+  return signal
+}
+
+type Seen = Map<string, { owner: Owner; frames: Set<number> }>
+function layerItems(seen: Seen, step: number, duration: number): LiveLayerItem[] {
+  return [...seen.values()].map(({ owner, frames }) => {
+    const ranges: [number, number][] = []
+    for (const f of [...frames].sort((a, b) => a - b)) {
+      const last = ranges[ranges.length - 1]
+      const end = Math.min(duration, f + step)
+      if (last && f <= last[1]) last[1] = end
+      else ranges.push([f, end])
+    }
+    return { ...owner, ranges }
   })
 }
-const yieldTwice = () => yieldOnce().then(yieldOnce)
 
-export function LayerSampler({ component, props, width, height, fps, durationInFrames, sceneNames, onDone }: {
+/** 首轮稀疏地走完整片，第二轮只补帧，避免重复渲染采过的位置。 */
+function samplingPlan(duration: number) {
+  const step = Math.max(1, Math.ceil(duration / MAX_SAMPLES))
+  const coarse = step * Math.ceil(duration / step / COARSE_SAMPLES)
+  const first: number[] = []
+  const rest: number[] = []
+  for (let f = 0; f < duration; f += step) {
+    if (f % coarse === 0) first.push(f)
+    else rest.push(f)
+  }
+  return { step, coarse, split: first.length, frames: [...first, ...rest] }
+}
+
+export function LayerSampler({ playerRef, component, props, width, height, fps, durationInFrames, sceneNames }: {
+  playerRef: RefObject<PlayerRef | null>
   component: ComponentType<Record<string, unknown>>
   props: Record<string, unknown>
   width: number
@@ -132,98 +258,78 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
   fps: number
   durationInFrames: number
   sceneNames: () => Set<string>
-  onDone?: () => void
 }) {
-  const [step, setStep] = useState(Math.max(1, Math.ceil(durationInFrames / MAX_SAMPLES)))
   const [sampler] = useState(createTrackSampler)
-  const [frame, setFrame] = useState(0)
+  const [plan] = useState(() => samplingPlan(durationInFrames))
+  const [index, setIndex] = useState(0)
+  const [done, setDone] = useState(false)
+  const frame = plan.frames[index]
+  const step = index < plan.split ? plan.coarse : plan.step
   const hostRef = useRef<HTMLDivElement>(null)
-  const seen = useRef(new Map<string, { owner: Owner; frames: number[] }>())
-  const done = useRef(false)
-  /* 缩略画面还没挂出来时等它，而不是跳过这一帧：
-     以前一律往下走，首次打开时 450 步在一秒内空转完，报出「0 个元素」，元素轨整段缺失 */
-  const [waitTick, setWaitTick] = useState(0)
-  const waits = useRef(0)
-  /* 挂出来过一次之后，某一帧上什么都没有就是真的没有，不再等 */
-  const mounted = useRef(false)
+  const seen = useRef<Seen>(new Map())
+  const signal = useSamplingWindow(playerRef, done)
 
   useEffect(() => {
-    if (done.current) return
-    let cancelled = false
-    /* 让出两次再量：缩略画面换帧是在它自己的 effect 里提交的，同一轮里读到的还是上一帧。
-       不用 requestAnimationFrame —— 窗口没有焦点时它会被限到每秒一次，采一遍要好几分钟；
-       MessageChannel 不受这个限制，读布局本身会强制把样式算完。 */
-    void yieldTwice().then(() => {
-      if (cancelled) return
-      {
-        const root = hostRef.current?.querySelector(`[${SAMPLE_ATTR}]`) as HTMLElement | null
-        const ready = !!root && root.getBoundingClientRect().width >= 1 && (mounted.current || !!root.querySelector('[data-fm-src]'))
-        if (ready) mounted.current = true
-        if (!ready && !mounted.current) {
-          /* 页面看不见时（面板收起、标签页在后台）画面根本不渲染：等它重新可见，不算在等待预算里 */
-          if (document.hidden) {
-            const resume = () => { document.removeEventListener('visibilitychange', resume); if (!cancelled) setWaitTick((n) => n + 1) }
-            document.addEventListener('visibilitychange', resume)
-            return
-          }
-          /* 预算是第一次挂出来之前一共等多久，不是每一帧等多久：真挂不出来就照旧往下走，不会把采集拖上几十分钟 */
-          if (waits.current < MAX_WAITS) {
-            waits.current++
-            window.setTimeout(() => { if (!cancelled) setWaitTick((n) => n + 1) }, WAIT_MS)
-            return
-          }
-        }
-        if (root && ready) {
-          // 密集矢量画面只稀疏采集元素可见性，Sequence 仍用精确的声明帧。
-          if (frame === 0 && step < 4 && root.querySelectorAll('svg *').length > 400) {
-            setStep(4)
-            return
-          }
-          sampler.visit(frame, step, root)
-          const rootBox = root.getBoundingClientRect()
-          const opacity = new Map<Element, number>()
-          const owners = new Map<Element, Owner | null>()
-          const scenes = sceneNames()
-          const hit = new Set<string>()
-          for (const el of root.querySelectorAll('[data-fm-src]')) {
-            // SVG 按根图形采集。数百条路径是绘制细节，保留可独立选中的文字。
-            if (el instanceof SVGElement && el.ownerSVGElement && !hasOwnText(el)) continue
-            if (sampler.surfaces.has(el)) continue
-            if (!visible(el, root, rootBox, opacity)) continue
-            let owner = owners.get(el)
-            if (owner === undefined) {
-              owner = fiberOf(el) ? ownerOf(el, chainOf(el), rootBox, scenes) : null
-              owners.set(el, owner)
-            }
-            if (!owner || hit.has(owner.key)) continue
-            hit.add(owner.key)
-            const entry = seen.current.get(owner.key) ?? { owner, frames: [] }
-            entry.frames.push(frame)
-            seen.current.set(owner.key, entry)
-          }
-        }
-        const next = frame + step
-        if (next < durationInFrames) { setFrame(next); return }
-        done.current = true
-        /* 采到的帧连成段：相邻两次采样之间都在就算连着 */
-        const items: LayerItem[] = [...seen.current.values()].slice(0, 160).map(({ owner, frames }) => {
-          const ranges: [number, number][] = []
-          for (const f of frames) {
-            const last = ranges[ranges.length - 1]
-            if (last && f - last[1] <= step) last[1] = f + step
-            else ranges.push([f, f + step])
-          }
-          for (const r of ranges) r[1] = Math.min(r[1], durationInFrames)
-          return { ...owner, ranges }
-        })
-        post({ type: 'layers', items, step, fps })
-        void sampler.finish().then(samples => post({ type: 'track-samples', samples }))
-        onDone?.()
+    if (!signal || signal.aborted || done) return
+    if (index >= plan.frames.length) {
+      void sampler.finish(signal).then(samples => {
+        if (signal.aborted || !samples) return
+        post({ type: 'track-samples', samples })
+        setDone(true)
+      })
+      return
+    }
+    function* visit(): Generator<void | 'wait'> {
+      // Thumbnail 在自己的 effect 中寻帧，核对 useCurrentFrame 后才读布局。
+      let root: Element | null = null
+      const until = performance.now() + 3000
+      while (performance.now() < until) {
+        root = hostRef.current?.querySelector(`[${SAMPLE_ATTR}="${frame}"]`) ?? null
+        if (root && root.getBoundingClientRect().width > 0) break
+        root = null
+        yield 'wait'
       }
-    })
-    return () => { cancelled = true }
-  }, [frame, waitTick, step, durationInFrames, fps, sceneNames, onDone, sampler])
+      if (!root) {
+        post({ type: 'layers', items: layerItems(seen.current, step, durationInFrames), step, fps })
+        setDone(true)
+        return
+      }
+      yield* sampler.visit(frame, step, root)
+      const bounds = root.getBoundingClientRect()
+      const opacity = new Map<Element, number>()
+      const ownerOf = frameOwners(root, bounds, sceneNames())
+      for (const el of root.querySelectorAll('[data-fm-src]')) {
+        yield
+        if (el instanceof SVGElement && el.ownerSVGElement) continue
+        if (sampler.surfaces.has(el) || !visible(el, root, bounds, opacity)) continue
+        const owner = ownerOf(el)
+        if (!owner) continue
+        const prev = seen.current.get(owner.key)
+        if (prev) prev.frames.add(frame)
+        else {
+          // 采样上限保护内存，后半段出现的字幕、媒体等不能被先出现的普通图形挤掉。
+          if (seen.current.size >= MAX_LAYERS) {
+            let lowest = owner
+            for (const entry of seen.current.values()) {
+              if ((entry.owner.prominence ?? 0) < (lowest.prominence ?? 0)) lowest = entry.owner
+            }
+            if (lowest === owner) continue
+            seen.current.delete(lowest.key)
+          }
+          seen.current.set(owner.key, { owner, frames: new Set([frame]) })
+        }
+      }
+      const next = index + 1
+      const final = next === plan.frames.length
+      if (final || next === plan.split || (next === 4 && seen.current.size)) {
+        post({ type: 'layers', items: layerItems(seen.current, step, durationInFrames), step, fps, partial: !final })
+      }
+      setIndex(next)
+    }
+    return runWhenIdle(visit(), signal)
+  }, [index, frame, plan, step, durationInFrames, fps, sceneNames, sampler, signal, done])
 
+  if (!signal || signal.aborted || done || index >= plan.frames.length) return null
   /* 缩小渲染省工夫：只量相对位置和可见性，尺寸无所谓 */
   const scale = Math.min(1, 480 / width)
   return (
@@ -238,12 +344,13 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
         compositionWidth={width}
         compositionHeight={height}
         style={{ width: '100%', height: '100%' }}
-        /* 工程代码在采样画面里出错：采集到此为止，报一个空结果，工作台的「采集元素…」不会一直挂着 */
+        /* 工程代码在采样画面里出错时保留已采到的结果，避免工作台一直显示「采集元素…」 */
         errorFallback={() => {
-          if (!done.current) {
-            done.current = true
-            queueMicrotask(() => { post({ type: 'layers', items: [], step, fps }); onDone?.() })
-          }
+          queueMicrotask(() => {
+            if (signal.aborted) return
+            post({ type: 'layers', items: layerItems(seen.current, step, durationInFrames), step, fps })
+            setDone(true)
+          })
           return null
         }}
       />
@@ -254,7 +361,7 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
 /** 采样画面的根：带上 data-fm-sample，探针沿 fiber 往上找组件链时在这里停 */
 function SampleRoot({ __fmInner: Inner, __fmProps: props, manager }: { manager: ReturnType<typeof createTrackSampler>['manager']; __fmInner: ComponentType<Record<string, unknown>>; __fmProps: Record<string, unknown> }) {
   return (
-    <div {...{ [SAMPLE_ATTR]: '' }} style={{ position: 'absolute', inset: 0 }}>
+    <div {...{ [SAMPLE_ATTR]: useCurrentFrame() }} style={{ position: 'absolute', inset: 0 }}>
       <Internals.SequenceRegistrationContext.Provider value={true}>
         <Internals.SequenceManager.Provider value={manager}>
           <Inner {...props} />

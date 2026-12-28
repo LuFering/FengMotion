@@ -92,7 +92,8 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
   }
   const textT = el ? textTarget(el) : null
   const styleT = el ? styleTarget(el) : null
-  const name = el ? levelName(el.chain, el.level, el.text) : '框选区域'
+  const hit = el?.level === 0 && el.overlap ? el.overlap.items[el.overlap.index] : undefined
+  const name = el ? hit?.name ?? levelName(el.chain, el.level, el.text) : '框选区域'
   const fontPx = el ? pxOf(el.style.fontSize) : null
   const fs = fieldState(el ? styleTargetFor(el, 'fontSize') : null, 'fontSize')
   const fontValue = fs.mode === 'literal' ? splitUnit(fs.value)?.n ?? fontPx : fontPx
@@ -195,7 +196,21 @@ function LayersDrawer({ live, disabled }: { live: LivePreview; disabled: boolean
   const rows = el.chain.map((item, i) => ({ item, i })).reverse()
   return (
     <>
-      <div className="lve-head">层级 <span>外 → 内</span></div>
+      {el.overlap && el.overlap.items.length > 1 && <>
+        <div className="lve-head">此处遮挡 <span>前 → 后</span></div>
+        <div className="lve-list" role="listbox" aria-label="此处遮挡顺序">
+          {el.overlap.items.map((item, index) => (
+            <Button key={index} type="button" variant="ghost" size="xs" role="option" className="lve-item"
+                    aria-selected={el.level === 0 && index === el.overlap?.index} disabled={disabled}
+                    onClick={() => live.selectOverlap(el.overlap!.token, index)}>
+              <span className="lve-depth num">{index + 1}</span>
+              <span className="lve-item-name">{item.name}</span>
+              <span className="lve-item-src num">{shortSrc(item.src)}</span>
+            </Button>
+          ))}
+        </div>
+      </>}
+      <div className="lve-head">组件路径 <span>外 → 内</span></div>
       <div className="lve-list" role="listbox" aria-label="组件层级">
         {rows.map(({ item, i }) => (
           <Button key={i} type="button" variant="ghost" size="xs" role="option" aria-selected={i === el.level} className="lve-item"

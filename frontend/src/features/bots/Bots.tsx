@@ -1,5 +1,5 @@
 import { ArchitectDesk, CrewPresets, Connections } from './components/StudioTools'
-import { WorkbenchModelCapsule } from '@/features/workbench/components/rightpanel/WorkbenchModelCapsule'
+import { ModelCapsule } from '@/features/harness/components/ModelCapsule'
 import { CrewCard, CopyOutput } from './components/CrewCards'
 import { useCrewTracks, type CrewTrack } from './services/crewTracks'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
@@ -739,7 +739,7 @@ function BotConversation({ tracks, passText, dispatch, delegated, bot, project, 
     if (!saved) onDraft(draft)
     updateBot(bot.id, { engine: selection })
   }
-  const modelPicker = <WorkbenchModelCapsule probe={probe} resolved={engine.resolved} disabled={running}
+  const modelPicker = <ModelCapsule probe={probe} resolved={engine.resolved} disabled={running}
     bot={{ followsGlobal: engine.followsGlobal, onFollowGlobal: () => changeEngine(null) }}
     onSelect={changeEngine} onOpenSettings={() => onProfile('how')} />
   const lastDelivery = lastAdoption && allRuns.find((run) => run.projectId === projectId && run.botId === bot.id && run.id === lastAdoption.runId)

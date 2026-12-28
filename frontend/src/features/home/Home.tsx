@@ -1,9 +1,7 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { useHarnessSelection, setHarnessSelection, readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
-import { isSameHarnessId } from '@/features/harness/model/harnesses'
-import { modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { prepareEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
@@ -273,25 +271,6 @@ export function Home(props: {
   const model = engineSelection.model ?? ''
   /** 统一引擎解析 + ACP 懒加载模型强度。 */
   const { probe, resolved } = useResolvedEngineSelection(engineSelection)
-
-  // 浏览目录不写入全局选择。跨引擎选用模型时一次性切换，并清除旧引擎的强度。
-  const setModel = (targetId: string, nextModel: string) => {
-    const current = readHarnessSelection()
-    if (!isSameHarnessId(current.harness, targetId)) {
-      setHarnessSelection({ harness: targetId, model: nextModel, reasoningEffort: undefined })
-      return
-    }
-    const nextEffort = resolveEffectiveReasoningEffort(
-      current.reasoningEffort,
-      modelsOf(probe, targetId).models,
-      nextModel,
-    )
-    setHarnessSelection({ model: nextModel, reasoningEffort: nextEffort })
-  }
-
-  const setReasoningEffort = (effort: string) => {
-    setHarnessSelection({ ...resolved.submission, reasoningEffort: effort || undefined })
-  }
 
   const [phraseIndex, setPhraseIndex] = useState(0)
   const taRef = useRef<HTMLTextAreaElement>(null)
@@ -598,8 +577,6 @@ export function Home(props: {
               setDraft={setDraft}
               setDragging={setDragging}
               setMenu={setMenu}
-              setModel={setModel}
-              setReasoningEffort={setReasoningEffort}
               setWorkdirPath={setWorkdirPath}
               startError={startError}
               starting={starting}
