@@ -129,8 +129,8 @@ export function WorkbenchTimeline({
   transport, onPause, reviewCues: originalReview, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
   onSeek, onScrub, onScrubEnd, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
-  persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
   soloTrackId, onToggleSolo, lockedTrackIds, onToggleLock,
+  persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
   const [dense, setDense] = usePlaybackPreference('dense')

@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 补齐 `frontend/live-preview/harness/audioPeaks.ts` 的 `measureLevels` 导出与 `levels` 审片电平统计（修复升级实时预览整包时遗漏的连续审片电平检测），并兼容轨道锁定提示文案与 `WorkbenchTimeline` 参数签名。
 - 平台级根治 Canvas2D 连续渲染空清屏残影：新增 `backend/remotion/canvas-clear-guard.mjs` 并在 `timelineAdapter` 顶部注入，同时在实时预览壳新增 `frontend/live-preview/harness/canvasClearGuard.ts`（副作用优先导入），对 `clearRect()` 与 `reset()` 执行后补一次无视觉副作用的 `destination-out` 1×1 绘制提交（清除 `filter` / `shadow` 并成对 `save/restore`），防止硬件加速无头 Chromium 复用 `<canvas>` 时保留旧帧纹理跨镜头残影；同步升级 `BUNDLE_CACHE_FORMAT` 至 `4`（并纳入分段代理缓存键）及 `PreviewRenderService` 代理缓存前缀至 `seek-v3:`，自动淘汰已损坏旧代理缓存。
 - 打通工作台画面与多轨双向高亮定位、单轨实时独显试看与轨道防误改锁定：在 `useLivePreview.ts` 内部维护 `clipSeqIds` 映射表（保持 `liveTracks()` 输出结构稳定不变），使 `layerClipFor`、时间线点选 `select-seq` 与独显指令 `track-solo` 均精确透传原始 `<Sequence>` 登记 ID；轨道头新增零改动实时独显按钮 `S`（隐藏非独显视觉层，退出即恢复）与按项目持久化锁定按钮（锁定后拦截定向改稿提交，并向主创 AI 与 `@Bot` 派单注入只读保护约束）。
 - 新增平台级 Canvas 透明像素穿透与连通域自动紧致框选兜底（`frontend/live-preview/harness/canvasHit.ts` 并接入 `probe.ts`）：未显式登记 `registerHitRegions` 的透明分层 `<canvas>`（包括现有旧工程）点击时会自动跳过透明覆盖层、按帧缓存 160×90 缩略 alpha 网格并框出被点独立物体（显示外层 `<Sequence>` 语义名）；同时严格保持 DOM/SVG 与显式 `registerHitRegions` 的最高优先级。

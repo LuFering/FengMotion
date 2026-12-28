@@ -532,7 +532,7 @@ export function TrackControls({ track, title, audio, disabled, onTrackAction, is
       </span>
     )
   }
-  const lockNote = '已锁定：AI 改稿与 Bot 派单将保护此轨不被改动'
+  const lockNote = userLocked ? '轨道已锁定，不能切换（AI 改稿与 Bot 派单将保护此轨）' : '轨道已锁定，不能切换'
   const viaAi = '确认后交给 AI 修改工程源码，不是即时开关'
   const visLabel = track.hidden ? `请求 AI 显示轨道「${title}」` : `请求 AI 隐藏轨道「${title}」`
   const muteLabel = track.muted ? `请求 AI 取消静音「${title}」` : `请求 AI 静音「${title}」`
