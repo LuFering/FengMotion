@@ -63,14 +63,13 @@
   .hf-char { opacity: 1; }
   .hf-ink .hf-curve, .hf-ink .hf-under { transition: none; stroke-dashoffset: 0 !important; }
 }
-.hf-page[data-static] .hf-char,
-.hf-page[data-static] .hf-seal,
-.hf-page[data-static] .hf-lead,
-.hf-page[data-static] .hf-ink path { animation: none; transition: none; }
-.hf-page[data-static] .hf-ink path { stroke-dashoffset: 0 !important; }
-.hf-page[data-static] .hf-char { opacity: 1; }
-.hf-page[data-static] .hf-lead { opacity: 1; transform: none; }
-.hf-page[data-static] .hf-seal { opacity: .85; }
+:is(.hf-page[data-static], .hf-panel-text[data-arrived]) {
+  & :is(.hf-char, .hf-seal, .hf-lead), & .hf-ink path { animation: none; transition: none; }
+  & .hf-ink path { stroke-dashoffset: 0 !important; }
+  & .hf-char { opacity: 1; }
+  & .hf-lead { opacity: 1; transform: none; }
+  & .hf-seal { opacity: .85; }
+}
 
 /* 内容块右移/下移，右半区视觉居中 */
 .hf-copy { transform: translateX(56px); }

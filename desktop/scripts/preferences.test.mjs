@@ -103,14 +103,17 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   put(path.join(root, 'index.html'), '')
   const frame = { url: 'fengmotion://app/index.html' }
   const sender = Object.assign(new EventEmitter(), {
-    mainFrame: frame, session: new EventEmitter(), setWindowOpenHandler() {},
+    mainFrame: frame, ipc: new EventEmitter(), session: new EventEmitter(), setWindowOpenHandler() {},
     setBackgroundThrottling(value) { this.backgroundThrottling = value },
   })
   const handlers = new Map()
   let win, hidden, revealed, request, launch, secure = false
+  const started = Promise.withResolvers()
+  let quitCalls = 0, relaunchCalls = 0
   const app = Object.assign(new EventEmitter(), {
     getAppPath: () => root, getPath: () => root, setDesktopName() {}, setName() {},
     requestSingleInstanceLock: () => true, whenReady: async () => {}, isPackaged: false,
+    quit() { quitCalls++ }, relaunch() { relaunchCalls++ },
   })
   const electron = {
     app, session: { defaultSession: {} }, ipcMain: { handle: (key, cb) => handlers.set(key, cb) },
@@ -146,11 +149,32 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
       performWindowAction: () => {},
       watchWindowState: () => () => {},
     },
-    './backend': { startBackend: async options => { launch = options.launch; return null } }, './updater': { initUpdater() {} },
+    './launch': load('launch', {
+      './backend': { startBackend: options => { launch = options.launch; return started.promise } },
+    }),
+    './updater': { initUpdater() {} },
   }, runtime)
   boot()
   await new Promise(resolve => setImmediate(resolve))
+  // 后端还未就绪时，窗口已有首帧，IPC 仍须等实际端口。
+  win.emit('ready-to-show')
+  assert.equal(hidden, undefined)
+  sender.ipc.emit('fengmotion:first-paint')
+  assert.equal(hidden, false)
   assert.equal(sender.backgroundThrottling, true)
+  let config
+  const ready = handlers.get('fengmotion:runtime-config')({ sender, senderFrame: frame }).then(value => { config = value })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(config, undefined)
+  started.resolve(null)
+  await ready
+  assert.equal(config.apiBaseUrl, '')
+  assert.equal(config.startupFailed, true)
+  const quit = handlers.get('fengmotion:quit-startup')
+  assert.throws(() => quit({ sender, senderFrame: { url: 'https://example.org/' } }))
+  const restart = handlers.get('fengmotion:restart-startup')
+  assert.throws(() => restart({ sender, senderFrame: { url: 'https://example.org/' } }))
+  assert.equal(quitCalls, 0)
   const ipc = handlers.get('fengmotion:preferences')
   const send = (...args) => ipc({ sender, senderFrame: frame }, ...args)
   await assert.rejects(ipc({ sender, senderFrame: { url: 'https://example.org/' } }, 'read'))
@@ -193,7 +217,14 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   item.emit('done', {}, 'completed')
   assert.equal(revealed, item.file)
   assert.equal(readFileSync(path.join(root, 'demo.mp4'), 'utf8'), 'first')
-  app.emit('before-quit', {})
+  quit({ sender, senderFrame: frame })
+  assert.equal(quitCalls, 1)
+  restart({ sender, senderFrame: frame })
+  assert.equal(relaunchCalls, 1)
+  assert.equal(quitCalls, 2)
+  app.emit('before-quit', { preventDefault() {} })
+  restart({ sender, senderFrame: frame })
+  assert.equal(relaunchCalls, 1)
   win.emit('close', { preventDefault: () => assert.fail('退出不应被托盘截留') })
 
   runtime.env.FENGMOTION_EMBEDDING_ENDPOINT = 'https://example.org/custom'

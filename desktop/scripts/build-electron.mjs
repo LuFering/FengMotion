@@ -53,11 +53,11 @@ function compile(entry, moduleArgs, finalName) {
   if (existsSync(map)) renameSync(map, path.join(outDir, `${finalName}.map`))
 }
 
-/* backend.ts 是 main 的依赖模块，harness-cli.ts 是 backend 的依赖模块。tsc 会把它们一并编译出来，
+/* main → launch → backend → harness-cli。tsc 会把它们一并编译出来，
    但产出名是 .js —— 而 package.json 有 "type": "module"，
    这个 .js 会被当成 ESM，CJS 的 main.cjs require 它会拿到空对象（已实测）。
    所以显式再编译一次并改名 .cjs，让 require 走 CommonJS 解析。 */
-const sharedModules = ['backend', 'updater', 'harness-cli', 'window-chrome', 'preferences', 'library', 'network']
+const sharedModules = ['backend', 'launch', 'updater', 'harness-cli', 'window-chrome', 'preferences', 'library', 'network']
 const cjsArgs = ['--module', 'commonjs', '--moduleResolution', 'node10']
 for (const mod of sharedModules) {
   const entry = path.join(repoRoot, 'electron', `${mod}.ts`)
@@ -66,7 +66,9 @@ for (const mod of sharedModules) {
     buildSync({ entryPoints: [entry], bundle: true, keepNames: true, platform: 'node', format: 'cjs', outfile: path.join(outDir, 'network.cjs') })
   } else compile(entry, cjsArgs, `${mod}.cjs`)
 }
-// backend.cjs 依赖 harness-cli.cjs：补全扩展名，理由同下面 main.cjs 的说明。
+// 补全模块间的依赖扩展名，理由同下面 main.cjs 的说明。
+const launchPath = path.join(outDir, 'launch.cjs')
+writeFileSync(launchPath, readFileSync(launchPath, 'utf8').replaceAll('require("./backend")', 'require("./backend.cjs")'))
 const backendPath = path.join(outDir, 'backend.cjs')
 writeFileSync(backendPath, readFileSync(backendPath, 'utf8').replaceAll('require("./harness-cli")', 'require("./harness-cli.cjs")'))
 
@@ -80,7 +82,7 @@ for (const mod of sharedModules) {
 }
 
 /* 修正 require 路径。
-   原因：main.ts 里写 `from './backend'`，tsc 编成 require("./backend")。
+   原因：launch.ts 里写 `from './backend'`，tsc 编成 require("./backend")。
    开发态 Node 会依次尝试 .js/.json/.node 并找到，但打包进 asar 后
    `.cjs` 不在默认扩展名列表里 —— 应用启动直接报
    "Cannot find module './backend'"（真机验证过）。

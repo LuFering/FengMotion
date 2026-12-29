@@ -66,7 +66,9 @@ export type DesktopAction = 'read' | 'pick' | 'reset' | 'set' | 'open' | 'secret
 
 /** 壳注入到 window 上的对象（由 electron/preload.ts 的 contextBridge 暴露）。 */
 export interface DesktopBridge {
-  runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string }>
+  runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string; startupFailed?: boolean }>
+  quitStartup?(): Promise<void>
+  restartStartup?(): Promise<void>
   pickDirectory(): Promise<string | null>
   desktopSettings?(action: DesktopAction, key?: string, value?: string | number | boolean): Promise<DesktopSnapshot>
   asrModels?(action: 'status' | 'download' | 'delete'): Promise<AsrModelStatus>
@@ -126,7 +128,7 @@ export async function readDesktopRuntimeConfig(): Promise<{
   if (!bridge?.runtimeConfig) return null
   try {
     const config = await bridge.runtimeConfig()
-    if (!config || typeof config.apiBaseUrl !== 'string' || config.apiBaseUrl === '') return null
+    if (!config || config.startupFailed || typeof config.apiBaseUrl !== 'string' || !config.apiBaseUrl.trim()) return null
     return {
       apiBaseUrl: config.apiBaseUrl,
       packaged: config.packaged === true,
@@ -134,7 +136,7 @@ export async function readDesktopRuntimeConfig(): Promise<{
       arch: typeof config.arch === 'string' ? config.arch : 'unknown',
     }
   } catch {
-    // 壳没起好时不能拖垮整个应用：返回 null，按默认配置走
+    // 桌面启动层据此显示恢复操作，不能回退到未确认的端口。
     return null
   }
 }

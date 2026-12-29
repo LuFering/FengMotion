@@ -4,7 +4,7 @@ import '@/styles/card-details.css'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
-import { initDesktopApiBase } from '@/api'
+import { launchTheme } from './launch/state'
 import { newIdempotencyKey } from '@/api/config'
 import { useSessions } from '@/features/chat/hooks/useSessions'
 import { NewProjectDialog, type NewProjectState } from '@/features/project/components/NewProjectDialog'
@@ -76,11 +76,13 @@ const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m)
 const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
 const Bots = lazy(() => import('@/features/bots/Bots').then((m) => ({ default: m.Bots })))
 
-export default function App() {
-  return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
+type AppProps = { onReady?: () => void }
+
+export default function App({ onReady }: AppProps) {
+  return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent onReady={onReady} /></NavigationGuardProvider></LocalDocumentsBoundary>
 }
 
-function AppContent() {
+function AppContent({ onReady }: AppProps) {
   useMemberSync()
   const navigation = useNavigationGuard()
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
@@ -344,7 +346,10 @@ function AppContent() {
     }
     window.requestAnimationFrame(tick)
   }, [])
-  const [settings, applySettings] = useState<Settings>(loadSettings)
+  const [settings, applySettings] = useState<Settings>(() => {
+    const settings = loadSettings()
+    return { ...settings, theme: launchTheme(settings, matchMedia('(prefers-color-scheme: dark)').matches) }
+  })
   const [settingsPersisted, setSettingsPersisted] = useState(true)
   const setSettings = useCallback((next: Settings) => {
     applySettings(next)
@@ -355,12 +360,6 @@ function AppContent() {
      否则更新检查等于没做（主进程早就发状态，但此前没人接收）。 */
   const [updateStatus, setUpdateStatus] = useState<string | null>(null)
   const chat = useChat()
-  /**
-   * 壳注入后端地址的完成信号。
-   * 引擎探测等依赖 API 客户端的视图要等它就绪，否则会用默认地址发第一个请求。
-   */
-  const [, setApiBaseReady] = useState(0)
-
   /** 切视图**不清**项目上下文：项目管理组的子视图（素材/交付）都挂在
       当前项目上；要回列表就走 openList()（项目条上的「全部项目」或总览的返回）。 */
   const go = (v: string) => {
@@ -612,19 +611,16 @@ function AppContent() {
     })
   }, [settings, setSettings])
 
-  /**
-   * 桌面壳初始化：把壳运行时才知道的后端地址注入 API 客户端。
-   *
-   * 必须在任何数据请求之前完成，否则第一个请求会用默认的 8080 地址发出去。
-   * 浏览器里跑时是空操作。
-   */
+  const [entering, setEntering] = useState(Boolean(onReady))
   useEffect(() => {
-    let cancelled = false
-    void initDesktopApiBase().then(() => {
-      if (!cancelled) setApiBaseReady((n) => n + 1)
+    if (!entering || projects.loading) return
+    const frame = requestAnimationFrame(() => {
+      setEntering(false)
+      onReady?.()
     })
-    return () => { cancelled = true }
-  }, [])
+    return () => cancelAnimationFrame(frame)
+  }, [entering, onReady, projects.loading])
+
   /**
    * 订阅桌面壳的更新状态。
    *
@@ -749,7 +745,7 @@ function AppContent() {
         {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，统一进入工作台并在就绪后自动发送一次。 */}
         {view === 'home' && (
           <div id="pane-home">
-            <Home projects={projects.list}
+            <Home projects={projects.list} skipEntrance={entering}
                   onStart={async (payload: StartPayload) => {
               if (homeStarting.current) return false
               homeStarting.current = true
