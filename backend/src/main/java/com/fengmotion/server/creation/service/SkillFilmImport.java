@@ -1,6 +1,7 @@
 package com.fengmotion.server.creation.service;
 
 import java.io.IOException;
+import com.fengmotion.server.common.ManagedPaths;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -122,18 +123,18 @@ public class SkillFilmImport {
             }
             Spec spec = probe(source);
             Path renders = root.resolve("renders");
-            if (Files.isSymbolicLink(renders)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录不能是符号链接");
+            if (!ManagedPaths.safe(root, renders)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录不能是符号链接");
             String ext = relativePath.substring(relativePath.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             String fileName = "skill-" + Instant.now().toEpochMilli() + "-" + UUID.randomUUID() + "." + ext;
             Path output = renders.resolve(fileName);
             try {
                 Files.createDirectories(renders);
-                Path temp = Files.createTempFile(renders, ".skill-film-", ".tmp");
+                Path temp = Files.createTempFile(ManagedPaths.staging(root), ".skill-film-" + ProcessHandle.current().pid() + "-", ".tmp");
                 try {
                     Files.copy(source, temp, StandardCopyOption.REPLACE_EXISTING);
                     Files.move(temp, output, StandardCopyOption.ATOMIC_MOVE);
                 } finally {
-                    Files.deleteIfExists(temp);
+                    Files.deleteIfExists(ManagedPaths.child(root, temp));
                 }
                 String artifact = "renders/" + fileName;
                 int frames = Math.max(1, (int) Math.round(spec.durationSeconds() * spec.fps()));

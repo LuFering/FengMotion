@@ -20,7 +20,7 @@ public class LocalStateStore {
     private final ObjectMapper mapper;
     @org.springframework.beans.factory.annotation.Value("${fengmotion.local-documents.max-bytes:16000000}")
     private int maxBytes;
-    private static final Set<String> NAMES = Set.of("bot-task", "bot-definition", "bot-profile", "bot-binding", "bot-helper", "bot-disconnect", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
+    private static final Set<String> NAMES = Set.of("environment-grant", "bot-task", "bot-definition", "bot-profile", "bot-binding", "bot-helper", "bot-disconnect", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
 
     // 内部委托沿用修订号协议，物理表名仅由固定映射决定，不向通用文档接口授权。
     private static String table(String namespace) {
@@ -218,7 +218,8 @@ public class LocalStateStore {
             catch(Exception e){throw new IllegalStateException("本机文档无法读取",e);}
         },namespace,id).stream().findFirst();
     }
-    public synchronized Document put(String namespace, String id, String projectId, long expectedRevision, JsonNode data, boolean deleted) {
+    @lombok.Locked
+    public Document put(String namespace, String id, String projectId, long expectedRevision, JsonNode data, boolean deleted) {
         if (!NAMES.contains(namespace) || id == null || id.isBlank() || id.length() > 200 || expectedRevision<0 || expectedRevision==Long.MAX_VALUE || data == null
                 || data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > (maxBytes > 0 ? maxBytes : 16000000)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "文档类型、身份或大小无效");

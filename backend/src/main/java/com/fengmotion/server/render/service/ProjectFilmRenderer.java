@@ -15,7 +15,6 @@ import java.util.function.IntConsumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.util.FileSystemUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +41,9 @@ import lombok.extern.slf4j.Slf4j;
 public class ProjectFilmRenderer {
 
     private final ObjectMapper json;
+
+    @Value("${fengmotion.data-dir}")
+    private String dataDir;
 
     /** Remotion 工程目录（含 render-project.mjs）。与内置渲染器共用同一配置项。 */
     @Value("${fengmotion.remotion.project-dir:}")
@@ -190,15 +192,12 @@ public class ProjectFilmRenderer {
     }
 
     public JsonNode inspectCaptionBounds(Path root, ProjectFilmConfig.FilmConfig config, JsonNode cues) {
-        Path input = null;
-        try {
-            input = Files.createTempFile("fm-caption-cues-", ".json");
+        try (var scratch = RenderScratch.create(dataDir, root)) {
+            Path input = Files.createTempFile(scratch.dir(), "fm-caption-cues-", ".json");
             json.writeValue(input.toFile(), cues);
             return run(root, config, null, null, null, false, null, null, null, input).sequences();
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "caption_input_failed", "无法准备字幕检查");
-        } finally {
-            deleteQuietly(input);
         }
     }
 
@@ -240,17 +239,17 @@ public class ProjectFilmRenderer {
 
         Path stdoutFile = null;
         Path stderrFile = null;
-        Path previewTemp = null;
+        RenderScratch scratch = null;
         Process process = null;
         try {
+            scratch = RenderScratch.create(dataDir, projectRoot);
             Path renderOutput = output;
             if (output != null) {
                 Files.createDirectories(output.getParent());
                 if (quality == Quality.PREVIEW || quality == Quality.BACKGROUND) {
                     // 中断会强杀 Node，JS 的 finally 可能来不及执行。工作副本、编码中间文件和
                     // Fast Start 写在 MP4 旁的临时文件统一放到本次预览独占的目录。
-                    previewTemp = Files.createTempDirectory("fengmotion-render-");
-                    renderOutput = previewTemp.resolve("preview.mp4");
+                    renderOutput = scratch.dir().resolve("preview.mp4");
                 }
                 command.add("--out");
                 command.add(renderOutput.toString());
@@ -261,8 +260,8 @@ public class ProjectFilmRenderer {
             }
             /* 输出重定向到文件而不是管道：bundle 与 Remotion 的日志很多，
                管道写满会阻塞子进程，表现为「渲染卡住」。 */
-            stdoutFile = Files.createTempFile("fm-proj-render-out-", ".log");
-            stderrFile = Files.createTempFile("fm-proj-render-err-", ".log");
+            stdoutFile = Files.createTempFile(scratch.dir(), "fm-proj-render-out-", ".log");
+            stderrFile = Files.createTempFile(scratch.dir(), "fm-proj-render-err-", ".log");
             ProcessBuilder builder = new ProcessBuilder(command)
                     .directory(projectRoot.toFile())
                     .redirectOutput(stdoutFile.toFile())
@@ -270,12 +269,7 @@ public class ProjectFilmRenderer {
             if (nodeModules != null && !nodeModules.isBlank()) {
                 builder.environment().put("FENGMOTION_NODE_MODULES", Path.of(nodeModules).toAbsolutePath().normalize().toString());
             }
-            if (previewTemp != null) {
-                for (String key : List.of("TMPDIR", "TEMP", "TMP")) {
-                    builder.environment().put(key, previewTemp.toString());
-                }
-            }
-
+            scratch.configure(builder);
             process = builder.start();
             String timedOut;
             try {
@@ -296,9 +290,10 @@ public class ProjectFilmRenderer {
             }
 
             String stdout = com.fengmotion.server.common.ProcessOutput.read(stdoutFile, 2_097_152).trim();
-            String stderr = com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384);
+            String stderr = com.fengmotion.server.common.ProcessOutput.redact(
+                    com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384));
             Result result = parse(stdout, stderr, process.exitValue(), renderOutput, output);
-            if (previewTemp != null) {
+            if (renderOutput != output) {
                 try {
                     Files.move(renderOutput, output, StandardCopyOption.REPLACE_EXISTING);
                 } catch (IOException failure) {
@@ -311,12 +306,7 @@ public class ProjectFilmRenderer {
                     "无法启动渲染进程（需要 node）：" + failure.getMessage());
         } finally {
             killTree(process);
-            deleteQuietly(stdoutFile);
-            deleteQuietly(stderrFile);
-            if (previewTemp != null) {
-                try { FileSystemUtils.deleteRecursively(previewTemp); }
-                catch (IOException failure) { log.warn("预览渲染临时目录清理失败", failure); }
-            }
+            if (scratch != null) scratch.close();
         }
     }
 
@@ -548,20 +538,6 @@ public class ProjectFilmRenderer {
     private String readTailFrom(String text) {
         String trimmed = text == null ? "" : text.trim();
         return trimmed.length() <= 800 ? trimmed : trimmed.substring(trimmed.length() - 800);
-    }
-
-    /**
-     * 静默删除。
-     *
-     * @param path 路径
-     */
-    private void deleteQuietly(Path path) {
-        if (path == null) return;
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException ignored) {
-            // 清理失败不影响结果
-        }
     }
 
     /**

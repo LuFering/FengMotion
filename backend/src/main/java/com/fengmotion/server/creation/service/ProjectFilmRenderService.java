@@ -1,5 +1,6 @@
 package com.fengmotion.server.creation.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -28,6 +29,7 @@ import com.fengmotion.server.project.service.ProjectSourceFingerprint;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
 import com.fengmotion.server.project.service.ProjectSourceLayout;
 import com.fengmotion.server.project.service.SceneCommitVerifier;
+import com.fengmotion.server.project.service.ArtifactMaintenance;
 import com.fengmotion.server.project.store.CreationStateStore;
 import com.fengmotion.server.project.store.ProjectRepository;
 import com.fengmotion.server.project.store.ProjectSceneRepository;
@@ -100,7 +102,7 @@ public class ProjectFilmRenderService {
             throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "当前版本已变化，请重新核对工作稿后出片");
         }
         Path renders = root.resolve("renders");
-        if (Files.isSymbolicLink(renders)
+        if (!ManagedPaths.safe(root, renders)
                 || (Files.exists(renders, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(renders, LinkOption.NOFOLLOW_LINKS))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录无效或不能是符号链接");
         }
@@ -111,7 +113,9 @@ public class ProjectFilmRenderService {
         String fileName = "project-" + Instant.now().toEpochMilli() + "-" + UUID.randomUUID() + ".mp4";
         Path output = renders.resolve(fileName);
         Instant startedAt = Instant.now();
+        Path pending = null;
         try {
+            pending = ArtifactMaintenance.begin(root, output, sourceSnapshot);
             Path renderRoot = sourceSnapshots.resolve(root, sourceSnapshot);
             requireRunning(cancelled);
             ProjectFilmConfig.FilmConfig config = readConfig(renderRoot, requireShots);
@@ -153,6 +157,7 @@ public class ProjectFilmRenderService {
                 throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict",
                         "项目在你渲染期间被更新了，本次结果未提交");
             }
+            ArtifactMaintenance.finish(root, pending);
             return new RenderResult("renders/" + fileName, committed.get(),
                     config.entry(), config.compositionId(), result, elapsedMs);
         } catch (RuntimeException failure) {
@@ -163,6 +168,9 @@ public class ProjectFilmRenderService {
                 failure.addSuppressed(cleanup);
             }
             sourceSnapshots.discard(root, sourceSnapshot);
+            if (failure.getSuppressed().length == 0 && Files.notExists(root.resolve(sourceSnapshot), LinkOption.NOFOLLOW_LINKS)) {
+                ArtifactMaintenance.finish(root, pending);
+            }
             throw failure;
         }
     }

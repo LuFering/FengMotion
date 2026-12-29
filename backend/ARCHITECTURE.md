@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+## 2026-12-29 · 产物与项目统计
+
+`common.ManagedPaths` 校验项目和数据目录下的受管路径。`render.service.RenderScratch` 管理本次渲染的私有副本，`project.service.ArtifactMaintenance` 对照 SQLite 检查恢复标记及超时暂存文件。`project.domain.ProjectMediaSummary` 由 `creation.service.CurrentMediaSummary` 实现，复用审片及轨道校验，保持项目模块单向依赖。
+
 ## 工作台权限（2026-12-29）
 
 harness/domain/PermissionMode 定义线上的档位。harness/client/ToolPermissions 在各协议适配器内检查结构化操作，用 ApprovalHandler 请求表决。creation/store/PendingApprovalStore 实现该接口并绑定 ActiveProcessRegistry 的取消通知。creation/api/CreationController 提交表决，ApprovalInboxController 提供跨项目定位。harness 不依赖 creation。

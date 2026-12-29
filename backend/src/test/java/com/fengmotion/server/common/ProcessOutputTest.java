@@ -21,7 +21,7 @@ class ProcessOutputTest {
         assertFalse(masked.contains("secret-value-999"));
         assertFalse(masked.contains("sk-ant-1234567890abcdef"));
         assertFalse(masked.contains("topsecret1"));
-        assertTrue(masked.contains("https://alice:[REDACTED]@example.com/repo"));
+        assertTrue(masked.contains("https://[REDACTED]@example.com/repo"));
         assertTrue(masked.contains("渲染失败：文件 ./src/index.tsx 缺少导出"));
         assertNull(ProcessOutput.redact(null));
         assertEquals("", ProcessOutput.redact(""));
@@ -68,6 +68,16 @@ class ProcessOutputTest {
             assertFalse(second.isAlive());
         } finally {
             Thread.interrupted();
+        }
+    }
+
+    @Test void hidesQuotedShortAndEmbeddedSecretsAndHomeComponents() {
+        String sample = "Bearer x sk-abc \"api_key\":\"two words\" password='short word' secret=ab "
+                + "https://user@example.test/path?api_key=test&ok=1";
+        assertEquals("Bearer [REDACTED] [REDACTED] \"api_key\":[REDACTED] password=[REDACTED] secret=[REDACTED] "
+                + "https://[REDACTED]@example.test/path?api_key=[REDACTED]&ok=1", ProcessOutput.redact(sample));
+        for (String prefix : java.util.List.of("C:" + "\\Users\\", "/" + "home/", "/" + "Users/")) {
+            assertEquals("~/src", ProcessOutput.redact(prefix + "Example Person/src"));
         }
     }
 }

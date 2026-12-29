@@ -1,4 +1,5 @@
 package com.fengmotion.server.project.service;
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -61,8 +62,7 @@ public class ProjectDirectoryService {
      * @throws IOException 写入失败
      */
     public void writeIdentity(Path projectDir, String projectId, String name) throws IOException {
-        Path marker = projectDir.resolve(IDENTITY_FILE);
-        if (Files.isSymbolicLink(marker)) throw new IOException("项目身份标记不能是符号链接");
+        Path marker = ManagedPaths.child(projectDir, projectDir.resolve(IDENTITY_FILE));
         String json = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
                 .put("id", projectId).put("name", name == null ? "" : name).toString() + "\n";
         Path temporary = Files.createTempFile(projectDir, ".project-identity-", ".tmp");
@@ -80,7 +80,7 @@ public class ProjectDirectoryService {
      */
     public java.util.Optional<String> readIdentity(Path projectDir) {
         Path marker = projectDir.resolve(IDENTITY_FILE);
-        if (!Files.isRegularFile(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        if (!ManagedPaths.safe(projectDir, marker) || !Files.isRegularFile(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return java.util.Optional.empty();
         }
         try {
@@ -638,6 +638,7 @@ public class ProjectDirectoryService {
      * @throws IOException 路径不存在、目录非空或文件系统操作失败
      */
     public void deleteEmpty(Path projectPath) throws IOException{
-        Files.delete(projectPath);
+        Path path = projectPath.toAbsolutePath().normalize();
+        Files.delete(ManagedPaths.child(path.getParent(), path));
     }
 }

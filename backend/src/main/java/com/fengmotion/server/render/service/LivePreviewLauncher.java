@@ -1,6 +1,8 @@
 package com.fengmotion.server.render.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
+import java.nio.file.LinkOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -18,6 +20,7 @@ public class LivePreviewLauncher {
     private final String remotionDirectory;
     private final String nodeModules;
     private final String node;
+    private final Path data;
     private final Path logs;
     @Value("${fengmotion.live-preview.max-log-bytes:8388608}")
     private long maxLogBytes = 8_388_608;
@@ -34,7 +37,8 @@ public class LivePreviewLauncher {
         this.remotionDirectory = remotionDirectory;
         this.nodeModules = nodeModules;
         this.node = node;
-        this.logs = Path.of(dataDirectory).toAbsolutePath().resolve("logs/live-preview");
+        this.data = Path.of(dataDirectory).toAbsolutePath().normalize();
+        this.logs = data.resolve("logs/live-preview");
     }
 
     LivePreviewProcess launch(Path root, ProjectFilmConfig.FilmConfig config) {
@@ -45,7 +49,8 @@ public class LivePreviewLauncher {
         Path script = script();
         Path modules = modules(script);
         try {
-            Files.createDirectories(logs);
+            Files.createDirectories(data);
+            Files.createDirectories(ManagedPaths.child(data, logs));
             pruneLogs();
             String id = UUID.randomUUID().toString();
             Path stdout = logs.resolve(id + ".stdout.log");
@@ -67,7 +72,8 @@ public class LivePreviewLauncher {
             PreviewLogSink stdoutSink = null;
             PreviewLogSink stderrSink = null;
             try {
-                synchronized (this) { activeLogs.add(stdout); activeLogs.add(stderr); }
+                activeLogs.add(stdout);
+                activeLogs.add(stderr);
                 long limit = Math.max(16384, Math.min(maxLogBytes, 67_108_864));
                 stdoutSink = PreviewLogSink.start(process.getInputStream(), stdout, limit);
                 stderrSink = PreviewLogSink.start(process.getErrorStream(), stderr, limit);
@@ -90,7 +96,10 @@ public class LivePreviewLauncher {
         }
     }
 
-    private synchronized void pruneLogs() {
+    @jakarta.annotation.PostConstruct
+    @lombok.Locked
+    void pruneLogs() {
+        if (!ManagedPaths.safe(data, logs) || !Files.isDirectory(logs, LinkOption.NOFOLLOW_LINKS)) return;
         try (var files = Files.list(logs)) {
             var candidates = new java.util.ArrayList<Path>();
             for (Path file : files.toList()) {
@@ -98,18 +107,26 @@ public class LivePreviewLauncher {
                         && file.getFileName().toString().matches("[0-9a-f-]{36}\\.(stdout|stderr)\\.log")) candidates.add(file);
             }
             candidates.sort(java.util.Comparator.comparingLong((Path file) -> {
-                try { return Files.getLastModifiedTime(file).toMillis(); } catch (IOException failure) { return Long.MAX_VALUE; }
+                try { return Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toMillis(); } catch (IOException failure) { return Long.MAX_VALUE; }
             }).reversed());
             long bytes = 0;
             long cutoff = System.currentTimeMillis() - java.time.Duration.ofDays(7).toMillis();
             for (int index = 0; index < candidates.size(); index++) {
                 Path file = candidates.get(index);
-                long size = Files.size(file);
-                if (index >= 40 || bytes + size > 134_217_728 || Files.getLastModifiedTime(file).toMillis() < cutoff) Files.deleteIfExists(file);
+                long size = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).size();
+                if (index >= 30 || bytes + size > 20 * 1024 * 1024 || Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toMillis() < cutoff) {
+                    try (var channel = java.nio.channels.FileChannel.open(ManagedPaths.child(data, file),
+                            java.nio.file.StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                         var lock = channel.tryLock(Long.MAX_VALUE - 1, 1, false)) {
+                        if (lock != null) Files.deleteIfExists(ManagedPaths.child(data, file));
+                    } catch (java.nio.channels.OverlappingFileLockException busy) {
+                        // 另一个预览启动器仍持有该文件。
+                    }
+                }
                 else bytes += size;
             }
         } catch (IOException failure) {
-            org.slf4j.LoggerFactory.getLogger(LivePreviewLauncher.class).warn("预览历史日志清理失败", failure);
+            org.slf4j.LoggerFactory.getLogger(LivePreviewLauncher.class).warn("预览历史日志清理失败");
         }
     }
 

@@ -1,5 +1,6 @@
 package com.fengmotion.server.harness.client;
 
+import java.util.concurrent.locks.ReentrantLock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -32,7 +33,7 @@ public class NativeHarnesses {
     private final LocalApiUrl apiUrl;
     private final String configuredFfmpeg;
     private final Map<String, Probe> cache = new ConcurrentHashMap<>();
-    private final Map<String, Object> probeLocks = new ConcurrentHashMap<>();
+    private final Map<String, ReentrantLock> probeLocks = new ConcurrentHashMap<>();
     /** Codex / Claude 长连接热进程池（按 cwd + model + effort + session + 权限模式严格隔离复用，空闲自动回收，退出统一释放）。 */
     private record CodexPoolKey(String cwd, String model, String effort, String threadId, boolean creationNetwork, PermissionMode permissionMode) { }
     private record ClaudePoolKey(String cwd, String model, String effort, String mode, String sessionId, boolean creationNetwork, PermissionMode permissionMode) { }
@@ -154,7 +155,9 @@ public class NativeHarnesses {
         Probe cached = cache.get(id);
         if (cached != null && cached.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return cached;
         // 按引擎细粒度加锁，探测 Claude 时不阻塞 Codex
-        synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
+        var probeLock = probeLocks.computeIfAbsent(id, ignored -> new ReentrantLock());
+        probeLock.lock();
+        try {
             Probe old = cache.get(id);
             if (old != null && old.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return old;
             Probe value = engine.acp() ? acp.probe(engine, properties.opencodeProbeBudgetMs()) : probeNative(id);
@@ -163,7 +166,7 @@ public class NativeHarnesses {
             }
             cache.put(id, value);
             return value;
-        }
+        } finally { probeLock.unlock(); }
     }
 
     // 只消费当前 CLI 公开的能力，模型名、厂商别名和账号套餐均不作为推断依据。
@@ -235,10 +238,12 @@ public class NativeHarnesses {
 
     public void refresh(String id) {
         if (!supports(id)) throw new IllegalArgumentException("未知引擎");
-        synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
+        var probeLock = probeLocks.computeIfAbsent(id, ignored -> new ReentrantLock());
+        probeLock.lock();
+        try {
             cache.computeIfPresent(id, (key, previous) -> new Probe(previous.descriptor(),
                     previous.models(), Instant.EPOCH, previous.reasonCode(), true));
-        }
+        } finally { probeLock.unlock(); }
     }
     public void refresh() { cache.keySet().forEach(this::refresh); }
     private Probe result(String id, HarnessDescriptor.Status status, String note, List<ModelEntry> models) {

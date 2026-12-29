@@ -1,5 +1,6 @@
 package com.fengmotion.server.render.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -188,7 +189,7 @@ public class PreviewRenderService {
                     preempt(existing.submission);
                 }
 
-                Path tmpFile = cacheDir.resolve(".tmp-" + key + "-" + UUID.randomUUID() + ".mp4");
+                Path tmpFile = cacheDir.resolve(".tmp-" + ProcessHandle.current().pid() + "-" + key + "-" + UUID.randomUUID() + ".mp4");
                 ActiveTask task = new ActiveTask(projectId, sourceHash, key, root, tmpFile, lease, submission);
                 active.put(projectId, task);
                 lastOutcomes.remove(projectId);
@@ -316,11 +317,12 @@ public class PreviewRenderService {
             // 取消、同源码重试与最终改名串行，旧回调无权覆盖新任务的文件或状态。
             synchronized (this) {
                 if (task.submission.cancelled || active.get(task.projectId) != task) return;
+                ManagedPaths.child(task.root, target);
                 moveAtomically(task.tmpFile, target);
                 task.committed = true;
                 lastOutcomes.put(task.projectId, ready);
             }
-            pruneOldCaches(cacheDir, target);
+            if (ManagedPaths.safe(task.root, cacheDir)) pruneOldCaches(cacheDir, target);
             log.info("预渲染完成：project={} key={} duration={}s", task.projectId, task.key,
                     String.format("%.2f", durationSeconds));
         } catch (InterruptedException stopped) {
@@ -338,7 +340,7 @@ public class PreviewRenderService {
             active.remove(task.projectId, task);
             if (watch != null) watch.cancel(false);
             Thread.interrupted();
-            deleteQuietly(task.tmpFile);
+            if (ManagedPaths.safe(task.root, task.tmpFile)) deleteQuietly(task.tmpFile);
             if (acquired) slots.release();
             task.lease.close();
         }
@@ -373,7 +375,7 @@ public class PreviewRenderService {
     private Path ensureCacheDir(Path root) throws IOException {
         Path meta = root.resolve(META_DIR);
         Path cacheDir = root.resolve(CACHE_DIR);
-        if (Files.isSymbolicLink(meta) || Files.isSymbolicLink(cacheDir)) {
+        if (!ManagedPaths.safe(root, cacheDir)) {
             throw new IOException("预渲染缓存目录不能是符号链接");
         }
         Files.createDirectories(cacheDir);

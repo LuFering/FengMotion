@@ -1,5 +1,12 @@
 # 后端体系地图
 
+## 2026-12-29 · 桌面后端与产物
+
+- Spring Boot 虚拟线程承接内嵌 Tomcat 与默认异步执行器。Hikari 保留 SQLite 每连接 10 秒等锁，空闲下限 1，最多 4 条连接。项目操作锁维持同项目排他。
+- `ProcessOutput.redact` 由 `RedactingLayout` 和 `PreviewLogSink` 复用。`LivePreviewLauncher` 管理活跃路径和预览日志配额。
+- `ManagedPaths` 检查项目与数据根。`RenderScratch` 为两个渲染器隔离临时目录。源码出片与元素编辑经 `ArtifactMaintenance.begin → SceneCommitVerifier → finish`，应用就绪时按项目核对未清标记。
+- `ProjectQueryService → ProjectMediaSummary → CurrentMediaSummary` 按页关联当前历史版本和审片记录，经 `VideoTimeline` 聚合片段。见[摘要契约](../frontend/docs/contracts/project.md)与[核验记录](docs/audits/2026-12-29-后端运行时与产物.md)。
+
 ## 审批链路（2026-12-29）
 
 CreateRequest 解析权限与只读意图。CreateAgentRunner 把本轮 ApprovalHandler 交给 NativeHarnesses 或 AcpSession。CreationProgressStore 将 PendingApprovalStore 的变化推送给同一会话的订阅者。审批接口不获取制作期间的项目操作锁。详见[决策记录](../docs/decisions/2026-12-28-工作台权限模式与实时审批.md)。
