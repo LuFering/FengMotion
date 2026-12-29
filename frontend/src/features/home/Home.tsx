@@ -199,11 +199,14 @@ export function resolveEffectiveReasoningEffort(
 }
 
 export function Home(props: {
+  skipEntrance?: boolean
   onStart?: (payload: StartPayload) => Promise<void | false>
   /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应 */
   projects?: { id: string; name: string; path: string }[]
 }) {
-  const [ready, setReady] = useState(false)
+  // 启动片头已承担入场。第一轮直接排好标题，保留后续视频和文字轮转。
+  const [skipEntrance, setSkipEntrance] = useState(!!props.skipEntrance)
+  const [ready, setReady] = useState(!!props.skipEntrance)
   /* 草稿往返：离开首页再回来，输入、附件与所选项目还在（见 homeDraft）；发送成功才清空 */
   const [restoredDraft] = useState(() => readHomeDraft<Attachment>())
   const [draft, setDraft] = useState(restoredDraft.text)
@@ -340,7 +343,10 @@ export function Home(props: {
     const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? HERO_CYCLES[cycle].durationSec * 1000 : FLIP_MS
     const id = window.setTimeout(() => {
       if (phase === 'text') setPhase('textOut')
-      else if (phase === 'textOut') setPhase('video')
+      else if (phase === 'textOut') {
+        setSkipEntrance(false)
+        setPhase('video')
+      }
       else if (phase === 'video') setPhase('videoOut')
       else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
     }, hold)
@@ -589,7 +595,7 @@ export function Home(props: {
 
         <div className="hf-copy">
           <div className="hf-stage" style={{ '--hf-cycle-ink': HERO_CYCLES[cycle].accent } as CSSProperties}>
-            <div key={`text-${cycle}`}
+            <div key={`text-${cycle}`} data-arrived={skipEntrance || undefined}
                  className={`hf-panel hf-panel-text${phase === 'textOut' ? ' is-out' : ''}${phase === 'video' || phase === 'videoOut' ? ' is-hidden' : ''}`}>
               <HeroTitle copy={HERO_CYCLES[cycle]} cycle={cycle} />
               <p className="hf-lead">{HERO_LEAD}</p>

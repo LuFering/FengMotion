@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-29 · 桌面冷启动与灵动岛交接
+
+- **已查验**　窗口首帧与 Java 冷启动并行。曝光轨迹与折带合成真实产品标记，轮廓收圆、折带变为双眼。服务或首页未就绪时机器人在中央呼吸，首页首轮加载结束后飞到真实头像，从落点揭幕。支持三主题、减弱动效、就绪后跳过与失败恢复。见[决策记录](docs/decisions/2026-12-29-桌面启动与首帧交接.md)。
+- **已通过**　前端类型、静态检查、构建和 1268 项测试，桌面壳构建与 37 项脚本测试。Playwright 禁用 GPU，三主题各测 1440×900、1024×680，六组落位偏差 0 CSS px，控制台与页面错误均为 0。复现及范围见[前端开发进度](frontend/docs/dev/开发进度.md)。
+- **已查验**　Linux ARM64 隔离开发壳、Java 21、现有 0.1.3 JAR 与空库。一次并发负载下窗口在 1.69 秒显示，健康检查在 28.88 秒通过，32.46 秒移除启动层。10 次业务请求使用实际端口，首页可聚焦，退出后 Java 已回收。该组时间仅代表本次运行。
+- **未执行**　没有 Windows、macOS 与带合成器的 Linux 桌面环境。Xvfb 无合成器时，暗色渲染帧已查验，原生窗口映射仍短暂露出约 74 毫秒浅底。仅源码，未更新本机安装，未发布。
+
 ## 2026-12-29 · 出片状态去重、渲染报错提炼与中心上侧弹窗
 
 - **已查验**　完成三项工作台出片体验修复：① `WorkbenchConsole` 不再将 `realRenderBusy` 并入对话区 `realModifyBusy`，`RightPanelThread` 移除 `draftRender?.rendering` 运行态文案与 `renderStartedAt` 计时，对话区不再重复显示「正在出片」；② 后端 `ProjectFilmRenderer.extractErrorReason` 与前端 `formatRenderErrorDetail` 过滤 `stage`、`progress` 和 `Node.js v` 行，优先提炼真正的错误主行（如 `Error: write EPIPE`），`useProjectRender` 移除重复的 `setNotice` 双弹窗；③ `MonitorStatusLine` 样式对齐全局 `toast.css` 的中心上侧悬浮弹窗（`top: 68px`、`left: 50%`、`translateX(-50%)`、三主题毛玻璃/实体阴影与减动效守卫），避免挤压预览画面与文字，并避免「失败 出片失败」标签重复。

@@ -16,6 +16,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readdirSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { applyPathEntries, planHarnessLaunch } from './harness-cli'
 
 /** 跨平台按进程树/进程组终止后端及其衍生的 Remotion / Node / Chromium / DSH 子进程，杜绝退出残留孤儿。 */
@@ -51,6 +52,8 @@ export interface BackendHandle {
 
 /** 启动参数。 */
 export interface StartOptions {
+  /** 仅控制启动阶段，启动成功后由句柄负责停止进程树。 */
+  signal?: AbortSignal
   launch?: { args: string[]; env: NodeJS.ProcessEnv; proxyPort?: number }
   /** 应用资源根目录（打包后是 process.resourcesPath，开发态是仓库根） */
   resourcesRoot: string
@@ -140,16 +143,22 @@ function locateRuntime(resourcesRoot: string): { java: string; jar: string | nul
  * @param timeoutMs 超时毫秒
  * @returns 是否在超时前就绪
  */
-async function waitForHealthy(apiBase: string, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+export async function waitForHealthy(apiBase: string, timeoutMs: number, signal: AbortSignal): Promise<boolean> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+  while (!deadline.aborted) {
     try {
-      const res = await fetch(`${apiBase}/health`, { signal: AbortSignal.timeout(1200) })
-      if (res.ok) return true
+      const res = await fetch(`${apiBase}/health`, {
+        signal: AbortSignal.any([deadline, AbortSignal.timeout(1200)]),
+        redirect: 'error',
+      })
+      if (res.ok) {
+        const body = await res.json() as { status?: string }
+        if (body?.status === 'ok' || body?.status === 'degraded') return !deadline.aborted
+      } else await res.body?.cancel()
     } catch {
       // 还没起来，继续等
     }
-    await new Promise((r) => setTimeout(r, 250))
+    await delay(250, undefined, { signal: deadline }).catch(() => {})
   }
   return false
 }
@@ -158,17 +167,18 @@ async function waitForHealthy(apiBase: string, timeoutMs: number): Promise<boole
  * 启动后端。
  *
  * @param options 启动参数
- * @returns 后端句柄；jar 不存在或启动失败时返回 null（应用仍可用前端，只是没有 Agent）
+ * @returns 后端句柄；jar 不存在或启动失败时返回 null，由启动页提示退出
  */
 export async function startBackend(options: StartOptions): Promise<BackendHandle | null> {
   const { java, jar } = locateRuntime(options.resourcesRoot)
   if (jar === null) {
-    console.warn('[backend] 未找到后端 jar，跳过启动（前端仍可用）')
+    console.warn('[backend] 未找到后端 jar')
     return null
   }
 
   mkdirSync(options.dataDir, { recursive: true })
   const port = await findFreePort(8080)
+  if (options.signal?.aborted) return null
   const apiBase = `http://127.0.0.1:${port}/api`
 
   /* 日志写到数据目录而不是继承 stdout：打包后的应用没有终端，
@@ -342,7 +352,16 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
 
   let stopped = false
   let ready = false
-  child.on('exit', (code, signal) => {
+  const exited = new AbortController()
+  child.on('error', () => {
+    // spawn 失败时没有 pid，也可能永远收不到 exit。
+    if (!child.pid) {
+      console.error('[backend] 无法启动 Java 进程')
+      exited.abort()
+    }
+  })
+  child.once('exit', (code, signal) => {
+    exited.abort()
     if (!stopped) {
       console.warn(`[backend] 进程退出 code=${code} signal=${signal}`)
       if (ready) options.onUnexpectedExit?.(code, signal)
@@ -357,14 +376,24 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
      现象是「应用开着但 Agent 一直不可用」，用户无从判断。
      宁可多等，也不要杀掉一个正在正常启动的进程。 */
   const startupTimeoutMs = 180_000
-  const healthy = await waitForHealthy(apiBase, startupTimeoutMs)
-  if (!healthy) {
-    console.error(`[backend] 启动超时（等待 ${startupTimeoutMs / 1000} 秒），终止进程树`)
+  const stop = async () => {
+    if (stopped || exited.signal.aborted) return
     stopped = true
     killProcessTree(child, 'SIGTERM')
-    setTimeout(() => {
-      if (child.exitCode === null) killProcessTree(child, 'SIGKILL')
-    }, 3000)
+    // 给 Spring 时间关闭连接池、刷 SQLite。退出期间也要等到收尾完成再放行壳进程。
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(() => {
+        if (!exited.signal.aborted) killProcessTree(child, 'SIGKILL')
+        resolve()
+      }, ready ? 5000 : 3000)
+      child.once('exit', () => { clearTimeout(timer); resolve() })
+    })
+  }
+  const signal = options.signal ? AbortSignal.any([options.signal, exited.signal]) : exited.signal
+  const healthy = await waitForHealthy(apiBase, startupTimeoutMs, signal)
+  if (!healthy || signal.aborted) {
+    if (!signal.aborted) console.error(`[backend] 启动超时（等待 ${startupTimeoutMs / 1000} 秒），终止进程树`)
+    await stop()
     return null
   }
   ready = true
@@ -373,20 +402,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   return {
     port,
     apiBase,
-    alive: () => child.exitCode === null && !child.killed,
-    stop: async () => {
-      if (stopped) return
-      stopped = true
-      if (child.exitCode !== null) return
-      killProcessTree(child, 'SIGTERM')
-      // 给它 5 秒优雅退出（Spring 会关连接池、刷 SQLite），再按进程组强杀
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => {
-          if (child.exitCode === null) killProcessTree(child, 'SIGKILL')
-          resolve()
-        }, 5000)
-        child.once('exit', () => { clearTimeout(timer); resolve() })
-      })
-    },
+    alive: () => !exited.signal.aborted && !stopped,
+    stop,
   }
 }

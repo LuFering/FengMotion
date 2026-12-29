@@ -9,6 +9,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
+import { islandFace } from './islandFace'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { activityPriority, isStageExecuting, type Activity, type IslandTarget } from './islandActivity'
@@ -287,8 +288,8 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
               <circle cx="15" cy="15" r={expanded || !first ? 13.6 : 11} pathLength="100" strokeWidth="1.7" data-state="running"
                 strokeDasharray={(background.progress == null ? 24 : background.progress * 100) + ' 100'} />
             </svg>}
-            <EyeTracker size={28} shape="Ball" eyes={current?.status === 'failed' ? 'Squares' : current?.status === 'waiting' ? 'Dots' : 'Slant'}
-              smile={current?.status === 'done'} eyeHeight={current && isStageExecuting(current) ? .68 : 1} eyeScale={1.69} follow={28} bounce={24} within="#app" interactive={false} />
+            <EyeTracker {...islandFace} eyes={current?.status === 'failed' ? 'Squares' : current?.status === 'waiting' ? 'Dots' : 'Slant'}
+              smile={current?.status === 'done'} eyeHeight={current && isStageExecuting(current) ? .68 : 1} within="#app" />
           </Button>
           <div className="fm-island-line" data-multiple={multiple} id={lineId} ref={line} inert={!expanded}>
             {!blocked && <IslandDrop onActive={setFiles} onStart={() => setDetails(false)} root={root} project={memberProject} onOpenMember={onOpenMember} onOpenActivity={onOpenActivity} />}

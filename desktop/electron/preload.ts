@@ -16,6 +16,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 const bridge = {
   /** 运行时配置：后端地址等。壳决定，不在前端写死。 */
   runtimeConfig: () => ipcRenderer.invoke('fengmotion:runtime-config'),
+  restartStartup: () => ipcRenderer.invoke('fengmotion:restart-startup'),
+  /** 启动失败或长时间等待时可彻底退出，即使已启用关闭到托盘。 */
+  quitStartup: () => ipcRenderer.invoke('fengmotion:quit-startup'),
   /** 桌面专属：选目录并拿到绝对路径（浏览器做不到）。取消时返回 null。 */
   pickDirectory: () => ipcRenderer.invoke('fengmotion:pick-directory'),
   /** 让前端能判断自己是不是跑在壳里。 */
@@ -60,4 +63,15 @@ try {
 } catch (error) {
   // 隔离世界注入失败时不要让整个页面崩掉，只在主进程日志里留痕。
   console.error('[preload] exposeInMainWorld failed', error)
+}
+
+// 隐藏的窗口可能在 show 之后才上报 first-contentful-paint。
+// 启动层或首页挂载后让 Chromium 合成一帧，不等待后端或其它资源。
+if (process.isMainFrame) {
+  const content = new MutationObserver(() => {
+    if (!document.querySelector('.fm-launch, #root > *')) return
+    content.disconnect()
+    requestAnimationFrame(() => requestAnimationFrame(() => ipcRenderer.send('fengmotion:first-paint')))
+  })
+  content.observe(document, { childList: true, subtree: true })
 }
