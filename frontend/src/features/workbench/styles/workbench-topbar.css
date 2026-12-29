@@ -705,46 +705,101 @@ html[data-theme="tactile"] .wb-topbar-source { border-color: var(--line2); }
   background: transparent;
 }
 
-.wb-topbar-menu-why {
-  margin-left: auto;
-  color: var(--ph);
-  font-size: var(--fm-text-mini, 10.5px);
+/* “更多”独立于版本清单和画面元素，单行项与带说明项共用同一列标题。 */
+.wb-topbar-more-menu {
+  min-width: min(248px, 100vw - 16px);
+  max-width: min(300px, 100vw - 16px);
+}
+
+@media (max-width: 650px) {
+  .wb-topbar-more-menu { max-width: min(248px, 100vw - 16px); }
+}
+
+.wb-topbar-more-menu .fm-menu-item { cursor: pointer; }
+.wb-topbar-more-menu .fm-menu-item[data-disabled] { opacity: .78; }
+.wb-topbar-more-menu .fm-menu-item:has(.wb-topbar-menu-why) {
+  align-items: flex-start;
+  padding-block: 7px;
+}
+
+.wb-topbar-more-menu .fm-menu-item > .ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--dim);
+}
+
+.wb-topbar-more-menu .fm-menu-item:is([data-highlighted], [data-state="open"]) > .ico {
+  color: var(--fg);
+}
+.wb-topbar-more-menu .fm-menu-item > .ico.ico-warn { color: var(--warn); }
+
+.wb-topbar-menu-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  font-weight: 500;
   white-space: nowrap;
+}
+
+.wb-topbar-menu-why {
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 140px;
 }
 
 /* 快捷键表 */
-[data-slot="dropdown-menu-sub-content"].wb-topbar-keys {
-  min-width: 260px;
+.fm-menu.wb-topbar-keys {
+  --keys-space: var(--radix-dropdown-menu-content-available-width, 268px);
+  width: clamp(238px, var(--keys-space), 268px);
+  max-width: calc(100vw - 16px);
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
   padding: 6px;
 }
+
+/* 两侧都放不下整张快捷键表时，保留可读宽度，只将越界的部分移回视口。 */
+.wb-topbar-keys[data-side="left"] { translate: max(0px, 100% - var(--keys-space)) 0; }
+.wb-topbar-keys[data-side="right"] { translate: min(0px, var(--keys-space) - 100%) 0; }
 
 .wb-topbar-key-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 5px 6px;
-  color: var(--dim);
+  gap: 8px;
+  min-height: 33px;
+  padding: 5px 9px;
+  color: var(--fg);
   font-size: var(--fm-text-sub, 12px);
+  line-height: 1.45;
 }
 
 .wb-topbar-kbds {
   display: inline-flex;
-  gap: 3px;
+  flex: none;
+  gap: 4px;
 }
 
 .wb-topbar-kbds kbd {
-  min-width: 20px;
-  padding: 1px 5px;
+  min-width: 22px;
+  padding: 1px 6px;
   border: 1px solid var(--line2);
   border-bottom-width: 2px;
   border-radius: var(--fm-radius-mark, 4px);
+  background: var(--hole);
   color: var(--fg);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--fm-text-mini, 10.5px);
+  font-size: 11px;
+  line-height: 16px;
   text-align: center;
 }
 

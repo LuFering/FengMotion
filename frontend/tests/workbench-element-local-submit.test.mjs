@@ -420,7 +420,7 @@ test('WorkbenchTopBar：技能已交付成片而工程还出不了片时，引�
   const guided = renderBar({ draft, skillFilms, filmProject: { ready: false } })
   assert.match(guided, new RegExp(`${BLOCK_REASON} · 技能已生成成片，可在「更多」里登记为版本`))
   // 「更多」菜单收起时菜单项不在文档里，这里只核对登记入口仍在源码里（引导指向的就是它）
-  assert.match(read('components/WorkbenchTopBar.tsx'), /<span>登记技能成片为版本<\/span>/, '「更多」菜单里本来就有登记入口，这里只是指路')
+  assert.match(read('components/WorkbenchTopBar.tsx'), /<MoreMenuLabel [^>]*label="登记技能成片为版本"/, '「更多」菜单里本来就有登记入口，这里只是指路')
 
   assert.doesNotMatch(renderBar({ draft, skillFilms, filmProject: { ready: true } }), /「更多」里登记/, '工程可渲染时不需要绕道技能成片')
   assert.doesNotMatch(renderBar({ draft, skillFilms: null, filmProject: { ready: false } }), /「更多」里登记/, '没有技能成片可登记时不引导')

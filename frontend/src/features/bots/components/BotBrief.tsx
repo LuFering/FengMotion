@@ -107,13 +107,15 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="fm-menu">
         {sources.map((s) => (
-          <DropdownMenuItem key={s.id} className="fm-menu-item" onSelect={() => insert(key, s.text)}>
-            {s.label} · 全文 · {fmtStamp(s.at)}
+          <DropdownMenuItem key={s.id} className="fm-menu-item" title={s.label} onSelect={() => insert(key, s.text)}>
+            <span className="fm-menu-text">{s.label}</span>
+            <span>全文 · {fmtStamp(s.at)}</span>
           </DropdownMenuItem>
         ))}
         {sources.map(({ id, label, voiceover, at }) => voiceover && (
-          <DropdownMenuItem key={id} className="fm-menu-item" onSelect={() => insert(key, voiceover)}>
-            {label} · 只取口播 · {fmtStamp(at)}
+          <DropdownMenuItem key={id} className="fm-menu-item" title={label} onSelect={() => insert(key, voiceover)}>
+            <span className="fm-menu-text">{label}</span>
+            <span>只取口播 · {fmtStamp(at)}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

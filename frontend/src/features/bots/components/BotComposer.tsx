@@ -42,10 +42,10 @@ export function BotComposer({ bot, draftKey, text, modelPicker, running, canStop
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="Bot 设置与对话操作"><UiIcon icon={SemIcons.plus} size="md" /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" collisionPadding={10}>
+            <DropdownMenuContent side="top" align="start" collisionPadding={10} className="fm-menu">
               {addMenu.map(item => <div key={item.id}>
                 {item.separatorBefore && <DropdownMenuSeparator />}
-                <DropdownMenuItem onSelect={item.onSelect} disabled={item.disabled} title={item.hint}>
+                <DropdownMenuItem className="fm-menu-item" onSelect={item.onSelect} disabled={item.disabled} title={item.hint}>
                   <UiIcon icon={item.icon} size="sm" />{item.label}
                 </DropdownMenuItem>
               </div>)}

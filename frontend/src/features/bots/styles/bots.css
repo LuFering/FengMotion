@@ -93,7 +93,10 @@ html[data-theme="light"] .bt { --bt-ink-acc: var(--brand-deep); }
 .bt-task-state[data-s="done"] { color: var(--ok); }
 .bt-task-state[data-s="failed"] { color: var(--bad); }
 .bt-task-state[data-s="idle"] { color: var(--hint); }
-.bt-new-menu { min-width: 260px; max-width: 320px; }
+.bt-member-menu { min-width: 212px; max-width: min(280px, 100vw - 16px); }
+.bt-member-menu .fm-menu-item > .ico { flex: none; }
+.bt-project-record { display: flex; min-width: 0; }
+.bt-new-menu { min-width: 260px; }
 .bt-new-menu .bt-new-item { gap: 10px; min-height: 44px; padding: 6px 9px; border-radius: var(--fm-radius-ctl); }
 .bt-new-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 .bt-new-txt b { font-size: 13px; font-weight: 550; color: var(--fg); }

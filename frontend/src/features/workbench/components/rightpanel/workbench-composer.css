@@ -125,7 +125,7 @@
   box-shadow: var(--fm-shadow-float);
   background: var(--surf);
 }
-.wc-menu[data-slot] { padding: 5px; max-height: var(--radix-dropdown-menu-content-available-height); }
+.wc-menu[data-slot] { padding: 5px; max-width: none; max-height: var(--radix-dropdown-menu-content-available-height); }
 .wc-menu [role='menuitem'] { padding: 9px; border-radius: 8px; font-size: 13px; line-height: 1.5; align-items: flex-start; }
 .wc-menu [role='menuitem'] > svg { margin-top: 2px; }
 .wc-menu [role='menuitem'] span { flex: 1; }

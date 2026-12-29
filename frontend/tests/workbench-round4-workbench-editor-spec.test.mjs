@@ -142,7 +142,7 @@ test('顶栏独立入口、实时规格和全屏画面工具保持可用', () =>
   const bar = source('workbench/components/WorkbenchTopBar.tsx')
   assert.ok(bar.includes('打开场景编辑器') && bar.includes('编辑当前画面') && bar.includes('sceneEdit.reason'))
   assert.ok(bar.includes('liveSpec?.width') && bar.includes('liveSpec?.fps'))
-  assert.equal((bar.match(/<span>源码异常恢复<\/span>/g) ?? []).length, 1, '更多菜单中「源码异常恢复」只出现一次')
+  assert.equal((bar.match(/<MoreMenuLabel [^>]*label="源码异常恢复"/g) ?? []).length, 1, '更多菜单中「源码异常恢复」只出现一次')
   assert.ok(wb.includes('stageTools={!comparison && (viewedPreview || liveFrameReady)'))
 })
 

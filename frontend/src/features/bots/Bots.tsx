@@ -28,7 +28,7 @@ import { BotManuscript } from './components/BotManuscript'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import { HintTooltip } from '@/shared/ui/tooltip'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
@@ -779,7 +779,7 @@ function BotConversation({ tracks, passText, dispatch, delegated, bot, project, 
                   </Button>
                 </DropdownMenuTrigger>
               </HintTooltip>
-              <DropdownMenuContent align="end" className="fm-menu">
+              <DropdownMenuContent align="end" className="fm-menu bt-member-menu">
                 <DropdownMenuItem className="fm-menu-item" onSelect={() => onProfile(null)}>
                   <UiIcon icon={SemIcons.sliders} size="sm" />资料与配置
                 </DropdownMenuItem>
@@ -793,15 +793,21 @@ function BotConversation({ tracks, passText, dispatch, delegated, bot, project, 
                     <UiIcon icon={SemIcons.external} size="sm" />在工作台打开这段对话
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuItem className="fm-menu-item" onSelect={showOverview}>
-                  <UiIcon icon={SemIcons.history} size="sm" />在「{projectName}」里的记录
+                <DropdownMenuItem className="fm-menu-item" title={`在「${projectName}」里的记录`} onSelect={showOverview}>
+                  <UiIcon icon={SemIcons.history} size="sm" />
+                  <span className="bt-project-record">
+                    在「<span className="fm-menu-text">{projectName}</span>」里的记录
+                  </span>
                 </DropdownMenuItem>
                 {saved && !isArchitect && <DropdownMenuItem className="fm-menu-item" onSelect={onDuplicate}>
                   <UiIcon icon={SemIcons.copy} size="sm" />复制这个 Bot
                 </DropdownMenuItem>}
-                {saved && <DropdownMenuItem className="fm-menu-item" variant="destructive" onSelect={onDelete}>
-                  <UiIcon icon={SemIcons.trash} size="sm" />从所有项目删除成员…
-                </DropdownMenuItem>}
+                {saved && <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="fm-menu-item" variant="destructive" onSelect={onDelete}>
+                    <UiIcon icon={SemIcons.trash} size="sm" />从所有项目删除成员…
+                  </DropdownMenuItem>
+                </>}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
