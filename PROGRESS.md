@@ -25,6 +25,12 @@
 - **已查验**　进一步排查 `Error: write EPIPE` 实锤根因：Remotion 4.0.519 的 Linux 预编译 `ffmpeg` 仅编入 `h264_nvenc`，在 `hardwareAcceleration: 'if-possible'` 下不检测 CUDA 驱动直接强开 `h264_nvenc`，非 NVIDIA Linux 机器报 `Cannot load libcuda.so.1` 并断管；已在 `backend/remotion/render-shared.mjs` 的 `renderAcceleration()` 中增加 Linux `/dev/nvidiactl` 可访问性检查，无 NVIDIA 时自动回退 `'disable'`（软件 `libx264`）。
 - **已通过**　后端 Maven 定向测试 34/34（`ProjectFilmRendererTimeoutTest`、`RendererProtocolTest`、`SourceRenderJobsTest`、`ProjectFilmRenderServiceTest`）与 `mvn -DskipTests package`；前端 `tsc -b`、`oxlint`（0 warning / 0 error）、`npm run build`、全量单元测试 1264 项（1256 通过 / 0 失败 / 8 跳过，含新增用例）。
 
+## 2026-12-29 · 工作台右侧控制台
+
+- **已查验**　右栏改为对话、编排、文件和版本。旧任务与审阅入口转到执行日志，对话轮次可以定位结果、改动和项目文件。编排集中处理工作流步骤、Bot 任务与采用稿、环境抓拍和项目要求，版本页共用已有出片与工作流提炼能力。
+- **已通过**　前端 `npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（1,269 项，0 失败、0 跳过）和根目录 `node scripts/verify-docs-sync.mjs --working-tree`。使用隔离接口的 Chromium 回归覆盖三主题、1440 / 1024 / 960 像素窗口与 216 像素右栏，验证预览与引用、保留项编辑、步骤与成员定位、版本和日志切换。另核对文件读取失败后的重试、下载内容与历史深链。12 组均无控制台错误、页面异常或横向溢出。
+- **未执行**　仅前端源码变更。未连接真实项目运行创作、出片或回退，未更新本机服务或桌面安装，未公开发布。
+
 ## 2026-12-28 · 纯实时草稿画面框选与截帧引用修复
 
 - **已查验**　修复未出片纯实时草稿（`viewedPreview === null`、`worktree.version === 0`）在预览区框选区域或引用当前帧时误报「未能引用当前画面，请检查预览后重试。」及后续目标校验/提交被拦截的问题：① `useFrameCapture`（由 `Workbench` 传入 `projectId`）在 `!viewedPreview && live` 下回退到 `liveVisualId(projectId)` 与工作稿快照；② `useTimelineManifest` 的 `aiModifyTargetCapability` / `spanModifyCapability` 将 `hasPreview` 放宽为 `Boolean(viewedPreview || liveTimeline)`；③ `workbenchTargetEvaluator` 的 `evaluateExecutableLocalTarget` 支持无批注纯实时单帧/框选，`buildCreationScope` 允许 `annotationBase.live` 使用 `baseVersion === 0`（对齐后端 `CreationScope.java`）；④ `useRealModify` 将 `scopeHint?.annotationBase?.live` 纳入 `liveClip` 免除 `viewedPreview?.origin !== 'scene'` 误拦；⑤ `useTargetReferences.locateReference` 与 `Workbench` 的 `useAnnotationItems` 回调兼容 `worktree:<projectId>` 定位。

@@ -447,7 +447,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   /* 右栏默认就是对话：场景详情、执行记录、修改设置是次级视图，按需打开。
      ?panel 仍可深链到指定视图。 */
   const [sideTab, setSideTab] = useState<SideTab>(
-    new URLSearchParams(window.location.search).get('edit') === '1' ? 'edit' : initialPanel === 'sheet' || initialPanel === 'scene' || initialPanel === 'chat' || initialPanel === 'task' || initialPanel === 'edit' || initialPanel === 'settings' || initialPanel === 'versions' || initialPanel === 'review'
+    new URLSearchParams(window.location.search).get('edit') === '1' ? 'edit' : initialPanel === 'sheet' || initialPanel === 'files' || initialPanel === 'brief' || initialPanel === 'scene' || initialPanel === 'chat' || initialPanel === 'task' || initialPanel === 'edit' || initialPanel === 'settings' || initialPanel === 'versions' || initialPanel === 'review'
       ? initialPanel as SideTab
       : 'chat')
   /* ?panel / ?edit 只在这次挂载时生效：消费完就从地址栏抹掉（其余 query 与 hash 保留，不产生历史记录），
@@ -995,6 +995,22 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
     }
     if (!destination.trackId && destination.seconds == null) onCrewLocated?.()
   }, [destination, boundSessionId, appendWorkbenchDraftText, onCrewLocated])
+  const referenceAdoption = (text: string, recordId?: string, referenceMode?: 'full' | 'voice') => {
+    const { adoptionId, mode } = recordId
+      ? { adoptionId: recordId, mode: referenceMode ?? 'full' }
+      : adoptionForMenuText(projectId, text) ?? {}
+    const ids = adoptedRefs.current.get(sessionDraft.key) ?? new Set<string>()
+    const key = JSON.stringify([adoptionId, mode])
+    if (!adoptionId || !ids.has(key)) {
+      if (adoptionId) {
+        ids.add(key)
+        adoptedRefs.current.set(sessionDraft.key, ids)
+      }
+      appendWorkbenchDraftText(text)
+      toast('已将采用稿放入当前对话草稿，确认后发送')
+    } else toast('这份内容已在当前草稿中')
+    focusFeedback()
+  }
   const crew: Crew = { ...delegated, timeline, setPicked: setPickedClip, projectId,
     destination, located: onCrewLocated,
     openMember: onOpenBots && ((registryId, taskId, configure, trackId) => onOpenBots({
@@ -1218,6 +1234,9 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
             workflow={{ binding: workflowBinding, ledger: skillWorkflow, error: skillWorkflowUnavailableReason,
               loading: workflowLoading, refresh: projectBinding.refresh }}
             onOpenWorkflow={onOpenWorkflow}
+            onOpenBots={onOpenBots}
+            onReferenceAdoption={referenceAdoption}
+            appendWorkbenchDraftText={appendWorkbenchDraftText}
             range={range}
             realModifyBusy={realModifyBusy}
             realModifyError={realModifyError}
@@ -1299,22 +1318,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
             environmentSlot={!immersive ? <ProjectEnvironmentMenu key={`env-${projectId}`} projectId={projectId} /> : undefined}
             botSlot={!immersive && onOpenBots && (
               <ProjectBotMenu key={projectId} projectId={projectId} projectName={project.name} onOpen={onOpenBots}
-                onReference={(text, recordId?: string, referenceMode?: 'full' | 'voice') => {
-                  const { adoptionId, mode } = recordId
-                    ? { adoptionId: recordId, mode: referenceMode ?? 'full' }
-                    : adoptionForMenuText(projectId, text) ?? {}
-                  const ids = adoptedRefs.current.get(sessionDraft.key) ?? new Set<string>()
-                  const key = JSON.stringify([adoptionId, mode])
-                  if (!adoptionId || !ids.has(key)) {
-                    if (adoptionId) {
-                      ids.add(key)
-                      adoptedRefs.current.set(sessionDraft.key, ids)
-                    }
-                    appendWorkbenchDraftText(text)
-                    toast('已将采用稿放入当前对话草稿，确认后发送')
-                  } else toast('这份内容已在当前草稿中')
-                  focusFeedback()
-                }} />
+                onSheet={() => openReview('sheet')} onReference={referenceAdoption} />
             )}
             onShowConsole={immersive || panelOpen || !narrow ? undefined : () => toggleConsole(true)}
             onOpenSourceRecovery={() => setManualRecoveryOpen(true)}

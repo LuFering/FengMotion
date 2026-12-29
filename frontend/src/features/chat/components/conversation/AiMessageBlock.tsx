@@ -300,8 +300,6 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
           {turn.speech.warning && <p>可在下一轮添加 .srt 字幕，或稍后重新提交。</p>}
         </details>
       )}
-      {/* 这一轮的过程诊断（压缩 / 截断 / 重试）：挂在所属回复下面，翻回前面几轮也看得到 */}
-      {!answerOnly && <DiagnosticsDivider diagnostics={m.diagnostics} />}
 
       {m.changes && m.changes.length > 0 && (
         <div className="cv3-changes">
@@ -380,6 +378,8 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
           />
         </AnswerActions>
       ) : null}
+      {/* 先收束本轮结果与操作，再展示上下文压缩等过程诊断。 */}
+      {!answerOnly && <DiagnosticsDivider diagnostics={m.diagnostics} />}
     </div>
   )
   /* 工作台左栏在回复左侧挂头像（跟随鼠标的眼睛机器人）；对话页不传，版式不变。 */

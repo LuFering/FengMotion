@@ -215,17 +215,16 @@
 - `durationSeconds` 是**视图内的展示时长**，不改时间轴；与 `Scene.durationMs` 冲突时以时间轴为准，UI 必须提示。
 - 参数只影响字幕/版式，不得改变场景内容的渲染结果（那是任务的事）。
 
-## 7. 工作台产物（WorkbenchArtifact）
+## 7. 项目文件（ProjectArtifact）
 
-| 端点 | 说明 |
+工作台「文件」和「编排」通过 `src/api/artifacts.ts` 读取当前项目的磁盘文件。旧版文档产物 `WorkbenchArtifact` 的 `status`、`version`、`body` 不适用于这份清单。
+
+| 端点 | 读取约定 |
 |---|---|
-| `GET /projects/{projectId}/artifacts?type=` | 列表，按 `updatedAt` 倒序 |
+| `GET /projects/{projectId}/artifacts` | 返回 `{ items, rootPath }`。条目包含 `path`、`name`、`sizeBytes`、`kind`、`modifiedAt`。按修改时间倒序，同一时间按路径排序。略过隐藏项和依赖目录，最多 200 项。无项目目录时清单为空。 |
+| `GET /projects/{projectId}/artifacts/content?path=` | 通过 `contentUrl` 按清单中的相对路径逐段编码，返回文件内容。图片、音视频交给浏览器，Markdown、代码和纯文本按字节流预览前 512 KB。下载获取完整文件。 |
 
-已移除（2026-12-24）：`POST /projects/{projectId}/artifacts`、`GET /projects/{projectId}/artifacts/{artifactId}`、`PATCH /projects/{projectId}/artifacts/{artifactId}`，前端不再新建或更新产物。下方 `status` / `version` / `body` 规则仅适用于读取。
-
-- `status`：`draft` → `needs-review` → `confirmed`；`confirmed` 后内容变更必须回 `needs-review`，不得原地改内容还保持已确认。
-- `version` 是展示版本号，内容每次提交递增；不提供删除端点（产物只归档）。
-- `body` 是 Markdown 文本，不是 HTML；前端渲染时必须防 XSS。
+工作台文件页只读，搜索、分类和数量均以本次清单为准。优先匹配规范化后的完整路径，其次是路径后缀，再尝试唯一文件名。遇到歧义或未命中时允许复制原路径，不将对话中未确认的路径直接交给内容接口。引用仅向草稿追加相对路径，不自动发送。场景编辑器另有 multipart 上传能力，文件页不调用该接口。
 
 ## 8. 项目版本与恢复（已移除，2026-12-24）
 

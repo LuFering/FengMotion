@@ -18,6 +18,8 @@ import { Children, cloneElement, createContext, Fragment, isValidElement, memo, 
 import { studioHttpApi } from '@/api'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
+import { useProjectFilePreview } from './FilePreviewContext'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -113,7 +115,7 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
 
 /* ── 文件路径 ──────────────────────────────────────────────
    回复里用反引号写出的文件（`renders/coffee.mp4`）是「东西在哪」，不是代码：
-   按文件渲染 —— FengMotion 标志、目录淡、文件名实，悬停看完整路径，点一下复制路径。
+   按文件渲染 —— FengMotion 标志、目录淡、文件名实，悬停看完整路径，工作台内预览，其余位置复制路径。
    只认不带空格、扩展名常见的路径；URL、`包名:标识` 这类仍按普通行内代码显示。 */
 
 function looksLikeFilePath(raw: string): boolean {
@@ -123,30 +125,35 @@ function looksLikeFilePath(raw: string): boolean {
 }
 
 function FileMention({ path }: { path: string }) {
+  const openProjectFile = useProjectFilePreview()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 1400)
     return () => clearTimeout(timer)
   }, [copied])
-  const name = path.split('/').pop() ?? path
+  const name = path.split(/[\\/]/).pop() ?? path
   const dir = path.slice(0, path.length - name.length)
   return (
-    <button
-      type="button"
-      className="md-file"
-      data-copied={copied || undefined}
-      title={copied ? '已复制路径' : `${path}\n点击复制路径`}
-      aria-label={copied ? `已复制路径 ${path}` : `复制路径 ${path}`}
-      onClick={() => { void navigator.clipboard.writeText(path).then(() => setCopied(true), () => undefined) }}
-    >
-      {/* 前面是 FengMotion 标志：这是 FengMotion 这一轮产出 / 用到的文件；复制成功时换成对勾 */}
-      {copied
-        ? <span className="md-file-icon" aria-hidden="true"><UiIcon icon={SemIcons.check} size="xs" /></span>
-        : <img className="md-file-icon md-file-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={12} height={12} draggable={false} />}
-      {dir ? <span className="md-file-dir">{dir}</span> : null}
-      <span className="md-file-name">{name}</span>
-    </button>
+    <HintTooltip meta={path} label={openProjectFile ? '点击预览文件' : copied ? '已复制路径' : '点击复制路径'} side="top">
+      <Button variant="ghost" size="xs"
+        type="button"
+        className="md-file"
+        data-copied={copied || undefined}
+        aria-label={openProjectFile ? '预览文件 ' + path : copied ? `已复制路径 ${path}` : `复制路径 ${path}`}
+        onClick={() => {
+          if (openProjectFile) return openProjectFile(path)
+          void navigator.clipboard?.writeText(path).then(() => setCopied(true), () => undefined)
+        }}
+      >
+        {/* 前面是 FengMotion 标志：这是 FengMotion 这一轮产出 / 用到的文件；复制成功时换成对勾 */}
+        {copied
+          ? <span className="md-file-icon" aria-hidden="true"><UiIcon icon={SemIcons.check} size="xs" /></span>
+          : <img className="md-file-icon md-file-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={12} height={12} draggable={false} />}
+        {dir ? <span className="md-file-dir">{dir}</span> : null}
+        <span className="md-file-name">{name}</span>
+      </Button>
+    </HintTooltip>
   )
 }
 

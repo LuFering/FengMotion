@@ -99,6 +99,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
             <i className="fm-dot" data-s={shippedIn ? 'done' : 'idle'} aria-hidden="true" />
             <span>{editedText}</span>
           </span>
+          {shippedIn && onPlay && <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onPlay}>播放此版</Button>}
           {onOpenWorkbench ? <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
         </div>
       </section>

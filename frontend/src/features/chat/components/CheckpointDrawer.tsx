@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useProjectFilePreview } from './FilePreviewContext'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import '@/features/chat/styles/components/checkpoint-drawer.css'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { studioHttpApi } from '@/api'
 import type { CheckpointDiffResponse, CheckpointRecord } from '@/api/checkpoints'
-
-export interface CheckpointDrawerProps {
-  projectId: string | null | undefined
-  /** 用于在每轮对话/创作结束时触发轻量刷新 */
-  refreshSignal: number
-  disabled?: boolean
-  /** 回退成功后通知宿主：工程文件已回到这一轮修改之前，宿主需刷新画面与工作稿状态 */
-  onReverted?: () => void
-}
 
 function formatTime(iso: string): string {
   const date = new Date(iso)
@@ -30,17 +24,11 @@ function revertFeedbackMessage(
     : '已恢复到该检查点（未能记录本次撤销点）'
 }
 
-/**
- * 轮次级源码检查点（Checkpoint / Diff / Revert）轻量抽屉：
- * 展示最近 10 轮真实工程改动（含 bash / 脚本修改），支持展开查看行级 unified diff 与一键回退。
- */
-export function CheckpointDrawer(props: CheckpointDrawerProps) {
-  if (!props.projectId) return null
-  return <ProjectCheckpoints key={props.projectId} {...props} projectId={props.projectId} />
-}
-
-function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReverted }: CheckpointDrawerProps & { projectId: string }) {
-  const [items, setItems] = useState<CheckpointRecord[]>([])
+export function CheckpointDrawer({ projectId, items, listError, latestInProject, matched, refresh, onReverted }: {
+  projectId: string; items: CheckpointRecord[]; listError?: string; latestInProject: boolean; matched: boolean
+  refresh: () => void; onReverted?: () => void
+}) {
+  const openProjectFile = useProjectFilePreview()
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [diff, setDiff] = useState<CheckpointDiffResponse | null>(null)
@@ -50,27 +38,7 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReve
   const [reverting, setReverting] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
 
-  const [retry, setRetry] = useState(0)
-  const [listError, setListError] = useState<string | null>(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    void studioHttpApi().checkpoints.list(projectId, { signal: controller.signal }).then((res) => {
-      if (controller.signal.aborted) return
-      if (res.projectId !== projectId || !Array.isArray(res.items)) throw new Error('未收到当前项目的检查点。')
-      activeDiff.current?.abort()
-      setSelectedId(null)
-      setDiff(null)
-      setConfirmId(null)
-      setListError(null)
-      setItems(res.items)
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setListError(errorMessage(error, '工程改动暂时无法更新。'))
-    })
-    return () => {
-      controller.abort()
-      activeDiff.current?.abort()
-    }
-  }, [projectId, refreshSignal, retry])
+  useEffect(() => () => activeDiff.current?.abort(), [])
 
   const loadDiff = useCallback(async (cpId: string, retry = false) => {
     activeDiff.current?.abort()
@@ -105,14 +73,14 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReve
       setDiff(null)
       setSelectedId(null)
       setFeedback(revertFeedbackMessage(res))
-      setRetry((n) => n + 1)
+      refresh()
       onReverted?.()
     } catch (err) {
       setFeedback(errorMessage(err, '回退失败。'))
     } finally {
       setReverting(false)
     }
-  }, [projectId, reverting, onReverted])
+  }, [projectId, reverting, onReverted, refresh])
 
   if (!projectId || items.length === 0) return null
 
@@ -120,17 +88,22 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReve
   const latestAdded = latest.files.reduce((sum, f) => sum + f.addedLines, 0)
   const latestDeleted = latest.files.reduce((sum, f) => sum + f.deletedLines, 0)
 
+  const action = open ? '收起' : items.length > 1 ? `查看改动与回退（${items.length} 轮）` : '查看改动与回退'
   return (
-    <div className="ckp">
+    <div className="ckp" data-latest={latestInProject || undefined}>
       <div className="ckp-line">
-        <span className="ckp-sum">本轮改动 {latest.files.length} 个文件</span>
-        <span className="ckp-add">+{latestAdded}</span>
-        <span className="ckp-del">−{latestDeleted}</span>
-        <button type="button" className="ckp-link" aria-expanded={open} onClick={() => { setOpen((v) => !v); setFeedback(null) }}>
-          {open ? '收起' : items.length > 1 ? `查看改动与回退（${items.length} 轮）` : '查看改动与回退'}
-        </button>
+        <HintTooltip label={action} side="top">
+          <Button type="button" variant="ghost" size="xs" className="ckp-link" aria-expanded={open}
+            aria-label={action} onClick={() => { setOpen(v => !v); setFeedback(null) }}>
+            <span className="ckp-sum">{matched ? <span>本轮改动 </span> : '项目最近改动 '}{latest.files.length} 个文件</span>
+            <span className="ckp-add">+{latestAdded}</span>
+            <span className="ckp-del">−{latestDeleted}</span>
+            <span className="ckp-label">{action}</span>
+            <UiIcon icon={open ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" />
+          </Button>
+        </HintTooltip>
         {listError && <span className="ckp-feedback" role="status">
-          {listError} <Button size="xs" variant="ghost" onClick={() => setRetry((n) => n + 1)}>重新读取</Button>
+          {listError} <Button size="xs" variant="ghost" onClick={refresh}>重新读取</Button>
         </span>}
         {feedback && <span className="ckp-feedback" role="status">{feedback}</span>}
       </div>
@@ -145,22 +118,22 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReve
             return (
               <div key={cp.id} className="ckp-row" data-active={active || undefined}>
                 <div className="ckp-row-head">
-                  <button type="button" className="ckp-row-main" aria-expanded={active} onClick={() => void loadDiff(cp.id)}>
+                  <Button type="button" variant="ghost" size="xs" className="ckp-row-main" aria-expanded={active} onClick={() => void loadDiff(cp.id)}>
                     <span className="ckp-time">{formatTime(cp.createdAt)}</span>
                     <span className="ckp-prompt">{cp.prompt || `改动 ${cp.files.length} 个文件`}</span>
                     <span className="ckp-count">{cp.files.length} 文件</span>
                     <span className="ckp-add">+{added}</span>
                     <span className="ckp-del">−{deleted}</span>
-                  </button>
+                  </Button>
                   {confirming ? (
                     <span className="ckp-confirm">
-                      <Button size="xs" variant="destructive" disabled={disabled || reverting || Boolean(listError)} onClick={() => void doRevert(cp.id)}>
+                      <Button size="xs" variant="destructive" disabled={reverting || Boolean(listError)} onClick={() => void doRevert(cp.id)}>
                         {reverting ? '回退中…' : '确认回退'}
                       </Button>
                       <Button size="xs" variant="ghost" onClick={() => setConfirmId(null)}>取消</Button>
                     </span>
                   ) : (
-                    <Button size="xs" variant="ghost" disabled={disabled || reverting || Boolean(listError)} onClick={() => setConfirmId(cp.id)}>回退到这一轮之前</Button>
+                    <Button size="xs" variant="ghost" disabled={reverting || Boolean(listError)} onClick={() => setConfirmId(cp.id)}>回退到这一轮之前</Button>
                   )}
                 </div>
 
@@ -176,8 +149,10 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReve
                       diff.files.map((f) => (
                         <div key={f.path} className="ckp-file">
                           <div className="ckp-file-head">
-                            <span className="ckp-path">{f.path}</span>
-                            <span className="ckp-dim">{f.status}</span>
+                            {openProjectFile ? <HintTooltip label="预览完整文件" side="top">
+                              <Button variant="ghost" size="xs" className="ckp-path" onClick={() => openProjectFile(f.path)}>{f.path}</Button>
+                            </HintTooltip> : <span className="ckp-path">{f.path}</span>}
+                            <span className="ckp-dim">{{ added: '新增', modified: '修改', deleted: '删除' }[f.status]}</span>
                             {!f.binary && <span className="ckp-add">+{f.addedLines}</span>}
                             {!f.binary && <span className="ckp-del">−{f.deletedLines}</span>}
                             {f.binary && <span className="ckp-dim">二进制 / 大文件</span>}

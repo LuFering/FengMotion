@@ -25,7 +25,7 @@ export function matchesLedger(projectId: string, binding: ProjectWorkflowBinding
   return true
 }
 
-/** 唯一的步骤摘要，供对话提示与创作单共用。outputs 是要求，只有已登记且未失效的 artifacts 才是成果。 */
+/** 唯一的步骤摘要，供对话提示与编排共用。outputs 是要求，只有已登记且未失效的 artifacts 才是成果。 */
 export function stepSummary(state: SkillWorkflowState) {
   const current = state.steps.find(step => step.status === 'running')
     ?? state.steps.find(step => step.status !== 'completed') ?? null

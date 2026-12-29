@@ -1,6 +1,10 @@
+import { useConsoleRecords } from '../hooks/rightpanel/useConsoleRecords'
+import { useExtractProduction } from '@/features/workflow/hooks/useExtractProduction'
+import type { WorkbenchConsoleProps } from './console/WorkbenchConsole'
+import { RecordPanel } from './console/RecordPanel'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import type { ProjectSceneState } from '@/api/taskClient'
@@ -16,7 +20,14 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { HistoryHeader, HistoryLoading } from './ConsoleChrome'
 import { HistoricalLivePreviewDialog } from './HistoricalLivePreviewDialog'
 
-interface SceneVersionPanelProps {
+interface SceneVersionPanelProps extends Pick<WorkbenchConsoleProps, 'messages' | 'onRevealRound' | 'draftRender' |
+  'onOpenBots' | 'onOpenWorkflow' | 'projectRuns' | 'realRenderBusy'> {
+  activeSessionId: string | null
+  history?: 'versions' | 'task'
+  onHistory: (view: 'versions' | 'task') => void
+  onCheckpoints: () => void
+  onRetryPrompt: (prompt: string) => void
+  onOpenVersions: (version: number) => void
   projectId: string
   projectName?: string
   scene?: ProjectSceneState | null
@@ -148,22 +159,26 @@ export function SceneVersionPanel({
   onCompare,
   onClose,
   revealVersion,
-  onRevealed,
+  onRevealed, history = 'versions', onHistory, onCheckpoints, draftRender, onOpenWorkflow, onOpenBots, projectRuns,
+  onRevealRound, messages, activeSessionId, realRenderBusy, onRetryPrompt, onOpenVersions,
 }: SceneVersionPanelProps) {
+  const records = useConsoleRecords(projectId, messages, activeSessionId, onNotice, realRenderBusy)
+  const { save, saving } = useExtractProduction(projectId, target => onOpenWorkflow?.(target))
   const { versions: items, loading, loadError, restoring, failure, restore, clearFailure } = versions
   const [confirming, setConfirming] = useState<number | null>(null)
   const [downloadingVersion, setDownloadingVersion] = useState<number | null>(null)
   const downloadingRef = useRef(false)
   const [compareSelection, setCompareSelection] = useState<number[]>([])
   const [historicalPreview, setHistoricalPreview] = useState<number | null>(null)
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0 }, [history])
   const rowRefs = useRef<Record<number, HTMLDivElement | null>>({})
   const lastReveal = useRef<number | undefined>(undefined)
   const revealTimer = useRef<number | null>(null)
   /* 定位高亮由 revealVersion 这个 prop 驱动：等这一版出现在列表里再滚动，1.6 秒后告诉宿主可以清掉。
      高亮本身不另存状态（只由 prop 派生），所以宿主每次重渲染也不会重复闪。 */
   useEffect(() => {
-    if (revealVersion === undefined) { lastReveal.current = undefined; return }
+    if (history !== 'versions' || revealVersion === undefined) { lastReveal.current = undefined; return }
     /* 列表还没加载出这一版：先不标记已处理，等它出现再滚动高亮 */
     if (!items.some((it) => it.version === revealVersion)) return
     if (lastReveal.current === revealVersion) return
@@ -171,7 +186,7 @@ export function SceneVersionPanel({
     rowRefs.current[revealVersion]?.scrollIntoView({ block: 'center' })
     if (revealTimer.current) window.clearTimeout(revealTimer.current)
     revealTimer.current = window.setTimeout(() => onRevealed?.(), 1800)
-  }, [revealVersion, items, onRevealed])
+  }, [revealVersion, items, onRevealed, history])
   useEffect(() => () => { if (revealTimer.current) window.clearTimeout(revealTimer.current) }, [])
   const lastRestored = versions.lastRestored
   const currentVersion = scene?.initialized ? scene.version : (items[0]?.version ?? 0)
@@ -207,17 +222,35 @@ export function SceneVersionPanel({
   }
 
   return (
-    <div className="fw-scroll wb-side-page wb-version-history" ref={scrollRef} tabIndex={0} role="tabpanel" aria-label="版本">
+    <div ref={scroll} className={'fw-scroll wb-side-page ' + (history === 'task' ? 'wb-rec' : 'wb-version-history')}
+      tabIndex={0} role="tabpanel" aria-label={history === 'task' ? '执行日志' : '成片版本'}>
+      <HistoryHeader view={history} onChange={onHistory}>
+        {history === 'versions' && items.length > 0 && <span>{items.length} 个版本</span>}
+      </HistoryHeader>
+      {history === 'task' ? <RecordPanel projectId={projectId} records={records} onRevealRound={onRevealRound}
+        projectRuns={projectRuns} onOpenBots={onOpenBots} onOpenWorkflow={onOpenWorkflow}
+        onRetry={item => onRetryPrompt(item.prompt!)} onOpenVersions={onOpenVersions} /> : <>
       <HistoricalLivePreviewDialog projectId={projectId} version={historicalPreview} onClose={() => setHistoricalPreview(null)} />
-      <HistoryHeader title={items.length ? `${items.length} 个版本` : '版本历史'}>
-        {selected.length === 0 && onCompare && playable.length > 1 && <span>勾选两版对比</span>}
+      {dirtyDraft === true && <section className="wb-current-draft">
+        <h3><UiIcon icon={SemIcons.edit} size="sm" />当前工作稿</h3>
+        <p>工作稿有未出片改动</p>
+        <div className="wb-sheet-actions">
+          <Button size="xs" disabled={!draftRender || draftRender.busy || !!draftRender.renderBlockedReason}
+            onClick={draftRender?.onRender}>{draftRender?.rendering ? draftRender.renderLabel || '正在出片' : draftRender?.reconnect ? '重新连接' : '出片'}</Button>
+          <Button size="xs" variant="ghost" onClick={onCheckpoints}>查看对话改动</Button>
+        </div>
+        {!draftRender && <small>尚未检测到可出片的工程。</small>}
+        {draftRender?.renderBlockedReason && <small>{draftRender.renderBlockedReason}</small>}
+      </section>}
+      {onCompare && playable.length > 1 && <div className="wb-version-compare">
+        {selected.length === 0 && <span>勾选两版对比</span>}
         {selected.length === 1 && <span role="status">再选一版进行对比</span>}
-        {selected.length === 2 && onCompare && (
+        {selected.length === 2 && (
           <Button size="xs" type="button" onClick={handleStartCompare}>
             <UiIcon icon={SemIcons.swap} size="xs" />对比 v{selected[0]} 与 v{selected[1]}
           </Button>
         )}
-      </HistoryHeader>
+      </div>}
 
       {failure && <FailureNotice failure={failure} onDismiss={clearFailure} />}
 
@@ -246,6 +279,7 @@ export function SceneVersionPanel({
 
       <div className="wb-version-list">
         {items.map((item) => {
+          const original = records.items.find(record => record.version === item.version && record.userMessageId)
           const isCurrent = item.version === currentVersion
           const isViewing = viewedVersion !== undefined ? item.version === viewedVersion : isCurrent
           const isSelectedForCompare = selected.includes(item.version)
@@ -299,19 +333,22 @@ export function SceneVersionPanel({
                     </HintTooltip>
                   )}
 
-                  {((!isCurrent && canRestore) || Boolean(item.artifactPath)) && (
+                  {((!isCurrent && canRestore) || Boolean(item.artifactPath) || onOpenWorkflow) && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon-sm"
                           type="button"
                           className="wb-version-more"
-                        aria-label={`v${item.version} 更多操作`}
+                          aria-label={`v${item.version} 更多操作`}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <UiIcon icon={SemIcons.more} size="xs" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="text-xs">
+                        {onOpenWorkflow && <DropdownMenuItem disabled={saving || draftRender?.busy} onSelect={() => void save(item.version)}>
+                          存为工作流（析木）
+                        </DropdownMenuItem>}
                         {item.artifactPath && (
                           <DropdownMenuItem
                             className="cursor-pointer"
@@ -368,6 +405,11 @@ export function SceneVersionPanel({
                 </div>
               </div>
 
+              {original?.userMessageId && <Button type="button" size="xs" variant="ghost" className="wb-version-round"
+                onClick={() => onRevealRound(original.userMessageId!, original.sessionId)}>
+                <UiIcon icon={SemIcons.chat} size="xs" />回原对话
+              </Button>}
+
               {/* 恢复确认浮层 */}
               {isConfirming && (
                 <div
@@ -411,6 +453,7 @@ export function SceneVersionPanel({
           )
         })}
       </div>
+      </>}
     </div>
   )
 }

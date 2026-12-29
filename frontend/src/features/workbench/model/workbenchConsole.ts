@@ -1,7 +1,14 @@
 import { SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 
-/* 常驻页签为对话、创作单、版本和记录。保留旧深链及项目要求弹窗入口。 */
-export type SideTab = 'chat' | 'sheet' | 'brief' | 'task' | 'versions' | 'review' | 'scene' | 'settings' | 'edit'
+/* 常驻页签为对话、编排、文件和版本。保留旧深链及项目要求弹窗入口。 */
+export type SideTab = 'chat' | 'sheet' | 'files' | 'versions' | 'brief' | 'task' | 'review' | 'scene' | 'settings' | 'edit'
+
+export type ConsoleTab = 'chat' | 'sheet' | 'files' | 'versions'
+
+export function consoleRoute(tab: SideTab): { tab: ConsoleTab; history: 'versions' | 'task' } {
+  if (tab === 'task' || tab === 'review') return { tab: 'versions', history: 'task' }
+  return { tab: tab === 'sheet' || tab === 'files' || tab === 'versions' ? tab : 'chat', history: 'versions' }
+}
 
 export type ConstraintKey = 'preserveCamera' | 'preserveCaptions' | 'limitToSelection' | 'reuseExistingComponents' | 'preserveOutsideSelection'
 

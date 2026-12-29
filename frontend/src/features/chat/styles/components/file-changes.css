@@ -65,6 +65,8 @@
 .fc-row { min-width: 0; }
 
 /* 一行一个文件：类型图标 + 目录（淡）/ 文件名（实）+ 右侧增删行数 */
+.fc-entry { display: flex; align-items: center; gap: 2px; }
+.fc-entry .fc-head { flex: 1; min-width: 0; height: auto; }
 .fc-head {
   display: flex;
   width: 100%;

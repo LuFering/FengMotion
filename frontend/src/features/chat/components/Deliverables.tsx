@@ -4,7 +4,7 @@
  * ## 为什么单独做一块
  *
  * 用户在对话里最想知道的一件事是「东西在哪」。此前这个信息只藏在正文里
- * （「已创建 /tmp/xxx.md」），要自己从一段话里抠路径。DSH 其实发
+ * （「已创建 notes/story.md」），要自己从一段话里抠路径。DSH 其实发
  * `deliverables/presented` 事件专门表达这件事，但后端以前整条丢弃。
  *
  * ## 设计来源
@@ -27,6 +27,9 @@ import '@/features/chat/styles/components/deliverables.css'
 import { useEffect, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
+import { useProjectFilePreview } from './FilePreviewContext'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import { Button } from '@/shared/ui/button'
 import { fileKindOf } from '@/features/chat/model/fileKind'
 
 /** 一个交付物。 */
@@ -35,7 +38,7 @@ export interface Deliverable {
   description?: string
 }
 
-/** 取文件名：卡片上显示文件名，完整路径进 title，避免一屏都是长路径。 */
+/** 取文件名：卡片上显示文件名，悬停显示完整路径，避免一屏都是长路径。 */
 function baseName(p: string): string {
   const parts = p.split(/[\\/]/).filter(Boolean)
   return parts[parts.length - 1] ?? p
@@ -57,15 +60,13 @@ function CopyPathButton({ path }: { path: string }) {
     return () => clearTimeout(timer)
   }, [copied])
   return (
-    <button
-      type="button"
-      className="dlv-action"
-      aria-label={copied ? '已复制路径' : '复制路径'}
-      title={copied ? '已复制路径' : '复制路径'}
-      onClick={() => { void navigator.clipboard.writeText(path).then(() => setCopied(true), () => undefined) }}
-    >
-      <UiIcon icon={copied ? SemIcons.check : SemIcons.copy} size="sm" />
-    </button>
+    <HintTooltip label={copied ? '已复制路径' : '复制路径'} side="top">
+      <Button variant="ghost" size="icon-xs" type="button" className="dlv-action"
+        aria-label={copied ? '已复制路径' : '复制路径'}
+        onClick={() => { void navigator.clipboard?.writeText(path).then(() => setCopied(true), () => undefined) }}>
+        <UiIcon icon={copied ? SemIcons.check : SemIcons.copy} size="sm" />
+      </Button>
+    </HintTooltip>
   )
 }
 
@@ -80,6 +81,7 @@ function CopyPathButton({ path }: { path: string }) {
  * @param onOpenWorkbench 有项目工作台可去时传入
  */
 export function Deliverables({ files, onOpenWorkbench }: { files: Deliverable[]; onOpenWorkbench?: () => void }) {
+  const openProjectFile = useProjectFilePreview()
   if (files.length === 0) return null
   return (
     <section className="dlv" aria-label="产物">
@@ -92,7 +94,11 @@ export function Deliverables({ files, onOpenWorkbench }: { files: Deliverable[];
           const name = baseName(f.path)
           const isVideo = fileKindOf(name) === 'video'
           return (
-            <div key={f.path} className="dlv-item" title={f.path}>
+            <div key={f.path} className="dlv-item" title={openProjectFile ? undefined : f.path}>
+              {openProjectFile && <HintTooltip label={'预览文件 · ' + f.path} side="top">
+                <Button type="button" variant="ghost" className="dlv-preview" aria-label={'预览产物 ' + name}
+                  onClick={() => openProjectFile(f.path)} />
+              </HintTooltip>}
               <span className="dlv-media" aria-hidden="true">
                 <FileKindIcon name={name} size="md" />
               </span>
@@ -106,9 +112,11 @@ export function Deliverables({ files, onOpenWorkbench }: { files: Deliverable[];
               </span>
               <span className="dlv-actions">
                 {isVideo && onOpenWorkbench ? (
-                  <button type="button" className="dlv-action" aria-label="在工作台查看" title="在工作台查看" onClick={onOpenWorkbench}>
-                    <UiIcon icon={SemIcons.monitor} size="sm" />
-                  </button>
+                  <HintTooltip label="在工作台查看" side="top">
+                    <Button variant="ghost" size="icon-xs" type="button" className="dlv-action" aria-label="在工作台查看" onClick={onOpenWorkbench}>
+                      <UiIcon icon={SemIcons.monitor} size="sm" />
+                    </Button>
+                  </HintTooltip>
                 ) : null}
                 <CopyPathButton path={f.path} />
               </span>
