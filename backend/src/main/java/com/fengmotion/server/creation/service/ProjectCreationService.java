@@ -959,7 +959,7 @@ public class ProjectCreationService {
                     || CreationCancellation.isCancelled()
                     || Thread.currentThread().isInterrupted();
             // 无论草稿还是整片：只要已产出正式回复、过程叙述或思考/工具轨迹，取消或中途失败时都把已发生过程原子落盘，
-            // 对标 T3 Code：点击「停止」后此前所有思考、工具调用与阶段说明完整保留，不从会话里蒸发。
+            // 点击「停止」后此前所有思考、工具调用与阶段说明完整保留，不从会话里蒸发。
             String partialNarration = (progressStore != null && requestId != null && !requestId.isBlank())
                     ? progressStore.peekFinished(requestId) : null;
             var partialTrace = (progressStore != null && requestId != null && !requestId.isBlank())

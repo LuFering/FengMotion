@@ -51,7 +51,7 @@ export function isSubmitEnter(e: EnterKeyLike, composing: boolean, lastCompositi
 
 /**
  * 组字状态追踪器：挂在一个输入元素上，记录 compositionstart / compositionend。
- * 供无法改动内部 keydown 的输入框（官方 LeiBox 在 Shadow DOM 里）与 React 输入框共用。
+ * 供无法改动内部 keydown 的输入框（Shadow DOM 封装）与 React 输入框共用。
  */
 export function createImeTracker(now: () => number = () => Date.now()) {
   let composing = false

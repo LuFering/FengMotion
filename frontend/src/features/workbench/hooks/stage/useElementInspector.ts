@@ -354,7 +354,7 @@ export function useElementInspector({ shortcuts = true, projectId, viewedPreview
     return () => { observer.disconnect(); window.removeEventListener('resize', reanchor) }
   }, [target, previewMediaRef])
 
-  /* 空格切换播放：焦点在输入框里（含对话区 LeiBox 的 Shadow DOM 输入框）时不抢 */
+  /* 空格切换播放：焦点在输入框里（含对话区 Shadow DOM 输入框）时不抢 */
   useEffect(() => {
     if (!shortcuts || !enabled) return
     const onKey = (e: KeyboardEvent) => {

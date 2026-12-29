@@ -75,10 +75,12 @@ npm --prefix frontend run dev
 
 ## 许可说明
 
-仓库根目录目前尚未添加项目级开源许可证。仓库内引用的第三方动效/组件代码各自遵循其原始许可：
+仓库根目录目前尚未添加项目级开源许可证。开源借鉴致谢与第三方组件完整许可条款统一集中维护在根目录 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 与 [README · 开源借鉴与许可说明](../README.md#开源借鉴与许可说明) 中。仓库内主要第三方动效/组件许可如下：
 
+- **Bencho**（MIT License）与 **LeiBox**（嵌入式输入框兼容封装与弹性面板动效）：详见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)
 - [Remotion Scenes LICENSE](../frontend/src/fx-original/remotion-scenes/LICENSE)
 - [Video Shotcraft LICENSE](../frontend/src/fx-original/video-shotcraft/LICENSE)
+- [GSAP LICENSE](../frontend/public/editor-sources/token/GSAP-LICENSE.txt)
 
 [release]: https://github.com/LuFering/FengMotion/releases/tag/v0.1.3
 [dmg]: https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.dmg

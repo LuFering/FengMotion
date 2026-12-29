@@ -36,7 +36,7 @@ public final class SourceEditSession implements AutoCloseable {
     }
 
     /**
-     * 直接在真实项目目录工作（对齐 T3 Code 模型）：开工前先拍基线快照作为安全网，
+     * 直接在真实项目目录工作（工作区直写模型）：开工前先拍基线快照作为安全网，
      * 不再每轮全盘搬运临时副本，使三引擎跨轮拥有恒定的真实项目 {@code cwd}，并在取消或只读违约时一键回滚基线。
      */
     public static SourceEditSession openDirect(ProjectSourceSnapshots snapshots, Path root, String expected) {

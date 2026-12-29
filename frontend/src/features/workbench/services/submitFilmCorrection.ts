@@ -442,7 +442,7 @@ export async function submitFilmCorrection(
 
     setAgentReply(result.reply)
     if (result.reply) {
-      // 单一写作者（对标 T3 Code）：后端创作完成时已原子落库助手回复（含完整思考段与工具调用轨迹），
+      // 单一写作者：后端创作完成时已原子落库助手回复（含完整思考段与工具调用轨迹），
       // 前端优先读取服务端权威消息并展示，不再无条件 POST role:'assistant' 抢写或塞 localStorage 补丁。
       let serverAiId = result.assistantMessageId ?? `m-ai-${userMessageId}`
       let replyText = result.reply

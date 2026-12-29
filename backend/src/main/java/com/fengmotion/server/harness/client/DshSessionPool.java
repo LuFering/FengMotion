@@ -21,7 +21,7 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * DSH 热进程会话池（对标 T3 Code 的长连接 Provider Session）：
+ * DSH 热进程会话池（长连接 Provider Session）：
  *
  * <p>同一会话连续多轮对话复用已初始化好的热 {@link DshProcess} 与 {@link DshSdkSession}，
  * 跳过每轮冷启 Node 子进程、{@code initialize} 与 {@code session/resume} 的开销；

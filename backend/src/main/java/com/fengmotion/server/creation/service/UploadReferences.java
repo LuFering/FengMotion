@@ -522,7 +522,7 @@ public class UploadReferences {
         }
         if (nativePage) {
             /* 原生网页技能（如 music-mv）自带听歌 / 分析脚本（analyze_song.py 等），平台不替它分析，也不要求「以平台为准」：
-               只交代事实——文件在哪、歌词时间轴在哪；后端测的节拍只作为可选参考文件留在磁盘上（对齐 T3 Code 不做预处理）。
+               只交代事实——文件在哪、歌词时间轴在哪；后端测的节拍只作为可选参考文件留在磁盘上（不做预处理）。
                实测：写「卡点以此为准」会让模型用后端的 5 段响度粗分覆盖技能自己按音色和和声分出的十几段结构。 */
             describeNativeFacts(sb, placed);
             return sb.toString().stripTrailing();

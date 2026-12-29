@@ -12,13 +12,13 @@ import { compactSession, fetchSessionContextUsage, steerCreationJob, type Sessio
 import { isApiError, userMessageForError } from '@/api/errors'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
-import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
+import { ChecklistDrawer } from '@/features/chat/components/motion-blocks/Checklist'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
 import { WorkbenchComposer } from './rightpanel/WorkbenchComposer'
-import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
+import { ContextMeter, type Kind } from '@/features/chat/components/motion-blocks/ContextMeter'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { getSkillChoice, moveSkillChoice, workbenchProjectSkillKey } from '@/features/skills/model/skillChoice'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
@@ -366,7 +366,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     setQueueState((prev) => (prev.sessionId === activeSidKey ? { ...prev, pausedByStop: false } : prev))
   }, [activeSidKey])
 
-  /* 立即插话（对齐 T3 Code / 原对话页 steer）：直接送进正在执行的引擎回合；未送达或异常时自动退回排队，不丢用户输入。 */
+  /* 立即插话（steer）：直接送进正在执行的引擎回合；未送达或异常时自动退回排队，不丢用户输入。 */
   const steerPrompt = useCallback(async (raw: string) => {
     const clean = raw.trim()
     if (!clean || !runningCreation || runningCreation.queued || steering) return

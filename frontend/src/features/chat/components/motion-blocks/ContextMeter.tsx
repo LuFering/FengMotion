@@ -3,7 +3,7 @@ import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/shared/ui/button";
 import { SemIcons, UiIcon } from "@/shared/icons/UiIcon";
-import "./bencho-blocks.css";
+import "./motion-blocks.css";
 
 /** 一种内容类别。k 是该类的千 token 数（原版就是这么多）。 */
 export type Kind = { id: string; name: string; k: number };

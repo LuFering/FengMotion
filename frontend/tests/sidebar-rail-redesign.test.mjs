@@ -1,5 +1,5 @@
 /**
- * MailX 风格 L 型一体外壳与左侧导航回归：
+ * L 型一体外壳与左侧导航回归：
  * - ProjectThumb：确定性 6 组低饱和影棚色调 + 中英文首字提取（无封面一眼区分项目）
  * - AppShell / AppTitleBar / SidebarNav：40px 全宽顶栏（含中上侧 Agent 状态条与主题切换）、
  *   Ctrl/Cmd+B 折叠热键、侧栏顶部新建创作、反白高对比激活态、底部极简两行、16px 圆角 Island 主内容框

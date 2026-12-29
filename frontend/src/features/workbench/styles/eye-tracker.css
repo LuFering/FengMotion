@@ -1,10 +1,10 @@
-/* Bencho Eye tracker — MIT licence: https://bencho.dev/licence */
+/* Eye tracker component — third-party license details in THIRD_PARTY_NOTICES.md */
 
 /* ══ Eye tracker ═══════════════════════════════════════════
    See lab/Watcher.tsx. The frame holds the largest ball the
    Size knob allows, so the wall never rescales it. */
 .eyt {
-  /* Map Bencho’s tokens to the app theme, locally to this component. */
+  /* Map component tokens to the app theme, locally to this component. */
   --card: var(--surf);
   --fill-slab: var(--fg);
   --fill-on: var(--surf);

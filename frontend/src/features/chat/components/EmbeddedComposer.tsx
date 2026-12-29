@@ -1,12 +1,12 @@
 /**
- * LeiBoxComposer —— 直接运行 LeiBox 官方「Agent 对话输入框」原版代码。
+ * EmbeddedComposer —— 嵌入式对话输入框的 React 封装（第三方许可与说明见 THIRD_PARTY_NOTICES.md）。
  *
  * 不再有任何自研复刻：加号、权限菜单、附件区、上下文环、
  * 模型 + 推理档位胶囊、发送钮、以及它们的全部 GSAP 动效，
- * 都来自官方打包产物 `public/leibox-composer/composer-engine.js`
+ * 都来自本地预编译脚本 `public/embedded-composer/composer-engine.js`
  * （2.7MB，自带 React / ReactDOM / GSAP / 图标，完全自包含）。
  *
- * 集成方式：官方脚本末尾被改为暴露 `window.__LeiBoxComposer.mount(el, options)`，
+ * 集成方式：脚本末尾暴露 `window.__EmbeddedComposer.mount(el, options)`，
  * 由本组件传入一个空 div 交给它挂载。官方内部用 Shadow DOM 隔离样式，
  * 因此不会与本站样式互相污染。
  *
@@ -16,11 +16,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { resolveHarnessBrand } from '@/features/harness/model/harnesses'
-import '@/features/chat/styles/components/leibox-composer.css'
-import { type MountFn, writeComposerText } from '@/features/chat/components/leibox/leiboxEngine'
-import { useContextPopover } from '@/features/chat/components/leibox/useContextPopover'
-import { useLeiBoxMount } from '@/features/chat/components/leibox/useLeiBoxMount'
-import { applyComposerOverrides, composerShadowOf, setCustomAddButton, setCustomModelButton } from '@/features/chat/components/leibox/leiboxOverrides'
+import '@/features/chat/styles/components/embedded-composer.css'
+import { type MountFn, writeComposerText } from '@/features/chat/components/embedded-composer/composerEngine'
+import { useContextPopover } from '@/features/chat/components/embedded-composer/useContextPopover'
+import { useComposerMount } from '@/features/chat/components/embedded-composer/useComposerMount'
+import { applyComposerOverrides, composerShadowOf, setCustomAddButton, setCustomModelButton } from '@/features/chat/components/embedded-composer/composerOverrides'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
@@ -28,12 +28,12 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 
 declare global {
   interface Window {
-    __LeiBoxComposer?: { mount: MountFn }
+    __EmbeddedComposer?: { mount: MountFn }
   }
 }
 
 /** 提交内容（官方 onSubmit 的 payload 子集）。 */
-export interface LeiBoxSubmitPayload {
+export interface EmbeddedSubmitPayload {
   text: string
   model?: string
   thinking?: string
@@ -63,8 +63,8 @@ export interface ContextUsageSnapshot {
   estimated_prompt_tokens?: number
 }
 
-export interface LeiBoxComposerProps {
-  onSubmit?: (payload: LeiBoxSubmitPayload) => void
+export interface EmbeddedComposerProps {
+  onSubmit?: (payload: EmbeddedSubmitPayload) => void
   busy?: boolean
   /**
    * 停止当前生成。
@@ -105,7 +105,7 @@ export interface LeiBoxComposerProps {
    *
    * 官方圆环点开自带的是一张「预计下一次请求 N%」的小卡 —— 那是它自己的
    * 表述方式，和本项目要的「上下文被什么吃掉」不是一回事。这里把内容换成
-   * 调用方给的节点（Bencho 的 ContextMeter），由它画在官方弹层的位置上。
+   * 调用方给的节点（ContextMeter），由它画在内置弹层的位置上。
    */
   contextPanel?: React.ReactNode
   compacting?: boolean
@@ -152,7 +152,7 @@ export interface LeiBoxComposerProps {
   /** 即时刷写回调（切页、失焦、发送前强刷，避免防抖遗漏） */
   onFlush?: (text: string) => void
   /**
-   * 占位词。官方包写死「尽管问...」且无挂载参数，由包装层在 Shadow DOM 里替换（leiboxOverrides）。
+   * 占位词。官方包写死「尽管问...」且无挂载参数，由包装层在 Shadow DOM 里替换（composerOverrides）。
    * 随发送模式变化：修改「描述要怎么改…」、只提问「问点什么…」（见 sendPlan.composerPlaceholderFor）。
    */
   placeholder?: string
@@ -181,7 +181,7 @@ export type ComposerAddMenuItem = {
   disabled?: boolean
 } & ({ onSelect: () => void; opensContext?: never } | { opensContext: true; onSelect?: never })
 
-export function LeiBoxComposer({
+export function EmbeddedComposer({
   onSubmit,
   busy = false,
   contextUsage = null,
@@ -213,7 +213,7 @@ export function LeiBoxComposer({
   addMenuLabel,
   modelPicker,
   focusRequestKey = 0,
-}: LeiBoxComposerProps) {
+}: EmbeddedComposerProps) {
   const customAdd = Boolean(addMenu && addMenu.length > 0)
   const customModel = Boolean(modelPicker)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -269,7 +269,7 @@ export function LeiBoxComposer({
     thinkCbRef.current = onThinkingChange
   })
 
-  const loadError = useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef })
+  const loadError = useComposerMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef })
 
   /**
    * 把外部草稿写回官方组件的 textarea。
@@ -436,7 +436,7 @@ export function LeiBoxComposer({
   }, [harnessLoading, showContextRing, textareaReady, remountTick])
 
   /* 引擎不可用：模型胶囊的文字由官方词条「选择模型」写死（composer.selectModel，挂载参数改不了），
-     所以在 composer 上挂 data-engine-status 与一个字符串变量，由 leiboxStyles 把胶囊文字换成状态词。
+     所以在 composer 上挂 data-engine-status 与一个字符串变量，由 composerStyles 把胶囊文字换成状态词。
      时机与上面的骨架标记相同：等 textarea 就绪或重挂载后再同步。 */
   useEffect(() => {
     const surface = hostRef.current?.querySelector('[data-motion-surface]') as HTMLElement | null
@@ -661,4 +661,4 @@ export function LeiBoxComposer({
   )
 }
 
-export default LeiBoxComposer
+export default EmbeddedComposer

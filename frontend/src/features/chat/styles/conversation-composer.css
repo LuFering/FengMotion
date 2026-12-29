@@ -25,7 +25,7 @@
   --lbx-composer-radius: 20px;
   width: 100%;
   margin: 0 auto;
-  /* 输入框是阅读区里唯一浮起来的一层：浮起面 + 0.5px 线 + 柔和投影（浅色主题用 LeiBox 原版白卡） */
+  /* 输入框是阅读区里唯一浮起来的一层：浮起面 + 0.5px 线 + 柔和投影（浅色主题用纯白浮卡） */
   --lbx-surface: var(--cv-raised);
   --lbx-surface-border: .5px solid var(--cv-line-strong);
   --lbx-surface-shadow: var(--cv-shadow);

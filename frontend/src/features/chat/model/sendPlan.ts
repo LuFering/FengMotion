@@ -60,7 +60,7 @@ export function selectedComposeMode(targetSnapshot: TargetSnapshot | null | unde
   return intent === 'query' ? 'ask' : 'modify'
 }
 
-/** 解析这次发送的真实去向（唯一实现，对标 T3 Code：默认永远畅通，不因未选局部目标锁死输入框）。 */
+/** 解析这次发送的真实去向（唯一实现：默认永远畅通，不因未选局部目标锁死输入框）。 */
 export function resolveSendPlan(input: SendPlanInput): SendPlan {
   const { targetSnapshot, draftIntent, hasProject = true, hasSession = true, isServerSession = true } = input
 

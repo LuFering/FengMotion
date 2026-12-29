@@ -87,7 +87,7 @@ public class CreateAgentRunner {
         public PersistentSession(Path root, String sessionId, String prompt) { this(root, sessionId, prompt, null); }
     }
 
-    /** 在本线程执行期间启用或关闭只读 Plan 模式（对标 T3 Code interactionMode=plan）。 */
+    /** 在本线程执行期间启用或关闭只读 Plan 模式（interactionMode=plan）。 */
     public <T> T withReadOnly(boolean readOnly, java.util.function.Supplier<T> body) {
         readOnlyTurn.set(readOnly);
         try {
@@ -594,7 +594,7 @@ public class CreateAgentRunner {
     }
 
     /**
-     * 续接原生持久会话时的精简续轮指令（对标 T3 Code）：
+     * 续接原生持久会话时的精简续轮指令：
      * Agent 本身已保留前序完整上下文、技能说明书与已产出文件记忆，不再重复灌入历史套壳与首轮模板。
      */
     static String buildResumedInstruction(PersistentSession session, ResourceContextBuilder.ResourceContext resources, String candidates) {
@@ -644,7 +644,7 @@ public class CreateAgentRunner {
                     var listener = new ProgressListener(onProgress, phaseSink.get(), activitySink.get());
                     listener.tools = ps.tools();
                     /* 拿到会话 ID 立即保存绑定，不等本轮成功：首轮失败或被停止后，下一轮仍续接同一段上下文，
-                       不会重新收到一整份首轮大包装（对齐 T3 Code 线程一建立就持久化）。 */
+                       不会重新收到一整份首轮大包装（线程一建立就持久化）。 */
                     listener.onSessionId(id -> CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, id));
                     var result = nativeHarnesses.runCreationSessionLazy(selected, workdir, primaryPrompt, fullInstructionSupplier, images,
                             listener, agentTimeout(), ignored -> { }, resumeId, reqId, permission, approvals);

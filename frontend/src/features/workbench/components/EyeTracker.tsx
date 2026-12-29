@@ -1,4 +1,4 @@
-/* Bencho Eye tracker — MIT licence: https://bencho.dev/licence */
+/* Eye tracker component — third-party license details in THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import "@/features/workbench/styles/eye-tracker.css";

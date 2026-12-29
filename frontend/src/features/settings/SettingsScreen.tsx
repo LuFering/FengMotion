@@ -276,8 +276,8 @@ export function SettingsScreen({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div ref={dialogRef} className="set-dlg set-mailx set-refined" role="dialog" aria-modal="true" aria-label="设置">
-        <div className="set-mailx-grid">
+      <div ref={dialogRef} className="set-dlg set-modal set-refined" role="dialog" aria-modal="true" aria-label="设置">
+        <div className="set-modal-grid">
           <aside className="set-sidebar" onKeyDown={(event) => {
             if (!(event.target instanceof Element) || !event.target.closest('.set-nav-item')) return
             const keys = compact ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']

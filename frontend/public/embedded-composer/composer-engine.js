@@ -15074,6 +15074,6 @@ svg:not(:root).svg-inline--fa, svg:not(:host).svg-inline--fa {
    官方脚本原本写死挂到 #deep-agent-demo 并假定自己是整页。
    这里改为暴露一个全局工厂：由宿主 React 组件传入容器与回调，
    容器不存在时退回旧的 demo 节点，保证脚本自身仍可直接运行。 */
-window.__LeiBoxComposer = {
+window.__EmbeddedComposer = {
   mount: (el, options) => fhe(el, options || {}),
 };})();

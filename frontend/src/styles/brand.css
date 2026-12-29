@@ -17,7 +17,7 @@
   --brand-deep:   #2E6FD9;
 }
 
-/* ── MailX 级外壳语义 token：画布 / Island / 导航高亮（三主题同步定义）──
+/* ── 外壳语义 token：画布 / Island / 导航高亮（三主题同步定义）──
    专供外壳层（nav-tree.css 的 .fm-shell-root / .hm-sheet-viewport / 导航
    激活态）使用，刻意独立于 --bg/--surf/--fg 等页面级 token，避免和
    workflow.css / workbench-a2/tokens.css 里的反向别名形成循环变量。
@@ -68,7 +68,7 @@ html[data-theme="tactile"] {
   --fm-studio-ochre: #664c00;
 }
 
-/* 6 组低饱和影棚色标（参照 T3 Code 项目徽标 + MuseDesk 平面色板，三主题校色） */
+/* 6 组低饱和影棚色标（低饱和平面色板，三主题校色） */
 :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #E4ECFA; color: #2D5BB8; box-shadow: inset 0 0 0 1px rgba(45, 91, 184, .14); }
 :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #E1F0E7; color: var(--fm-studio-jade); box-shadow: inset 0 0 0 1px rgba(38, 106, 74, .14); }
 :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #F5E8D8; color: var(--fm-studio-ochre); box-shadow: inset 0 0 0 1px rgba(158, 89, 24, .15); }
@@ -112,7 +112,7 @@ html[data-theme=dark] {
      深色主题必须把 color-scheme 改回来。 */
   color-scheme: dark;
 
-  /* ── 表面：MailX 级纯中性炭黑（零色偏，告别蓝灰）────────── */
+  /* ── 表面：纯中性炭黑（零色偏，告别蓝灰）──────────────── */
   --bg:     #060606;
   --surf:   #121214;
   --hole:   #1a1a1d;
@@ -267,7 +267,7 @@ html[data-theme="tactile"] {
   --fm-divider: rgba(34, 35, 31, .18);
 }
 
-/* ── 极简明室 · 浅色主题（对齐 MailX 纯中性浅灰画布 + 纯白浮岛 + 深墨强调）── */
+/* ── 极简明室 · 浅色主题（纯中性浅灰画布 + 纯白浮岛 + 深墨强调）── */
 html[data-theme="light"],
 html[data-theme="light"] body.studio-shell.studio-shell {
   --bg: #EFEFEF;

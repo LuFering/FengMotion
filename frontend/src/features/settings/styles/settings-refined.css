@@ -199,7 +199,7 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
   .set-refined .set-row-control > [role='radiogroup'] { justify-content: flex-start; }
 }
 
-/* ── v0.2.1 全屏沉浸式设置页 · MuseDesk Warm Folio 纸本分组卡片 ───────────── */
+/* ── v0.2.1 全屏沉浸式设置页 · Warm Folio 纸本分组卡片 ────────────────────── */
 body:has(.set-fullscreen) .hm-sidebar-restore { visibility: hidden; }
 
 .set-dlg.set-fullscreen.set-refined,
@@ -255,7 +255,7 @@ html[data-theme='tactile'] .set-dlg.set-fullscreen.set-refined {
   border-top: 0;
 }
 
-/* MuseDesk Warm Folio 浮起纸本分组卡片（三主题柔纸阴影，无粗黑硬边） */
+/* Warm Folio 浮起纸本分组卡片（三主题柔纸阴影，无粗黑硬边） */
 .set-fullscreen.set-refined .set-group {
   min-width: 0;
   background: var(--surf);

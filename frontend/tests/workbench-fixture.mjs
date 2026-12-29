@@ -28,7 +28,7 @@ async function fixture(theme, history = false, override, view = 'production', se
   }, theme)
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
-    if (!process.env.UI_BASELINE && url.pathname.startsWith('/leibox-composer/')) {
+    if (!process.env.UI_BASELINE && url.pathname.startsWith('/embedded-composer/')) {
       errors.push('工作台意外请求了旧版输入框脚本')
       return route.abort()
     }

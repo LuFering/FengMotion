@@ -3,7 +3,7 @@ import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
-import "./bencho-blocks.css";
+import "./motion-blocks.css";
 
 /* ══ Checklist ════════════════════════════════════════════
    Three tasks, and the only thing this block does is cross
@@ -239,9 +239,9 @@ const TASKS = ["Book the studio", "Send the estimate", "Pick a typeface"];
 const MAX = 5;
 
 /**
- * 勾选清单（来源：Bencho「Checklist」，MIT）。
+ * 勾选清单组件（第三方许可说明见仓库根目录 THIRD_PARTY_NOTICES.md）。
  *
- * 设计令牌已映射到本项目主题（见 bencho-blocks.css 顶部说明）。
+ * 设计令牌已映射到本项目主题（见 motion-blocks.css 顶部说明）。
  */
 /**
  * 受控的只读清单项（用于模型的 todo_write 进度）。

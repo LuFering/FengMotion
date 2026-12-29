@@ -225,7 +225,7 @@ public class SkillCatalog {
         Path slugDir = skillsRoot.resolve(skill.slug()).normalize();
         if (!slugDir.startsWith(skillsRoot)) return Optional.empty();
         Files.createDirectories(skillsRoot);
-        // 直接工作模式下技能包按版本戳幂等复用，内容未变时跳过整包删拷（对标 T3 Code 零冗余拷贝）
+        // 直接工作模式下技能包按版本戳幂等复用，内容未变时跳过整包删拷（零冗余拷贝）
         String stamp = packageStamp(pkg, skill, pkgRoot);
         Path targetEntry = slugDir.resolve(skill.skillPath()).normalize();
         if (isStampFresh(skillsRoot, skill.slug(), stamp)

@@ -32,7 +32,7 @@
 
 ## 最近本机更新
 
-2026-12-26 · 三分支集成（`feat/workflow-editor` + `feat/bot-employee` + `feat/multi-harness`）与 MailX 风格无边框一体化顶栏源码已合入本地集成分支 `feat/desktop-integrated-v0.2.1`。新增 `electron/window-chrome.ts`（Linux 读取 GTK `button-layout` 与双击偏好、Windows 右置 46px 按钮、macOS `titleBarStyle: 'hidden'`），隐藏系统原生顶部横栏并将窗口控制与拖拽融入 `AppTitleBar`。默认启动器改为不再自动探测覆盖 8090 旧后端，仅在显式指定 `FENGMOTION_API_BASE` 时连接外部后端，否则启动随包最新后端。Linux 本机验证范围以本轮交付摘要为准；Windows / macOS 安装包未执行。
+2026-12-26 · 三分支集成（`feat/workflow-editor` + `feat/bot-employee` + `feat/multi-harness`）与 无边框一体化顶栏源码已合入本地集成分支 `feat/desktop-integrated-v0.2.1`。新增 `electron/window-chrome.ts`（Linux 读取 GTK `button-layout` 与双击偏好、Windows 右置 46px 按钮、macOS `titleBarStyle: 'hidden'`），隐藏系统原生顶部横栏并将窗口控制与拖拽融入 `AppTitleBar`。默认启动器改为不再自动探测覆盖 8090 旧后端，仅在显式指定 `FENGMOTION_API_BASE` 时连接外部后端，否则启动随包最新后端。Linux 本机验证范围以本轮交付摘要为准；Windows / macOS 安装包未执行。
 
 2026-12-17 · Linux 用户级 v0.2.0 安装已同步界面精修。默认启动器与版本启动器均指向本次更新的安装目录。保留已打开的窗口，保存工作后完全退出并重新打开即可使用新版。只替换了前端资源，未重打安装包。
 

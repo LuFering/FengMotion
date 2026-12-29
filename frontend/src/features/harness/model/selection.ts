@@ -256,7 +256,7 @@ export function formatSelectionSummary(
   return [resolved.brand.short, modelPart, effortPart].filter(Boolean).join(' · ')
 }
 
-/** 组装 LeiBoxComposer 的 harnesses 列表：未知品牌走中性图标，不回落 DeepSeek。 */
+/** 组装 EmbeddedComposer 的 harnesses 列表：未知品牌走中性图标，不回落 DeepSeek。 */
 export function toComposerHarnesses(probe: HarnessProbe) {
   return probe.harnesses.map((h) => {
     const brand = resolveHarnessBrand(h.id, h.name)

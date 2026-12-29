@@ -47,7 +47,7 @@ let enginePromise: Promise<void> | null = null
 let retries = 0
 
 export function loadEngine(): Promise<void> {
-  if (typeof window.__LeiBoxComposer?.mount === 'function') return Promise.resolve()
+  if (typeof window.__EmbeddedComposer?.mount === 'function') return Promise.resolve()
   if (enginePromise) return enginePromise
   const pending = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
@@ -63,9 +63,9 @@ export function loadEngine(): Promise<void> {
       } else resolve()
     }
     // 移除标签不会中断浏览器正在读取的资源。重试使用独立 URL，避免再次等待同一个挂起请求。
-    script.src = './leibox-composer/composer-engine.js' + (retries ? '?retry=' + retries : '')
+    script.src = './embedded-composer/composer-engine.js' + (retries ? '?retry=' + retries : '')
     script.async = true
-    script.onload = () => finish(typeof window.__LeiBoxComposer?.mount === 'function' ? undefined : '输入框组件未就绪。')
+    script.onload = () => finish(typeof window.__EmbeddedComposer?.mount === 'function' ? undefined : '输入框组件未就绪。')
     script.onerror = () => finish('暂时无法加载输入框。')
     document.head.appendChild(script)
   })

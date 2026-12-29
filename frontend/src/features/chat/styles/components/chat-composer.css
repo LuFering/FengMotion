@@ -27,13 +27,13 @@
 
 /* 上排文字、下排控件：胶囊改成纵向，文字独占整行。
    一行塞满控件时，680px 里文字区只剩中间一小段，长占位文字被挤成两行。 */
-/* 胶囊外观严格取自 LeiBox `InputSurface`（components/ui/InputSurface.tsx）：
+/* 胶囊输入面外观：
      无边框 / rounded-[24px] / shadow-[0_6px_20px_rgba(31,38,48,0.08)]
      聚焦 shadow-[0_8px_26px_rgba(31,38,48,0.12)]
      内边距 14px，底部 10px（Composer 里是 p-3.5 pb-2.5）
    它明确写了「不靠边框、靠阴影表达层次」，所以这里没有 border。
 
-   连续圆角：LeiBox 的 theme/continuousCorners.ts 在浏览器支持时
+   连续圆角：在浏览器支持时
    会把半径乘 (1 + 0.6) 并配合 corner-shape，做出 Apple 式 squircle。
    这里同样按 @supports 降级 —— 不支持的浏览器退回普通 24px 圆角。 */
 .cc-pill {
@@ -203,7 +203,7 @@
    透明底、无边框：胶囊本身就是输入框的外壳。
    纵向 padding 与圆钮对齐，让首行文字和按钮同高。 */
 
-/* 文字区：对齐 LeiBox Composer 的 textarea ——
+/* 文字区：textarea 排版与内边距 ——
    min-h 60px、正文 14px、行高 24px（text-sm leading-6）。 */
 .cc-input {
   display: block;
@@ -242,7 +242,7 @@
   align-items: center;
 }
 
-/* 发送 / 停止：32×32 实心圆（LeiBox .composer-send-btn 的 h-8 w-8）。
+/* 发送 / 停止：32×32 实心圆（h-8 w-8）。
    配色是「前景/背景反转」而不是品牌蓝：原版注释写明
    light=深底钮、dark=浅底钮，让它在一排浅色控件里作为唯一实心块跳出来。 */
 .cc-send,
@@ -331,7 +331,7 @@
   gap: 8px;
 }
 
-/* 工程任务进行中输入框被锁（LeiBoxComposer 给宿主加 data-locked-by-task，官方组件转成 inert）。
+/* 工程任务进行中输入框被锁（EmbeddedComposer 给宿主加 data-locked-by-task，内部组件转成 inert）。
    发送键在 shadow DOM 里改不到，只降低输入框对比，保留用量浮窗的清晰度，让「现在点不了」一眼可见；
    悬停仍有宿主 title「工程任务进行中，完成后可以继续输入」。对话页与工作台右栏共用。 */
 .lbx-host[data-locked-by-task] [data-motion-surface] {

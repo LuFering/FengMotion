@@ -1,5 +1,5 @@
 /**
- * 按压弹簧 —— 逐行对照 LeiBox `ui/useSpringPress.ts`。
+ * 按压弹簧 Hook（基于 springMotion 的轻弹性按压反馈）。
  *
  * 只对 pointerdown / pointerup 做缩放，不碰 hover：
  *   · 按下      scale 0.97，75ms，power2.out（很快压下去）

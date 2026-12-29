@@ -7,7 +7,7 @@ export interface SkillFilmCandidate { path: string; sizeBytes: number; modifiedA
 
 /**
  * 技能自出成片：列出项目里技能交付的视频，并由用户把其中一个直接登记为版本（不经平台重渲）。
- * 对齐 T3 Code「agent 做出来的文件就是成果」；平台只负责把它记进版本历史。
+ * agent 做出来的文件就是成果；平台只负责把它记进版本历史。
  */
 export function useSkillFilms(projectId: string, refreshSignal: unknown) {
   const [candidates, setCandidates] = useState<SkillFilmCandidate[]>([])

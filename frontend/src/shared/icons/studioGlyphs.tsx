@@ -111,7 +111,7 @@ export const FmPendingBoxIcon: StudioGlyph = (props) => (
 )
 
 /**
- * 7. 引用画面 — MotionHarness 四角光学取景框 + 中心锚点
+ * 7. 引用画面 — 四角光学取景框 + 中心锚点
  */
 export const FmFrameRefIcon: StudioGlyph = (props) => (
   <svg {...baseSvgProps(props)}>

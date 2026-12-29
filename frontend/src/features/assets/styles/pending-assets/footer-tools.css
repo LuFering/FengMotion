@@ -75,7 +75,7 @@ body.studio-shell .hm-sidebar-bottom .hm-rail-foot-row > .hm-pending .hm-pending
   top: 50%;
 }
 
-/* 收缩态（56px 竖行图标导航）：对齐 MailX 34×34 图标轨节奏 */
+/* 收缩态（56px 竖行图标导航）：统一 34×34 图标轨节奏 */
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .hm-rail-foot-row > .hm-pending {
   width: 34px;
   height: 34px;

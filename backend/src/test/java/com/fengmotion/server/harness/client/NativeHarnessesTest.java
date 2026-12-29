@@ -517,13 +517,13 @@ for line in sys.stdin:
     }
 
     @Test
-    void codexAppServerDisablesProactiveMultiAgentLikeT3Code() {
+    void codexAppServerDisablesProactiveMultiAgent() {
         assertEquals("app-server", NativeHarnesses.CODEX_APP_SERVER_ARGS.getFirst());
         assertTrue(NativeHarnesses.CODEX_APP_SERVER_ARGS.contains("features.multi_agent=false"));
         assertTrue(NativeHarnesses.CODEX_APP_SERVER_ARGS.contains("features.multi_agent_v2=false"));
     }
 
-    @Test void codexResumeHandlesArchivedClosingAndActiveWriterLikeT3Code() throws Exception {
+    @Test void codexResumeHandlesArchivedClosingAndActiveWriter() throws Exception {
         Path state = dir.resolve("closing-count");
         var codex = adapter("codex", """
 import sys,json,os
@@ -661,7 +661,7 @@ for line in sys.stdin:
         claude.shutdownPools();
     }
 
-    @Test void runningTurnAcceptsSteeringForCodexAndClaudeLikeT3Code() throws Exception {
+    @Test void runningTurnAcceptsSteeringForCodexAndClaude() throws Exception {
         var codex = adapter("codex", """
 import sys,json
 for line in sys.stdin:
@@ -753,7 +753,7 @@ for line in sys.stdin:
         assertEquals(8_000L, claudeUsage[0].inputTokens());
         assertEquals(42_000L, claudeUsage[0].cacheReadTokens());
 
-        // 验证压缩后 Codex 上报 inputTokens=0, totalTokens=22930 时能正确承接新水位（对齐 T3 Code）
+        // 验证压缩后 Codex 上报 inputTokens=0, totalTokens=22930 时能正确承接新水位
         codexUsage[0] = null;
         NativeHarnesses.emitCodexTokenUsage(json.readTree("""
                 {"modelContextWindow":null,"last":{"inputTokens":0,"cachedInputTokens":0,"outputTokens":0,"totalTokens":22930}}

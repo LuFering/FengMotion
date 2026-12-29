@@ -1,6 +1,6 @@
 const TONE_COUNT = 6
 
-/** 按项目标识确定性映射到 6 组低饱和影棚色调（参照 T3 Code 项目色标 + MuseDesk 平面色板）。 */
+/** 按项目标识确定性映射到 6 组低饱和影棚色调（低饱和平面色板）。 */
 export function projectToneOf(seed: string): number {
   let hash = 0
   for (let i = 0; i < seed.length; i += 1) {

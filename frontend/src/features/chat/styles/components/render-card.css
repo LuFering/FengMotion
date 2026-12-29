@@ -37,7 +37,7 @@
 .rc[data-kind="failed"] .rc-meta { color: var(--bad); }
 .rc[data-kind="failed"][data-failure="stopped"] .rc-meta { color: var(--dim, var(--tx3)); }
 
-/* 非视频状态（已改工作稿 / 已停止 / 失败）：对照 T3 Code 去掉大底框与双行留白，收成与「本轮改动」同档的单行内联状态。 */
+/* 非视频状态（已改工作稿 / 已停止 / 失败）：去掉大底框与双行留白，收成与「本轮改动」同档的单行内联状态。 */
 .rc.rc-inline {
   max-width: none;
   border: 0;

@@ -122,7 +122,7 @@ public class SourceDraftService {
             return runAskOnly(root, request, instruction, resources, agent, projectId);
         }
         var step = stepContext(request);
-        /* 环境/绑定核对：步骤面板（严格分步）仍是硬关卡；自然对话里降级为一行提示交给模型自己判断（对齐 T3 Code：
+        /* 环境/绑定核对：步骤面板（严格分步）仍是硬关卡；自然对话里降级为一行提示交给模型自己判断（
            技能就是工作目录里的文件，缺什么由 agent 读到时如实报告），不再在用户说「继续」时整轮 409、模型都没启动。 */
         List<String> environmentNotes = new java.util.ArrayList<>();
         if (workflowBindings != null && request.skill() == null) {
@@ -162,7 +162,7 @@ public class SourceDraftService {
             var integration=installIntegration(skillPlan,workspace.path(),step.isPresent(),environmentNotes);
             boolean nativePage = integration != null && "native-page".equals(integration.spec().path("execution").asText(""));
             /* 原生网页技能不需要 Remotion 起步、组件库、截帧自检这些通用指引：本轮起把项目 AGENTS.md 切成精简版，
-               让技能自身的范例与流程成为唯一的画法来源（对标 T3 Code 不往模型上下文叠平台规则）。 */
+               让技能自身的范例与流程成为唯一的画法来源（不往模型上下文叠平台规则）。 */
             if (nativePage && directories != null) {
                 directories.upgradeAgentGuide(workspace.path(), projectId, true);
                 if (!direct) directories.upgradeAgentGuide(root, projectId, true);

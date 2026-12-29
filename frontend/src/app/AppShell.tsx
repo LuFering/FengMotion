@@ -109,7 +109,7 @@ function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProper
 }
 
 /**
- * MailX 风格 L 型一体画布外壳：
+ * L 型一体画布外壳：
  *   #app.fm-shell-root
  *   ├── <AppTitleBar>                 全宽 40px 顶栏（品牌/折叠 | 中上侧 Agent 实时状态中枢 | 搜索/主题）
  *   └── <div.fm-shell-body>

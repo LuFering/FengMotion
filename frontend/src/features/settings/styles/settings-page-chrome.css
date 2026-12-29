@@ -1,10 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════
-   MailX 风格居中悬浮双栏设置对话框（SettingsDialog）
+   居中悬浮双栏设置对话框（SettingsDialog）
    ─────────────────────────────────────────────────────────────
-   结构严格复刻 MailX settings-dialog.tsx + settings-layout.tsx：
+   双栏悬浮对话框布局结构：
      .set-backdrop                     柔和遮罩层（点背景可关闭）
-     └── .set-dlg.set-mailx            900×680px  居中悬浮框
-         └── .set-mailx-grid           216px 左栏 + 自适应右栏
+     └── .set-dlg.set-modal            900×680px  居中悬浮框
+         └── .set-modal-grid           216px 左栏 + 自适应右栏
              ├── aside.set-sidebar     「设置」标题 + 嵌入搜索 + 分组导航（滚动淡隐）+ 底部品牌版本卡
              └── main.set-main         柔和画布底 + 无底线大标题/×关闭 + 外置小标题圆角分组卡片
    三主题同步校色：浅色（中性明室）/ 深色（纯中性炭黑）/ 纸感（四阶暖纸 + 浓墨硬影，零绿色）。
@@ -78,10 +78,10 @@ html[data-theme='tactile'] .set-backdrop {
   to { opacity: 1; transform: none; }
 }
 
-/* ── 主悬浮框（MailX: max-w-[900px] h-[min(680px, 100dvh-4rem)] ）── */
-.set-dlg.set-mailx.set-refined,
-html[data-theme='dark'] .set-dlg.set-mailx.set-refined,
-html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
+/* ── 主悬浮框（max-w-[900px] h-[min(680px, 100dvh-4rem)]）── */
+.set-dlg.set-modal.set-refined,
+html[data-theme='dark'] .set-dlg.set-modal.set-refined,
+html[data-theme='tactile'] .set-dlg.set-modal.set-refined {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -100,12 +100,12 @@ html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
   animation: setDialogIn .18s cubic-bezier(.22, 1, .36, 1) both;
 }
 
-html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
+html[data-theme='tactile'] .set-dlg.set-modal.set-refined {
   border: 1.5px solid #22231f;
   border-radius: 8px;
 }
 
-.set-mailx-grid {
+.set-modal-grid {
   display: grid;
   flex: 1 1 0;
   min-height: 0;
@@ -114,8 +114,8 @@ html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
   grid-template-rows: minmax(0, 1fr);
 }
 
-/* ── 左栏：MailX Settings Sidebar（13.5rem = 216px）────────────────── */
-.set-mailx .set-sidebar {
+/* ── 左栏：设置导航侧栏（13.5rem = 216px）────────────────────────── */
+.set-modal .set-sidebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -124,11 +124,11 @@ html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
   border-right: 1px solid var(--set-sidebar-border);
 }
 
-html[data-theme='tactile'] .set-mailx .set-sidebar {
+html[data-theme='tactile'] .set-modal .set-sidebar {
   border-right-width: 1.5px;
 }
 
-.set-mailx .set-sidebar-head {
+.set-modal .set-sidebar-head {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -136,7 +136,7 @@ html[data-theme='tactile'] .set-mailx .set-sidebar {
   padding: 20px 14px 8px;
 }
 
-.set-mailx .set-dlg-title {
+.set-modal .set-dlg-title {
   margin: 0;
   padding: 0 4px;
   font-size: 16px;
@@ -147,7 +147,7 @@ html[data-theme='tactile'] .set-mailx .set-sidebar {
 }
 
 /* 嵌入侧栏的极简搜索槽 */
-.set-mailx .set-nav-search {
+.set-modal .set-nav-search {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -161,18 +161,18 @@ html[data-theme='tactile'] .set-mailx .set-sidebar {
   transition: border-color .14s ease, background-color .14s ease;
 }
 
-.set-mailx .set-nav-search:focus-within {
+.set-modal .set-nav-search:focus-within {
   border-color: var(--line2, var(--line));
   background: var(--set-card);
   box-shadow: none;
 }
 
-html[data-theme='tactile'] .set-mailx .set-nav-search {
+html[data-theme='tactile'] .set-modal .set-nav-search {
   border: 1.5px solid #22231f;
   background: #faf8f1;
 }
 
-.set-mailx .set-nav-search input {
+.set-modal .set-nav-search input {
   flex: 1;
   min-width: 0;
   border: 0;
@@ -182,11 +182,11 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   color: var(--fg);
 }
 
-.set-mailx .set-nav-search input::placeholder {
+.set-modal .set-nav-search input::placeholder {
   color: var(--ph);
 }
 
-.set-mailx .set-nav-search-clear {
+.set-modal .set-nav-search-clear {
   display: inline-grid;
   place-items: center;
   width: 18px;
@@ -199,13 +199,13 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   cursor: pointer;
 }
 
-.set-mailx .set-nav-search-clear:hover {
+.set-modal .set-nav-search-clear:hover {
   color: var(--fg);
   background: var(--set-sidebar-hover);
 }
 
 /* 可滚动分组导航 */
-.set-mailx .set-nav {
+.set-modal .set-nav {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -218,23 +218,23 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   overflow-x: hidden;
 }
 
-.set-mailx .set-nav::after {
+.set-modal .set-nav::after {
   display: none;
 }
 
-.set-mailx .set-nav-inner {
+.set-modal .set-nav-inner {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.set-mailx .set-nav-group {
+.set-modal .set-nav-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.set-mailx .set-nav-label {
+.set-modal .set-nav-label {
   margin: 4px 0 3px;
   padding: 0 8px;
   font-size: 11px;
@@ -243,14 +243,14 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   color: var(--ph);
 }
 
-.set-mailx .set-nav-group-items {
+.set-modal .set-nav-group-items {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-/* MailX h-8.5 (34px) 紧凑圆角导航项 + 高对比实心反白选中胶囊 */
-.set-mailx .set-nav-item {
+/* h-8.5 (34px) 紧凑圆角导航项 + 高对比实心反白选中胶囊 */
+.set-modal .set-nav-item {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -270,7 +270,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   transition: background-color .13s ease, color .13s ease;
 }
 
-.set-mailx .set-nav-item :is(.ico, .ui-icon) {
+.set-modal .set-nav-item :is(.ico, .ui-icon) {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
@@ -278,13 +278,13 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   transition: color .13s ease;
 }
 
-.set-mailx .set-nav-item .set-nav-txt {
+.set-modal .set-nav-item .set-nav-txt {
   flex: 1;
   min-width: 0;
   text-align: left;
 }
 
-.set-mailx .set-nav-item .set-nav-txt b {
+.set-modal .set-nav-item .set-nav-txt b {
   display: block;
   font-size: 13px;
   font-weight: inherit;
@@ -294,62 +294,62 @@ html[data-theme='tactile'] .set-mailx .set-nav-search {
   white-space: nowrap;
 }
 
-.set-mailx .set-nav-item:hover:not([data-on]) {
+.set-modal .set-nav-item:hover:not([data-on]) {
   background: var(--set-sidebar-hover);
   color: var(--fg);
 }
 
-.set-mailx .set-nav-item:hover:not([data-on]) :is(.ico, .ui-icon) {
+.set-modal .set-nav-item:hover:not([data-on]) :is(.ico, .ui-icon) {
   color: var(--fg);
 }
 
-.set-mailx .set-nav-item[data-pending]:not([data-on]) {
+.set-modal .set-nav-item[data-pending]:not([data-on]) {
   color: var(--ph);
 }
 
-.set-mailx .set-nav-item[data-pending]:not([data-on]) :is(.ico, .ui-icon) {
+.set-modal .set-nav-item[data-pending]:not([data-on]) :is(.ico, .ui-icon) {
   color: var(--ph);
   opacity: .75;
 }
 
-html[data-theme='tactile'] .set-mailx .set-nav-item[data-pending]:not([data-on]),
-html[data-theme='tactile'] .set-mailx .set-nav-item[data-pending]:not([data-on]) :is(.ico, .ui-icon) {
+html[data-theme='tactile'] .set-modal .set-nav-item[data-pending]:not([data-on]),
+html[data-theme='tactile'] .set-modal .set-nav-item[data-pending]:not([data-on]) :is(.ico, .ui-icon) {
   color: var(--dim);
   opacity: .82;
 }
 
-.set-mailx .set-nav-item[data-on],
-html[data-theme='dark'] .set-mailx .set-nav-item[data-on] {
+.set-modal .set-nav-item[data-on],
+html[data-theme='dark'] .set-modal .set-nav-item[data-on] {
   background: var(--set-active-bg);
   color: var(--set-active-fg);
   font-weight: 560;
   box-shadow: none;
 }
 
-.set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon),
-html[data-theme='dark'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon) {
+.set-modal .set-nav-item[data-on] :is(.ico, .ui-icon),
+html[data-theme='dark'] .set-modal .set-nav-item[data-on] :is(.ico, .ui-icon) {
   color: var(--set-active-fg);
 }
 
-html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] {
+html[data-theme='tactile'] .set-modal .set-nav-item[data-on] {
   background: #f7c948;
   color: #22231f;
   font-weight: 600;
   box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
-html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon) {
+html[data-theme='tactile'] .set-modal .set-nav-item[data-on] :is(.ico, .ui-icon) {
   color: #22231f;
 }
 
-/* ── 左栏底部：MailX 标志性品牌版本卡（点击直达「关于与反馈」）── */
-.set-mailx .set-sidebar-foot {
+/* ── 左栏底部：品牌版本卡（点击直达「关于与反馈」）────────────── */
+.set-modal .set-sidebar-foot {
   flex: none;
   padding: 8px 10px 12px;
   border-top: 1px solid var(--set-divider);
 }
 
-.set-mailx .set-about-trigger {
+.set-modal .set-about-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -367,11 +367,11 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   transition: background-color .14s ease, color .14s ease;
 }
 
-.set-mailx .set-about-trigger:hover:not([data-on]) {
+.set-modal .set-about-trigger:hover:not([data-on]) {
   background: var(--set-sidebar-hover);
 }
 
-.set-mailx .set-about-trigger-copy {
+.set-modal .set-about-trigger-copy {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -379,32 +379,32 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   flex: 1;
 }
 
-.set-mailx .set-about-trigger-copy b {
+.set-modal .set-about-trigger-copy b {
   font-size: 13px;
   font-weight: 560;
   line-height: 1.25;
   color: inherit;
 }
 
-.set-mailx .set-about-trigger-copy small {
+.set-modal .set-about-trigger-copy small {
   font-size: 11px;
   line-height: 1.2;
   color: var(--ph);
   font-variant-numeric: tabular-nums;
 }
 
-.set-mailx .set-about-trigger-arrow {
+.set-modal .set-about-trigger-arrow {
   flex: none;
   color: var(--ph);
 }
 
-.set-mailx .set-about-trigger[data-on] .set-about-trigger-copy small,
-.set-mailx .set-about-trigger[data-on] .set-about-trigger-arrow {
+.set-modal .set-about-trigger[data-on] .set-about-trigger-copy small,
+.set-modal .set-about-trigger[data-on] .set-about-trigger-arrow {
   color: color-mix(in srgb, var(--set-active-fg) 76%, transparent);
 }
 
-/* ── 右栏：MailX Settings Canvas + 无底线页头 + 外置标题圆角卡片 ── */
-.set-mailx .set-main {
+/* ── 右栏：设置内容画布 + 无底线页头 + 外置标题圆角卡片 ────────── */
+.set-modal .set-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -413,7 +413,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   overflow: hidden;
 }
 
-.set-mailx .set-main-head {
+.set-modal .set-main-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -424,14 +424,14 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   background: transparent;
 }
 
-.set-mailx .set-main-head-copy {
+.set-modal .set-main-head-copy {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.set-mailx .set-main-title {
+.set-modal .set-main-title {
   margin: 0;
   font-size: 18px;
   line-height: 1.3;
@@ -440,7 +440,7 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   color: var(--fg);
 }
 
-.set-mailx .set-sec-badge {
+.set-modal .set-sec-badge {
   display: inline-flex;
   align-items: center;
   height: 21px;
@@ -453,27 +453,27 @@ html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon)
   color: var(--dim);
 }
 
-html[data-theme='tactile'] .set-mailx .set-sec-badge {
+html[data-theme='tactile'] .set-modal .set-sec-badge {
   border-color: #22231f;
   background: #f7c948;
   color: #22231f;
   font-weight: 600;
 }
 
-.set-mailx .set-main-head-tools {
+.set-modal .set-main-head-tools {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: none;
 }
 
-.set-mailx .set-local-label {
+.set-modal .set-local-label {
   font-size: 11px;
   color: var(--ph);
   margin: 0;
 }
 
-.set-mailx .set-close-btn {
+.set-modal .set-close-btn {
   display: inline-grid;
   place-items: center;
   width: 28px;
@@ -487,23 +487,23 @@ html[data-theme='tactile'] .set-mailx .set-sec-badge {
   transition: background-color .14s ease, color .14s ease;
 }
 
-.set-mailx .set-close-btn:hover {
+.set-modal .set-close-btn:hover {
   background: color-mix(in srgb, var(--fg) 7%, transparent);
   color: var(--fg);
 }
 
-html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
+html[data-theme='tactile'] .set-modal .set-close-btn:hover {
   background: #faf8f1;
   color: #22231f;
   box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
-.set-mailx .set-save-error-wrap {
+.set-modal .set-save-error-wrap {
   flex: none;
   padding: 0 24px 12px;
 }
 
-.set-mailx .set-panel {
+.set-modal .set-panel {
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
@@ -513,34 +513,34 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   overscroll-behavior: contain;
 }
 
-.set-mailx .set-panel-inner {
+.set-modal .set-panel-inner {
   width: 100%;
   max-width: none;
   margin: 0;
 }
 
-.set-mailx .set-sec {
+.set-modal .set-sec {
   display: flex;
   flex-direction: column;
   gap: 22px;
   max-width: none;
 }
 
-.set-mailx .set-sec > * + * {
+.set-modal .set-sec > * + * {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }
 
-/* ── MailX SettingsGroup：外置小标题 + 独立圆角白/暗卡片 ────────── */
-.set-mailx .set-group-wrap {
+/* ── SettingsGroup：外置小标题 + 独立圆角白/暗卡片 ────────────── */
+.set-modal .set-group-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-.set-mailx .set-group-legend {
+.set-modal .set-group-legend {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -551,13 +551,13 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   color: var(--dim);
 }
 
-.set-mailx .set-group-legend-badge {
+.set-modal .set-group-legend-badge {
   font-size: 11px;
   font-weight: 450;
   color: var(--ph);
 }
 
-.set-mailx .set-group-desc {
+.set-modal .set-group-desc {
   margin: -3px 0 2px;
   padding: 0 4px;
   font-size: 11.5px;
@@ -565,7 +565,7 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   color: var(--ph);
 }
 
-.set-mailx .set-group {
+.set-modal .set-group {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -576,46 +576,46 @@ html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
   box-shadow: none;
 }
 
-html[data-theme='tactile'] .set-mailx .set-group {
+html[data-theme='tactile'] .set-modal .set-group {
   border: 1.5px solid #22231f;
   border-radius: 8px;
   box-shadow: none;
 }
 
-/* 卡片内部行节奏（复刻 MailX .settings-group-body: 14px 行内边距 + 发丝线分隔） */
-.set-mailx .set-group > * {
+/* 卡片内部行节奏（14px 行内边距 + 发丝线分隔） */
+.set-modal .set-group > * {
   margin-top: 0;
   padding-block: 14px;
   border-top: 0;
 }
 
-.set-mailx .set-group > * + * {
+.set-modal .set-group > * + * {
   margin-top: 0;
   padding-top: 14px;
   border-top: 1px solid var(--set-divider);
 }
 
-.set-mailx .set-group > .set-row {
+.set-modal .set-group > .set-row {
   min-height: 50px;
   gap: 20px;
   padding: 13px 0;
 }
 
-.set-mailx .set-row-label {
+.set-modal .set-row-label {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
 
-.set-mailx .set-row-label b {
+.set-modal .set-row-label b {
   font-size: 0.8125rem;
   font-weight: 520;
   line-height: 1.35;
   color: var(--fg);
 }
 
-.set-mailx .set-row-label em {
+.set-modal .set-row-label em {
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -623,7 +623,7 @@ html[data-theme='tactile'] .set-mailx .set-group {
   color: var(--dim);
 }
 
-.set-mailx .set-row-control {
+.set-modal .set-row-control {
   max-width: 100%;
   min-width: 0;
   display: flex;
@@ -634,14 +634,14 @@ html[data-theme='tactile'] .set-mailx .set-group {
   color: var(--dim);
 }
 
-.set-mailx .set-row-control .num {
+.set-modal .set-row-control .num {
   font-variant-numeric: tabular-nums;
   color: var(--fg);
   font-weight: 500;
 }
 
-/* ── MailX SettingsSegmentedControl（紧凑圆角分段器）────────────── */
-.set-mailx .set-row-control .ch-tabs {
+/* ── SettingsSegmentedControl（紧凑圆角分段器）────────────────── */
+.set-modal .set-row-control .ch-tabs {
   display: inline-flex;
   flex-wrap: wrap;
   height: auto;
@@ -652,12 +652,12 @@ html[data-theme='tactile'] .set-mailx .set-group {
   background: var(--set-seg-bg);
 }
 
-html[data-theme='tactile'] .set-mailx .set-row-control .ch-tabs {
+html[data-theme='tactile'] .set-modal .set-row-control .ch-tabs {
   border: 1.5px solid #22231f;
   padding: 2px;
 }
 
-.set-mailx .ch-tabs [role='radio'] {
+.set-modal .ch-tabs [role='radio'] {
   height: 28px;
   padding: 0 10px;
   border-radius: 6px;
@@ -666,38 +666,38 @@ html[data-theme='tactile'] .set-mailx .set-row-control .ch-tabs {
   color: var(--dim);
 }
 
-.set-mailx .ch-tabs [role='radio']:hover {
+.set-modal .ch-tabs [role='radio']:hover {
   color: var(--fg);
 }
 
-.set-mailx .ch-tabs [aria-checked='true'] {
+.set-modal .ch-tabs [aria-checked='true'] {
   background: var(--set-seg-active);
   color: var(--fg);
   font-weight: 560;
   box-shadow: none;
 }
 
-html[data-theme='tactile'] .set-mailx .ch-tabs [aria-checked='true'] {
+html[data-theme='tactile'] .set-modal .ch-tabs [aria-checked='true'] {
   background: #f7c948;
   color: #22231f;
   box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
-.set-mailx .set-row-control [data-slot='button'] {
+.set-modal .set-row-control [data-slot='button'] {
   height: 30px;
   padding: 0 12px;
   border-radius: 7px;
   font-size: 12px;
 }
 
-/* ── 外观：主题三卡 & 壁纸网格（在 MailX 卡片内精致呼吸）────────── */
-.set-mailx .set-theme-grid {
+/* ── 外观：主题三卡 & 壁纸网格（卡片内宽松留白）──────────────── */
+.set-modal .set-theme-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.set-mailx .set-theme-grid .set-rowbtn {
+.set-modal .set-theme-grid .set-rowbtn {
   padding: 5px;
   border: 1px solid var(--set-divider);
   border-radius: 8px;
@@ -705,28 +705,28 @@ html[data-theme='tactile'] .set-mailx .ch-tabs [aria-checked='true'] {
   transition: border-color .14s ease, box-shadow .14s ease, background-color .14s ease;
 }
 
-.set-mailx .set-theme-grid .set-rowbtn:hover:not([data-on]) {
+.set-modal .set-theme-grid .set-rowbtn:hover:not([data-on]) {
   border-color: var(--line2, var(--line));
 }
 
-.set-mailx .set-theme-grid .set-rowbtn[data-on] {
+.set-modal .set-theme-grid .set-rowbtn[data-on] {
   border-color: var(--set-active-bg);
   box-shadow: 0 0 0 1px var(--set-active-bg);
   background: var(--set-card);
 }
 
-html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn {
+html[data-theme='tactile'] .set-modal .set-theme-grid .set-rowbtn {
   border: 1.5px solid rgba(34, 35, 31, .35);
   background: #f3efe4;
 }
 
-html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn[data-on] {
+html[data-theme='tactile'] .set-modal .set-theme-grid .set-rowbtn[data-on] {
   border-color: #22231f;
   background: #faf8f1;
   box-shadow: none;
 }
 
-.set-mailx .set-theme-grid .set-rowtxt {
+.set-modal .set-theme-grid .set-rowtxt {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -735,12 +735,12 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn[data-on] {
   padding: 6px 4px 0;
 }
 
-.set-mailx .set-theme-grid .set-rowtxt small {
+.set-modal .set-theme-grid .set-rowtxt small {
   margin: 0;
   color: var(--dim);
 }
 
-.set-mailx .set-theme-grid .set-ck {
+.set-modal .set-theme-grid .set-ck {
   position: static;
   margin-left: auto;
   flex: none;
@@ -752,13 +752,13 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn[data-on] {
   color: var(--set-active-fg);
 }
 
-html[data-theme='tactile'] .set-mailx .set-theme-grid .set-ck {
+html[data-theme='tactile'] .set-modal .set-theme-grid .set-ck {
   background: #f7c948;
   color: #22231f;
   box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
-.set-mailx .set-group > .set-backup-preview {
+.set-modal .set-group > .set-backup-preview {
   display: grid;
   gap: 10px;
   padding: 14px;
@@ -777,11 +777,11 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-ck {
 .set-backup-preview :is(dl, dd, p) { margin: 0; }
 .set-backup-preview p { border-top: 1px solid var(--set-divider); padding-top: 10px; }
 .set-backup-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.set-mailx .set-group > .fm-notice { margin-bottom: 12px; padding: 9px 12px; gap: 6px; }
-.set-mailx .set-group > .fm-notice .fm-notice-content { flex-basis: 120px; }
+.set-modal .set-group > .fm-notice { margin-bottom: 12px; padding: 9px 12px; gap: 6px; }
+.set-modal .set-group > .fm-notice .fm-notice-content { flex-basis: 120px; }
 
-/* ── 关于与反馈：MailX AboutPane 1:1 品牌 Hero + 整行链接卡片 ──── */
-.set-mailx .set-about-hero {
+/* ── 关于与反馈：品牌 Hero + 整行链接卡片 ────────────────────── */
+.set-modal .set-about-hero {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -792,27 +792,27 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-ck {
   box-shadow: none;
 }
 
-html[data-theme='tactile'] .set-mailx .set-about-hero {
+html[data-theme='tactile'] .set-modal .set-about-hero {
   border: 1.5px solid #22231f;
   border-radius: 8px;
   box-shadow: none;
 }
 
-.set-mailx .set-about-logo {
+.set-modal .set-about-logo {
   width: 56px;
   height: 56px;
   flex: none;
   object-fit: contain;
 }
 
-.set-mailx .set-about-hero-copy {
+.set-modal .set-about-hero-copy {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-.set-mailx .set-about-hero-copy h3 {
+.set-modal .set-about-hero-copy h3 {
   margin: 0;
   font-size: 20px;
   line-height: 1.25;
@@ -821,17 +821,17 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   color: var(--fg);
 }
 
-.set-mailx .set-about-hero-copy p {
+.set-modal .set-about-hero-copy p {
   margin: 0;
   font-size: 12.5px;
   color: var(--dim);
 }
 
-.set-mailx .set-about-links-group .set-group {
+.set-modal .set-about-links-group .set-group {
   padding: 6px 8px;
 }
 
-.set-mailx .set-about-links {
+.set-modal .set-about-links {
   list-style: none;
   margin: 0;
   padding: 0 !important;
@@ -839,11 +839,11 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   flex-direction: column;
 }
 
-.set-mailx .set-about-links > li + li {
+.set-modal .set-about-links > li + li {
   border-top: 1px solid var(--set-divider);
 }
 
-.set-mailx .set-about-link-row {
+.set-modal .set-about-link-row {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -860,16 +860,16 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   transition: background-color .13s ease;
 }
 
-.set-mailx .set-about-link-row:hover {
+.set-modal .set-about-link-row:hover {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 
-.set-mailx .set-about-link-ic {
+.set-modal .set-about-link-ic {
   flex: none;
   color: var(--dim);
 }
 
-.set-mailx .set-about-link-copy {
+.set-modal .set-about-link-copy {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -877,13 +877,13 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   min-width: 0;
 }
 
-.set-mailx .set-about-link-copy b {
+.set-modal .set-about-link-copy b {
   font-size: 0.8125rem;
   font-weight: 520;
   color: var(--fg);
 }
 
-.set-mailx .set-about-link-copy small {
+.set-modal .set-about-link-copy small {
   font-size: 11.5px;
   color: var(--ph);
   overflow: hidden;
@@ -891,13 +891,13 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   white-space: nowrap;
 }
 
-.set-mailx .set-about-link-end {
+.set-modal .set-about-link-end {
   flex: none;
   color: var(--ph);
 }
 
 /* ── 页内二次确认块（危险操作）──────────────────────────────────── */
-.set-mailx .set-group > .set-confirm {
+.set-modal .set-group > .set-confirm {
   margin: 0 0 12px;
   padding: 12px 14px;
   border-top: 0;
@@ -907,81 +907,81 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 }
 
 /* ── 焦点环 ─────────────────────────────────────────────────────── */
-.set-mailx button:focus-visible,
-.set-mailx a:focus-visible {
+.set-modal button:focus-visible,
+.set-modal a:focus-visible {
   outline: 2px solid var(--focus-ring, var(--acc));
   outline-offset: 2px;
 }
 
-.set-mailx .set-nav-item:focus-visible {
+.set-modal .set-nav-item:focus-visible {
   outline-offset: -2px;
 }
 
-/* ── 窄屏（< 768px）：严格复刻 MailX 顶栏横向滚动导航条 ────────── */
+/* ── 窄屏（< 768px）：顶栏横向滚动导航条 ──────────────────────── */
 @media (max-width: 767px) {
   .set-backdrop {
     padding: 12px;
   }
 
-  .set-dlg.set-mailx.set-refined,
-  html[data-theme='dark'] .set-dlg.set-mailx.set-refined,
-  html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
+  .set-dlg.set-modal.set-refined,
+  html[data-theme='dark'] .set-dlg.set-modal.set-refined,
+  html[data-theme='tactile'] .set-dlg.set-modal.set-refined {
     width: calc(100vw - 24px);
     height: min(680px, calc(100dvh - 24px));
     max-height: calc(100dvh - 24px);
   }
 
-  .set-mailx-grid {
+  .set-modal-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .set-mailx .set-sidebar {
+  .set-modal .set-sidebar {
     border-right: 0;
     border-bottom: 1px solid var(--set-sidebar-border);
   }
 
-  .set-mailx .set-sidebar-head {
+  .set-modal .set-sidebar-head {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
     padding: 12px 14px 6px;
   }
 
-  .set-mailx .set-nav-search {
+  .set-modal .set-nav-search {
     width: 170px;
   }
 
-  .set-mailx .set-nav {
+  .set-modal .set-nav {
     flex: none;
     padding: 4px 10px 8px;
     overflow-x: auto;
     overflow-y: hidden;
   }
 
-  .set-mailx .set-nav-inner {
+  .set-modal .set-nav-inner {
     flex-direction: row;
     align-items: center;
     gap: 4px;
     width: max-content;
   }
 
-  .set-mailx .set-nav-group {
+  .set-modal .set-nav-group {
     flex-direction: row;
     align-items: center;
     gap: 4px;
   }
 
-  .set-mailx .set-nav-label {
+  .set-modal .set-nav-label {
     display: none;
   }
 
-  .set-mailx .set-nav-group-items {
+  .set-modal .set-nav-group-items {
     flex-direction: row;
     gap: 4px;
   }
 
-  .set-mailx .set-nav-item {
+  .set-modal .set-nav-item {
     width: auto;
     flex: none;
     height: 30px;
@@ -990,57 +990,57 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
     gap: 6px;
   }
 
-  .set-mailx .set-sidebar-foot {
+  .set-modal .set-sidebar-foot {
     display: none;
   }
 
-  .set-mailx .set-main-head {
+  .set-modal .set-main-head {
     padding: 14px 16px 10px;
   }
 
-  .set-mailx .set-panel {
+  .set-modal .set-panel {
     padding: 4px 16px 20px;
   }
 
-  .set-mailx .set-group > .set-row:has([role="checkbox"]) {
+  .set-modal .set-group > .set-row:has([role="checkbox"]) {
     flex-direction: row;
     align-items: center;
   }
-  .set-mailx .set-group > .set-row:has([role="checkbox"]) .set-row-control { width: auto; }
-  .set-mailx .set-group > .set-row:has(.ch-tabs, .set-code-val) {
+  .set-modal .set-group > .set-row:has([role="checkbox"]) .set-row-control { width: auto; }
+  .set-modal .set-group > .set-row:has(.ch-tabs, .set-code-val) {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
   }
 
-  .set-mailx .set-row-control { flex-wrap: wrap; }
+  .set-modal .set-row-control { flex-wrap: wrap; }
 
-  .set-mailx .set-nav { scroll-padding-inline: 12px; }
+  .set-modal .set-nav { scroll-padding-inline: 12px; }
 }
 
 /* 小屏以完整分区名为主，保留超窄设备的横向滚动和键盘定位。 */
 @media (max-width: 460px) {
-  .set-mailx .set-nav-item > .ui-icon,
-  .set-mailx .set-nav-item > svg { display: none; }
-  .set-mailx .set-nav-item { padding-inline: 4px; }
-  .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
-  .set-mailx .set-nav-group-items { gap: 2px; }
+  .set-modal .set-nav-item > .ui-icon,
+  .set-modal .set-nav-item > svg { display: none; }
+  .set-modal .set-nav-item { padding-inline: 4px; }
+  .set-modal .set-nav-item .set-nav-txt b { font-size: 12px; }
+  .set-modal .set-nav-group-items { gap: 2px; }
 }
 
 @media (max-width: 640px) {
-  .set-mailx .set-nav-item :is(.ico, .ui-icon) { display: none; }
-  .set-mailx .set-nav-item { padding-inline: 8px; }
-  .set-mailx .set-engine-path .set-row { flex-direction: column; align-items: flex-start; }
+  .set-modal .set-nav-item :is(.ico, .ui-icon) { display: none; }
+  .set-modal .set-nav-item { padding-inline: 8px; }
+  .set-modal .set-engine-path .set-row { flex-direction: column; align-items: flex-start; }
 }
 
 @media (max-width: 475px) {
-  .set-mailx .set-nav-item { padding-inline: 5px; }
-  .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
-  .set-mailx .set-nav-group-items { gap: 2px; }
+  .set-modal .set-nav-item { padding-inline: 5px; }
+  .set-modal .set-nav-item .set-nav-txt b { font-size: 12px; }
+  .set-modal .set-nav-group-items { gap: 2px; }
 }
 
 /* 关于与诊断 */
-.set-mailx .set-diagnostics > summary {
+.set-modal .set-diagnostics > summary {
   padding: 12px 16px;
   border: 1px solid var(--set-card-ring);
   border-radius: 6px;
@@ -1049,12 +1049,12 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   font-weight: 550;
   cursor: pointer;
 }
-.set-mailx .set-diagnostics > summary:hover { background: var(--set-sidebar-hover); }
-.set-mailx .set-diagnostics > .set-sec { margin-top: 16px; }
-.set-mailx .set-diagnostics .set-code-val { overflow-wrap: anywhere; white-space: normal; }
+.set-modal .set-diagnostics > summary:hover { background: var(--set-sidebar-hover); }
+.set-modal .set-diagnostics > .set-sec { margin-top: 16px; }
+.set-modal .set-diagnostics .set-code-val { overflow-wrap: anywhere; white-space: normal; }
 
 /* ── 本地服务连接、地址编辑与本机能力体检 ─────────────── */
-.set-mailx .set-svc-status {
+.set-modal .set-svc-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1064,7 +1064,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   white-space: nowrap;
 }
 
-.set-mailx .set-code-val {
+.set-modal .set-code-val {
   max-width: 260px;
   padding: 3px 8px;
   border-radius: 6px;
@@ -1078,7 +1078,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   white-space: nowrap;
 }
 
-.set-mailx .set-base-editor {
+.set-modal .set-base-editor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1086,7 +1086,7 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   padding: 10px 0 4px;
 }
 
-.set-mailx .set-base-editor .set-endpoint {
+.set-modal .set-base-editor .set-endpoint {
   flex: 1 1 240px;
   min-width: 0;
   height: 32px;
@@ -1100,22 +1100,22 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   outline: none;
 }
 
-.set-mailx .set-base-editor .set-endpoint:focus {
+.set-modal .set-base-editor .set-endpoint:focus {
   border-color: var(--acc);
 }
 
-.set-mailx .set-base-editor-acts {
+.set-modal .set-base-editor-acts {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.set-mailx .set-cap-list {
+.set-modal .set-cap-list {
   display: flex;
   flex-direction: column;
 }
 
-.set-mailx .set-cap-row {
+.set-modal .set-cap-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1123,30 +1123,30 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   padding: 9px 0;
 }
 
-.set-mailx .set-cap-row + .set-cap-row {
+.set-modal .set-cap-row + .set-cap-row {
   border-top: 1px solid var(--set-divider);
 }
 
-.set-mailx .set-cap-info {
+.set-modal .set-cap-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.set-mailx .set-cap-info b {
+.set-modal .set-cap-info b {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--fg);
 }
 
-.set-mailx .set-cap-info small {
+.set-modal .set-cap-info small {
   font-size: 11px;
   line-height: 1.5;
   color: var(--dim);
 }
 
-.set-mailx .set-cap-badge {
+.set-modal .set-cap-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1156,47 +1156,47 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   white-space: nowrap;
 }
 
-.set-mailx .set-cap-badge[data-s='done'] {
+.set-modal .set-cap-badge[data-s='done'] {
   color: var(--fg);
 }
 
 @media (max-width: 500px) {
-  .set-mailx .set-group { padding-inline: 10px; }
-  .set-mailx .set-theme-grid { gap: 7px; }
-  .set-mailx .set-theme-grid .set-rowbtn { padding: 3px; }
-  .set-mailx .set-theme-grid .set-rowtxt { padding: 3px 3px 0; }
-  .set-mailx .set-theme-grid .set-rowtxt small { display: none; }
-  .set-mailx .set-row-control .ch-tabs [role='radio'] { padding-inline: 7px; }
-  .set-mailx .set-code-val { max-width: 100%; }
+  .set-modal .set-group { padding-inline: 10px; }
+  .set-modal .set-theme-grid { gap: 7px; }
+  .set-modal .set-theme-grid .set-rowbtn { padding: 3px; }
+  .set-modal .set-theme-grid .set-rowtxt { padding: 3px 3px 0; }
+  .set-modal .set-theme-grid .set-rowtxt small { display: none; }
+  .set-modal .set-row-control .ch-tabs [role='radio'] { padding-inline: 7px; }
+  .set-modal .set-code-val { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .set-backdrop,
-  .set-dlg.set-mailx.set-refined {
+  .set-dlg.set-modal.set-refined {
     animation: none;
   }
 }
 
 html[data-motion='reduce'] .set-backdrop,
-html[data-motion='reduce'] .set-dlg.set-mailx.set-refined {
+html[data-motion='reduce'] .set-dlg.set-modal.set-refined {
   animation: none;
 }
 
 /* 桌面偏好沿用现有行和分组，路径允许断行。 */
-.set-mailx .set-paths summary { cursor: pointer; font-size: 13px; color: var(--fg); }
-.set-mailx :is(.set-engine-path, .set-paths, .set-service) .set-row {
+.set-modal .set-paths summary { cursor: pointer; font-size: 13px; color: var(--fg); }
+.set-modal :is(.set-engine-path, .set-paths, .set-service) .set-row {
   padding: 0;
   gap: 12px;
   min-height: 36px;
 }
-.set-mailx .set-paths .set-row, .set-mailx .set-engine-path .set-row + .set-row { padding-top: 14px; }
-.set-mailx .set-engine-path { margin-block: 8px; white-space: normal; }
-.set-mailx .set-hcard > .set-engine-path { grid-column: 1 / -1; }
-.set-mailx .set-engine-path .set-row-label em { overflow-wrap: anywhere; white-space: normal; }
-.set-mailx .set-secret-editor { display: flex; gap: 8px; padding-top: 10px; }
-.set-mailx .set-secret-editor input { flex: 1 1 140px; font-size: 13px; }
-.set-mailx .set-row-control [role=checkbox] { border-color: var(--ph); }
+.set-modal .set-paths .set-row, .set-modal .set-engine-path .set-row + .set-row { padding-top: 14px; }
+.set-modal .set-engine-path { margin-block: 8px; white-space: normal; }
+.set-modal .set-hcard > .set-engine-path { grid-column: 1 / -1; }
+.set-modal .set-engine-path .set-row-label em { overflow-wrap: anywhere; white-space: normal; }
+.set-modal .set-secret-editor { display: flex; gap: 8px; padding-top: 10px; }
+.set-modal .set-secret-editor input { flex: 1 1 140px; font-size: 13px; }
+.set-modal .set-row-control [role=checkbox] { border-color: var(--ph); }
 @media (max-width: 560px) {
-  .set-mailx .set-secret-editor { flex-wrap: wrap; }
-  .set-mailx .set-secret-editor input { flex-basis: 100%; }
+  .set-modal .set-secret-editor { flex-wrap: wrap; }
+  .set-modal .set-secret-editor input { flex-basis: 100%; }
 }

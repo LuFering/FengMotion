@@ -9,7 +9,7 @@
  * （`dsh-client-ui-user-questions`），而我们是 SDK 客户端，没有这条注册通道；
  * SDK / ACP 层也完全不转发提问。
  *
- * ## 所以照 open-design 的做法
+ * ## 协议约定
  *
  * 它同样接 dsh，早期也做过 `AskUserQuestion` 的交互卡片，后来**整套机制删掉了**
  * （源码注释：the mechanism was retired，dedicated parser module was deleted），
@@ -22,9 +22,9 @@
  * 关键在于第 3 步：答案走普通消息，不经过任何工具应答通道 ——
  * 这正是绕开上述限制的地方。
  *
- * ## 与 open-design 的差异
+ * ## 控件范围
  *
- * open-design 支持 16 种控件（color / range / date / file...）。这里只做
+ * 通用问卷协议可支持多种控件（color / range / date / file...）。这里只做
  * radio / checkbox / select / text / textarea 五种 —— 本项目「做视频」的场景
  * 只需要选方向、填描述，多出来的控件类型是没人用的复杂度。
  * 解析器**容忍**未知 type（降级成 text），不报错。
@@ -270,7 +270,7 @@ export function stripQuestionForms(text: string): string {
     .trim()
 }
 
-/** 答案消息的机器头。open-design 用同一条约定，模型复述时能认回来。 */
+/** 答案消息的机器头。统一固定前缀，方便模型复述时准确识别。 */
 export const FORM_ANSWERS_PREFIX = '[form answers'
 
 /**

@@ -23,9 +23,9 @@ FengMotion 当前后端采用 Java 21 + Spring Boot + SQLite，在多任务编�
 2. **后期大版本（如 `v1.0`）切换新语言后端时，优先选择 TypeScript（Node.js Monorepo）**：
    - 在 Electron + React + Remotion 形态下实现前端、桌面壳、后端控制面与 Remotion 渲染**四端同语言**；
    - 直接复用桌面端内置 Node.js 运行时，彻底移除随包 JRE 与额外 JVM 常驻内存；
-   - 对标 T3 Code 共享 `packages/contracts`（统一 Schema 与类型），编译期消除前后端 DTO 漂移；
+   - 共享 `packages/contracts`（统一 Schema 与类型），编译期消除前后端 DTO 漂移；
    - 将渲染、活体抓拍与 AST 解析从 CLI 子进程升级为同语言 Worker / 模块，直接传递 `AbortSignal`、进度事件与异常堆栈；
-   - 原生衔接 MCP 官方 SDK 与 T3 Code 的事件驱动编排范式。
+   - 原生衔接 MCP 官方 SDK 与事件驱动编排范式。
 3. **禁止长期双后端并行维护**：采用「契约与数据模型先定型 → 大版本单切替换」路径，不并行维护 Java 与 TypeScript 两套业务功能后端。
 4. **明确 Rust 的精准适用边界**：不将业务控制面整体重写为 Rust。仅在以下两种场景引入 Rust：
    - **路线级大重构**：未来决定彻底弃用 Electron（迁向 Tauri）并自研原生视频合成 / 解码内核（替代 Remotion + Chromium 作为主渲染引擎）；

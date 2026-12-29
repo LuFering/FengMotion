@@ -349,7 +349,7 @@ try {
     if (pathname === '/assets/brand/fengmotion-mark.png') {
       return route.fulfill({ path: root + 'public/assets/brand/fengmotion-mark.png' })
     }
-    if (pathname === '/leibox-composer/composer-engine.js') {
+    if (pathname === '/embedded-composer/composer-engine.js') {
       errors.push('工作台意外请求了旧版输入框脚本')
       return route.abort()
     }

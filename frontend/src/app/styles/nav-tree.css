@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
-   MailX 级 L 型一体画布外壳 + 左侧导航栏 + 中右下浮岛主内容框
+   L 型一体画布外壳 + 左侧导航栏 + 中右下浮岛主内容框
    ─────────────────────────────────────────────────────────────
-   结构（严格对应 MailX TitleBar + ShellLayout + NavRail + Island）：
+   结构（TitleBar + ShellLayout + NavRail + Island）：
      #app.fm-shell-root               全窗 Flex-Column 画布（--fm-canvas）
      ├── <header.fm-titlebar>         40px 全宽顶栏（品牌/折叠 | Agent 状态中枢 | 工具簇）
      └── <div.fm-shell-body>          Flex-Row（右、下各留 8px 画布露边）
@@ -185,7 +185,7 @@ body.studio-shell .hm-rail-brand-expand {
   display: none;
 }
 
-/* ── 顶段动作区（对齐 MailX「写邮件」干净单行）─────────────────── */
+/* ── 顶段动作区（干净单行）──────────────────────────────────── */
 body.studio-shell .hm-sidebar-top {
   flex: none;
   padding: 0 0 10px;
@@ -248,7 +248,7 @@ body.studio-shell .hm-sidebar-scroll {
   padding: 2px 0 8px;
 }
 
-/* ── 平铺主导航（MailX 32px 行高 + 高对比实心反白选中药丸）────── */
+/* ── 平铺主导航（32px 行高 + 高对比实心反白选中药丸）────────── */
 body.studio-shell .hm-nav {
   display: flex;
   flex-direction: column;
@@ -313,7 +313,7 @@ body.studio-shell .hm-nav .nav-leaf .hm-nav-text {
   text-overflow: ellipsis;
 }
 
-/* MailX SidebarMenuBadge：纯右对齐 tabular-nums 数字，无灰底胶囊噪音 */
+/* 侧栏计数徽标：纯右对齐 tabular-nums 数字，无灰底胶囊噪音 */
 body.studio-shell .hm-nav .hm-nav-badge {
   flex: none;
   font-size: 11.5px;
@@ -363,7 +363,7 @@ body.studio-shell .hm-nav .nav-leaf.nav-placeholder:focus-visible .nav-soon-tag 
   opacity: .88;
 }
 
-/* MailX 标志性激活选中态：高对比实心反白药丸（无左竖条、无灰糊边） */
+/* 激活选中态：高对比实心反白药丸（无左竖条、无灰糊边） */
 body.studio-shell .hm-nav .nav-leaf[aria-current="page"],
 body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] {
   background: var(--fm-nav-active-bg, #e5e5e5) !important;
@@ -404,7 +404,7 @@ body.studio-shell .hm-sidebar .nav-leaf.nav-library[aria-expanded="true"]:not([a
   color: var(--fg) !important;
 }
 
-/* ── 最近创作分组（对齐 MailX「邮箱」列表视觉节奏）────────────── */
+/* ── 最近创作分组（紧凑列表视觉节奏）────────────────────────── */
 .hm-rail-recent-group {
   display: flex;
   flex-direction: column;
@@ -702,7 +702,7 @@ body.studio-shell .hm-sidebar .hm-rail-recent-item:focus-visible {
   outline-offset: -2px;
 }
 
-/* ── 底部固定区（对齐 MailX 左下角极简两行：待发送 + 设置）───── */
+/* ── 底部固定区（左下角极简两行：待发送 + 设置）─────────────── */
 body.studio-shell .hm-sidebar-bottom {
   margin-top: auto;
   padding: 6px 0 4px;
@@ -764,7 +764,7 @@ body.studio-shell .hm-rail-footer-btn .hm-nav-text {
   max-width: none;
 }
 
-/* 将 PendingAssetsButton（.hm-pending）与底部「设置」完全对齐为 MailX 32px 菜单行 */
+/* 将 PendingAssetsButton（.hm-pending）与底部「设置」统一为 32px 菜单行 */
 body.studio-shell .hm-sidebar-bottom .hm-pending {
   display: flex;
   flex-direction: row;
@@ -828,7 +828,7 @@ body.studio-shell .hm-sidebar-bottom .hm-pending .hm-pending-badge {
   box-shadow: none;
 }
 
-/* ── 8px 无感分隔槽（对齐 MailX NavRail 右侧 w-2 resize handle）── */
+/* ── 8px 无感分隔槽（NavRail 右侧 resize handle）──────────────── */
 .hm-divider {
   position: relative;
   z-index: 36;
@@ -879,7 +879,7 @@ body.wb-fullscreen-active .hm-divider {
   }
 }
 
-/* ── 中右下侧主内容框（MailX Island 核心还原：16px 圆角 + 1px 微光环边）── */
+/* ── 中右下侧主内容框（Island 浮岛：16px 圆角 + 1px 微光环边）── */
 .hm-sheet-viewport {
   position: relative;
   flex: 1 1 0;
@@ -1325,7 +1325,7 @@ body.studio-shell .hm-sidebar button:focus-visible {
   outline-offset: 1px;
 }
 
-/* ── 收缩态：48px 极简图标轨（对齐 MailX NAV_RAIL = 48）──────── */
+/* ── 收缩态：48px 极简图标轨 ────────────────────────────────── */
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) #hm-sidebar.hm-sidebar {
   flex: 0 0 48px;
   width: 48px;

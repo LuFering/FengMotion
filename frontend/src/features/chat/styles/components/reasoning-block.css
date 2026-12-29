@@ -63,7 +63,7 @@
   color: var(--dim);
 }
 
-/* 对标 T3 Code live-activity-focus：局部聚光扫过标题文字，克制不糊正文 */
+/* live-activity-focus：局部聚光扫过标题文字，克制不糊正文 */
 .rb-title--live {
   background: linear-gradient(
     90deg,

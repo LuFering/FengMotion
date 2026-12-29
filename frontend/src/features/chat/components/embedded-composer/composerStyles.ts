@@ -59,7 +59,7 @@ export function composerThemeCss(): string {
             margin-top: 4px !important;
           }
 
-          /* 切主题的那一拍禁用过渡（对应外层 html.theme-switching，见 useLeiBoxMount syncTheme） */
+          /* 切主题的那一拍禁用过渡（对应外层 html.theme-switching，见 useComposerMount syncTheme） */
           [data-theme-switching],
           [data-theme-switching] *,
           [data-theme-switching] *::before,
@@ -354,7 +354,7 @@ export const PILL_CSS = `
 @keyframes lbx-model-flow { from { --lbx-model-angle: 0deg; } to { --lbx-model-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .fm-model-trigger::after { animation: none !important; } }
 
-/* 引擎清单探测中（LeiBoxComposer 给 composer 挂 data-harness-loading）：模型按钮显示骨架扫光，
+/* 引擎清单探测中（EmbeddedComposer 给 composer 挂 data-harness-loading）：模型按钮显示骨架扫光，
    不显示引擎自带的占位 ✦。::after 已被流光描边占用，扫光改用背景渐变；节奏与 fm-components.css
    的 fmShimmer 一致（1.4s）。shadow DOM 里引用不到文档级 @keyframes，所以这里单独定义一份。
    多加一层 .original-composer-container，优先级才能压过上面的悬停规则。 */
@@ -378,7 +378,7 @@ export const PILL_CSS = `
 .original-composer-container[data-harness-loading] .fm-model-square::after { display:none !important; }
 @keyframes lbx-model-skel { from { background-position:100% 0; } to { background-position:0% 0; } }
 
-/* 引擎不可用（LeiBoxComposer 挂 data-engine-status，状态词放在 --lbx-engine-status）：
+/* 引擎不可用（EmbeddedComposer 挂 data-engine-status，状态词放在 --lbx-engine-status）：
    官方胶囊只会写「选择模型」，看不出原因。这里把模型名换成状态词（未接入 / 配置有误 / 状态未知），
    用警示色描边、停掉流光，强度短标也藏起来 —— 引擎不可用时强度没有意义。
    读屏仍读官方 aria-label；可见文字由宿主的 title 与输入框旁的「去设置」入口补充。 */

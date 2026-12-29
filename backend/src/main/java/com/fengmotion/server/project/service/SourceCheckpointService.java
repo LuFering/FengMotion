@@ -30,7 +30,7 @@ import com.fengmotion.server.project.store.ProjectRepository;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 轮次级源码 Checkpoint、真实文件 Diff 与一键回退服务（对齐 T3 Code 的 Turn Checkpoint/Diff/Revert 模型）。
+ * 轮次级源码 Checkpoint、真实文件 Diff 与一键回退服务（Turn Checkpoint / Diff / Revert 模型）。
  *
  * <p>依赖 {@link ProjectSourceSnapshots} 已有的受管快照与只读大媒体对象池：
  * 仅在某轮确实改动了工程文件时保留该轮开工前的基线快照（每项目最多保留 {@value #MAX_CHECKPOINTS} 轮，

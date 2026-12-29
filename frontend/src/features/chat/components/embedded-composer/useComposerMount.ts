@@ -1,14 +1,14 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
 import type * as React from 'react'
 import { useLayoutEffect, useEffectEvent, useState } from 'react'
-import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/leibox/leiboxEngine'
-import { composerThemeCss, PILL_CSS } from '@/features/chat/components/leibox/leiboxStyles'
+import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/embedded-composer/composerEngine'
+import { composerThemeCss, PILL_CSS } from '@/features/chat/components/embedded-composer/composerStyles'
 import { createImeTracker } from '@/features/chat/model/imeEnter'
 import { loadSettings } from '@/features/settings/model/settings-model'
-import { applyComposerOverrides } from '@/features/chat/components/leibox/leiboxOverrides'
-import type { LeiBoxSubmitPayload } from '@/features/chat/components/LeiBoxComposer'
+import { applyComposerOverrides } from '@/features/chat/components/embedded-composer/composerOverrides'
+import type { EmbeddedSubmitPayload } from '@/features/chat/components/EmbeddedComposer'
 
-export interface UseLeiBoxMountArgs {
+export interface UseComposerMountArgs {
   canStopRef: React.RefObject<boolean>
   draftChangeRef: React.RefObject<((text: string) => void) | undefined>
   draftRef: React.RefObject<string | undefined>
@@ -19,24 +19,24 @@ export interface UseLeiBoxMountArgs {
   latestTextRef: React.RefObject<string>
   modelCbRef: React.RefObject<((modelId: string) => void) | undefined>
   modelsRef: React.RefObject<{ id: string; label?: string }[] | undefined>
-  /** 占位词（随模式变化）；见 leiboxOverrides */
+  /** 占位词（随模式变化）；见 composerOverrides */
   placeholderRef: React.RefObject<string | undefined>
   remountTick: number
   selectedRef: React.RefObject<string | undefined>
   setLocalEffort: React.Dispatch<React.SetStateAction<string>>
   setTextareaReady: React.Dispatch<React.SetStateAction<boolean>>
   stopRef: React.RefObject<(() => void) | undefined>
-  submitRef: React.RefObject<((payload: LeiBoxSubmitPayload) => void) | undefined>
+  submitRef: React.RefObject<((payload: EmbeddedSubmitPayload) => void) | undefined>
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
   thinkCbRef: React.RefObject<((level: string) => void) | undefined>
   userInputRef: React.RefObject<(() => void) | undefined>
 }
 
 /**
- * 挂载 LeiBox 官方输入框并适配到本页：传入引擎、模型与回调，压平演示舞台、同步主题与样式，
+ * 挂载嵌入式输入框并适配到本页：传入引擎、模型与回调，压平演示舞台、同步主题与样式，
  * 定位上下文圆环，桥接内部输入框与草稿；remountTick 变化时整体重建。
  */
-export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef }: UseLeiBoxMountArgs) {
+export function useComposerMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef }: UseComposerMountArgs) {
   const [failure, setFailure] = useState<{ tick: number; message: string } | null>(null)
   // 清理时回调取最新版本，文本取本次挂载的 textarea，避免重挂载丢草稿。
   const flushText = useEffectEvent((value: string) => flushRef.current?.(value))
@@ -56,13 +56,13 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
     let themeObserver: MutationObserver | null = null
     let anchorObserver: ResizeObserver | null = null
     let anchorMutation: MutationObserver | null = null
-    /** 隐藏权限下拉、替换占位词（官方包无对应参数）；见 leiboxOverrides */
+    /** 隐藏权限下拉、替换占位词（脚本无对应参数）；见 composerOverrides */
     let overrideObserver: MutationObserver | null = null
     let anchorFrame = 0
     /** 解绑 textarea 上的输入法守卫；flatten 成功后才有值 */
     let detachIme: (() => void) | null = null
     /** 本次挂载绑定到的 textarea：清理时用它而不是 textareaRef.current ——
-        重建路径（LeiBoxComposer 的 canStop 翻转）会先把 ref 置空再触发清理，读 ref 会漏掉最后一次草稿 flush。
+        重建路径（EmbeddedComposer 的 canStop 翻转）会先把 ref 置空再触发清理，读 ref 会漏掉最后一次草稿 flush。
         挂载是异步的，只能在绑定那一刻记下，不能在 effect 开头取。 */
     let boundTextarea: HTMLTextAreaElement | null = null
     const host = hostRef.current
@@ -95,7 +95,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
 
     void loadEngine().then(() => {
       if (disposed || hostRef.current !== host) return
-      const factory = window.__LeiBoxComposer
+      const factory = window.__EmbeddedComposer
       if (!factory) { fail('输入框组件未就绪。'); return }
       instanceRef.current = factory.mount(host, {
         /* 官方胶囊的模型清单直接读这里（bridge.api.getSettings 的 available_models），
@@ -117,7 +117,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         },
         onEffortChange: (level: string) => { setLocalEffort(level); thinkCbRef.current?.(level) },
         onValueChange: (level: string) => thinkCbRef.current?.(level),
-        onSubmit: (payload: LeiBoxSubmitPayload) => {
+        onSubmit: (payload: EmbeddedSubmitPayload) => {
           if (payload?.text?.trim()) {
             flushRef.current?.(payload.text.trim())
             submitRef.current?.(payload)
@@ -169,7 +169,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         composer.classList.add('font-sans', 'text-text-base')
         composer.toggleAttribute('data-workbench', Boolean(host?.closest('.wb-compose-box')))
         /* 引擎清单探测中：flatten 一拿到 composer 就挂骨架标记，赶在 restore() 让宿主可见之前，
-           否则按钮会先露出约 200ms 的占位 ✦（2026-11-24 慢路径实测）。之后的变化由 LeiBoxComposer 的 effect 同步。 */
+           否则按钮会先露出约 200ms 的占位 ✦（2026-11-24 慢路径实测）。之后的变化由 EmbeddedComposer 的 effect 同步。 */
         composer.toggleAttribute('data-harness-loading', Boolean(hzRef.current.harnessLoading))
         composer.toggleAttribute('data-show-context', hzRef.current.showContextRing)
 
@@ -249,7 +249,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         /* 5) 隐藏官方那枚上下文圆钮，由本组件自己在同一位置画。
            官方圆钮点开是一张「预计下一次请求 N%」的小卡 —— 那是它自己的
            表述方式，回答不了「上下文被什么吃掉」。把它藏掉、换成我们自己的
-           圆钮 + Bencho 点阵面板，位置与尺寸沿用官方（32x32）。
+           圆钮 + 点阵面板，位置与尺寸沿用原设计（32x32）。
            只藏按钮，不动其它工具：属性选择器精确匹配 aria-label 前缀。 */
         const style = shadow.querySelector('style[data-lbx-hide-ctx]')
         if (!style) {

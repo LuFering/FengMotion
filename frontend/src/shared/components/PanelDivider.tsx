@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '@/shared/hooks/useReducedMotion'
-import { elasticPanelFeedback } from '@/shared/vendor/leibox/elastic-panel-resize/ElasticPanelResizeEngine.js'
+import { elasticPanelFeedback } from '@/shared/motion/elastic-panel-resize/ElasticPanelResizeEngine.js'
 
 type PanelDividerProps = {
   className: string

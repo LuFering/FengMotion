@@ -339,7 +339,7 @@ public class NativeHarnesses {
             } catch (CancelledIOException cancelled) {
                 throw cancelled;
             } catch (IOException resumeFailure) {
-                // 对齐 T3 Code：只有「续接的会话本身不可用」才降级新会话；轮内失败（上游报错、进程退出、空回复）如实报错，
+                // 只有「续接的会话本身不可用」才降级新会话；轮内失败（上游报错、进程退出、空回复）如实报错，
                 // 不再带着首轮完整包装把整轮重做一遍（会丢掉此前确认的画风/角色上下文，且工作量翻倍）。
                 if (Thread.currentThread().isInterrupted()) throw resumeFailure;
                 if (!isClaudeResumeUnavailable(resumeFailure.getMessage())) throw resumeFailure;
@@ -354,7 +354,7 @@ public class NativeHarnesses {
     }
 
     /**
-     * 续接 Codex 线程，按 T3 Code 的分类处理失败：已归档先 {@code thread/unarchive} 再续接；正在关闭（上一轮刚被中断）
+     * 续接 Codex 线程，按错误类别处理失败：已归档先 {@code thread/unarchive} 再续接；正在关闭（上一轮刚被中断）
      * 等待最多 10 秒后重试；被其他客户端占用直接报错（不偷偷开新线程）；线程确实不存在时返回 null，由调用方降级新线程并在界面提示。
      */
     private String resumeCodexThread(Channel ch, String threadId, ObjectNode params, long until,
@@ -529,7 +529,7 @@ public class NativeHarnesses {
                     activeChannel.close();
                     if (tools != null) tools.close();
                 });
-                // 对齐 T3 Code CodexAdapterV2.steerTurn：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
+                // Codex turn/steer：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
                 if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
                     String tid = activeTurnId.get();
                     if (tid == null || tid.isBlank()) throw new IOException("本轮还没开始执行，请稍后再插话");
@@ -557,7 +557,7 @@ public class NativeHarnesses {
                 } else if (creationNetwork) {
                     turn.putObject("sandboxPolicy").put("type", "dangerFullAccess");
                 }
-                // 对齐 T3 Code buildCodexTurnStartParams：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
+                // 构建 Codex turn/start 参数：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
                 // 未显式选模型时取 thread/start 或 thread/resume 的实际模型。旧协议可能不回传。
                 String collaborationModel = s.model() == null ? activeChannel.threadModel : s.model();
                 if (!textOnly && collaborationModel != null && !collaborationModel.isBlank())
@@ -578,7 +578,7 @@ public class NativeHarnesses {
                 int capacityAttempts = 0;
                 while (true) {
                     if (retryStartedAt != 0L && System.nanoTime() - retryStartedAt > TimeUnit.MILLISECONDS.toNanos(PROVIDER_RETRY_BUDGET_MS)) {
-                        // 对齐 T3 Code failStalledProviderRetry：重试预算耗尽，协议中断本轮并如实报错
+                        // 上游断流重试预算耗尽：重试预算耗尽，协议中断本轮并如实报错
                         try {
                             ObjectNode ip = json.createObjectNode().put("threadId", activeThreadId);
                             String tid = activeTurnId.get();
@@ -736,7 +736,7 @@ public class NativeHarnesses {
                             String code = codexErrorCode(turnError.path("codexErrorInfo"));
                             if (code.isEmpty()) code = lastErrorCode;
                             String message = turnError.path("message").asText("Codex 任务未完成：" + status);
-                            // 对齐 T3 Code retryCapacityFailure：上游容量不足时整轮退避重试（2s 起，指数翻倍，封顶 30s，最多 5 次）
+                            // 上游容量不足退避重试：上游容量不足时整轮退避重试（2s 起，指数翻倍，封顶 30s，最多 5 次）
                             if ("failed".equals(status) && "serverOverloaded".equals(code) && !cancelledByRegistry.get()
                                     && capacityAttempts < CODEX_CAPACITY_MAX_RETRIES) {
                                 capacityAttempts++;
@@ -781,7 +781,7 @@ public class NativeHarnesses {
                     cancelledByRegistry.set(true);
                     activeChannel.close();
                 });
-                // 对齐 T3 Code ClaudeAdapterV2.steerTurn：往运行中的进程写一条 priority=next 的用户消息
+                // Claude 实时插话：往运行中的进程写一条 priority=next 的用户消息
                 if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
                     ObjectNode steerMsg = json.createObjectNode().put("type", "user").put("priority", "next");
                     steerMsg.putNull("parent_tool_use_id");
@@ -935,16 +935,16 @@ public class NativeHarnesses {
                 || lower.contains("request_user_input");
     }
     /**
-     * Codex app-server 启动参数。对齐 T3 Code（CodexManagedRuntime）：关闭 Codex 自带的主动多代理委派，
+     * Codex app-server 启动参数。关闭 Codex 自带的主动多代理委派，
      * 否则它会注入「Proactive multi-agent delegation」开发者消息，按完整历史 + 同档推理强度 fork 子代理，
      * 一张样图就成倍放大耗时与上下文（实测一轮 4 个子代理）。
      */
     /**
-     * 对齐 T3 Code（PROVIDER_RETRY_BUDGET_MS）：上游连续断流重试超过这个时长仍没恢复，就中断本轮并如实报错，
+     * 重试总预算（PROVIDER_RETRY_BUDGET_MS）：上游连续断流重试超过这个时长仍没恢复，就中断本轮并如实报错，
      * 不再让界面无限停在「进行中」（实测一轮 28 分钟纯在断流重试）。
      */
     static final long PROVIDER_RETRY_BUDGET_MS = 600_000L;
-    /** 对齐 T3 Code（CODEX_CAPACITY_MAX_RETRIES）：上游容量不足（serverOverloaded）时整轮自动退避重试的次数上限。 */
+    /** 上游容量不足自动退避重试上限（CODEX_CAPACITY_MAX_RETRIES）：上游容量不足（serverOverloaded）时整轮自动退避重试的次数上限。 */
     static final int CODEX_CAPACITY_MAX_RETRIES = 5;
 
     /** 续接旧会话本身失败（会话不存在 / 已失效 / 被占用）：只有这种情况才允许降级开新会话。 */
@@ -962,7 +962,7 @@ public class NativeHarnesses {
         CapacityFailureException(String message) { super(message); }
     }
 
-    /** Codex 续接失败的错误分类（对齐 T3 Code resumeNativeThread / isCodexActiveWriterError / isCodexThreadNotFoundError）。 */
+    /** Codex 续接失败的错误分类（区分已归档、正在关闭/活跃写入与线程不存在）。 */
     enum CodexResumeError { ARCHIVED, CLOSING, ACTIVE_WRITER, NOT_FOUND, OTHER }
 
     static CodexResumeError classifyCodexResumeError(String message) {
@@ -1128,7 +1128,7 @@ public class NativeHarnesses {
         long cacheWrite = Math.max(0L, breakdown.path("cacheWriteInputTokens").asLong(0L));
         long output = breakdown.path("outputTokens").asLong(-1L);
         long total = breakdown.path("totalTokens").asLong(-1L);
-        // 对齐 T3 Code codexProviderTurnTokenUsage：
+        // 解析 Codex 回合 token 用量：
         // - 正常回合 Codex 的 inputTokens 已含 cachedInputTokens，拆成未命中部分以免下游 prompt = input + cacheRead 重复计入；
         // - 上下文压缩后 Codex 上报 inputTokens=0、cachedInputTokens=0、totalTokens=<压缩后新上下文长度>，用 totalTokens 承接新水位。
         long nonCachedInput;
@@ -1228,7 +1228,7 @@ public class NativeHarnesses {
                             prompt = inp;
                             cached = Math.max(0L, cache);
                         } else if (total > 0) {
-                            // 对齐 T3 Code：压缩后 Codex 写入 input_tokens=0、total_tokens=<新上下文长度>
+                            // 压缩后 Codex 写入 input_tokens=0、total_tokens=<新上下文长度>
                             prompt = total;
                             cached = 0L;
                         }

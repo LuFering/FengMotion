@@ -9,7 +9,7 @@ before(async () => {
   server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   plan = await server.ssrLoadModule('/src/features/chat/model/sendPlan.ts')
   ev = await server.ssrLoadModule('/src/features/workbench/services/workbenchTargetEvaluator.ts')
-  ovr = await server.ssrLoadModule('/src/features/chat/components/leibox/leiboxOverrides.ts')
+  ovr = await server.ssrLoadModule('/src/features/chat/components/embedded-composer/composerOverrides.ts')
 })
 after(async () => { await server?.close() })
 

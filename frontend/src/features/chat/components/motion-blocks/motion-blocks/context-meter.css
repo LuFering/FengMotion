@@ -1,15 +1,15 @@
 /* ══════════════════════════════════════════════════════════════
-   Bencho 组件（MIT — bencho.dev/licence）
+   上下文占用动效组件（第三方许可说明见仓库根目录 THIRD_PARTY_NOTICES.md）
 
    Context meter / Checklist 的样式。两份源码里引用了一组
-   Bencho 自己的设计令牌（--card、--fill-on、--fill-slab、--ink、
+   组件原始设计令牌（--card、--fill-on、--fill-slab、--ink、
    --pane-edge、--signal、--font-ui、--fill-on-rgb、--ink-rgb），
    本文件不新增全局变量，而是把它们映射到本项目已有的主题令牌：
 
-     Bencho            本项目              说明
+     原始令牌          本项目              说明
      ──────────────────────────────────────────────────────
      --card            --surf              卡片/面板底
-     --fill-slab       --surf              同上（Bencho 用两个名字）
+     --fill-slab       --surf              同上（原始组件用两个名字）
      --fill-on         --fg                主文字色
      --ink             --fg                同上
      ──────────────────────────────────────────────────────

@@ -467,7 +467,7 @@ function schedule(projectId: string): void {
   // 允许后台完成通知时只轮询任务列表，不保留隐藏页面的进度流。
   if (pageHidden() && !loadSettings().notifyOnComplete) return
   const running = e.snap.jobs.some((j) => isRunningState(j.state))
-  /* 对标 T3 Code：空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
+  /* 空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
      运行中若实时 SSE 已连通则放宽列表心跳至 3.5s，未连通时保持 2s 兜底。 */
   if (!running) return
   const hasOpenStream = [...e.streams.values()].some((s) => s.open)

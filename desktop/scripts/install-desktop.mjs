@@ -1,7 +1,7 @@
 /**
  * 用户级安装脚本：把 FengMotion 桌面壳装进 ~/.local，不碰系统目录（无需 sudo）。
  *
- * 布局（仿 open-design-desktop 的做法，但更简单，不打包 AppImage）：
+ * 布局（用户级目录直装，不打包 AppImage）：
  *   ~/.local/opt/fengmotion-desktop/
  *     ├── electron/             Electron 运行时（从 node_modules 复制）
  *     └── app/                  壳代码 + 构建产物 + 运行时资源

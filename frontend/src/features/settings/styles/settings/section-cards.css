@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   版式参照 open-design（apps/web SettingsDialog）：
+   设置对话框版式说明：
    · 左栏 nav-item = 图标 + 主标题 + 灰字副标题（两行）
    · 右栏 = 「分区卡片」内若干字段块；卡片用面板底色区分，
      不画边框、不加阴影（CLAUDE.md:表面靠灰阶递进）
@@ -41,7 +41,7 @@
 .set-card .set-row { padding: 7px 0; }
 .set-card .set-row + .set-row { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent); }
 
-/* 弹窗标题栏：18px（和 open-design 的 settings modal-head h2 同档），
+/* 弹窗标题栏：18px（与弹窗主标题同档），
    比之前的 15px 更有「窗口标题」的存在感，但不再是 24px 页面标题 */
 .set-dlg-head { padding: 14px 44px 14px 20px; }
 .set-dlg-title { font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -.01em; }

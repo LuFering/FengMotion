@@ -459,7 +459,7 @@ public class CreationJobs implements ProjectCreationActivity {
         return SketchCollector.readImage(java.nio.file.Path.of(project.rootPath()).toAbsolutePath().normalize(), id, sketchId);
     }
     /**
-     * 运行中插话：把用户的一句话直接插进正在执行的引擎回合（对齐 T3 Code steerTurn）。
+     * 运行中插话：把用户的一句话直接插进正在执行的引擎回合（steerTurn）。
      *
      * @return true 已送达引擎；false 本轮不在执行中（排队中 / 已结束），调用方应改为排队发送
      */

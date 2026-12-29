@@ -81,7 +81,7 @@ async function run(theme) {
   const dialog = page.locator('.wc-model-dialog')
   const codex = dialog.getByRole('button', { name: 'Codex', exact: true })
   const slider = dialog.getByRole('slider', { name: '思考强度' })
-  assert.equal(await page.evaluate(() => typeof window.__LeiBoxComposer), 'undefined')
+  assert.equal(await page.evaluate(() => typeof window.__EmbeddedComposer), 'undefined')
   await trigger.click()
   await codex.waitFor()
   assert.equal(await dialog.getByRole('option').count(), 0)

@@ -276,7 +276,7 @@ export function TargetSummaryPill({
       : `移除目标（移除后${afterRemoveCopy.label}）`
   const isCustomized = Boolean(effectiveRange || hasBbox || effectiveScope !== 'project' || isHistorical)
 
-  /* 单轨统一模型（对标 T3 Code）：不再展示「修改工程 | 只提问」双轨切换栏，
+  /* 单轨统一模型：不再展示「修改工程 | 只提问」双轨切换栏，
      也没有「整片 · 尚无版本」这类默认常驻噪音胶囊——仅在用户明确圈定了时间段/画面区域、
      命中历史版本过期提醒、或处于拦截态（缺项目/未保存会话）时才按需显示紧凑目标胶囊。 */
   if (!isCustomized && plan.kind !== 'blocked') {

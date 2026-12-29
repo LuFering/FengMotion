@@ -82,7 +82,7 @@ body.wb-fullscreen-active .fm-titlebar {
   z-index: 4;
 }
 
-/* ── macOS 风格三色窗口控制栏（参考 MailX traffic lights 补丁）── */
+/* ── macOS 风格三色窗口控制栏（窗口交通灯按钮布局）── */
 .fm-traffic-lights {
   display: inline-flex;
   align-items: center;

@@ -10,7 +10,7 @@
  *
  * - shadcn/ui `Questionnaire`：`min-h-11` 整行卡片 + 左侧圆形单选指示器，
  *   选中 `data-checked:border-primary/40 data-checked:bg-muted`
- * - open-design `QuestionForm`：`width:100%` 的 button，15×15 选择框，
+ * - 表单交互：`width:100%` 的 button，15×15 选择框，
  *   选中改字重 500 + 换色
  *
  * 第一版是小 chip 平铺，问题在于：点击区小、长选项被挤成多行、
@@ -76,7 +76,7 @@ export function QuestionFormCard({
     return typeof v === 'string' && v.trim().length > 0
   }).length
 
-  /* 已回答：整张表单压成一行「✓ 你的选择」+ 答案标签（对照 T3 Code 已决卡片收起）；问题原文放在悬停提示里 */
+  /* 已回答：整张表单压成一行「✓ 你的选择」+ 答案标签（已决卡片收起态）；问题原文放在悬停提示里 */
   if (answered) return (
     <div className="qf-answered" role="group" aria-label={`${form.title}（已回答）`}>
       <span className="qf-answered-head">已选</span>
