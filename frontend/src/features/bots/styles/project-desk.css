@@ -8,7 +8,15 @@
 }
 .agent-project > .agent-composer { flex: none; }
 .agent-project > .bt-scout-composer { margin: 12px 0 0; width: 100%; }
-.agent-project .agent-tools .fm-menubtn { min-width: 0; }
+.agent-project .agent-tools .fm-menubtn { flex-shrink: 1; min-width: 0; }
+.agent-tools .agent-policy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: var(--fm-text-sub);
+  white-space: nowrap;
+}
 .agent-dialogue {
   --md-fs: var(--fm-text-body);
   position: relative;

@@ -20,6 +20,7 @@ async function check(theme, width) {
   const space = page.locator('.agent-space')
   const chat = space.locator('.agent-dialogue')
   const input = space.getByLabel('项目任务', { exact: true })
+  const tools = space.locator('.agent-composer .agent-tools')
   const model = space.locator('.wc-model-trigger')
   const approval = chat.locator('.agent-chat-approval .agent-approval')
   const member = async name => {
@@ -49,6 +50,14 @@ async function check(theme, width) {
     await page.screenshot({ path: join(dir, `${theme}-${width}-${label}.png`) })
     assert.deepEqual(issues, [], label)
     assert.equal(await model.count(), 1, '模型胶囊仅保留一个')
+    assert.equal(await tools.locator('.agent-go').count(), 1, '发送和停止共用一个位置')
+    assert.equal(await space.getByText('轨道编排 · 审批', { exact: true }).count(), 1, '输入框上方不再重复显示权限')
+    const controls = [button(tools, '轨道方案'), tools.locator('.agent-policy'), model, tools.locator('.agent-go')]
+    const boxes = await Promise.all(controls.map(control => control.boundingBox()))
+    const center = box => box.y + box.height / 2
+    assert.ok(boxes.every((box, i) => box && box.width > 0 && Math.abs(center(box) - center(boxes[0])) <= 2 &&
+      (!i || boxes[i - 1].x + boxes[i - 1].width <= box.x)), '方案、权限、模型与发送或停止键应按顺序同排显示')
+    assert.equal(await chat.locator('[data-run-id]').getByRole('button', { name: /^(停止|打开会话)$/ }).count(), 0)
   }
   try {
     await page.setViewportSize({ width, height: 900 })
@@ -68,11 +77,12 @@ async function check(theme, width) {
     await chat.getByText(brief, { exact: true }).waitFor()
     assert.ok(await button(approval, '此类开绿灯').isVisible())
     assert.ok(await model.isDisabled())
+    assert.ok(await button(tools, '发送委托').isDisabled(), '委托尚未获批时不能停止或重复发送')
     assert.equal(await input.inputValue(), '')
     await shot('approval')
     assert.deepEqual(calls, { sessions: [], messages: [], jobs: [], notes: [], applied: [] }, '审批前不建会话、不写消息、不启动任务')
     await button(approval, '本次允许').click()
-    await button(chat, '停止').waitFor()
+    await button(tools, '停止').waitFor()
     const phase = chat.locator('.cv3-live-status')
     await phase.filter({ hasText: '正在读需求' }).waitFor()
     progress('checking')
@@ -92,6 +102,7 @@ async function check(theme, width) {
     await shot('running')
     progress(null)
     await adopt.waitFor()
+    assert.ok(await button(tools, '发送委托').isVisible(), '交付后恢复发送键')
     assert.equal(await chat.locator('[data-run-id]').count(), 1, '轮询应更新同一轮对话')
     assert.match(await chat.innerText(), /六点，海先醒了。/)
     const second = button(chat, '第 2 镜')
@@ -172,6 +183,8 @@ async function check(theme, width) {
     const task = chat.locator('[data-task-id=captions] .bt-crew-card')
     await task.getByText('正在核对字幕').waitFor()
     await task.getByText('清晨六点，').waitFor()
+    assert.ok(await button(task, '停止').isVisible(), '独立工程任务在自己的卡片内停止')
+    assert.ok(await button(tools, '发送委托').isVisible(), '独立工程任务不占用当前对话的发送键')
     assert.equal(await button(task, '采用到工作稿').count(), 0)
     await emitTasks([candidate])
     const diff = task.locator('.bt-compare')

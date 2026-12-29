@@ -87,9 +87,12 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
     return createBot(template, current.id)
   }
   const noProject = !project && !props.projectsLoading
+  const policy = chosen && effectivePolicy && <span className="agent-policy">
+    <i className="fm-dot" data-s={stateOf(effectivePolicy)} />{chosen.name} · {projectGreen ? '项目绿灯' : policies[effectivePolicy]}
+  </span>
   const assignment = expanded && chosen && spec && effectivePolicy &&
     <div className="agent-assigned">
-      <span><i className="fm-dot" data-s={stateOf(effectivePolicy)} />{chosen.name} · {projectGreen ? '项目绿灯' : policies[effectivePolicy]}</span>
+      {!(expanded === 'studio' && project && member) && policy}
       {linked && canDelegate(expanded) && <span>{spec.harness && spec.policy !== 'deny' ? '导演可调用' : '导演不可调用'}</span>}
       <span className="agent-spacer" />
       {project && projectGreen && <Button size="xs" variant="ghost" onClick={() =>
@@ -154,7 +157,7 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
             {noProject && !projects.length && <Button size="sm" onClick={() => choose()}>回到全局 Bot 新建项目</Button>}
           </div> : !member ? <p role="alert">该成员已不可用，请重新选择。</p>
             : <ProjectDesk key={project.id + expanded} domain={expanded} projectId={project.id}
-              props={props} assignment={assignment} members={members} target={target} member={member} resolveSender={resolveSender}
+              props={props} assignment={assignment} policy={policy} members={members} target={target} member={member} resolveSender={resolveSender}
               picker={<MenuSelect label="" ariaLabel="项目任务专员" quiet value={member.id}
                 options={members.filter(m => m.templateId !== 'environment')
                   .map(m => ({ value: m.id, label: identity(m).title }))} onChange={id => choose('studio', id)} />} />}

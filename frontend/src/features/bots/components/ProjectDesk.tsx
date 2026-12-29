@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
+import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { toast } from '@/shared/lib/toast'
 import { Textarea } from '@/shared/ui/textarea'
@@ -11,10 +12,10 @@ import { useBotStore } from '../model/botStore'
 import { taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDrafts'
 import { canFollowUp, scriptShots } from '../model/botModel'
 import { identity } from '../model/team'
-import { sendToBot } from '../services/botRunner'
+import { cancelBotRun, sendToBot, useStoppingRunIds } from '../services/botRunner'
 import { registryId } from '../services/memberProfiles'
 import { trackRoleOf } from '../model/projectTasks'
-import type { Bot, BotLaunch, BotsPageProps } from '../model/types'
+import type { Bot, BotLaunch, BotRun, BotsPageProps } from '../model/types'
 import { useProjectTasks } from './useProjectTasks'
 import { isActiveRun, plainFirstLine, requirementText } from './botFormat'
 import { CrewPresets } from './TrackPresets'
@@ -26,9 +27,9 @@ import '../styles/scout.css'
 import '../styles/crew.css'
 import '../styles/project-desk.css'
 
-export function ProjectDesk({ domain, projectId, props, member, members, target, picker, resolveSender, assignment }: {
+export function ProjectDesk({ domain, projectId, props, member, members, target, picker, resolveSender, assignment, policy }: {
   domain: string; projectId: string; props: BotsPageProps; member: Bot; members: Bot[]; target?: BotLaunch
-  picker: ReactNode; assignment: ReactNode; resolveSender: () => Bot
+  picker: ReactNode; assignment: ReactNode; policy: ReactNode; resolveSender: () => Bot
 }) {
   const { active, registry, perform, specialists } = useAgents()
   const { runs, adoptions } = useBotStore()
@@ -44,7 +45,9 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
   const owner = registryId(member, members)
   const entries = dialogueEntries(projectId, member.id, owner, runs, crew.items)
   const { message, quote, error: quoteError } = prepareMessage(text, entries, draft?.quoteId)
-  const busy = pending || sending[key] || entries.some(e => 'run' in e && isActiveRun(e.run))
+  // 输入框只控制当前搭档在本项目发出的对话，工程轨道委托各自独立。
+  const running = runs.find(row => row.projectId === projectId && row.botId === member.id && isActiveRun(row))
+  const busy = pending || sending[key] || !!running
   const project = props.projects.find(p => p.id === projectId)
   const requested = target?.view === 'crew' && target.registryId === owner && target.projectId === projectId ? target : undefined
   const task = crew.items.find(t => t.projectId === projectId && t.taskId === requested?.taskId && t.botId === requested.registryId)
@@ -111,17 +114,31 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
         <Button variant="ghost" size="sm" onClick={() => showPresets(true)}>
           <UiIcon icon={SemIcons.layers} size="sm" />轨道方案
         </Button>
+        {policy}
         {requested?.trackId && <Button variant="ghost" size="sm" onClick={locate}>回到指定轨道</Button>}
         <span className="agent-spacer" />
         <BotModelButton member={member} disabled={!!busy} />
-        <HintTooltip label="发送委托" kbd={shortcut} side="top">
+        {running ? <StopRun key={running.id} row={running} /> : <HintTooltip label="发送委托" kbd={shortcut} side="top">
           <Button className="agent-go" size="icon" aria-label="发送委托" disabled={!canSend} onClick={() => void send()}>
             <UiIcon icon={SemIcons.arrowUp} size="md" />
           </Button>
-        </HintTooltip>
+        </HintTooltip>}
       </div>
     </div>
   </div>
+}
+
+function StopRun({ row }: { row: BotRun }) {
+  const stopping = useStoppingRunIds().has(row.id)
+  const turn = useCreationTurns(row.projectId, row.sessionId).turnOf(row.userMessageId)
+  const queued = turn?.requestId === row.id && turn.queued
+  const label = stopping ? '正在停止' : queued ? '取消排队' : '停止'
+  return <HintTooltip label={label} side="top">
+    <Button className="agent-go" size="icon" aria-label={label} disabled={stopping}
+      onClick={() => void cancelBotRun(row).catch(error => toast(error instanceof Error ? error.message : '没能停止这次运行'))}>
+      <UiIcon icon={stopping ? SemIcons.loading : SemIcons.stop} size="md" />
+    </Button>
+  </HintTooltip>
 }
 
 function Quote({ text, remove }: { text?: string; remove: () => void }) {

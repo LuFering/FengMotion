@@ -14,7 +14,7 @@ import { Button } from '@/shared/ui/button'
 import { PartnerContext, useAgents } from '../agents/context'
 import { botThreadMessage, matchesDelivery } from '../model/conversation'
 import type { Bot, BotRun, BotsPageProps } from '../model/types'
-import { adoptRun, cancelBotRun, rereadBotRun, useStoppingRunIds } from '../services/botRunner'
+import { adoptRun, rereadBotRun, useStoppingRunIds } from '../services/botRunner'
 import { CrewDisclosure } from './CrewDisclosure'
 import { Answer, Question } from './Dialogue'
 import { Manuscript } from './Manuscript'
@@ -73,13 +73,10 @@ export function RunReply({ member, row, saved, adopted, disabled, onOpen, onLoca
   const adopt = () => run(() => perform({ domain: 'studio', actor: 'specialist', projectId: row.projectId,
     memberId: member.id, entryKey: 'run:' + row.id, title: '采用稿件', target: '项目方案', ceiling: 'ask',
     detail: '在项目方案末尾追加这一版，保留原有内容。' }, () => adoptRun({ bot: member, run: row })))
-  const actions = <div className="agent-answer-actions">
-    {active && <Button variant="outline" size="xs" disabled={pending || stopping} onClick={() => void run(() => cancelBotRun(row))}>
-      <UiIcon icon={SemIcons.stop} size="xs" />{stopping ? '正在停止' : turn?.queued ? '取消排队' : '停止'}
-    </Button>}
+  const restore = (row.state === 'failed' || row.state === 'cancelled') && suggest
+  const actions = (ready || row.state === 'unknown' || restore) && <div className="agent-answer-actions">
     {row.state === 'unknown' && <Button size="xs" variant="outline" onClick={() => rereadBotRun(row)}>重新读取状态</Button>}
-    {suggest && (row.state === 'failed' || row.state === 'cancelled') &&
-      <Button size="xs" variant="outline" onClick={() => suggest(message)}>放回草稿</Button>}
+    {restore && <Button size="xs" variant="outline" onClick={() => restore(message)}>放回草稿</Button>}
     {ready && <>
       {adopted ? <span className="agent-adopted" role="status"><i className="fm-dot" data-s="done" />已写入项目方案</span> :
         <Button size="sm" disabled={disabled || pending} onClick={() => void adopt()}>
@@ -89,7 +86,6 @@ export function RunReply({ member, row, saved, adopted, disabled, onOpen, onLoca
         <UiIcon icon={SemIcons.edit} size="xs" />继续修改
       </Button>}
     </>}
-    <Button size="xs" variant="ghost" onClick={open}>打开会话<UiIcon icon={SemIcons.external} size="xs" /></Button>
   </div>
   return <>
     <Question text={message} />
@@ -101,13 +97,12 @@ export function RunReply({ member, row, saved, adopted, disabled, onOpen, onLoca
           isLast={isLast} pending={disabled || active} nextUserText={nextUserText} send={send}
           onOpenWorkbench={open} onSeekTime={seek}
           outcome={readOnly || m.failed || m.stopped ? null : outcome}
-          allowRenderDraft={false} actions={!active && actions}
+          allowRenderDraft={false} actions={actions}
           extra={m.todos?.length ? <ChecklistDrawer items={m.todos} /> : undefined}
           finalContent={hasPaper && <Manuscript text={m.text} projectId={row.projectId} onSeekTime={seek}
             script={member.templateId === 'script'} deliverable={member.deliverable} />} />
         <TurnApprovals pending={approvals} renderDetails={content => <CrewDisclosure label="查看详情">{content}</CrewDisclosure>} />
       </div>
-      {active && actions}
       {row.state === 'unknown' && <p role="alert">{row.error || '暂时读不到运行结果。'}</p>}
       {error && <p role="alert">{error}</p>}
     </Answer>

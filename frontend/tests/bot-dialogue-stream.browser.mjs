@@ -14,6 +14,7 @@ const first = '我会让海浪先入场。'
 const second = '潮水退下去时，再让人声靠近。'
 const final = '天还没亮，海已经醒了。'
 const button = (root, name) => root.getByRole('button', { name, exact: true })
+const primary = (page, name) => button(page.locator('.agent-space .agent-composer'), name).and(page.locator('.agent-go'))
 
 const thought = '先核对片头的留白，再看旁白从哪一拍进。'
 const callsInOrder = [
@@ -142,6 +143,7 @@ async function checkApproval(page, chat, send, job, key) {
   await send(event, event)
   const approval = chat.locator('[data-round-id="approval:sound"]')
   await approval.waitFor()
+  assert.ok(await primary(page, '停止').isEnabled(), '工具等待审批时仍可从输入框停止当前轮')
   assert.match(await chat.locator('.cv3-live-status').innerText(), /等待审批/)
   await page.locator('.fm-island-stage').filter({ hasText: '等待审批' }).first().waitFor()
   assert.equal(await chat.locator('[data-round-id^="approval:"]').count(), 1, '忽略错项目、会话和请求，重放同一审批只出现一次')
@@ -226,12 +228,20 @@ async function checkStopped(page, chat, live, send, requestId) {
   await send({ type: 'tool_call', toolCall: callsInOrder[0] })
   await live.locator('.tl-row[data-running]').waitFor()
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '首次工具调用到达后自动展开执行树')
-  await Promise.all([
-    page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/creation-jobs/' + requestId + '/cancel')),
-    button(chat, '停止').click(),
-  ])
+  const input = page.getByLabel('项目任务', { exact: true })
+  const draft = '下一镜等海浪退去再切。'
+  await input.fill(draft)
+  const cancels = []
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname
+    if (req.method() === 'POST' && path.endsWith('/cancel')) cancels.push(path)
+  })
+  await primary(page, '停止').click()
   await toggle.filter({ hasText: '已停止' }).waitFor()
   await chat.locator('.tl-row').filter({ hasText: '已停止' }).waitFor()
+  assert.deepEqual(cancels, ['/api/projects/' + project.id + '/creation-jobs/' + requestId + '/cancel'], '只停止本项目的当前请求')
+  assert.equal(await input.inputValue(), draft, '停止时保留下一轮草稿')
+  assert.ok(await primary(page, '发送委托').isEnabled(), '停止后可以继续发送')
   assert.equal(await chat.locator('.tl-row[data-running], .cv3-live-status').count(), 0)
   assert.equal(await button(chat, '采用到项目').count(), 0)
   assert.deepEqual(errors, [])
@@ -262,7 +272,7 @@ async function check(theme, width, stop = false) {
       page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/creation-jobs')),
       button(chat, '本次允许').click(),
     ])
-    await button(chat, '停止').waitFor()
+    await primary(page, '停止').waitFor()
     assert.equal(calls.jobs.length, 1)
     const { requestId, sessionId } = calls.jobs[0]
     assert.equal(sessionId, 'opening')
@@ -314,8 +324,10 @@ async function check(theme, width, stop = false) {
     await checkFollow(page, chat, send)
     await member('阿墨')
     assert.equal(await live.count(), 0)
+    assert.ok(await primary(page, '发送委托').isVisible(), '其他搭档的运行不会抢占当前发送键')
     assert.ok(!(await chat.innerText()).includes(first))
     await member('小羽')
+    await primary(page, '停止').waitFor()
     const resume = await connect()
     await resume(traceSnapshot(requestId))
     await live.filter({ hasText: second }).waitFor()
@@ -388,7 +400,7 @@ async function checkHistory(theme, width) {
     await input.fill(brief)
     await input.press('Enter')
     await button(chat, '本次允许').click()
-    await button(chat, '停止').waitFor()
+    await primary(page, '停止').waitFor()
     progress(null)
     const card = chat.locator('.qf[data-question-form-interactive]')
     await card.waitFor()
