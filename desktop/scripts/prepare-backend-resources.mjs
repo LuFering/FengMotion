@@ -14,7 +14,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -90,7 +90,7 @@ const IS_MAC = process.platform === 'darwin'
 
 /** 执行一个命令，失败时抛出可读错误。Windows 下对 .cmd/.bat 自动走 shell。 */
 function run(cmd, args, cwd) {
-  console.log(`$ ${cmd} ${args.join(' ')}`)
+  console.log(`$ ${path.basename(cmd)}`)
   const useShell = IS_WIN && !cmd.toLowerCase().endsWith('.exe')
   const safeCmd = useShell && cmd.includes(' ') ? `"${cmd}"` : cmd
   execFileSync(safeCmd, args, { cwd, stdio: 'inherit', shell: useShell })
@@ -153,23 +153,39 @@ function buildJar() {
 /* ── 2. 裁剪 JRE ─────────────────────────────────────────── */
 function resolveJavaHome() {
   if (process.env.JAVA_HOME && existsSync(process.env.JAVA_HOME)) return process.env.JAVA_HOME
-  if (!IS_WIN) {
-    return execFileSync('bash', ['-c', 'dirname $(dirname $(readlink -f $(which java)))'], { encoding: 'utf8' }).trim()
-  }
-  const javaBin = findOnPath(['java.exe', 'java'])
-  if (!javaBin) throw new Error('未设置 JAVA_HOME 且在 PATH 中找不到 java.exe')
-  return path.dirname(path.dirname(javaBin))
+  const bin = findOnPath(IS_WIN ? ['java.exe'] : ['java'])
+  if (!bin) throw new Error('未找到 Java 21')
+  return path.dirname(path.dirname(realpathSync(bin)))
 }
 
-function buildJre() {
-  console.log('\n[2/8] 裁剪 JRE (jlink)')
-
-  const javaHome = resolveJavaHome()
+export function buildJre(javaHome = resolveJavaHome(), output = jreDir) {
+  // 仅资源脚本自己的固定输出允许重建。调用方给出的测试目录必须尚不存在。
+  if (output !== jreDir && existsSync(output)) throw new Error('运行时目标已存在')
+  const java = path.join('bin', IS_WIN ? 'java.exe' : 'java')
+  if (!existsSync(path.join(javaHome, java)) ||
+      !/^JAVA_VERSION="21[."]/m.test(readFileSync(path.join(javaHome, 'release'), 'utf8'))) {
+    throw new Error('需要完整 Java 21 运行时')
+  }
   const jlink = path.join(javaHome, 'bin', IS_WIN ? 'jlink.exe' : 'jlink')
   if (!existsSync(jlink)) {
-    throw new Error(`找不到 jlink：${jlink}。请设置 JAVA_HOME 指向 JDK 21（JRE 不含 jlink）`)
+    console.warn('[2/8] 未找到 jlink，回退复制 Java 21 运行时')
+    const root = realpathSync(javaHome)
+    if (!existsSync(path.join(root, 'lib', 'modules'))) throw new Error('Java 运行时缺少模块')
+    if (output === jreDir) rmSync(jreDir, { recursive: true, force: true })
+    mkdirSync(output, { recursive: true })
+    for (const entry of ['bin', 'lib', 'conf', 'legal', 'release']) {
+      const source = path.join(root, entry)
+      if (existsSync(source)) cpSync(source, path.join(output, entry), {
+        recursive: true, dereference: true,
+        filter(file) {
+          if (!realpathSync(file).startsWith(root + path.sep)) throw new Error('运行时含外部链接，请使用独立发行版')
+          return true
+        },
+      })
+    }
+    return
   }
-
+  console.log('[2/8] 裁剪 Java 21 运行时')
   /* 模块清单来自实际运行需要：
      · java.base/java.logging     —— Spring 基础
      · java.sql/java.naming       —— JDBC 与 SQLite（数据源用 JNDI 名字解析）
@@ -200,7 +216,7 @@ function buildJre() {
   ].join(',')
 
   // jlink 要求输出目录不存在：它自己会创建。先删干净，不要预建。
-  rmSync(jreDir, { recursive: true, force: true })
+  if (output === jreDir) rmSync(jreDir, { recursive: true, force: true })
 
   run(jlink, [
     '--add-modules', modules,
@@ -208,7 +224,7 @@ function buildJre() {
     '--no-man-pages',
     '--no-header-files',
     '--compress=zip-6',
-    '--output', jreDir,
+    '--output', path.resolve(output),
   ], repoRoot)
 }
 

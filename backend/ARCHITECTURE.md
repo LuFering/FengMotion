@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+## 2026-12-29 · 产物与项目统计
+
+`common.ManagedPaths` 校验项目和数据目录下的受管路径。`render.service.RenderScratch` 管理本次渲染的私有副本，`project.service.ArtifactMaintenance` 对照 SQLite 检查恢复标记及超时暂存文件。`project.domain.ProjectMediaSummary` 由 `creation.service.CurrentMediaSummary` 实现，复用审片及轨道校验，保持项目模块单向依赖。
+
 ## 长片制作（2026-12-28）
 
 创作模块的 StillsBudgetController 只扣减活跃轮次额度。SourceDraftService 和 SourceTargetService 负责轮次释放。PreviewRenderController、PreviewRenderService 属于 render，复用 ProjectFilmRenderer 与项目操作锁，缓存不写版本。场景仓储在工作稿写回后更新阶段，正式 MP4 与版本快照在同一事务提交。

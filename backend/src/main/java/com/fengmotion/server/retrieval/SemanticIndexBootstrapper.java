@@ -34,7 +34,8 @@ public class SemanticIndexBootstrapper {
     /** New helper skills become searchable without restarting the app or selecting them as the main workflow. */
     @Async
     @EventListener(com.fengmotion.server.skill.domain.SkillCatalogChanged.class)
-    public synchronized void skillsChanged() {
+    @lombok.Locked
+    public void skillsChanged() {
         if(!enabled)return;
         try {index.synchronizeKind("skill",corpus.collect().stream().filter(d->d.kind().equals("skill")).toList());}
         catch(RuntimeException failed){log.warn("辅助技能索引更新失败：{}",failed.getMessage());}
@@ -45,7 +46,8 @@ public class SemanticIndexBootstrapper {
      */
     @Async
     @EventListener(ApplicationReadyEvent.class)
-    public synchronized void buildOnStartup() {
+    @lombok.Locked
+    public void buildOnStartup() {
         if (!enabled) {
             log.info("语义检索已关闭（fengmotion.retrieval.enabled=false）");
             return;

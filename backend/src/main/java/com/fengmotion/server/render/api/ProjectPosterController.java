@@ -1,5 +1,6 @@
 package com.fengmotion.server.render.api;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -41,13 +42,13 @@ public class ProjectPosterController {
             Path root = Path.of(project.rootPath()).toRealPath();
             Path control = root.resolve(".fengmotion");
             Path cache = control.resolve("posters");
-            if (Files.isSymbolicLink(control) || Files.isSymbolicLink(cache)) throw invalid();
+            if (!ManagedPaths.safe(root, cache)) throw invalid();
             Files.createDirectories(cache);
             String videoHash = VideoTimeline.videoHash(video);
             Path target = cache.resolve("v" + version + "-" + videoHash + ".webp");
             if (Files.isSymbolicLink(target)) throw invalid();
             if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS) || Files.size(target) == 0) {
-                Path temporary = Files.createTempFile(cache, ".poster-", ".webp");
+                Path temporary = Files.createTempFile(cache, ".poster-" + ProcessHandle.current().pid() + "-", ".webp");
                 try {
                     if (!thumbnails.extractVideoThumbnail(video, temporary)
                             || !Files.isRegularFile(temporary, LinkOption.NOFOLLOW_LINKS) || Files.size(temporary) == 0) {
@@ -55,10 +56,10 @@ public class ProjectPosterController {
                     }
                     if (!videoHash.equals(VideoTimeline.videoHash(video))) throw new ApiException(HttpStatus.CONFLICT,
                             "poster_video_changed", "抽帧期间视频发生变化，请重新读取封面");
-                    if (Files.isSymbolicLink(control) || Files.isSymbolicLink(cache) || Files.isSymbolicLink(target)) throw invalid();
+                    if (!ManagedPaths.safe(root, target)) throw invalid();
                     Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     pruneVersionPosters(cache, version, target.getFileName().toString());
-                } finally { Files.deleteIfExists(temporary); }
+                } finally { Files.deleteIfExists(ManagedPaths.child(root, temporary)); }
             }
             return ResponseEntity.ok().contentType(MediaType.parseMediaType("image/webp"))
                     .cacheControl(CacheControl.noCache()).eTag(videoHash).body(new FileSystemResource(target));
@@ -70,7 +71,7 @@ public class ProjectPosterController {
         try (var entries = Files.list(cache)) {
             for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
-                if (!name.equals(keepName) && name.startsWith(prefix) && name.endsWith(".webp")
+                if (!name.equals(keepName) && name.matches(prefix + "[a-f0-9]{64}[.]webp")
                         && !Files.isSymbolicLink(entry) && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
                     Files.deleteIfExists(entry);
                 }

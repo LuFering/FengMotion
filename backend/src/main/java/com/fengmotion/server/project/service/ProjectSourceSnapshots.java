@@ -1,5 +1,6 @@
 package com.fengmotion.server.project.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -72,11 +73,12 @@ public class ProjectSourceSnapshots {
     }
 
     private Captured captureWithHash(Path root, Path sourceRoot) {
-        Path target = root.resolve(DIRECTORY).resolve(UUID.randomUUID().toString());
+        Path published = root.resolve(DIRECTORY).resolve(UUID.randomUUID().toString());
+        Path target = published.resolveSibling(published.getFileName() + ".partial");
         Path objectStore = root.resolve(OBJECTS_DIR);
         boolean created = false;
         try {
-            if (Files.isSymbolicLink(root.resolve(".fengmotion")) || Files.isSymbolicLink(root.resolve(DIRECTORY))) {
+            if (!ManagedPaths.safe(root, target) || !ManagedPaths.safe(root, objectStore)) {
                 throw new IOException("快照目录不能是符号链接");
             }
             Files.createDirectories(target.getParent());
@@ -90,8 +92,9 @@ public class ProjectSourceSnapshots {
             if (hash.startsWith("error:")) throw new IOException("工程指纹读取失败");
             Files.writeString(target.resolve("source.sha256"), hash);
             Files.writeString(target.resolve(LAYOUT_MARKER), "2");
-            return new Captured(root.relativize(target).toString().replace('\\', '/'), hash);
-        } catch (IOException failure) {
+            Files.move(target, published, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            return new Captured(root.relativize(published).toString().replace('\\', '/'), hash);
+        } catch (IOException | RuntimeException failure) {
             if (created) discard(root, root.relativize(target).toString());
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_snapshot_failed",
                     "无法保存工程快照：" + failure.getMessage());
@@ -101,7 +104,7 @@ public class ProjectSourceSnapshots {
     public Workspace createWorkspace(Path root, String relative, String versionHash) {
         Path source = resolve(root, relative, versionHash);
         try {
-            Path workspace = Files.createTempDirectory("fengmotion-scene-edit-");
+            Path workspace = Files.createTempDirectory(ManagedPaths.child(root, root.resolve(".fengmotion")), "scene-edit-");
             try {
                 for (String name : ProjectSourceLayout.entries(source)) {
                     Path entry = source.resolve(name);
@@ -132,7 +135,7 @@ public class ProjectSourceSnapshots {
         Path meta = normRoot.resolve(".fengmotion");
         Path workspace = normRoot.resolve(STABLE_WORKSPACE);
         try {
-            if (Files.isSymbolicLink(meta) || Files.isSymbolicLink(workspace)) {
+            if (!ManagedPaths.safe(normRoot, workspace)) {
                 throw new IOException("工作区目录不能是符号链接");
             }
             Files.createDirectories(meta);
@@ -177,14 +180,14 @@ public class ProjectSourceSnapshots {
         } catch (RuntimeException invalid) {
             return;
         }
-        Path snapshot = root.resolve(reference).toAbsolutePath().normalize();
-        if (reference.isAbsolute() || !base.equals(snapshot.getParent()) || Files.isSymbolicLink(snapshot)
+        Path snapshot = root.resolve(reference).toAbsolutePath();
+        if (!ManagedPaths.safe(root, snapshot) || reference.isAbsolute() || !base.equals(snapshot.getParent()) || Files.isSymbolicLink(snapshot)
                 || ".objects".equals(snapshot.getFileName().toString())) return;
         try {
             deleteTree(snapshot);
             pruneUnreferencedObjects(root);
         } catch (IOException | UncheckedIOException failure) {
-            log.warn("未提交的工程快照清理失败：{}", snapshot, failure);
+            log.warn("未提交的工程快照清理失败");
         }
     }
 
@@ -195,13 +198,13 @@ public class ProjectSourceSnapshots {
     static void pruneUnreferencedObjects(Path root) {
         if (root == null) return;
         Path objectStore = root.resolve(OBJECTS_DIR).toAbsolutePath().normalize();
-        if (!Files.isDirectory(objectStore, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(objectStore)) return;
+        if (!ManagedPaths.safe(root, objectStore) || !Files.isDirectory(objectStore, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(objectStore)) return;
         long cutoffMs = System.currentTimeMillis() - OBJECT_GC_GRACE_MS;
         try (var stream = Files.list(objectStore)) {
             for (Path obj : stream.toList()) {
                 if (!Files.isRegularFile(obj, LinkOption.NOFOLLOW_LINKS)) continue;
                 String name = obj.getFileName().toString();
-                if (name.startsWith(".tmp-")) {
+                if (name.matches("[.]tmp-[a-f0-9-]{36}")) {
                     try {
                         if (Files.getLastModifiedTime(obj, LinkOption.NOFOLLOW_LINKS).toMillis() < cutoffMs) {
                             obj.toFile().setWritable(true);
@@ -210,6 +213,7 @@ public class ProjectSourceSnapshots {
                     } catch (IOException ignored) { }
                     continue;
                 }
+                if (!name.matches("[0-9a-f]{64}")) continue;
                 try {
                     if (Files.getLastModifiedTime(obj, LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoffMs) continue;
                     Object nlinkObj = Files.getAttribute(obj, "unix:nlink", LinkOption.NOFOLLOW_LINKS);
@@ -232,6 +236,7 @@ public class ProjectSourceSnapshots {
                 try {
                     Files.deleteIfExists(path);
                 } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                    if (Files.isSymbolicLink(path)) throw winReadOnly;
                     path.toFile().setWritable(true);
                     Files.deleteIfExists(path);
                 }
@@ -252,9 +257,9 @@ public class ProjectSourceSnapshots {
         } catch(IllegalArgumentException invalid) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,"snapshot_corrupt","工程快照引用无效");
         }
-        Path source = root.resolve(reference).toAbsolutePath().normalize();
-        if (reference.isAbsolute() || !base.equals(source.getParent()) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)
-                || ".objects".equals(source.getFileName().toString())
+        Path source = root.resolve(reference).toAbsolutePath();
+        if (!ManagedPaths.safe(root, source) || reference.isAbsolute() || !base.equals(source.getParent()) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)
+                || source.getFileName().toString().endsWith(".partial") || ".objects".equals(source.getFileName().toString())
                 || Files.isSymbolicLink(base) || Files.isSymbolicLink(source)
                 || Files.isSymbolicLink(root.resolve(".fengmotion"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "snapshot_corrupt", "工程快照路径无效或已丢失");
@@ -470,10 +475,11 @@ public class ProjectSourceSnapshots {
 
         @Override public void close() {
             try {
+                ManagedPaths.child(path.getParent().getParent(), path);
                 if (keepRootDir) clearChildren(path);
                 else deleteTree(path);
             } catch (IOException | UncheckedIOException failure) {
-                log.warn("元素编辑临时工作区清理失败：{}", path, failure);
+                log.warn("元素编辑临时工作区清理失败");
             }
         }
     }

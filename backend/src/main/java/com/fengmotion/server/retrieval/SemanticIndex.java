@@ -201,7 +201,8 @@ public class SemanticIndex {
     }
 
     /** Only a complete source-kind refresh may remove all its obsolete rows, including an empty corpus. */
-    public synchronized int synchronizeKind(String kind,List<Doc> docs) {
+    @lombok.Locked
+    public int synchronizeKind(String kind,List<Doc> docs) {
         if(!Set.of("skill","capability").contains(kind)||docs.stream().anyMatch(d->!kind.equals(d.kind())))throw new IllegalArgumentException("invalid corpus kind");
         Set<String> keys=new java.util.HashSet<>();for(Doc doc:docs)keys.add(doc.id()+"\u0000"+doc.chunk());
         var obsolete=jdbc.query("SELECT ref_id,chunk_no FROM semantic_index WHERE ref_kind=?",(rs,row)->new Object[]{rs.getString(1),rs.getInt(2)},kind);

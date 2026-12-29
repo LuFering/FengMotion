@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-29 · 桌面 Java 预算、日志、产物与项目摘要
+
+- **已查验**　随包 JVM 默认堆上限 512 MiB，支持环境覆盖。Spring 使用虚拟线程。预览日志过滤常见凭据、限制容量，桌面后端日志启动前轮转。暂存和上传路径分离，跨资源提交中断按标记核对。摘要按版本审阅、分镜编排与轨道清单聚合。
+- **已通过**　Linux 隔离打包与启动，裁剪 JRE 61.82 MB，与基线相同。三轮交替启动首次健康响应 RSS 中位数 267.0 → 262.8 MiB，样本波动较大。SQLite、HTTPS、桌面编译及脚本验证见[专项核验](backend/docs/audits/2026-12-29-后端运行时与产物.md)。
+- **已通过**　Maven 全量 1,503 项通过、3 项跳过，打包已通过。后端 Node 120 项通过、5 项跳过，桌面脚本 35 项全部通过。补齐 DSH 参数文件、预览双流落盘与 Bot 取消写库的测试等待条件。
+- **未执行**　未安装桌面端，未操作已有后端服务，未公开发布。
+
 ## 2026-12-29 · 出片状态去重、渲染报错提炼与中心上侧弹窗
 
 - **已查验**　完成三项工作台出片体验修复：① `WorkbenchConsole` 不再将 `realRenderBusy` 并入对话区 `realModifyBusy`，`RightPanelThread` 移除 `draftRender?.rendering` 运行态文案与 `renderStartedAt` 计时，对话区不再重复显示「正在出片」；② 后端 `ProjectFilmRenderer.extractErrorReason` 与前端 `formatRenderErrorDetail` 过滤 `stage`、`progress` 和 `Node.js v` 行，优先提炼真正的错误主行（如 `Error: write EPIPE`），`useProjectRender` 移除重复的 `setNotice` 双弹窗；③ `MonitorStatusLine` 样式对齐全局 `toast.css` 的中心上侧悬浮弹窗（`top: 68px`、`left: 50%`、`translateX(-50%)`、三主题毛玻璃/实体阴影与减动效守卫），避免挤压预览画面与文字，并避免「失败 出片失败」标签重复。

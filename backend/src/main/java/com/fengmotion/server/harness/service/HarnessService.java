@@ -1,5 +1,6 @@
 package com.fengmotion.server.harness.service;
 
+import java.util.concurrent.locks.ReentrantLock;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -43,7 +44,7 @@ public class HarnessService {
     /** 上次探测结果。 */
     private volatile Probe cached;
     /** DSH 探测单飞锁，避免首页并发请求同时重复 spawn dsh 子进程。 */
-    private final Object dshProbeLock = new Object();
+    private final ReentrantLock dshProbeLock = new ReentrantLock();
     /** 独立探测各引擎，列表顺序以注册表为准。 */
     private final java.util.concurrent.ExecutorService probeExecutor = java.util.concurrent.Executors.newFixedThreadPool(HarnessEngine.values().length, r -> {
         Thread t = new Thread(r, "fm-harness-probe");
@@ -104,7 +105,8 @@ public class HarnessService {
                 .isAfter(Instant.now())) {
             return current;
         }
-        synchronized (dshProbeLock) {
+        dshProbeLock.lock();
+        try {
             Probe recheck = cached;
             if (recheck != null && recheck.cachedAt()
                     .plus(Duration.ofMillis(properties.getProbeCacheMs()))
@@ -124,7 +126,7 @@ public class HarnessService {
             }
             cached = fresh;
             return fresh;
-        }
+        } finally { dshProbeLock.unlock(); }
     }
 
     public List<Probe> listProbes() {
@@ -160,9 +162,10 @@ public class HarnessService {
 
     public void refresh(String id) {
         if (id == null || HarnessEngine.selected(id) == HarnessEngine.DSH) {
-            synchronized (dshProbeLock) {
+            dshProbeLock.lock();
+            try {
                 if (cached != null) cached = new Probe(cached.descriptor(), cached.models(), Instant.EPOCH, cached.reasonCode(), true);
-            }
+            } finally { dshProbeLock.unlock(); }
         }
         if (id == null) nativeHarnesses.refresh();
         else if (HarnessEngine.selected(id) != HarnessEngine.DSH) nativeHarnesses.refresh(id);

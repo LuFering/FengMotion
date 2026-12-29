@@ -13,10 +13,34 @@
  */
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, closeSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, constants, lstatSync, renameSync, openSync, closeSync, readdirSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { applyPathEntries, planHarnessLaunch } from './harness-cli'
+
+/** JAVA_OPTS 仅拆分参数和引号，不经 shell 求值。 */
+export function javaOptions(packaged: boolean, env: NodeJS.ProcessEnv): string[] {
+  const custom = (env.JAVA_OPTS?.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [])
+    .map(arg => arg.replace(/["']/g, ''))
+  if (!packaged) return custom
+  const xmx = env.FENGMOTION_JAVA_XMX?.trim() ?? ''
+  const defaults = [
+    custom.some(arg => /^-XX:\+Use\w+GC$/.test(arg)) ? '' : '-XX:+UseG1GC',
+    custom.some(arg => /^(-Xms|-XX:InitialHeapSize=)/.test(arg)) ? '' : '-Xms64m',
+    custom.some(arg => /^(-Xmx|-XX:MaxHeapSize=)/.test(arg)) ? '' :
+      '-Xmx' + (/^[1-9]\d*[mMgG]$/.test(xmx) ? xmx : '512m'),
+    custom.some(arg => arg.startsWith('-XX:MaxMetaspaceSize=')) ? '' : '-XX:MaxMetaspaceSize=192m',
+    custom.some(arg => /^-XX:[+-]ExitOnOutOfMemoryError$/.test(arg)) ? '' : '-XX:+ExitOnOutOfMemoryError',
+  ]
+  return [...defaults.filter(Boolean), ...custom]
+}
+
+export function openBackendLog(file: string): number {
+  const current = lstatSync(file, { throwIfNoEntry: false })
+  if (current && (!current.isFile() || current.nlink !== 1)) throw new Error('后端日志路径无效')
+  if (current && current.size >= 10 * 1024 * 1024) renameSync(file, file + '.1')
+  return openSync(file, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+}
 
 /** 跨平台按进程树/进程组终止后端及其衍生的 Remotion / Node / Chromium / DSH 子进程，杜绝退出残留孤儿。 */
 function killProcessTree(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
@@ -176,7 +200,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   let logFd: number | undefined
   if (options.logFile) {
     try {
-      logFd = openSync(options.logFile, 'a')
+      logFd = openBackendLog(options.logFile)
     } catch {
       logFd = undefined
     }
@@ -321,7 +345,9 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   const overrides = options.launch?.args ?? []
   const overridden = new Set(overrides.map(value => value.split('=', 1)[0]))
   const defaults = [...remotionArgs, ...workflowArgs, ...harnessArgs, ...ffmpegArgs, ...asrArgs]
+  const childEnv = { ...env, ...options.launch?.env }
   const child: ChildProcess = spawn(java, [
+    ...javaOptions(!!options.packaged, childEnv),
     ...(options.launch?.proxyPort ? ['-Dhttps.proxyHost=127.0.0.1', '-Dhttps.proxyPort=' + options.launch.proxyPort] : []),
     '-jar', jar,
     `--server.port=${port}`,
@@ -335,7 +361,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     detached: process.platform !== 'win32',
     stdio: ['ignore', logFd ?? 'ignore', logFd ?? 'ignore'],
     windowsHide: true,
-    env: { ...env, ...options.launch?.env },
+    env: childEnv,
   })
 
   if (logFd !== undefined) closeSync(logFd)

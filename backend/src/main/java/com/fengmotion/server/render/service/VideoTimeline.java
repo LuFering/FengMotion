@@ -1,5 +1,6 @@
 package com.fengmotion.server.render.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -37,21 +38,17 @@ public final class VideoTimeline {
             throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "找不到该版本的视频");
         }
         try {
-            Path root = Path.of(rootPath).toRealPath();
+            Path root = Path.of(rootPath).toAbsolutePath().normalize();
             Path relative = Path.of(artifactPath);
-            Path video = root.resolve(relative).normalize();
-            if (relative.isAbsolute() || !video.startsWith(root) || !video.getFileName().toString()
+            Path video = root.resolve(relative);
+            if (relative.isAbsolute() || !ManagedPaths.safe(root, video) || !video.getFileName().toString()
                     .toLowerCase(Locale.ROOT).matches(".+\\.(mp4|mov|webm|m4v)")) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "无效的视频产物路径");
             }
             if (!Files.isRegularFile(video, LinkOption.NOFOLLOW_LINKS)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "找不到该版本的视频");
             }
-            Path real = video.toRealPath();
-            if (!real.startsWith(root)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "无效的视频产物路径");
-            }
-            return real;
+            return video.toRealPath();
         } catch (InvalidPathException invalid) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "无效的视频产物路径");
         } catch (IOException missing) {
@@ -59,24 +56,52 @@ public final class VideoTimeline {
         }
     }
 
+    public record Summary(String hash, int clips) {}
+
+    /** 详情重新核验视频。列表仅比对写清单时的文件戳，不扫描视频字节。 */
+    public static Summary summary(ObjectMapper json, Path video, String artifact, String source, boolean verify) throws IOException {
+        String hash = verify ? videoHash(video) : null;
+        try {
+            var stored = stored(json, video, artifact, hash, !verify);
+            if (stored.isEmpty()) return new Summary(hash, 0);
+            var manifest = stored.get().path("manifest");
+            hash = stored.get().path("videoSha256").asText();
+            if (!java.util.Objects.equals(source, manifest.path("sourceHash").asText(null))
+                    || !"sequences".equals(manifest.path("detail").asText())) return new Summary(hash, 0);
+            int count = 0;
+            for (var track : manifest.path("tracks")) count += track.path("clips").size();
+            return new Summary(hash, count);
+        } catch (ApiException invalid) { return new Summary(hash, 0); }
+    }
+
     public static Optional<JsonNode> read(ObjectMapper json, Path video, String artifactPath) {
+        return stored(json, video, artifactPath, null, false).map(node -> node.path("manifest"));
+    }
+
+    private static Optional<JsonNode> stored(ObjectMapper json, Path video, String artifactPath, String hash, boolean quick) {
         Path file = manifestPath(video);
         if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
         try {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_FILE_BYTES) {
                 throw invalid();
             }
-            JsonNode stored = json.readTree(file.toFile());
+            JsonNode stored = json.readTree(com.fengmotion.server.common.ProcessOutput.read(file, (int) MAX_FILE_BYTES));
             if (stored == null || !stored.isObject()) throw invalid();
             JsonNode manifest = stored.path("manifest");
             if (artifactPath == null || !artifactPath.equals(manifest.path("artifactPath").asText())) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "timeline_artifact_mismatch", "轨道清单属于其他视频产物");
             }
             validate(manifest, artifactPath, manifest.path("fps").asDouble(), manifest.path("durationSeconds").asDouble());
-            if (!stored.path("videoSha256").asText().equals(videoHash(video))) {
+            if (quick) {
+                if (!stored.path("videoSha256").asText().matches("[a-f0-9]{64}")
+                        || stored.path("videoSize").asLong(-1) != Files.size(video)
+                        || !stored.path("videoModified").asText().equals(Files.getLastModifiedTime(video, LinkOption.NOFOLLOW_LINKS).toString())) {
+                    return Optional.empty();
+                }
+            } else if (!stored.path("videoSha256").asText().equals(hash == null ? videoHash(video) : hash)) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "timeline_video_changed", "视频文件已变化，无法沿用原来的轨道");
             }
-            return Optional.of(manifest);
+            return Optional.of(stored);
         } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
             throw invalid();
         } catch (IOException failure) {
@@ -96,11 +121,18 @@ public final class VideoTimeline {
         validate(manifest, artifactPath, fps, frames / fps);
         Path temporary = null;
         try {
-            ObjectNode stored = json.createObjectNode().put("videoSha256", videoHash(video));
+            ManagedPaths.child(video.getParent(), manifestPath(video));
+            ObjectNode stored = json.createObjectNode().put("videoSize", Files.size(video))
+                    .put("videoModified", Files.getLastModifiedTime(video, LinkOption.NOFOLLOW_LINKS).toString())
+                    .put("videoSha256", videoHash(video));
             stored.set("manifest", manifest);
             byte[] bytes = json.writeValueAsBytes(stored);
             if (bytes.length > MAX_FILE_BYTES) throw invalid();
-            temporary = Files.createTempFile(video.getParent(), ".timeline-", ".tmp");
+            Path folder = video.toAbsolutePath().getParent();
+            if (folder.getFileName() != null && folder.getFileName().toString().equals("renders")) {
+                folder = ManagedPaths.staging(folder.getParent());
+            }
+            temporary = Files.createTempFile(folder, ".timeline-" + ProcessHandle.current().pid() + "-", ".tmp");
             Files.write(temporary, bytes);
             Files.move(temporary, manifestPath(video), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             return manifest;
@@ -108,14 +140,15 @@ public final class VideoTimeline {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "timeline_write_failed", "保存视频轨道失败");
         } finally {
             if (temporary != null) {
-                try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+                try { Files.deleteIfExists(ManagedPaths.child(temporary.getParent(), temporary)); } catch (IOException ignored) { }
             }
         }
     }
 
     public static void discard(Path video) throws IOException {
-        Files.deleteIfExists(video);
-        Files.deleteIfExists(manifestPath(video));
+        if (Files.notExists(video.getParent(), LinkOption.NOFOLLOW_LINKS)) return;
+        Files.deleteIfExists(ManagedPaths.child(video.getParent(), video));
+        Files.deleteIfExists(ManagedPaths.child(video.getParent(), manifestPath(video)));
     }
 
     public static JsonNode composition(ObjectMapper json, int frames, double fps, String name, String detail) {
@@ -246,7 +279,7 @@ public final class VideoTimeline {
     public static String videoHash(Path video) throws IOException {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (var stream = new DigestInputStream(Files.newInputStream(video), digest)) {
+            try (var stream = new DigestInputStream(Files.newInputStream(video, LinkOption.NOFOLLOW_LINKS), digest)) {
                 stream.transferTo(java.io.OutputStream.nullOutputStream());
             }
             return HexFormat.of().formatHex(digest.digest());

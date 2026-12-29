@@ -71,7 +71,7 @@ class BotCrewTest {
     private ObjectNode waitFor(String id) throws Exception {
         for (int i=0; i<500; i++) {
             var task = tasks.list("p").stream().filter(t -> id.equals(t.path("taskId").asText())).findFirst().orElseThrow();
-            if (!List.of("running", "queued").contains(task.path("state").asText())) return task;
+            if (!List.of("running", "queued", "cancelling").contains(task.path("state").asText())) return task;
             Thread.sleep(20);
         }
         throw new AssertionError("task timeout");
@@ -174,6 +174,9 @@ class BotCrewTest {
             release.countDown();
             harness.shutdownPools();
         }
+        // 取消请求返回后，后台任务仍需向临时 SQLite 写入最终状态。
+        var id = tasks.list("p").getFirst().path("taskId").asText();
+        assertEquals("cancelled", waitFor(id).path("state").asText());
     }
 
     @Test void threeCrewTasksMergeWithoutLosingTheOtherDeliveries() throws Exception {

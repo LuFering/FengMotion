@@ -29,7 +29,8 @@ public class VersionReviewService {
     private final LocalStateStore documents;
     private final ObjectMapper json;
 
-    public synchronized Status read(String projectId, long version) {
+    @lombok.Locked
+    public Status read(String projectId, long version) {
         try (var activity = operations.participate(projectId)) {
             var project = project(projectId);
             var saved = version(projectId, version);
@@ -47,7 +48,7 @@ public class VersionReviewService {
         }
     }
 
-    private ObjectNode envelope(LocalStateStore.Document document) {
+    ObjectNode envelope(LocalStateStore.Document document) {
         if (document.data() == null || !document.data().isObject() || !document.data().path("records").isArray()
                 || document.data().path("records").size() > 500) throw conflict("review_record_invalid", "审阅历史结构损坏，未覆盖记录");
         var ids = new java.util.HashSet<String>();

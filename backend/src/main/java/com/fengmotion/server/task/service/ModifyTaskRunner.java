@@ -1,5 +1,6 @@
 package com.fengmotion.server.task.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -136,7 +137,7 @@ public class ModifyTaskRunner {
 
         // 渲染：交给统一工程
         Path root = Path.of(rootPath).toAbsolutePath().normalize();
-        if (java.nio.file.Files.isSymbolicLink(root.resolve("renders"))) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+        if (!ManagedPaths.safe(root, root.resolve("renders"))) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "render_path_invalid", "渲染目录不能是符号链接");
         String fileName = "modify-" + Instant.now().toEpochMilli() + "-" + java.util.UUID.randomUUID() + ".mp4";
         Path output = root.resolve("renders").resolve(fileName);
