@@ -38,6 +38,7 @@ export function useIslandActivities(local: Activity[]) {
     }
   }, [])
   const [reading, setReading] = useState(false)
+  const [readingPartners, setReadingPartners] = useState(false)
   useEffect(() => {
     const accept = (item: Activity) => {
       const now = Date.now()
@@ -81,21 +82,23 @@ export function useIslandActivities(local: Activity[]) {
     })
     return () => cancelAnimationFrame(frame)
   }, [local])
-  const expiry = Math.min(...feed.items.map(item => reading && !item.ambient ? Infinity : item.expires ?? Infinity))
+  const hold = useCallback((item: Activity) => (reading && !item.ambient)
+    || (readingPartners && !!(item.botId || item.registryId || item.source === 'skill')), [reading, readingPartners])
+  const expiry = Math.min(...feed.items.map(item => hold(item) ? Infinity : item.expires ?? Infinity))
   useEffect(() => {
     if (!Number.isFinite(expiry)) return
     const timer = window.setTimeout(() => {
       const now = Date.now()
-      setFeed(prev => replaceItems(prev, prev.items.filter(item => !item.expires || item.expires > now || (reading && !item.ambient)), now))
+      setFeed(prev => replaceItems(prev, prev.items.filter(item => !item.expires || item.expires > now || hold(item)), now))
     }, Math.max(0, expiry - Date.now()))
     return () => window.clearTimeout(timer)
-  }, [reading, expiry])
+  }, [hold, expiry])
   const dismiss = useCallback((id: string) => {
     const now = Date.now()
     setFeed(prev => dismissItem(prev, id, now))
   }, [])
   const all = useMemo(() => withApprovals(feed.items, waiting), [feed.items, waiting])
   const items = useMemo(() => mainActivities(all), [all])
-  return { items, all, history: feed.history, dismiss, setReading }
+  return { items, all, history: feed.history, dismiss, setReading, setReadingPartners }
 }
 export type IslandFeed = ReturnType<typeof useIslandActivities>

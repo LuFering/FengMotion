@@ -65,11 +65,26 @@ async function setup(page, base) {
   await page.addInitScript(snapshot => {
     if (window !== window.top) return
     const http = window.fetch
+    const streams = window.botTaskStreams = new Map()
     window.fetch = (url, options) => {
-      if (!String(url.url || url).endsWith('/bot-tasks/stream')) return http(url, options)
+      const path = String(url.url || url)
+      if (!path.endsWith('/bot-tasks/stream')) return http(url, options)
+      const projectId = decodeURIComponent(path.split('/').at(-3))
+      const previous = streams.get(projectId)
       const stream = new ReadableStream({ start(controller) {
-        controller.enqueue(new TextEncoder().encode('event: bot_task.snapshot\ndata: ' + JSON.stringify(snapshot) + '\n\n'))
-        options?.signal?.addEventListener('abort', () => { if (controller.desiredSize !== null) controller.close() })
+        const channel = {
+          connections: (previous?.connections ?? 0) + 1,
+          emit(data) {
+            channel.latest = data
+            controller.enqueue(new TextEncoder().encode('event: bot_task.snapshot\ndata: ' + JSON.stringify(data) + '\n\n'))
+          },
+        }
+        streams.set(projectId, channel)
+        channel.emit(previous?.latest ?? snapshot)
+        options?.signal?.addEventListener('abort', () => {
+          channel.emit = undefined
+          if (controller.desiredSize !== null) controller.close()
+        })
       } })
       return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
     }
@@ -141,5 +156,10 @@ export async function openStudio(theme, base) {
     else return false
     return true
   }, 'production', page => setup(page, base))
-  return { page, writes, projects, release }
+  const emitTasks = async (items, detached = [], id = project.id) => {
+    await page.waitForFunction(id => !!window.botTaskStreams.get(id)?.emit, id)
+    const data = { items, roster: { ...snapshot.roster, detached } }
+    await page.evaluate(({ id, data }) => window.botTaskStreams.get(id).emit(data), { id, data })
+  }
+  return { page, writes, projects, release, emitTasks }
 }

@@ -29,6 +29,8 @@ export interface IslandTarget {
 }
 export interface Activity extends IslandTarget {
   id: string
+  /** 审批仍回到发起的工作台会话，成员身份只用于角标。 */
+  approvalMemberId?: string
   status: Exclude<StatusKey, 'idle'> | 'cancelled' | 'unknown'
   stage: string
   /** running 也包含排队、已受理和停止请求，只有实际执行阶段显示流光。 */

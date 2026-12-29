@@ -1,8 +1,9 @@
-import { BotTitleSlot } from '@/features/bots/agents/context'
+import { BotTitleSlot, PartnerContext } from '@/features/bots/agents/context'
 import { BotContacts } from '@/features/bots/components/BotContacts'
 import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
 import { useIslandActivities } from './useIslandActivities'
+import { partnerSignals } from './islandFeed'
 import { resolveProjectStatus, sortProjectsByActivity } from '@/features/project/model/projectLiveStatus'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavigationDivider } from './NavigationDivider'
@@ -185,6 +186,10 @@ export function AppShell({
   }, [updateScrollFade, projects.length])
 
   const feed = useIslandActivities(activities)
+  const inspector = useRef<((id: string) => void) | null>(null)
+  const partnerView = useMemo(() => ({
+    signals: partnerSignals(feed.all), inspect: (id: string) => inspector.current?.(id), reading: feed.setReadingPartners,
+  }), [feed.all, feed.setReadingPartners])
   const liveActivities = feed.items
   const settleTimer = useRef<number | undefined>(undefined)
   const refreshSettled = useEffectEvent(() => onActivitySettled?.())
@@ -329,6 +334,7 @@ export function AppShell({
 
   return (
     <PendingDrawerContext.Provider value={openPendingDrawer}>
+      <PartnerContext value={partnerView}>
       <div id="app" className="fm-shell-root">
         <AppTitleBar
           navCollapsed={navCollapsed}
@@ -339,7 +345,7 @@ export function AppShell({
             {view !== 'bots' && <BotContacts choose={bot => onOpenPartner(bot?.id)} />}
           </div>}
           island={{
-            feed, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
+            feed, inspector, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
             recent: recentProjects.filter(p => view !== 'production' || p.id !== openProject),
             onOpenSearch: () => setSearchOpen(true),
             blocked: searchOpen || settingsOpen,
@@ -363,7 +369,7 @@ export function AppShell({
                 <span className="hm-nav-text">FengMotion</span>
               </Button>
 
-              <HintTooltip label="收起导航栏" kbd={['Ctrl', 'B']}>
+              <HintTooltip enabled={!navCollapsed} label="收起导航栏" kbd={['Ctrl', 'B']}>
                 <Button
                   variant="ghost"
                   type="button"
@@ -554,6 +560,7 @@ export function AppShell({
 
         <AppToast settingsOpen={settingsOpen} />
       </div>
+      </PartnerContext>
     </PendingDrawerContext.Provider>
   )
 }

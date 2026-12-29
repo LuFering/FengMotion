@@ -33,7 +33,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
   const links = useMemo(() => trackLinks(roster, current?.items ?? []), [current, roster])
   const projectName = name || scope.projects.find(p => p.id === projectId)?.name || projectId
   const approve = <T,>(title: string, target: string, detail: string, execute: () => Promise<T>,
-    options: Partial<Pick<LocalRequest, 'domain' | 'actor' | 'ceiling'>> = {}) => {
+    options: Partial<Pick<LocalRequest, 'domain' | 'actor' | 'ceiling' | 'registryId'>> = {}) => {
     if (!projectId) throw new Error('请先选择项目')
     return perform({ domain: 'studio', actor: 'specialist', projectId, title, target, detail, ...options }, () => {
       if (latest.current?.projectId !== projectId || latest.current.error) {
@@ -70,7 +70,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
           checkTrack(task.trackId)
           await changeProjectTask(projectId, task, action)
         }, { domain: task.botId === 'environment' ? 'environment' : 'studio',
-          ceiling: task.advisory ? 'deny' : limits(task.botId, task.trackId, true) })
+          registryId: task.botId, ceiling: task.advisory ? 'deny' : limits(task.botId, task.trackId, true) })
     } finally {
       submitting.current.delete(task.taskId)
     }
@@ -124,7 +124,8 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
       : input.answer ? '继续原任务 · ' + input.answer : input.scout ? input.text
       : binding ? bindingLabel(binding.mode) : '仅委托本次任务'
     return approve('委托' + delegationTitle(roster, input), target || input.scout?.envId || trackId || node || '当前工作稿',
-      detail || '仅限已授权环境', () => submit(input, key), { domain, ceiling: limits(input.botId, trackId) ?? (confirmEnvironment ? 'ask' : undefined) })
+      detail || '仅限已授权环境', () => submit(input, key), { domain, registryId: input.botId,
+        ceiling: limits(input.botId, trackId) ?? (confirmEnvironment ? 'ask' : undefined) })
   }
   const delegateMention = (botId: string, target: string, prompt: string, send: (text: string) => Promise<boolean>,
     trackId?: string, permission?: HarnessSelection['permissionMode']) => {
@@ -135,7 +136,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
         checkTrack(trackId)
         if (member.role !== delegationMember(latest.current?.roster, botId).role) throw new Error('专员职责已改变，请重新委托。')
         return send(delegationText(member.role, { botId, text: prompt }, specialists[domain].instruction, true)!)
-      }, { domain, actor: 'harness', ceiling: limits(botId, trackId, false, true, permission) })
+      }, { domain, registryId: botId, actor: 'harness', ceiling: limits(botId, trackId, false, true, permission) })
   }
   return { projectId: projectId ?? undefined, projectName, links, items: current?.items ?? [], roster, error: current?.error, reload, change, dispatch, delegateMention,
     checkProject: () => approve('并行检查工作稿', '工作台 · 整片', '试渲、字幕断行与素材缺件检查，共 3 项委托。', async () => {
@@ -154,6 +155,6 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
       target || input.trackId, bindingLabel(input.mode) + (input.track ? ' · ' + input.track : ''), () => {
         checkTrack(input.trackId)
         return updateRoster('/bindings', input)
-      }, { ceiling: 'ask' }),
+      }, { ceiling: 'ask', registryId: input.botId }),
   }
 }

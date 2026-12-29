@@ -1,7 +1,7 @@
 import { IslandCommand } from '@/features/bots/agents/IslandCommand'
 import { useAgents } from '@/features/bots/agents/context'
 import { Elapsed, IslandRail } from './IslandRail'
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { motion } from 'motion/react'
 import { MemberPortrait } from '@/features/bots/components/BotParts'
 import type { MemberTarget } from '@/features/bots/model/members'
@@ -24,6 +24,7 @@ import { IslandDrop } from './IslandDrop'
 
 export interface DynamicIslandProps {
   feed: IslandFeed
+  inspector?: Ref<(id: string) => void>
   projects: ProjectSummary[]
   recent?: ProjectSummary[]
   blocked?: boolean
@@ -81,7 +82,7 @@ function actionFor(item: Activity) {
   return item.status === 'running' ? '看进度' : '去查看'
 }
 
-export function DynamicIsland({ feed, projects, recent = [], blocked, memberProjectId, onOpenMember, onOpenSearch, onNewProject, onOpenActivity }: DynamicIslandProps) {
+export function DynamicIsland({ feed, inspector, projects, recent = [], blocked, memberProjectId, onOpenMember, onOpenSearch, onNewProject, onOpenActivity }: DynamicIslandProps) {
   const agent = useAgents()
   const last = agent.history[0]
   const [acknowledged, acknowledge] = useState(last?.id)
@@ -93,7 +94,8 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   }, [smile, last])
   const mood = agent.active?.phase ?? (agent.open ? 'listening' : smile ? 'done' : 'idle')
   const [files, setFiles] = useState(false)
-  const [details, setDetails] = useState(false)
+  const [details, setDetails] = useState<boolean | string>(false)
+  const inspected = typeof details === 'string' ? feed.all.find(item => item.id === details) : undefined
   const [toolsOpen, setToolsOpen] = useState(false)
   const [minimized, setMinimized] = useState<string>()
   const [selection, setSelection] = useState<{ priority: number; id: string }>()
@@ -105,7 +107,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   const [moreMembers, setMoreMembers] = useState(false)
   const { items, dismiss, setReading } = feed
   const playback = useIslandPlayback()
-  const reading = !blocked && (details || (!minimized && (hovering || focused)))
+  const reading = !blocked && (!!details || (!minimized && (hovering || focused)))
   useEffect(() => setReading(reading), [reading, setReading])
   const first = items[0]
   const ambient = feed.all.filter(i => i.ambient)
@@ -126,13 +128,23 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   const picker = useIslandCrew(memberProject?.id, root, trigger, moreMembers)
   const closePicker = useEffectEvent(picker.close)
   const crew = picker.crew && !blocked ? projects.find(p => p.id === picker.crew?.projectId) : undefined
-  if (details && (blocked || crew || picker.dropping || agent.open || agent.active)) setDetails(false)
+  if (details && (blocked || crew || picker.dropping || agent.open || agent.active || (typeof details === 'string' && !inspected))) setDetails(false)
+  useImperativeHandle(inspector, () => id => {
+    if (blocked || files || agent.active || !feed.all.some(item => item.id === id)) return
+    if (agent.open) agent.toggle()
+    picker.close()
+    trigger.current?.focus({ preventScroll: true })
+    setDetails(id)
+  })
   const flashOnly = items.length || player || crew || details || files || toolsOpen ? undefined : flash
   const command = !blocked && !files && !crew && (agent.open || !!agent.active)
   const normal = !files && !details && !flashOnly && !command
   const expanded = !blocked && (!normal || !!crew || (key ? minimized !== key : toolsOpen))
   const multiple = normal && !player && !crew && (first ? !!next : !!project && recent.length > 1)
-  const split = normal && expanded && (!player || !!crew) && (!!crew || (first ? !!next : !!onNewProject))
+  // 当前项目的搭档已在左侧并排显示，同组委托只保留主岛翻页。
+  const inRoster = (item?: Activity) => !!item?.projectId && item.projectId === agent.scope.projectId && !!(item.task || item.botId)
+  const split = normal && expanded && (!player || !!crew) && (!!crew || (first
+    ? !!next && !(inRoster(items[index]) && inRoster(next)) : !!onNewProject))
   const peeking = normal && !crew && !!next && previewId === next.id && expanded
   const reduced = useReducedMotion()
   const lineId = useId()
@@ -156,16 +168,17 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   const { line, x, events, preview } = useIslandSwipe(expanded && multiple, reduced, step)
   const delta = preview || (peeking ? 1 : 0)
   const shown = (index + delta + items.length) % Math.max(1, items.length)
-  const current = items[shown]
+  const current = inspected ?? items[shown]
   const signal = command ? (agent.active?.phase === 'approval' ? 'waiting' : agent.active ? 'running' : 'idle') : current?.status ?? 'idle'
-  const whisper = current?.status === 'running' && (flash?.source === 'health' || flash?.source === 'proxy')
+  const whisper = !inRoster(current) && current?.status === 'running' && (flash?.source === 'health' || flash?.source === 'proxy')
     && (!flash.projectId || flash.projectId === current.projectId) ? flash.stage : undefined
   const shownRecent = (recentIndex + preview + recent.length) % Math.max(1, recent.length)
   const visibleProject = onOpenActivity && recent[shownRecent]
   const name = current && (projectName(projects, current) ?? ({
     system: '软件更新', skill: '技能导入', media: '资源库', health: '引擎状态',
   } as Partial<Record<Activity['source'], string>>)[current.source])
-  const summary = crew ? '项目成员，' + crew.name : current ? [name ?? '创作任务', person(current), stageLabel(current), items.length > 1 && (shown + 1) + '/' + items.length].filter(Boolean).join('，') : '创作助手'
+  const subject = inRoster(current) ? current.task?.track : whisper ?? name ?? '创作任务'
+  const summary = crew ? '项目成员，' + crew.name : current ? [name ?? '创作任务', person(current), current.task?.track, stageLabel(current), items.length > 1 && (shown + 1) + '/' + items.length].filter(Boolean).join('，') : '创作助手'
   const crewAction = moreMembers ? '下一组成员' : '退出成员选择'
   // 主岛内容的自然宽度独立于弹簧，收拢时不会压缩文字或换行。
   useLayoutEffect(() => {
@@ -290,7 +303,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
       }}>
       <div className="fm-island" data-state={signal} data-working={command ? signal === 'running' : current && isStageExecuting(current)} data-expanded={expanded} data-reduced={reduced}
         data-split={split} data-preview={!!delta} data-direction={delta || direction}
-        data-details={details} data-files={files} data-crew={!!crew} data-dropping={picker.dropping}>
+        data-details={!!details} data-files={files} data-crew={!!crew} data-dropping={picker.dropping}>
         <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
           animate={{ width: expanded ? width : diameter }}>
           <HintTooltip label={agent.active?.phase === 'approval' ? '定位审批卡' : agent.open ? '收起全局 Bot' : '唤起全局 Bot'} meta={command ? undefined : '右键查看实况'} kbd={[/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl', 'J']} side="bottom">
@@ -310,7 +323,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
           </HintTooltip>
           <div className="fm-island-line" data-multiple={multiple} data-bot={command ? mood : undefined} id={lineId} ref={line} inert={!expanded}>
             {!blocked && !command && <IslandDrop onActive={setFiles} onStart={() => setDetails(false)} root={root} project={memberProject} onOpenMember={onOpenMember} onOpenActivity={onOpenActivity} />}
-            {files ? null : command ? <IslandCommand key={agent.requested?.draft} /> : details ? <IslandRail feed={feed} projects={projects} current={items[index]} playback={!!playback}
+            {files ? null : command ? <IslandCommand key={agent.requested?.draft} /> : details ? <IslandRail key={inspected?.id} feed={feed} projects={projects} current={inspected ?? items[index]} playback={!!playback}
               open={target => choose(() => onOpenActivity?.(target))} close={closeDetails} />
               : flashOnly ? <Button variant="ghost" className="fm-island-link" onClick={showDetails}>
                 <Signal item={flashOnly} /><span className="fm-island-stage" role="status">{flashOnly.stage}</span>
@@ -323,9 +336,9 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
                 {...events} aria-label={actionFor(current) + '，' + summary}
                 onClick={() => current.projectId || current.destination ? choose(() => onOpenActivity?.(current)) : showDetails()}>
                 <motion.span key={current.id} className="fm-island-content" data-person={!!person(current)} style={{ x }}>
-                  {faceFor(current) && <MemberPortrait {...faceFor(current)!} size={24} />}
+                  {!inRoster(current) && faceFor(current) && <MemberPortrait {...faceFor(current)!} size={24} />}
                   {person(current) && <strong className="fm-island-person">{person(current)}</strong>}
-                  <span className="fm-island-project" role={whisper ? 'status' : undefined}>{whisper ?? name ?? '创作任务'}</span>
+                  {subject && <span className="fm-island-project" role={whisper ? 'status' : undefined}>{subject}</span>}
                   <span key={stageLabel(current)} className="fm-island-stage" data-executing={isStageExecuting(current)}>{stageLabel(current)}</span>
                   {expanded && current.status === 'running' && !!current.startedAt && <Elapsed key={current.startedAt} start={current.startedAt} />}
                   <span className="fm-island-signal"><Signal item={current} /></span>
@@ -370,7 +383,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
           </span> : <UiIcon icon={newInMain ? SemIcons.search : SemIcons.plus} size="md" />}
         </IslandSatellite>
       </div>
-      <span className="sr-only" role="status" aria-atomic="true">{command ? agent.active?.step : current || crew ? summary : toolsOpen && visibleProject?.name}</span>
+      <span className="sr-only" role="status" aria-atomic="true">{command ? agent.active?.step : details ? null : current || crew ? summary : toolsOpen && visibleProject?.name}</span>
     </div>
   )
 }

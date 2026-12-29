@@ -26,8 +26,8 @@ export type Specialist = { policy: Policy; projects: string[]; greenProjects: st
 export type Preferences = { global: Record<Category, Policy>; specialists: Record<Domain, Specialist> }
 export type LocalRequest = {
   actor: 'specialist' | 'harness'; domain: Domain; projectId?: string
-  /** 仅用于把审批定位到当前成员的对话，不参与授权。 */
-  memberId?: string; delegation?: boolean
+  /** 本机成员与工程名册使用不同的身份，仅用来定位实况与审批，不参与授权。 */
+  memberId?: string; registryId?: string; delegation?: boolean
   ceiling?: 'ask' | 'deny'; undo?: () => void
   title: string; target: string; detail?: string; readOnly?: boolean
 }

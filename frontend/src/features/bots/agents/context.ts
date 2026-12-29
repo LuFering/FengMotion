@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import { type Adapter, type Domain, type Scope } from './catalog'
 import type { Bot } from '../model/types'
+import type { PartnerSignal } from '../model/partnerActivity'
 import { ActionRegistry } from './registry'
 
 const unavailable = (): never => { throw new Error('当前窗口没有应用操作权限。') }
@@ -8,6 +9,11 @@ const scope: Scope = { view: 'home', theme: 'light', followSystemTheme: false, p
 const adapter: Adapter = { scope, theme: unavailable, settings: unavailable, openBotSettings: unavailable, navigate: unavailable, create: unavailable, compose: unavailable }
 const registry = new ActionRegistry(adapter)
 export const BotTitleSlot = createContext<HTMLDivElement | null>(null)
+export const PartnerContext = createContext<{
+  signals: PartnerSignal[]
+  inspect: (id: string) => void
+  reading: (value: boolean) => void
+}>({ signals: [], inspect: unavailable, reading: () => {} })
 
 export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
   scope: Scope; registry: ActionRegistry; perform: ActionRegistry['perform']
