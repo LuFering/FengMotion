@@ -74,8 +74,10 @@ test('Home.tsx：发送与卸载释放 ObjectURL，保留草稿、发送守卫�
   const revokeCalls = code.match(/URL\.revokeObjectURL\(/g) ?? []
   assert.ok(revokeCalls.length >= 4, `应覆盖超限丢弃、单条移除、发送清空、卸载清理四处释放，实际 ${revokeCalls.length}`)
   assert.match(code, /clearHomeDraft\(\)[\s\S]*URL\.revokeObjectURL\(att\.previewUrl\)/)
-  assert.match(code, /phase === 'video' \? HERO_CYCLES\[cycle\]\.durationSec \* 1000/)
-  assert.match(code, /setCycle\(\(c\) => \(c \+ 1\) % HERO_CYCLES\.length\)/)
+  assert.match(code, /<HeroStage /)
+  const stage = readRel('src/features/home/components/HeroStage.tsx')
+  assert.match(stage, /phase === 'video' \? durationSec \* 1000/)
+  assert.match(stage, /setCycle\(\(c\) => \(c \+ 1\) % CYCLES\.length\)/)
   assert.match(code, /homeSendGate/)
   assert.match(code, /readHomeDraft/)
 })

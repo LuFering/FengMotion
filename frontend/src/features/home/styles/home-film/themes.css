@@ -27,8 +27,10 @@
 }
 .hf-title { color: var(--hf-fg); }
 .hf-lead { color: var(--hf-sub); }
-.hf-stage { --hf-blue: var(--hf-cycle-ink); --hf-accent: var(--hf-cycle-ink); }
-html[data-theme="tactile"] .hf-stage { --hf-blue: #B7791F; --hf-accent: #8A5A00; }
+.hf-stage { --hf-accent: var(--hf-cycle-ink); }
+html[data-theme="tactile"] .hf-stage {
+  --hf-accent: color-mix(in srgb, var(--acc-fg, var(--acc)) 64%, var(--hf-cycle-ink));
+}
 .hf-kw { color: var(--hf-accent); }
 .hf-ink path { stroke: var(--hf-accent); }
 .hf-seal { color: var(--hf-seal); }

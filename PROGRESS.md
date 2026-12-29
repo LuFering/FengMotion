@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-29 · 首页右侧舞台书写与样片轮转
+
+- **已查验**　`HeroStage` 按三轮文案的实际字数衔接两行、回扫线、下划线和落款。保留两条原稿曲线，静止行框负责定位，SVG 归一化进度负责绘制。文案与视频共用退场，下一轮不叠加整屏淡入。
+- **已通过**　前端类型检查、lint、构建和 1266 项单测。Chromium 分帧检查覆盖三主题、侧栏、缩放、失焦、空闲与两种减弱动效，连续播放 9、15、6 秒样片后回到首轮。片头交接在同基线的片头分支临时构建中单独验证。
+- **已查验**　`tests/home-ui.mjs` 在基线和本分支都停在第 76 行，等待已移除的左侧模型选择器。单独执行其中的舞台断言已通过。**未执行**　桌面部署、安装和公开发布，本轮仅提交前端源码与文档。
+
 ## 2026-12-29 · 出片状态去重、渲染报错提炼与中心上侧弹窗
 
 - **已查验**　完成三项工作台出片体验修复：① `WorkbenchConsole` 不再将 `realRenderBusy` 并入对话区 `realModifyBusy`，`RightPanelThread` 移除 `draftRender?.rendering` 运行态文案与 `renderStartedAt` 计时，对话区不再重复显示「正在出片」；② 后端 `ProjectFilmRenderer.extractErrorReason` 与前端 `formatRenderErrorDetail` 过滤 `stage`、`progress` 和 `Node.js v` 行，优先提炼真正的错误主行（如 `Error: write EPIPE`），`useProjectRender` 移除重复的 `setNotice` 双弹窗；③ `MonitorStatusLine` 样式对齐全局 `toast.css` 的中心上侧悬浮弹窗（`top: 68px`、`left: 50%`、`translateX(-50%)`、三主题毛玻璃/实体阴影与减动效守卫），避免挤压预览画面与文字，并避免「失败 出片失败」标签重复。
