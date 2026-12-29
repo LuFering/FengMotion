@@ -32,10 +32,13 @@ export function isLoopbackUrl(raw) {
   let u
   try {
     u = new URL(raw.trim())
+    const decoded = decodeURIComponent(u.pathname + u.search + u.hash)
+    if (scrub(decoded, os.userInfo().username) !== decoded) return false
   } catch {
     return false
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
+  if (u.username || u.password || !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?=[:/?#]|$)/i.test(raw.trim())) return false
   const host = u.hostname.toLowerCase()
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
 }
@@ -99,7 +102,36 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms))
 }
 
-async function capture({ url, outImage, outDom, theme, width, height, waitMs, browser }) {
+export function capturePlan(steps) {
+  if (steps == null) return [{ action: 'capture' }]
+  if (!Array.isArray(steps) || !steps.length || steps.length > 12) throw new Error('invalid_steps')
+  let shots = 0
+  for (const step of steps) {
+    const field = new Map([['click', 'selector'], ['hover', 'selector'], ['theme', 'theme'], ['wait', 'ms'], ['capture', 'label']]).get(step?.action)
+    if (!field || Object.keys(step).some(k => k !== 'action' && k !== field)) throw new Error('invalid_steps')
+    if (field === 'selector' && (typeof step.selector !== 'string' || !step.selector.trim() || step.selector.length > 200)) throw new Error('invalid_steps')
+    if (field === 'theme' && !['dark', 'light', 'tactile'].includes(step.theme)) throw new Error('invalid_steps')
+    if (field === 'ms' && (!Number.isInteger(step.ms) || step.ms < 0 || step.ms > 3000)) throw new Error('invalid_steps')
+    if (field === 'label' && (++shots > 8 || (step.label != null && (typeof step.label !== 'string' || step.label.length > 60)))) throw new Error('invalid_steps')
+  }
+  if (!shots || steps.at(-1).action !== 'capture') throw new Error('invalid_steps')
+  return steps
+}
+
+// 在浏览器外再清洗整个返回值，页面不能覆盖此函数。
+function scrub(value, username) {
+  let text = value.replace(/(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|\/(?:home|users|private|tmp|var|opt|root|usr|etc|mnt|volumes|srv|workspace|data)\/)[^\s"'<>]*/gi, '~')
+    .replace(/([?&](?:token|password|api[_-]?key|secret|access_token)=)[^&#\s]+/gi, '$1~')
+  if (username) text = text.replaceAll(username, '~')
+  return text
+}
+
+function indexed(file, i) {
+  const ext = path.extname(file)
+  return i ? file.slice(0, file.length - ext.length) + '-' + (i + 1) + ext : file
+}
+
+async function capture({ url, outImage, outDom, theme, width, height, waitMs, browser, steps }) {
   if (!isLoopbackUrl(url)) {
     const err = { ok: false, code: 'forbidden_url', message: '仅允许抓拍本机回环地址（127.0.0.1 / localhost / ::1）' }
     process.stdout.write(JSON.stringify(err) + '\n')
@@ -117,7 +149,9 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
     '--headless=new',
     '--no-sandbox',
     '--disable-gpu-sandbox',
-    '--disable-dev-shm-usage',
+    '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run',
+    '--disable-extensions', '--disable-sync', '--disable-quic', '--no-proxy-server',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]',
     `--window-size=${width},${height}`,
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
@@ -125,6 +159,17 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
 
   let ws
+  const cleanup = () => {
+    try { ws?.close() } catch { /* disconnected */ }
+    try { chrome.kill('SIGKILL') } catch { /* exited */ }
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }) } catch { /* removed */ }
+  }
+  const deadline = setTimeout(() => {
+    cleanup()
+    process.stdout.write(JSON.stringify({ ok: false, code: 'capture_timeout', message: '抓拍超时' }) + '\n')
+    process.exit(1)
+  }, 38000)
+  process.once('SIGTERM', () => { cleanup(); process.exit(1) })
   try {
     const wsUrl = await new Promise((resolve, reject) => {
       let buf = ''
@@ -156,6 +201,24 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
     ws.addEventListener('message', (ev) => {
       let msg
       try { msg = JSON.parse(ev.data) } catch { return }
+      if (msg.method === 'Fetch.requestPaused') {
+        const { requestId, request } = msg.params
+        if (msg.params.responseStatusCode) {
+          const responseHeaders = msg.params.responseHeaders.filter(h => h.name.toLowerCase() !== 'set-cookie')
+          responseHeaders.push({ name: 'Content-Security-Policy', value:
+            "frame-src 'none'; worker-src 'none'; form-action 'none'; object-src 'none'; connect-src " + new URL(url).origin })
+          void send('Fetch.continueResponse', { requestId, responseCode: msg.params.responseStatusCode, responseHeaders },
+            msg.sessionId).catch(() => {})
+          return
+        }
+        const allowed = ['GET', 'HEAD'].includes(request.method) && isLoopbackUrl(request.url)
+          && new URL(request.url).origin === new URL(url).origin
+        const headers = Object.entries(request.headers).filter(([key]) => !/^(authorization|cookie|proxy-authorization|x-api-key)$/i.test(key))
+          .map(([name, value]) => ({ name, value }))
+        void send(allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest',
+          allowed ? { requestId, headers } : { requestId, errorReason: 'BlockedByClient' }, msg.sessionId).catch(() => {})
+        return
+      }
       if (msg.id && pending.has(msg.id)) {
         const entry = pending.get(msg.id)
         pending.delete(msg.id)
@@ -184,99 +247,169 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
       width, height, deviceScaleFactor: 1, mobile: false,
     }, sessionId)
 
-    await send('Page.navigate', { url }, sessionId)
-    await sleep(Math.max(400, Math.min(8000, waitMs)))
-
-    if (theme === 'dark' || theme === 'light') {
-      await send('Runtime.evaluate', {
-        expression: `(() => {
-          document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)});
-          try { document.body?.setAttribute('data-theme', ${JSON.stringify(theme)}); } catch {}
-        })()`,
-      }, sessionId)
-      await sleep(300)
-    }
-
-    const domEval = await send('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => {
-        const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 100);
-        const stripPaths = (s) => s.replace(/\\/(?:home|Users)\\/[^\\s/]+\\/?/g, '~/').replace(/[A-Za-z]:\\\\Users\\\\[^\\\\\\s]+\\\\?/g, '%USERPROFILE%\\\\');
-        const rootStyle = getComputedStyle(document.documentElement);
-        const bodyStyle = getComputedStyle(document.body || document.documentElement);
-        const selector = 'header, nav, aside, main, section, button, [role="button"], [role="tab"], input, textarea, h1, h2, h3';
-        const seen = new Set();
-        const nodes = [];
-        for (const el of document.querySelectorAll(selector)) {
-          if (nodes.length >= 120) break;
-          const rect = el.getBoundingClientRect();
-          if (rect.width < 12 || rect.height < 12 || rect.bottom < 0 || rect.right < 0 || rect.top > ${height} || rect.left > ${width}) continue;
-          const cs = getComputedStyle(el);
-          if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.05) continue;
-          const tag = el.tagName.toLowerCase();
-          const role = el.getAttribute('role') || '';
-          const label = stripPaths(clean(el.getAttribute('aria-label') || el.getAttribute('placeholder') || ''));
-          const text = tag === 'section' || tag === 'main' || tag === 'aside' || tag === 'nav'
-            ? ''
-            : stripPaths(clean(el.innerText || el.textContent || ''));
-          const key = tag + ':' + Math.round(rect.x) + ':' + Math.round(rect.y) + ':' + Math.round(rect.width) + ':' + Math.round(rect.height);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          nodes.push({
-            tag,
-            ...(role ? { role } : {}),
-            ...(label ? { label } : {}),
-            ...(text ? { text } : {}),
-            rect: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) },
-            style: {
-              bg: cs.backgroundColor,
-              color: cs.color,
-              fontSize: cs.fontSize,
-              fontFamily: cs.fontFamily.split(',').slice(0, 2).join(',').trim(),
-              borderRadius: cs.borderRadius,
-              border: cs.borderTopWidth !== '0px' ? (cs.borderTopWidth + ' ' + cs.borderTopColor) : 'none',
-            },
-          });
+    const cdp = (method, params) => send(method, params, sessionId)
+    await cdp('Network.enable')
+    await cdp('Network.setBypassServiceWorker', { bypass: true })
+    await cdp('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*', 'file://*', 'ftp://*'] })
+    await cdp('Fetch.enable', { patterns: [
+      { urlPattern: '*', requestStage: 'Request' },
+      { urlPattern: '*', resourceType: 'Document', requestStage: 'Response' },
+    ] })
+    await send('Browser.setDownloadBehavior', { behavior: 'deny' })
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        addEventListener('submit', e => e.preventDefault(), true)
+        HTMLFormElement.prototype.submit = HTMLFormElement.prototype.requestSubmit = () => {}
+        window.open = () => null
+        for (const key of ['WebSocket', 'WebTransport', 'Worker', 'SharedWorker', 'RTCPeerConnection']) {
+          Object.defineProperty(window, key, { value: undefined })
         }
-        return {
-          title: stripPaths(clean(document.title)),
-          viewport: { width: ${width}, height: ${height} },
-          theme: document.documentElement.getAttribute('data-theme') || null,
-          root: {
-            bg: bodyStyle.backgroundColor,
-            color: bodyStyle.color,
-            fontFamily: rootStyle.fontFamily.split(',').slice(0, 3).join(',').trim(),
-            fontSize: bodyStyle.fontSize,
-          },
-          nodeCount: nodes.length,
-          nodes,
-        };
       })()`,
-    }, sessionId)
+    })
+    // 使用独立脚本上下文。页面覆盖原生 DOM 或字符串方法时，不能截获脱敏参数或伪造返回值。
+    const evaluate = async expression => {
+      const { frameTree } = await cdp('Page.getFrameTree')
+      const { executionContextId } = await cdp('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'fm-scout' })
+      const result = await cdp('Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true })
+      if (result.exceptionDetails) throw new Error('evaluation_failed')
+      return result.result.value
+    }
+    const navigation = await cdp('Page.navigate', { url })
+    if (navigation.errorText) throw new Error('navigation_failed')
+    await sleep(waitMs)
+    const applyTheme = async value => {
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: value === 'dark' ? 'dark' : 'light' }] })
+      await evaluate(`document.documentElement.dataset.theme = document.body.dataset.theme = ${JSON.stringify(value)}`)
+      await sleep(200)
+    }
+    if (theme) await applyTheme(theme)
+    const username = os.userInfo().username
+    const shots = []
+    const actions = []
+    for (const step of steps) {
+      if (step.action === 'wait') {
+        await sleep(step.ms)
+        actions.push(step)
+        continue
+      }
+      if (step.action === 'theme') {
+        await applyTheme(step.theme)
+        actions.push(step)
+        continue
+      }
+      if (step.action === 'hover' || step.action === 'click') {
+        const target = await evaluate(`(() => {
+          const el = document.querySelector(${JSON.stringify(step.selector)})
+          if (!el || el.closest('input[type=file],a[download],[type=submit],form button:not([type=button])')) return null
+          el.scrollIntoView({ block: 'nearest' })
+          const r = el.getBoundingClientRect()
+          const x = r.x + r.width / 2, y = r.y + r.height / 2
+          const name = el.getAttribute('aria-label') || el.innerText || el.tagName
+          if (!el.contains(document.elementFromPoint(x, y)) || /删除|清空|提交|支付|购买|退出|注销|delete|remove|submit|purchase/i.test(name)) return null
+          return { x, y, name: name.slice(0, 100) }
+        })()`)
+        if (!target) throw new Error('unsafe_target')
+        const { x, y } = target
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+        if (step.action === 'click') {
+          for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+        }
+        actions.push({ action: step.action, ...target })
+        await sleep(180)
+        continue
+      }
+      const current = await evaluate('location.href')
+      if (!isLoopbackUrl(current) || new URL(current).origin !== new URL(url).origin) throw new Error('navigation_failed')
+      // 遮盖可见的宿主路径，表单值不进入坐标树。
+      await evaluate(`(() => {
+        const clean = ${scrub.toString()}
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) {
+          const n = walker.currentNode
+          if (n.parentElement?.closest('script,style,noscript')) continue
+          const value = clean(n.nodeValue, ${JSON.stringify(username)})
+          if (value !== n.nodeValue) n.nodeValue = value
+        }
+        for (const el of document.querySelectorAll('[placeholder],[alt]')) {
+          for (const attr of ['placeholder','alt']) {
+            const value = el.getAttribute(attr)
+            if (value) el.setAttribute(attr, clean(value, ${JSON.stringify(username)}))
+          }
+        }
+        for (const el of document.querySelectorAll('input,textarea')) {
+          if (el.value) el.style.setProperty('color', 'transparent', 'important')
+        }
+      })()`)
+      const domEval = await evaluate(`(() => {
+          const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 100);
+          const rootStyle = getComputedStyle(document.documentElement);
+          const bodyStyle = getComputedStyle(document.body || document.documentElement);
+          const selector = 'header, nav, aside, main, section, button, a[href], [role="button"], [role="tab"], [role="menuitem"], [role="switch"], select, input, textarea, h1, h2, h3';
+          const seen = new Set();
+          const nodes = [];
+          for (const el of document.querySelectorAll(selector)) {
+            if (nodes.length >= 120) break;
+            const rect = el.getBoundingClientRect();
+            if (rect.width < 12 || rect.height < 12 || rect.bottom < 0 || rect.right < 0 || rect.top > ${height} || rect.left > ${width}) continue;
+            const cs = getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.05) continue;
+            const tag = el.tagName.toLowerCase();
+            const role = el.getAttribute('role') || '';
+            const label = clean(el.getAttribute('aria-label') || el.getAttribute('placeholder') || '');
+            const text = ['section', 'main', 'aside', 'nav', 'input', 'textarea', 'select'].includes(tag)
+              ? ''
+              : clean(el.innerText || el.textContent || '');
+            const key = tag + ':' + Math.round(rect.x) + ':' + Math.round(rect.y) + ':' + Math.round(rect.width) + ':' + Math.round(rect.height);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            nodes.push({
+              tag,
+              ...(role ? { role } : {}),
+              ...(label ? { label } : {}),
+              ...(text ? { text } : {}),
+              rect: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) },
+              style: {
+                bg: cs.backgroundColor,
+                color: cs.color,
+                fontSize: cs.fontSize,
+                fontFamily: cs.fontFamily.split(',').slice(0, 2).join(',').trim(),
+                borderRadius: cs.borderRadius,
+                border: cs.borderTopWidth !== '0px' ? (cs.borderTopWidth + ' ' + cs.borderTopColor) : 'none',
+              },
+            });
+          }
+          return {
+            title: clean(document.title),
+            viewport: { width: ${width}, height: ${height} },
+            theme: document.documentElement.getAttribute('data-theme') || null,
+            root: {
+              bg: bodyStyle.backgroundColor,
+              color: bodyStyle.color,
+              fontFamily: rootStyle.fontFamily.split(',').slice(0, 3).join(',').trim(),
+              fontSize: bodyStyle.fontSize,
+            },
+            nodeCount: nodes.length,
+            nodes,
+          };
+        })()`)
 
-    const domData = domEval?.result?.value || { title: '', viewport: { width, height }, theme: theme || null, root: {}, nodeCount: 0, nodes: [] }
-    const shot = await send('Page.captureScreenshot', { format: 'png' }, sessionId)
-    const imgBuf = Buffer.from(shot.data, 'base64')
-    fs.mkdirSync(path.dirname(outImage), { recursive: true })
-    fs.writeFileSync(outImage, imgBuf)
-    const domText = JSON.stringify(domData, null, 2)
-    fs.mkdirSync(path.dirname(outDom), { recursive: true })
-    fs.writeFileSync(outDom, domText, 'utf8')
-
-    process.stdout.write(JSON.stringify({
-      ok: true,
-      title: domData.title || '',
-      width,
-      height,
-      theme: domData.theme || theme || null,
-      nodeCount: domData.nodeCount || 0,
-      imageBytes: imgBuf.length,
-      domBytes: Buffer.byteLength(domText, 'utf8'),
-    }) + '\n')
+      if (!domEval) throw new Error('missing_dom')
+      const data = { ...domEval, url: current.split(/[?#]/)[0], actions: actions.splice(0), label: step.label ?? '' }
+      const domText = JSON.stringify(data, (_, value) => typeof value === 'string' ? scrub(value, username).slice(0, 256) : value, 2)
+      const dom = JSON.parse(domText)
+      const shot = await cdp('Page.captureScreenshot', { format: 'png' })
+      const imgBuf = Buffer.from(shot.data, 'base64')
+      fs.mkdirSync(path.dirname(outImage), { recursive: true })
+      fs.mkdirSync(path.dirname(outDom), { recursive: true })
+      fs.writeFileSync(indexed(outImage, shots.length), imgBuf, { flag: 'wx' })
+      fs.writeFileSync(indexed(outDom, shots.length), domText, { flag: 'wx' })
+      shots.push({ title: dom.title, label: dom.label, width, height, theme: dom.theme || theme || null,
+        nodeCount: dom.nodeCount, imageBytes: imgBuf.length, domBytes: Buffer.byteLength(domText) })
+    }
+    process.stdout.write(JSON.stringify({ ok: true, ...shots[0], shots }) + '\n')
   } finally {
-    try { ws?.close() } catch { /* ignore */ }
-    try { chrome.kill('SIGKILL') } catch { /* ignore */ }
-    try { fs.rmSync(userDataDir, { recursive: true, force: true }) } catch { /* ignore */ }
+    clearTimeout(deadline)
+    cleanup()
   }
 }
 
@@ -290,7 +423,16 @@ if (isMain) {
     process.stdout.write(JSON.stringify({ ok: false, code: 'invalid_args', message: '缺少 --url / --out-image / --out-dom 参数' }) + '\n')
     process.exit(1)
   }
+  let steps
+  try {
+    steps = capturePlan(args.steps ? JSON.parse(args.steps) : null)
+    if (args.theme && !['dark', 'light', 'tactile'].includes(args.theme)) throw new Error()
+  } catch {
+    process.stdout.write(JSON.stringify({ ok: false, code: 'invalid_steps', message: '抓拍步骤无效或超过上限' }) + '\n')
+    process.exit(2)
+  }
   capture({
+    steps,
     url: args.url,
     outImage: path.resolve(args['out-image']),
     outDom: path.resolve(args['out-dom']),
@@ -300,7 +442,7 @@ if (isMain) {
     waitMs,
     browser: args.browser || null,
   }).catch((err) => {
-    process.stdout.write(JSON.stringify({ ok: false, code: 'capture_failed', message: String(err?.message || err) }) + '\n')
+    process.stdout.write(JSON.stringify({ ok: false, code: 'capture_failed', message: err.message === 'unsafe_target' ? '目标不可见或操作受限' : '请检查本机页面和抓拍步骤' }) + '\n')
     process.exit(1)
   })
 }

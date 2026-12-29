@@ -40,8 +40,8 @@ export function useTaskConnection(projectId: string | null) {
   const links = useMemo(() => trackLinks(current?.roster, current?.items ?? []), [current])
   return { links, items: current?.items ?? [], roster: current?.roster, error: current?.error, reload, change,
     dispatch: (input: CrewDispatch, key = crypto.randomUUID()) => {
-      const { harness, model } = input.harness ? input : readHarnessSelection()
-      return post<ProjectBotTask>('', { ...input, harness, model, key })
+      const { harness, model, reasoningEffort } = input.harness ? input : readHarnessSelection()
+      return post<ProjectBotTask>('', { ...input, harness, model, reasoningEffort, key })
     },
     disconnect: (trackId: string, botId: string | undefined, taskIds: string[], keepBinding = false) =>
       updateRoster('/bindings/disconnect', { trackId, botId, taskIds, ...(keepBinding && { keepBinding }) }),

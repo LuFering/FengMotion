@@ -1,5 +1,9 @@
 # 后端体系地图
 
+## 环境授权与项目任务（2026-12-29）
+
+环境控制器和工作台工具都根据项目与 `envId` 回查私有授权。详情见[环境契约](../frontend/docs/contracts/project-environment.md)。`BotTurn` 和直接委托均进入 `BotProjectTasks`。架构角色通过 `BotArchitecture` 执行，沿用 `BotEvents`、原项目存储与取消协议。析境只能整理环境文件与回执，指纹、候选采用和原始来源权限各自独立。
+
 ## 长片预览（2026-12-28）
 
 工作台按源码指纹申请后台代理。ProjectOperationLock 让预热在创作、修改与正式出片时让位，PreviewRenderService 在发布缓存前复核指纹。创作工具通过本机内部接口扣减本轮额度。NativeHarnesses 的 retry 诊断经 CreationProgressStore 或 ChatReplyListener 实时送至订阅方。

@@ -90,7 +90,7 @@
 
 ## 2.6 顶栏成员点名与待确认草稿
 
-顶栏可按当前项目点名六个内置成员或自定义成员。只浏览未保存模板不会写入本机；拖放或粘贴普通文本并明确选择角色后，才准备对应成员的本机窗口草稿。首轮放入主输入项，已有会话沿用文字追问草稿。项目时长保留，原有文字和选填字段保留。正文不进入顶栏节点。运行中或正在发送的成员拒绝新投递，可直接改选其他成员。草稿经导航守卫进入原有任务确认卡，由用户编辑、确认、取消或发送。点名、投递和搜索只预填草稿。对服务端已经建立的委托，横向实况另提供明确的操作按钮。
+顶栏可按当前项目点名内置成员或自定义成员。只浏览未保存模板不会写入本机；拖放或粘贴普通文本并明确选择角色后，才准备对应成员的本机窗口草稿。首轮放入主输入项，已有会话沿用文字追问草稿。项目时长保留，原有文字和选填字段保留。正文不进入顶栏节点。运行中或正在发送的成员拒绝新投递，可直接改选其他成员。草稿经导航守卫进入原有任务确认卡，由用户编辑、确认、取消或发送。点名、投递和搜索只预填草稿。对服务端已经建立的委托，横向实况另提供明确的操作按钮。
 
 拖入普通文本时锁定项目，悬停约 240ms 只预览成员。拖稿移到右岛并停留 480ms 可翻到下一组成员，提前移开取消，每次停留只翻一组。松手时才读取正文。明确横移并在已高亮的头像上松手可直接选人。原地松手、快速放下或粘贴都保留待选状态，未选成员前退出即丢弃这次临时文稿。忙碌校验按项目和成员隔离，进入任务卡前再次核验。忙碌时头像带时钟标记，松手保留该成员的焦点，仍可用方向键换人。
 
@@ -150,7 +150,7 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 | 小帧 visual / asset.repair.v1 | missing、replacement、expectedSha256 | public 下的 PNG、JPEG、GIF 图片。缺件、替代图与原件指纹由当前请求确认。可用本轮明确指定的画面附件。无唯一原件时返回问题和最多 12 个路径。交付 missing、replacement、match、sha256、referencedBy 和变更文件。 |
 | 小字 subtitle / subtitle.reflow.v1 | track、maxChars（整数 2–80，默认 16） | staticFile 引用的 captions/ 句级 JSON 或 SRT。只允许变更换行，写入两种副本并替换引用。多轨或两行放不下时追问。 |
 
-- `GET /api/projects/{projectId}/bot-tasks` 按更新时间倒序返回最近 100 项 `{items}`。包含 taskId、projectId、sessionId、requestId、botId、capability、baseVersion、sourceHash、state、summary、updatedAt。按阶段附加 question、field、choices、previousTaskId、error、changedFiles、frames、candidateHash、afterHash 或 checkpointId。隐藏输入和快照路径。工具轨迹只保留标识、能力、状态和错误码。
+- `GET /api/projects/{projectId}/bot-tasks` 按更新时间倒序返回最近 100 项 `{items}`。包含 taskId、projectId、sessionId、requestId、botId、capability、baseVersion、sourceHash、state、summary、updatedAt。按阶段附加 question、field、choices、previousTaskId、error、changedFiles、frames、candidateHash、afterHash 或 checkpointId。按第 6.5 节公开需求、证据与相对引用，隐藏内部执行参数与私有快照路径。工具轨迹只保留标识、能力、状态和错误码。
 - 状态从 queued 到 running。awaiting_info 只返回问题，下一轮 input.previousTaskId 需匹配项目、会话、能力、原指纹和版本，并带用户确认的答案。失败 failed，停止 cancelling → cancelled，重启后未完成任务 interrupted。无变化 unchanged。通过试渲的改动为 delivered，写回后为 applied。未改稿时父作业可为 awaiting_info，子任务状态单独读取。
 - 工程查询与取回立即返回最近状态。未完成时继续查询，结束父回合会停止未完成的任务。本轮先 `fm_bot_result` 取回，明确授权后 `fm_bot_apply({taskId})` 才能写入。缺取回或确认返回 result_required、confirmation_required。只检查或要求先看候选不自动应用。已应用代表工作稿发生变更，出片另走 render-jobs。
 - `POST /api/projects/{projectId}/bot-tasks/{id}/cancel` 停止排队或执行中的任务。已结束任务返回原状态。`POST …/{id}/apply` 接收 `{sourceHash}`，取项目写权，核对版本、原稿和候选后建立检查点。两者均返回本项目单项视图，重复采用不重放。异项目任务 404 task_not_found，忙碌 409 project_busy，输入过期或未交付 409 source_changed，候选损坏 422 snapshot_corrupt。同版工作稿变化后按内部文件清单对比。未涉及的改动保留。原字幕或替代图片被修改、删除，或同文件存在不相容的修改时，返回 409 merge_conflict 与 file。旧候选缺少基线时拒绝跨稿合入。合并副本需重新试渲并在写锁内再次核验。
@@ -162,11 +162,11 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 | 方法与路径 | 输入和结果 |
 |---|---|
 | GET /stream | SSE 事件 bot_task.snapshot 带 {items,roster}。首次连接和变化后发送，慢连接合并中间变动，每 15 秒发送心跳注释。仅任务状态变化时复用当前连接的名册，重连或名册变动时重新读取。 |
-| GET /crew | 返回 {members,architect,bindings,helpers,detached?}。成员包括 botId、role、name、capability。helpers 列出挂载的辅助技能及其固定修订。 |
+| GET /crew | 返回 {members,architect,environment,bindings,helpers,detached?}。成员包括 botId、role、name、capability。helpers 列出挂载的辅助技能及其固定修订。 |
 | POST /members | {id?,name,role,instruction,harness?,model?}。名称 1–32 字符，偏好最多 600 字符，role 复用五个注册职责。可继承当前引擎或指定 codex、claude、opencode、dsh-sdk。每项目最多 100 名自定义成员，返回 roster。 |
 | POST /bindings | {trackId,botId,maxChars,mode,track?}。最多 200 条。行宽 2–80。advisory 只建议，review 人工采用，auto 仅适用于指定 captions/ 下 JSON 或 SRT 的字幕成员，返回 roster。 |
 | POST /bindings/disconnect | `{trackId,botId?,taskIds?,keepBinding?}`。有绑定时须带当前成员，已改派返回 409 `binding_changed`。仅关闭结果可传 `keepBinding:true`。任务必须属于同一项目同一轨道，返回更新后的名册。 |
-| POST 基路径 | {key,botId,trackId?,maxChars?,text?,harness?,model?,reasoningEffort?,selection?,previousTaskId?,answer?,mentionedBotId?,sessionId?,userMessageId?}。键格式沿用第 5 节，按项目幂等。selection 为不超过 1024 字符的对象，支持 atSeconds 和 span.start 选帧，不授予文件权限。返回任务视图。 |
+| POST 基路径 | {key,botId,trackId?,maxChars?,text?,harness?,model?,reasoningEffort?,selection?,scout?,previousTaskId?,answer?,mentionedBotId?,sessionId?,userMessageId?}。键格式沿用第 5 节，按项目幂等。selection 为不超过 1024 字符的对象，支持 atSeconds 和 span.start 选帧，不授予文件权限。返回任务视图。 |
 | GET /{id}/previews | 按需返回至多三条 {frame,jpeg}，jpeg 为 Base64。无画面返回 404 preview_unavailable。 |
 
 直接委托不创建主创作业。同项目直接派单时检查在途上限 8，超限返回 429 task_budget_exceeded。引擎任务和直接委托共用三个执行名额。参数错误返回 400 invalid_arguments，未注册成员返回 422 capability_unavailable。续答以 previousTaskId 和 answer 重新派单，复核项目、成员、会话、版本、原稿和选项。同一条追问只接受一次答复，同键重试返回原任务，重复使用不同请求答复返回 409 task_already_answered。自动采用前再次检查字幕路径、行宽与规则，成功后仅更新仍指向原字幕的绑定。
@@ -191,12 +191,29 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 ### 6.4 角色首页与成员服务（2026-12-28）
 
-- `GET /api/bot-members` 返回 `{revision,members}`，成员可含 `recipe`。服务启动或首次读取补齐五位制作成员与析木，缺少详细配方时用内置表单补齐显示字段。首屏不要求先打开 Bot 页。全局配置独立于项目轨道和挂载关系。
+- `GET /api/bot-members` 返回 `{revision,members}`，成员可含 `recipe`。服务启动或首次读取补齐五位制作成员及析木、析境，缺少详细配方时用内置表单补齐显示字段。首屏不要求先打开 Bot 页。全局配置独立于项目轨道和挂载关系。
 - `GET /api/bot-members/presets` 读取 `{revision,items}`。同路径 POST 提交完整的三套 `{name,maxChars,mode,roles}`，按分类配置成员，空字符串表示跳过。`POST /api/projects/{projectId}/bot-tasks/bindings/free` 接收绑定数组，返回名册和 `assigned`。服务端跳过已有绑定和占用中的轨道。`POST .../bot-tasks/helpers` 可传 `{botId,skillId,revision,remove:true}` 卸载。
 - `POST /api/bot-members/trial` 接收 `{name,instruction,text,harness,model?,reasoningEffort?}`，返回 `{engine,model,elapsedMs,text}`。样本限 1200 字符。使用独立只读模型调用，不创建项目任务。参数错误为 400 `invalid_arguments`，并发超限为 429 `trial_busy`，没有有效输出为 422 `trial_failed`。
 - 文稿派单采用 `script.outline.v1` 和 `copy.polish.v1`，兼容 `polish.copy.v1`。受控上下文含项目名、规格、创作约束、工作稿摘要、素材总数和至多 64 项上传清单。支持时附带当前帧和 PNG 或 JPEG 文件，图像总数上限 4。原始上下文不进入公开任务快照。
 - `bot_task.snapshot` 仍是完整快照。任务附带 `engine`、`model`、`startedAt`（Unix 毫秒）、`elapsedMs` 和 `phase`。`bot_task.preview` 的 `{taskId,text}` 只替换运行中任务的临时尾段，允许丢弃，终态以快照为准。取消和重连不改变原工程采用契约。
 - 首屏沿用居中角色和一体式输入框。已有委派时直接展示中央时间线，标识「工作台派遣」「轨道委派」「直接对话」。工作台可带 `projectId`、`registryId`、`taskId` 和 `trackId` 定位任务或配置。返回携带来源会话、轨道、片段、秒数及可选草稿，不会自动发送。没有项目时仅开放成员、方案、技能和试跑。
+
+### 6.5 透明回执与析境
+
+**已查验**　2026-12-29。项目任务列表、直接派单响应、`bot_task.snapshot` 和主 Harness 的 `fm_bot_result` 复用同一只读投影。工作台只允许按本轮任务 ID 取回结果，`fm_bot_status` 和工具执行日志保留简略状态。旧记录读取时按可用字段补齐，无法追溯的正文为空字符串，无引用时返回空数组。
+
+| 字段 | 约束 |
+|---|---|
+| `upstreamInput` | 对象，`requirement` 为脱敏需求，可含委托原文 `text`、`baseVersion`、`sourceHash`、目标文件、轨道、`skillId`、`envId`、`manifestPath`、`syncedAt`、页面地址和声明步骤。续答保留原始需求和 `previousTaskId`。 |
+| `evidence` | 字符串数组，含来源文件与行号、实拍页面或 DOM、试渲帧和核对依据。 |
+| `downstreamArtifacts` | 字符串数组，含项目相对路径或 `bot-tasks/<id>#diff`、`#pins`、`#copy` 等回执内定位。 |
+| `authority` | `fact` 表示事实或核验记录，`advisory` 表示独立建议或文稿，`candidate_patch` 表示工程候选。采用仍需符合原有状态、确认和指纹规则。 |
+
+- `roster.environment`（析境）与 `roster.architect`（析木）均在架构类，不能绑定轨道或写入视频源码。析木可由主回合通过 `skill.inspect.v1` 和 `input.skillId` 读取接入核验结果。
+- 弹窗与 Bot 工作区用同一项目派单地址，提交 `{key,botId:"environment",text?,scout:{envId,mode,steps?,url?,label?,theme?},harness?,model?,reasoningEffort?}`。工作台点名沿用第 6.3 节校验。只绑定一个来源时可省略环境 ID，多个来源未唯一匹配时进入 `awaiting_info`，以 `previousTaskId` 与所选 `answer` 续答。
+- 主回合用 `fm_bot_dispatch` 和 `capability:"env.scout.v1"`，将勘景参数与 `text` 放在 `input`。补采仅使用已登记的回环地址。主回合和析境均可独立调用 [env_list、env_read、env_search](project-environment.md)，工具不接收项目根路径。
+- `index` 整理事实，`capture` 按步骤或描述补采后整理事实，显式询问才使用 `advisory`。只读交付为 `reviewed`，建议正文在 `copy` 中。索引和声明步骤直接执行，无需模型。自然语言补采与询问采用成员明确配置或继承父会话，无法传递指定强度时报告能力限制。
+- 环境弹窗、Bot 工作区、工作台和灵动岛共享项目流，通过 `taskId` 定位。只在事实任务结束时刷新环境数据。旧单页抓拍 HTTP 接口保留兼容，直接调用该接口不新增 Bot 任务。
 
 ## 7. 后续规划
 

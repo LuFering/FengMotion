@@ -185,6 +185,12 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
             {tab === 'tasks' && crew && <>
               {crew.error && <p role="alert">连接中断，正在重试 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></p>}
               {crew.roster && <div className="bt-crew-actions">
+                {crew.roster.environment && <Button variant="outline" size="xs" onClick={() => {
+                  const taskId = server.find(t => t.botId === 'environment')?.taskId
+                  if (!crew.openMember) return launch({ view: 'crew', projectId, registryId: 'environment', taskId })
+                  setOpen(false)
+                  crew.openMember('environment', taskId)
+                }}>析境 · 环境勘景</Button>}
                 <TrackCrew role="review" name="出片前检查" label="审片与委托" />
                 <Button type="button" variant="outline" size="xs" disabled={dispatching || !!crew.error || !!server.filter(projectTaskActive).length}
                   onClick={() => void run(async () => {

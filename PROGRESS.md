@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-29 · 析境与项目 Bot 透明回执（P0 / P1）
+
+- **已查验**　七位内置成员的项目任务共用需求、依据、产物与权限标记。析境和主回合可查同一授权源。路由、组件、品牌映射和连拍交互记录随项目挂载，建议仅保留在任务回执。旧环境需重新注入以授权直查。
+- **已通过**　Maven 定向 88 项及打包。后端 Node 分组覆盖全部 127 项，含原生驱动与真实短片渲染。前端类型检查、lint、构建及 Node 1,266 项。隔离后端与 Chromium 覆盖三主题、1440 / 900 宽窗、弹窗连拍、工作台点名、灵动岛定位与单项目账本。详见[核验记录](backend/docs/audits/2026-12-29-析境与透明回执.md)。
+- **未执行**　真实模型调用及 P2。仅源码与隔离测试，未更新桌面安装，未公开发布。
+
 ## 2026-12-29 · 出片状态去重、渲染报错提炼与中心上侧弹窗
 
 - **已查验**　完成三项工作台出片体验修复：① `WorkbenchConsole` 不再将 `realRenderBusy` 并入对话区 `realModifyBusy`，`RightPanelThread` 移除 `draftRender?.rendering` 运行态文案与 `renderStartedAt` 计时，对话区不再重复显示「正在出片」；② 后端 `ProjectFilmRenderer.extractErrorReason` 与前端 `formatRenderErrorDetail` 过滤 `stage`、`progress` 和 `Node.js v` 行，优先提炼真正的错误主行（如 `Error: write EPIPE`），`useProjectRender` 移除重复的 `setNotice` 双弹窗；③ `MonitorStatusLine` 样式对齐全局 `toast.css` 的中心上侧悬浮弹窗（`top: 68px`、`left: 50%`、`translateX(-50%)`、三主题毛玻璃/实体阴影与减动效守卫），避免挤压预览画面与文字，并避免「失败 出片失败」标签重复。

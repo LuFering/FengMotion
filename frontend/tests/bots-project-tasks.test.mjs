@@ -286,3 +286,26 @@ test('服务端配方优先于旧缓存，首次迁移补全本机成员，离�
   assert.equal(restored[0].name, local.name)
   assert.equal(restored[1].templateId, 'script')
 })
+
+test('析境单列在架构成员，事实、建议和候选回执明确显示证据', async () => {
+  const { BOT_TEMPLATES } = await server.ssrLoadModule('/src/features/bots/model/templates.ts')
+  const { TaskReceipt } = await server.ssrLoadModule('/src/features/bots/components/TaskReceipt.tsx')
+  const { memberProfiles } = await server.ssrLoadModule('/src/features/bots/services/memberProfiles.ts')
+  const scout = botModel.newBotFromTemplate(BOT_TEMPLATES.find(t => t.id === 'environment'), task.updatedAt, 'local-env')
+  assert.equal(tasks.trackRoleOf(scout), null)
+  assert.equal(scout.outputMode, 'ask')
+  assert.equal(memberProfiles([scout])[0].role, 'environment')
+  const index = { ...task, botId: 'environment', capability: 'env.scout.v1', state: 'reviewed', authority: 'fact',
+    upstreamInput: { requirement: '切换浅色', manifestPath: 'environment/ui/ENV_MANIFEST.md' },
+    evidence: ['App.tsx#L8'], downstreamArtifacts: ['environment/ui/files/env-fact-index.json'] }
+  assert.equal(tasks.projectTaskState(index).label, '已核验事实')
+  assert.deepEqual(tasks.tasksByMember(project.id, [scout], [index]).get(scout.id), [index])
+  assert.equal(tasks.canApplyTask(index), false)
+  for (const authority of ['fact', 'advisory', 'candidate_patch']) {
+    const html = render(h(TaskReceipt, { task: { ...index, authority } }))
+    for (const expected of [authority, '切换浅色', 'App.tsx#L8', 'env-fact-index.json']) assert.ok(html.includes(expected))
+  }
+  const detail = render(h(ProjectTaskDetails, { bot: scout, projectName: project.name, task: { ...index, manual: false } }))
+  assert.match(detail, /App.tsx#L8/)
+  assert.equal(render(h(TaskReceipt, { task })), '')
+})

@@ -377,10 +377,10 @@ test('newBotFromTemplate 空白 Bot 字段符合约定', () => {
   assert.deepEqual(validateBot(bot), [])
 })
 
-test('六个模板字段符合约定且都能通过 validateBot', () => {
-  assert.equal(BOT_TEMPLATES.length, 6)
+test('七个模板字段符合约定且都能通过 validateBot', () => {
+  assert.equal(BOT_TEMPLATES.length, 7)
   const byId = Object.fromEntries(BOT_TEMPLATES.map((template) => [template.id, template]))
-  assert.deepEqual(Object.keys(byId).sort(), ['architect', 'polish', 'review', 'script', 'subtitle', 'visual'])
+  assert.deepEqual(Object.keys(byId).sort(), ['architect', 'environment', 'polish', 'review', 'script', 'subtitle', 'visual'])
 
   const script = byId.script
   assert.equal(script.name, '脚本编导')
@@ -513,8 +513,9 @@ test('六个模板字段符合约定且都能通过 validateBot', () => {
   }
 })
 
-test('六个模板选填留空时渲染为未指定，且没有未声明占位符', () => {
+test('七个模板选填留空时渲染为未指定，且没有未声明占位符', () => {
   const valuesByTemplate = {
+    environment: { request: '整理事实索引' },
     architect: { guide: '依赖说明' },
     visual: { brief: '咖啡园' },
     script: { topic: '咖啡测评', duration: '30 秒' },

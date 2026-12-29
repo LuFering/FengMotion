@@ -1,3 +1,4 @@
+import { TaskReceipt } from './TaskReceipt'
 import { CrewCard } from './CrewCards'
 import type { Crew } from './crewContext'
 import { useState } from 'react'
@@ -12,7 +13,7 @@ import { identity } from '../model/team'
 import { MemberFace } from './BotParts'
 import { fmtStamp } from './botFormat'
 
-const icons = { script: SemIcons.fileText, polish: SemIcons.text, subtitle: SemIcons.text, visual: SemIcons.image, review: SemIcons.film }
+const icons = { environment: SemIcons.scan, architect: SemIcons.terminal, script: SemIcons.fileText, polish: SemIcons.text, subtitle: SemIcons.text, visual: SemIcons.image, review: SemIcons.film }
 
 export function ProjectTaskLink({ task, onOpen, expanded, projectName }: {
   task: ProjectBotTask
@@ -89,6 +90,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
         {task.question && <div>{!waiting && <h3>原问题</h3>}<p>{task.question}</p>
           {!!task.choices?.length && <ul>{task.choices.map((choice, index) => <li key={index}>{choice}</li>)}</ul>}
         </div>}
+        <TaskReceipt task={task} />
         {task.error && task.error !== task.summary && <p className="bt-err">{task.error}</p>}
         {task.copy && <div><h3>成员稿件</h3><p>{task.copy}</p></div>}
         {task.track && <div><h3>原字幕轨</h3><p>{task.track}{!!task.maxChars && ' · 每行最多 ' + task.maxChars + ' 字'}</p></div>}

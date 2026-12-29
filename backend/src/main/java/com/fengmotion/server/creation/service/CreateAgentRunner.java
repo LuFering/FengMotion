@@ -315,10 +315,13 @@ public class CreateAgentRunner {
             reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
         } else {
             boolean codex = "codex".equals(selection.get() == null ? null : selection.get().harness());
+            String envAccess = !envBrief.isBlank() && session.tools().supports("env_read")
+                    ? "\n可用 env_list(envId,subdir?,maxEntries?)、env_read(envId,relativePath,startLine?,endLine?)、"
+                    + "env_search(envId,query,subdir?,maxHits?) 直接核验原件。任务回执附上游需求与证据，建议仅作参考。\n" : "";
             reply = BotToolAdapter.run(json, session.tools(), codex, (instructions, feedback) ->
-                    ask(projectRoot, () -> fullInstructionSupplier.get() + instructions + feedback,
-                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + instructions
-                                    : feedback + instructions,
+                    ask(projectRoot, () -> fullInstructionSupplier.get() + envAccess + instructions + feedback,
+                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + envAccess + instructions
+                                    : feedback + envAccess + instructions,
                             feedback.isEmpty() ? images : java.util.List.of(), onProgress), activitySink.get());
         }
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();

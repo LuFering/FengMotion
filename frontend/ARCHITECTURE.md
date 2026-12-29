@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## 环境勘景与透明回执（2026-12-29）
+
+`features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ArchitectSettings`、`ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
+
 ## 工作稿代理与风格参考（2026-12-28）
 
 工作台 usePreviewRender 通过 api/previewRender 调度代理，api/previewRenderSignals 观察已有请求并更新灵动岛。HybridPlayback 管理实时播放器与代理的声音、时钟和同帧交接。首页和工作台共用 features/creation/StyleReferences，按需请求真实检索接口。

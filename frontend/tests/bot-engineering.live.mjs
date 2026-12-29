@@ -35,7 +35,7 @@ const cue = { text: '清晨的山谷里，采茶人已经出发了', startMs: 0,
 const digest = data => createHash('sha256').update(data).digest('hex')
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'))
 const save = (name, data) => writeFileSync(join(output, name + '.json'), JSON.stringify(data, null, 2) + '\n')
-console.log(offline ? '离线协议替身' : '真实 Codex 模型', kind, '隔离验收目录', output)
+console.log(offline ? '离线协议替身' : '真实 Codex 模型', kind, '隔离验收目录已创建')
 
 const launch = () => spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
   '-jar', resolve(jar), '--server.address=127.0.0.1', '--server.port=0',
@@ -688,7 +688,7 @@ async function checkStudio() {
   const db = join(output, 'data', 'fengmotion.db')
   const count = () => Number(execFileSync('sqlite3', [db,
     "SELECT count(*) FROM bot_definitions,json_each(bot_definitions.data) WHERE namespace='bot-profile' AND document_id='global'"], { encoding: 'utf8' }))
-  assert.equal(await until(count, n => n === 6, 5000, 100), 6)
+  assert.equal(await until(count, n => n === 7, 5000, 100), 7)
   const project = await fixture('studio')
   const path = project.path + '/bot-tasks'
   const uploads = join(project.root, 'public/uploads')
@@ -732,12 +732,12 @@ async function checkStudio() {
   assert.equal((await api(path)).items.length, 1)
   await shutdown()
   base = await ready()
-  assert.equal(await until(count, n => n === 6, 5000, 100), 6)
-  assert.equal((await api('/bot-members')).members.length, 6)
+  assert.equal(await until(count, n => n === 7, 5000, 100), 7)
+  assert.equal((await api('/bot-members')).members.length, 7)
   assert.equal((await api(path)).items[0].elapsedMs, task.elapsedMs)
   const logText = readFileSync(join(output, 'server.log'), 'utf8')
   assert.equal((logText.match(/IllegalStateException/g) ?? []).length, 0)
-  console.log('已验证 20 次强制断开与重连、重启后 6 位成员、3 张上传图和画幅、试跑无写入', task.elapsedMs, trial.elapsedMs)
+  console.log('已验证 20 次强制断开与重连、重启后 7 位成员、3 张上传图和画幅、试跑无写入', task.elapsedMs, trial.elapsedMs)
 }
 
 async function run(scenario) {

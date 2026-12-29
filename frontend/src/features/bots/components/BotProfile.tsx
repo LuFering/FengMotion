@@ -271,6 +271,7 @@ export function BotProfile({ connections, onBack, onClose, focus, bot, issues, s
                 options={(['polish', 'script', 'subtitle', 'visual', 'review'] as const).map(role => ({ value: role, label: roleTitle(role) }))}
                 onChange={role => onPatch({ trackRole: role as CrewRole })} />
             </ProfileField>}
+            {bot.templateId === 'environment' ? <p>只读勘景 · 仅整理环境索引与实拍资产</p> : <>
             <RadioGroup className="bt-modes" aria-label="输出方式" value={bot.outputMode}
                         onValueChange={(v) => onPatch({ outputMode: v as Bot['outputMode'] })}>
               <label className="bt-mode" data-on={bot.outputMode === 'ask' || undefined} data-disabled={!engine.readOnlyPlan || undefined}>
@@ -292,6 +293,7 @@ export function BotProfile({ connections, onBack, onClose, focus, bot, issues, s
                 {skillsError && <Button type="button" variant="ghost" size="xs" className="bt-quiet-btn" onClick={() => void refreshSkills()}>重试</Button>}
               </span>
             </ProfileField>
+            </>}
             <ProfileField label="引擎" inline hint={probe.listState === 'loading' ? '检测中…' : engine.state !== 'available' ? (engine.note ?? AVAILABILITY_LABEL[engine.state]) : (bot.engine ? '固定模型模式' : '跟随当前选择')}>
               <span className="bt-ctl">
                 <BrandMark harness={engine.harness} />
@@ -422,7 +424,7 @@ export function BotProfile({ connections, onBack, onClose, focus, bot, issues, s
         <span className="bt-saved" data-error={saveError ? '' : undefined} role="status">
           {saveError ? <><UiIcon icon={SemIcons.warning} size="xs" />{saveError}</> : '全局配置 · 跨项目共用'}
         </span>
-        <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" disabled={bot.templateId === 'architect'} onClick={onDuplicate}>
+        <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" disabled={bot.templateId === 'architect' || bot.templateId === 'environment'} onClick={onDuplicate}>
           <UiIcon icon={SemIcons.copy} size="xs" />复制
         </Button>
         {(!bot.templateId || bot.copyOfTemplate) && <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" data-danger="" onClick={onDelete}>

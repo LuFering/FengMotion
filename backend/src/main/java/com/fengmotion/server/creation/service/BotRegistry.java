@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.common.LocalPrivacy;
 import com.fengmotion.server.project.store.LocalStateStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,7 @@ public class BotRegistry {
     public record Profiles(List<Definition> members, List<String> removed, Long revision, ObjectNode recipes) {
         public Profiles(List<Definition> members, List<String> removed) { this(members, removed, null, null); }
     }
+    private static final Definition ENVIRONMENT = new Definition("environment", "析境", "environment", "核对环境来源、界面状态和品牌资产，只整理事实。", null, null);
     private static final Definition ARCHITECT = new Definition("architect", "析木", "architect", "解读技能包，梳理制作步骤与使用条件。", null, null);
 
     private void defaults(ObjectNode profiles) {
@@ -42,6 +44,7 @@ public class BotRegistry {
             if (!profiles.has(role)) profiles.set(role, json.valueToTree(new Definition(role,
                     ability.path("name").asText(), role, "", null, null)));
         }
+        if (!profiles.has("environment")) profiles.set("environment", json.valueToTree(ENVIRONMENT));
         if (!profiles.has("architect")) profiles.set("architect", json.valueToTree(ARCHITECT));
     }
 
@@ -60,7 +63,8 @@ public class BotRegistry {
         var doc = catalog();
         var result = json.createObjectNode().put("revision", doc.revision());
         var members = result.putArray("members");
-        doc.data().forEach(members::add);
+        doc.data().forEach(m -> members.add(m.deepCopy()));
+        LocalPrivacy.scrub(result);
         return result;
     }
 
@@ -83,7 +87,7 @@ public class BotRegistry {
                     || profile.instruction.length() > 16384 || !validEngine(profile)
                     || !(ROLES.contains(profile.role) && (profile.role.equals(profile.id)
                          || profile.id.matches("member-[a-f0-9-]{36}"))
-                         || "architect".equals(profile.id) && "architect".equals(profile.role))) throw invalid();
+                         || List.of("architect", "environment").contains(profile.id) && profile.id.equals(profile.role))) throw invalid();
             ObjectNode definition = json.valueToTree(profile);
             if (input.recipes != null && input.recipes.has(profile.id)) {
                 var recipe = input.recipes.get(profile.id);
@@ -153,7 +157,9 @@ public class BotRegistry {
         var members = result.putArray("members");
         BotProjectTasks.listAbilities(members);
         var shared = profiles();
-        // 析木只服务于技能解读，不向轨道开放写入或伪造工程能力。
+        // 两位架构成员只允许只读派单，不进入轨道候选。
+        result.set("environment", ((ObjectNode)shared.get("environment")).deepCopy().put("botId", "environment")
+                .put("capability", BotProjectTasks.capability("environment")));
         result.set("architect", shared.has("architect") ? shared.get("architect") : json.valueToTree(ARCHITECT));
         for (var builtin : members) {
             var profile = shared.get(builtin.path("botId").asText());
@@ -178,6 +184,7 @@ public class BotRegistry {
         for (var doc : documents.list("bot-binding", project, 200)) {
             if (available.contains(doc.data().path("botId").asText())) bindings.add(doc.data());
         }
+        LocalPrivacy.scrub(result);
         return result;
     }
 

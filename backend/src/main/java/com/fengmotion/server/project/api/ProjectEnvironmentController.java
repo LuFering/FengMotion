@@ -73,6 +73,22 @@ public class ProjectEnvironmentController {
         return environments.captureLive(projectId, envId, request);
     }
 
+    @PostMapping("/{envId}/{tool:env_list|env_read|env_search}")
+    public com.fasterxml.jackson.databind.JsonNode query(@PathVariable String projectId, @PathVariable String envId,
+            @PathVariable String tool, @RequestBody com.fasterxml.jackson.databind.JsonNode request) {
+        return environments.query(projectId, envId, tool, request);
+    }
+
+    @GetMapping("/{envId}/facts")
+    public com.fasterxml.jackson.databind.JsonNode facts(@PathVariable String projectId, @PathVariable String envId) {
+        return environments.facts(projectId, envId);
+    }
+
+    @GetMapping(value = "/{envId}/captures/{captureId}", produces = "image/png")
+    public byte[] image(@PathVariable String projectId, @PathVariable String envId, @PathVariable String captureId) {
+        return environments.captureImage(projectId, envId, captureId);
+    }
+
     @DeleteMapping("/{envId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void remove(@PathVariable String projectId, @PathVariable String envId) {

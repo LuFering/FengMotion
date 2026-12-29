@@ -10,7 +10,7 @@ export const newPreviews = () => BOT_TEMPLATES.map(t => newBotFromTemplate(t, ne
 /** 顶栏和成员页共用顺序、同模板替换规则。预览 id 仅在所属组件内有效。 */
 export function availableMembers(bots: Bot[], previews: Bot[]) {
   const missing = previews.filter(p => !bots.some(b => b.templateId === p.templateId && !b.copyOfTemplate))
-  const order = ['script', 'polish', 'visual', 'review', 'subtitle', 'architect']
+  const order = ['script', 'polish', 'visual', 'review', 'subtitle', 'architect', 'environment']
   const rank = (bot: Bot) => bot.templateId ? order.indexOf(bot.templateId) : order.length
   return [...bots, ...missing].sort((a, b) => rank(a) - rank(b))
 }

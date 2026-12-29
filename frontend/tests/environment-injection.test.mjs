@@ -41,18 +41,33 @@ test('projectEnvironments: HTTP 方法、路径编码与载荷契约', async () 
   }
 
   await mod.listProjectEnvironments(http, 'p/1')
-  await mod.probeProjectEnvironment(http, 'p/1', { sourcePath: '/demo', kind: 'auto' })
-  await mod.injectProjectEnvironment(http, 'p/1', { sourcePath: '/demo', kind: 'product-ui', name: 'Demo UI' })
+  await mod.probeProjectEnvironment(http, 'p/1', { sourcePath: 'demo', kind: 'auto' })
+  await mod.injectProjectEnvironment(http, 'p/1', { sourcePath: 'demo', kind: 'product-ui', name: 'Demo UI' })
   await mod.refreshProjectEnvironment(http, 'p/1', 'ui-123')
   await mod.captureProjectEnvironmentLive(http, 'p/1', 'ui-123', { url: 'http://127.0.0.1:5173', theme: 'dark', label: '首页' })
   await mod.removeProjectEnvironment(http, 'p/1', 'ui-123')
 
   assert.deepEqual(calls, [
     { m: 'GET', url: '/projects/p%2F1/environments' },
-    { m: 'POST', url: '/projects/p%2F1/environments/probe', body: { sourcePath: '/demo', kind: 'auto' } },
-    { m: 'POST', url: '/projects/p%2F1/environments', body: { sourcePath: '/demo', kind: 'product-ui', name: 'Demo UI' } },
+    { m: 'POST', url: '/projects/p%2F1/environments/probe', body: { sourcePath: 'demo', kind: 'auto' } },
+    { m: 'POST', url: '/projects/p%2F1/environments', body: { sourcePath: 'demo', kind: 'product-ui', name: 'Demo UI' } },
     { m: 'POST', url: '/projects/p%2F1/environments/ui-123/refresh', body: {} },
     { m: 'POST', url: '/projects/p%2F1/environments/ui-123/capture', body: { url: 'http://127.0.0.1:5173', theme: 'dark', label: '首页' } },
     { m: 'DELETE', url: '/projects/p%2F1/environments/ui-123' },
   ])
+})
+
+test('声明式连拍表单限制张数、步数、等待与选择器，查询按项目和环境编码', async () => {
+  const { planError, stepFor } = await server.ssrLoadModule('/src/features/bots/model/scout.ts')
+  const shot = stepFor('capture')
+  const steps = [shot, { action: 'click', selector: '#open' }, stepFor('theme'), stepFor('wait'), shot]
+  assert.equal(planError(steps), '')
+  for (const invalid of [[], [stepFor('hover'), shot], [{ action: 'wait', ms: -2 }, shot], Array(9).fill(shot),
+    [...Array(12).fill(stepFor('wait')), shot]]) assert.ok(planError(invalid))
+  const http = { post: (path, args) => ({ path, args }) }
+  const base = '/projects/p%2F1/environments/ui-1/'
+  assert.deepEqual(await mod.captureProjectEnvironmentLive(http, 'p/1', 'ui-1', { steps }), { path: base + 'capture', args: { steps } })
+  for (const key of ['env_list', 'env_read', 'env_search']) {
+    assert.equal((await mod.queryEnvironment(http, 'p/1', 'ui-1', key, {})).path, base + key)
+  }
 })

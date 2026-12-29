@@ -1005,7 +1005,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
     workflowActions: !activeLine && onOpenWorkflow && <ProductionActions {...production} onOpen={onOpenWorkflow} />,
     preflight: preflightProject === projectId,
     setPreflight: enabled => setPreflightProject(enabled ? projectId : undefined), seek: handleSeekTime, append: appendWorkbenchDraftText,
-    dispatch: (input, key) => delegated.dispatch({ harness: submissionEngine?.harness, model: submissionEngine?.model, ...input }, key) }
+    dispatch: (input, key) => delegated.dispatch({ harness: submissionEngine?.harness, model: submissionEngine?.model, reasoningEffort: submissionEngine?.reasoningEffort, ...input }, key) }
   const lastAdoption = delegated.items.find(task => task.state === 'applied')?.taskId
   const observed = useRef<{ project: string; task?: string } | null>(null)
   const updateAfterAdoption = useEffectEvent(() => {
