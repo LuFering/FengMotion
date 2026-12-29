@@ -22,7 +22,30 @@ export interface CreationProgressDiagnostic {
   detail?: string
 }
 
+export interface ApprovalTarget {
+  approvalId: string
+  requestId: string
+  projectId: string
+  sessionId: string
+}
+
+export interface ApprovalRequest extends ApprovalTarget {
+  kind: 'command' | 'file_change' | 'tool'
+  toolName: string
+  title: string
+  summary: string
+  detail?: string | null
+  paths: string[]
+  command?: string | null
+  createdAt: string
+  expiresAt: string
+}
+
+export type ApprovalDecision = 'allow_once' | 'allow_session' | 'deny'
+
 export interface CreationProgressSnapshot {
+  pendingApprovals?: ApprovalRequest[]
+  awaitingApproval?: boolean
   requestId: string | null
   text: string
   toolCalls?: ChatMessageToolCall[]

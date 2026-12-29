@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-29 · 工作台权限与实时审批
+
+- **已查验**　工作台新增五档权限、设置默认值和旧草稿迁移。最新指令要求先出方案时走只读路径。Codex、Claude Code 和 OpenCode 的权限请求接入当前回合，支持一次允许、本轮同类允许和拒绝。待审项随进度恢复，灵动岛可定位对应会话。见[工程决策](docs/decisions/2026-12-28-工作台权限模式与实时审批.md)。
+- **已通过**　隔离 Maven 定向测试 114 项覆盖包边界、三类引擎协议回放、审批接口、取消唤醒和超时，另通过 `mvn -DskipTests package`。后端 Node 桥接测试 120 通过，5 项需单独启用的渲染测试跳过。前端 tsc、oxlint、生产构建和全量 Node 测试（1264 通过，0 跳过，0 失败），受控 Chromium 浅色、深色、触感三主题各 1440 和 900 像素宽度交互验收。
+- **未执行**　使用协议替身和本地模拟响应，未调用真实付费模型。仅源码，未部署、未安装、未发布。
+
 ## 2026-12-29 · 出片状态去重、渲染报错提炼与中心上侧弹窗
 
 - **已查验**　完成三项工作台出片体验修复：① `WorkbenchConsole` 不再将 `realRenderBusy` 并入对话区 `realModifyBusy`，`RightPanelThread` 移除 `draftRender?.rendering` 运行态文案与 `renderStartedAt` 计时，对话区不再重复显示「正在出片」；② 后端 `ProjectFilmRenderer.extractErrorReason` 与前端 `formatRenderErrorDetail` 过滤 `stage`、`progress` 和 `Node.js v` 行，优先提炼真正的错误主行（如 `Error: write EPIPE`），`useProjectRender` 移除重复的 `setNotice` 双弹窗；③ `MonitorStatusLine` 样式对齐全局 `toast.css` 的中心上侧悬浮弹窗（`top: 68px`、`left: 50%`、`translateX(-50%)`、三主题毛玻璃/实体阴影与减动效守卫），避免挤压预览画面与文字，并避免「失败 出片失败」标签重复。

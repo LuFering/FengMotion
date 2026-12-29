@@ -7,7 +7,24 @@
  * 3. 历史别名 `deepseek` 统一映射到规范 ID `dsh-sdk`；
  * 4. 后端返回的未知引擎 ID 自动使用中性图标与展示名，不静默回落到 DeepSeek 或其他品牌。
  */
-import type { HarnessDescriptor, HarnessModel, HarnessStatus } from '@/api/harnesses'
+import type { HarnessCapabilities, HarnessDescriptor, HarnessModel, HarnessStatus, PermissionMode } from '@/api/harnesses'
+
+export type { PermissionMode }
+export const permissionOptions = [
+  { value: 'plan', label: '规划（只读）', hint: '只分析、讨论与出方案，不修改工程', icon: 'lock' },
+  { value: 'approval_required', label: '需要审批', hint: '每次改文件与执行命令前都请你确认', icon: 'shield' },
+  { value: 'auto_accept_edits', label: '自动接受编辑', hint: '项目内改文件自动放行，执行命令前请你确认', icon: 'edit' },
+  { value: 'auto', label: '自动', hint: '项目内常规操作自动放行，高风险或越界操作请你确认', icon: 'sparkles' },
+  { value: 'full_access', label: '完全访问', hint: '全自动执行编辑与命令，中途不打断', icon: 'warning' },
+] as const
+
+export function supportedPermissions(caps?: HarnessCapabilities): PermissionMode[] {
+  return permissionOptions.map(option => option.value).filter(mode => {
+    if (mode === 'plan' && caps?.readOnlyPlan === false) return false
+    if (mode !== 'plan' && mode !== 'full_access' && caps?.interactiveApproval !== true) return false
+    return Array.isArray(caps?.permissionModes) ? caps.permissionModes.includes(mode) : mode === 'plan' || mode === 'full_access'
+  })
+}
 
 export const DEFAULT_HARNESS_ID = 'dsh-sdk'
 export const GLOBAL_MODEL_SCOPE = '全局模型 · 首页、工作台和工作流共用'

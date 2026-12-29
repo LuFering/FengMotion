@@ -42,6 +42,8 @@ export function loadPersistedDraft(key: string, onImages?: (images: NonNullable<
       targetSnapshot: parsed.targetSnapshot ?? null,
       /* 草稿级意图必须一起恢复：只恢复文字、意图回到默认 modify，
          用户刷新后以为还在「提问」，实际发出去会改工程。 */
+      permissionMode: ['plan', 'approval_required', 'auto_accept_edits', 'auto', 'full_access'].includes(parsed.permissionMode)
+        ? parsed.permissionMode : undefined,
       intentAction: (parsed.intentAction === 'query' || parsed.intentAction === 'modify') ? parsed.intentAction : undefined,
       continuationScopeMode: (parsed.continuationScopeMode === 'target_required' || parsed.continuationScopeMode === 'whole_confirmed') ? parsed.continuationScopeMode : null,
       pendingSubmission: parsed.pendingSubmission ?? null,
@@ -57,7 +59,7 @@ export function loadPersistedDraft(key: string, onImages?: (images: NonNullable<
 export function persistDraft(key: string, draft: SessionDraft) {
   try {
     /* 显式选择本身也是草稿；只有文字为空不能丢掉用户的操作意图。 */
-    if (!draft.text.trim() && !draft.attachments.length && !draft.targetSnapshot && !draft.pendingSubmission && !draft.continuationScopeMode && !draft.intentAction) {
+    if (!draft.text.trim() && !draft.attachments.length && !draft.targetSnapshot && !draft.pendingSubmission && !draft.continuationScopeMode && !draft.intentAction && !draft.permissionMode) {
       localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
       forgetDraftImages(key)
       return
@@ -81,6 +83,7 @@ export function persistDraft(key: string, draft: SessionDraft) {
       text: draft.text,
       targetSnapshot: safeTargetSnapshot,
       intentAction: draft.intentAction,
+      permissionMode: draft.permissionMode,
       continuationScopeMode: draft.continuationScopeMode ?? null,
       // 重试记录不另存一份截图，避免绕过图片容量上限。
       pendingSubmission: draft.pendingSubmission?.targetSnapshot ? {

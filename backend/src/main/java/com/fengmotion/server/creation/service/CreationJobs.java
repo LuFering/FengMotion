@@ -104,20 +104,29 @@ public class CreationJobs implements ProjectCreationActivity {
 
     /** 只回显请求里的选择。实际回读值由该轮助手消息的 selection 诊断提供。 */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-    public record RequestedSelection(String harness, String model, String reasoningEffort, String executionMode) {
+    public record RequestedSelection(String harness, String model, String reasoningEffort, String executionMode,
+                                     String permissionMode) {
+        public RequestedSelection(String harness, String model, String reasoningEffort, String executionMode) {
+            this(harness, model, reasoningEffort, executionMode, null);
+        }
         public RequestedSelection(String harness, String model, String reasoningEffort) {
             this(harness, model, reasoningEffort, null);
         }
         static RequestedSelection from(JsonNode request) {
             String id = request.path("harness").asText("").strip();
             if (id.isEmpty()) return null;
+            boolean plan = "ask".equals(request.path("outputMode").asText()) || CreateRequest.requestsPlan(request.path("intent").textValue());
             return new RequestedSelection(HarnessEngine.find(id).map(h -> h.id).orElse(id),
-                    request.path("model").asText(null), request.path("reasoningEffort").asText(null), request.path("executionMode").asText(null));
+                    request.path("model").asText(null), request.path("reasoningEffort").asText(null), request.path("executionMode").asText(null),
+                    plan ? "plan" : request.path("permissionMode").textValue());
         }
     }
     public synchronized Job submit(String projectId,CreateRequest request) {
         return submit(projectId, request, false);
     }
+
+    @org.springframework.beans.factory.annotation.Value("${fengmotion.creation.default-permission-mode:full_access}")
+    private String defaultPermission = "full_access";
 
     /**
      * 受理一次作业。
@@ -125,7 +134,8 @@ public class CreationJobs implements ProjectCreationActivity {
      * @param stepRun true 表示来源技能步骤作业：收尾时把终态交给步骤台账（{@link #skillWorkflows()}），
      *                由服务器按本次作业结果与进度报告登记这一步；请求本身仍是普通只改稿草稿作业。
      */
-    public synchronized Job submit(String projectId,CreateRequest request, boolean stepRun) {
+    public synchronized Job submit(String projectId,CreateRequest incoming, boolean stepRun) {
+        var request = incoming == null ? null : incoming.withDefaultPermission(defaultPermission);
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
         if (request.skillStepRun() != stepRun) throw bad("步骤请求必须从技能步骤入口提交");
@@ -141,9 +151,6 @@ public class CreationJobs implements ProjectCreationActivity {
         }
         var engine = HarnessEngine.find(request.harness());
         if (request.harness() != null && !request.harness().isBlank() && engine.isEmpty()) throw bad("未知引擎");
-        if (request.askOnly() && engine.isPresent() && engine.get().acp()) {
-            throw new ApiException(HttpStatus.CONFLICT, "capability_unavailable", "该引擎暂不支持只读提问，请切换引擎");
-        }
         if (closed) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"creation_unavailable","服务正在关闭");
         if(activeProjects.containsKey(projectId))throw new ApiException(HttpStatus.CONFLICT,"project_busy","项目已有制作任务，请等当前任务完成");
         if(request.draftOnly())render.validateDraftRequest(projectId,request);
@@ -460,6 +467,8 @@ public class CreationJobs implements ProjectCreationActivity {
         get(projectId, id);
         if (text == null || text.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "插话内容不能为空");
         if (text.length() > 4000) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "插话内容过长");
+        // 不把规划请求插入已经拿到写权限的进程。调用方收到 false 后按新回合排队。
+        if (CreateRequest.requestsPlan(text)) return false;
         if (!active.containsKey(id) || !workers.containsKey(id) || cancellations.contains(id)) return false;
         try {
             return com.fengmotion.server.harness.client.ActiveSteering.steer(id, text);

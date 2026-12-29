@@ -45,6 +45,21 @@ final class WorkspaceCommand {
         this.cwd = this.root;
     }
 
+    /** Automatic approval is narrower than the outer workspace policy. */
+    static boolean selfCheck(Path root, JsonNode input) {
+        String command = input.path("command").asText("").strip();
+        if (command.isEmpty() || command.matches("(?s).*[;&|<>\\x60()\\\\\r\n].*")) return false;
+        String name = command.split("\\s+", 2)[0];
+        boolean stills = command.matches("(?:node|\\$FENGMOTION_NODE) +\\$FENGMOTION_REMOTION_DIR/render-project\\.mjs +.*")
+                && command.contains("--stills");
+        // Some readers also expose output or subprocess flags. Keep ambiguous forms interactive.
+        if (Set.of("find", "tree", "ffprobe", "diff").contains(name)
+                && command.contains("-")) return false;
+        if (!stills && (command.contains("$") || !(READERS.contains(name)
+                || command.equals("tsc --noEmit")))) return false;
+        return permitted(root, input);
+    }
+
     static boolean permitted(Path root, JsonNode input) {
         String command = input.path("command").textValue();
         if (root == null || command == null || command.isBlank() || command.length() > 32768

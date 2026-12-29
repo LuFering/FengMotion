@@ -680,7 +680,7 @@ function AppContent() {
       setView('bots')
     })
   }
-  const openActivity = ({ projectId, sessionId, messageId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
+  const openActivity = ({ projectId, sessionId, messageId, approvalId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
     if (repository || (destination === 'methods' && !workflowId)) {
       navigation.request(() => {
         setWorkflowLaunch({ projectId: projectId ?? '', skills: true, repository })
@@ -713,7 +713,9 @@ function AppContent() {
         setOpenProject(projectId)
         threads.setActiveId(own ? sessionId : sessionForProject(projectId))
         if (own) rememberWorkbenchSession(projectId, sessionId)
-        setActivityRound(own && messageId ? { projectId, sessionId, messageId } : null)
+        if (approvalId && sessionId) {
+          setActivityRound({ projectId, sessionId, messageId: 'approval:' + approvalId })
+        } else setActivityRound(own && messageId ? { projectId, sessionId, messageId } : null)
         setView('production')
       }
     })

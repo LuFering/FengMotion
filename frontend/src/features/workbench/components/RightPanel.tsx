@@ -202,16 +202,17 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
      （`/api/harnesses/{id}/models`），本地 harness.models 只是产品侧写的名字，
      与 DSH 实际路由的模型对不上。 */
   const { probe, resolved, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, setSelection, setMode } =
-    useComposerEngine(projectId, currentSession?.id)
+    useComposerEngine(projectId, currentSession?.id, sessionDraft.draft.permissionMode)
 
-  // 首次发送、排队、重试与首页交接各自保留提交时的完整选择。
+  // 排队保留入队时的权限。重试沿用原模型，权限取当前输入框，避免沿用旧的完全访问。
   const onSubmit = useCallback((text: string, options?: WorkbenchSubmitOptions) => {
     // 失效模型不会出现在规范载荷里，线程提问也须在覆盖全局选择前拦截。
     if (!options?.engine && resolved.blockReason) {
       onNotice?.(resolved.blockReason)
       return Promise.resolve(false)
     }
-    const engine = options?.engine ?? resolved.submission
+    const selected = options?.engine ?? resolved.submission
+    const engine = { ...selected, permissionMode: selected.permissionMode ?? resolved.submission.permissionMode }
     return submitWorkbench(text, { ...options, engine })
   }, [submitWorkbench, resolved.blockReason, resolved.submission, onNotice])
 
@@ -315,7 +316,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   const [steering, setSteering] = useState(false)
 
   /* 发送意图：目标快照里的优先，其次草稿级（判定函数是显示与提交的唯一来源）。 */
-  const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
+  const composeMode = sessionDraft.draft.permissionMode === 'plan' ? 'ask' : selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
   const discussing = composeMode === 'ask'
   const [mention, setMention] = useState<{ key: string; id: string }>()
   const mentionedBotId = !discussing && mention?.key === sessionDraft.key ? mention.id : undefined
@@ -441,11 +442,12 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
       return
     }
     setFollowSignal((n) => n + 1)
-    const engine = turnOf(lastUser.id)?.selection
-    if (!engine) {
+    const previous = turnOf(lastUser.id)?.selection
+    if (!previous) {
       onNotice?.('这轮没有可恢复的模型记录。请复制原话，确认当前模型后发送新一轮。')
       return
     }
+    const engine = { ...previous, permissionMode: resolved.submission.permissionMode }
     const prompt = lastUser.text.trim()
     const restore = activeSidKey ? takeRetryDraftText(projectId, activeSidKey, prompt) : null
     if (restore) {
@@ -456,7 +458,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     void Promise.resolve().then(() => onSubmit(prompt, { engine })).catch(() => false).then(ok => {
       if (!ok) restore?.()
     })
-  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf, activeSidKey, projectId, chat])
+  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf, activeSidKey, projectId, chat, resolved.submission.permissionMode])
 
   const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
   const drainingQueueRef = useRef(false)
@@ -548,13 +550,13 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   }, [messages, isTurnRunning, sendingQuestion, stopping, creationStopping, pendingHomeAutoSend, creation])
   const pickingNote = useContext(AnnotationItemsContext)?.picking
   const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
-  const changeMode = (intentAction: 'modify' | 'query', text: string) => {
+  const changeMode = (intentAction: 'modify' | 'query', text: string, permissionMode: import('@/api/harnesses').PermissionMode = 'plan') => {
     if (intentAction === 'query') setMention(undefined)
     if (!canChangeMode) return
     if (activeHomeTransferRef.current) activeHomeTransferRef.current.cancelled = true
     onClearRealModifyError()
     const target = sessionDraft.draft.targetSnapshot
-    sessionDraft.updateDraft({ intentAction, targetSnapshot: target ? { ...target, intentAction } : null })
+    sessionDraft.updateDraft({ intentAction, permissionMode, targetSnapshot: target ? { ...target, intentAction } : null })
     onStartBrief(text)
   }
   // 交接身份由项目和会话决定；只在处理交接时读取最新的草稿写入器与上传器。
@@ -1012,7 +1014,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
             </div>
             {discussing && !resolved.readOnlyPlan && (
               <div className="wb-discussion-mode" role="status">
-                {resolved.brand.short} 不支持只读讨论，请切换模型或选择「可制作」。
+                {resolved.brand.short} 不支持只读讨论，请切换模型或选择可用权限。
               </div>
             )}
             {!discussing && <CrewMention draft={sessionDraft.draft.text} change={text => sessionDraft.updateDraft({ text })}
@@ -1028,8 +1030,9 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               blockReason={resolved.blockReason || (discussing ? resolved.readOnlyPlanReason : null)}
               discussing={discussing}
               canChangeMode={canChangeMode && !compacting}
-              readOnlyPlan={resolved.readOnlyPlan}
-              onMode={readOnly => changeMode(readOnly ? 'query' : 'modify', sessionDraft.draft.text)}
+              permissionMode={runningCreation?.selection?.permissionMode ?? sessionDraft.draft.permissionMode}
+              permissionModes={resolved.permissionModes}
+              onMode={mode => changeMode(mode === 'plan' ? 'query' : 'modify', sessionDraft.draft.text, mode)}
               focusRequestKey={focusChatKey}
               addMenu={[
                 {
@@ -1049,7 +1052,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
                 }] : []),
                 ...(!discussing ? [{
                   id: 'discuss',
-                  label: '只讨论',
+                  label: '规划（只读）',
                   hint: resolved.readOnlyPlan ? '询问或规划，不修改工程' : `${resolved.brand.short} 暂不支持只读模式`,
                   icon: SemIcons.chat,
                   disabled: !canChangeMode || compacting || !resolved.readOnlyPlan,

@@ -428,6 +428,14 @@ public class ProjectCreationService {
     private CreateOutcome createThenRender(String projectId, String intent, JsonNode references, String previewImage, Long expectedVersion,
             String correction, String requestId, String sessionId, String userMessageId,
             com.fengmotion.server.harness.client.NativeHarnesses.Selection selection, boolean shotTimeline) {
+        // 旧的内部调用可能绕过 CreateRequest 路由，也必须在写纠正记录和进入渲染前分流。
+        if (CreateRequest.requestsPlan(intent) || selection != null
+                && selection.permissionMode() == com.fengmotion.server.harness.domain.PermissionMode.PLAN) {
+            return createDraft(projectId, new CreateRequest(intent, references, previewImage, expectedVersion,
+                    correction, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
+                    selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort(),
+                    null, null, "ask"));
+        }
         return createThenRender(projectId, intent, references, previewImage, expectedVersion, correction,
                 requestId, sessionId, userMessageId, selection, shotTimeline, null);
     }
@@ -456,6 +464,7 @@ public class ProjectCreationService {
                 /* 来源技能步骤：步骤身份 / 接入修订 / 台账修订都进幂等指纹，同一 requestId 不能复用到别的步骤。 */
                 if (draftRequest != null && draftRequest.skillStepRun()) requestHash += "|skillStep=" + draftRequest.skillStep();
                 if (selection != null) requestHash += "|engine=" + selection.harness() + "|model=" + selection.model() + "|effort=" + selection.reasoningEffort();
+                if (selection != null && selection.permissionMode() != null && !askOnly) requestHash += "|permission=" + selection.permissionMode().wire();
                 if (selection != null && selection.executionMode() != null) requestHash += "|mode=" + selection.executionMode();
                 String skillChoice = nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get();
                 if (skillChoice != null) requestHash += "|skill=" + skillChoice;
@@ -837,7 +846,8 @@ public class ProjectCreationService {
         try {
             var sourceRequest = (nonRenderMode ? draftRequest : new CreateRequest(intent, references, previewImage,
                     null, null, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
-                    selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort()))
+                    selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort())
+                    .withDefaultPermission(selection == null || selection.permissionMode() == null ? "full_access" : selection.permissionMode().wire()))
                     .withSkill(nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
                     /* 步骤元数据全程保留在请求上（草稿作业按它校验「只做这一步」）。 */
                     .withSkillStep(draftOnly ? draftRequest.skillStep() : null);

@@ -156,3 +156,9 @@
 .wc-pop[data-state='closed'], .wc-menu[data-state='closed'] {
   animation: none;
 }
+
+.wc-permissions [role='menuitem'] span { min-width: 0; white-space: normal; }
+.wc-permissions [role='menuitem'][data-disabled] { opacity: .65; }
+.wc-permissions [data-mode='full_access'] > svg:first-child,
+.wc-toolbar .wc-permission[data-mode='full_access'] > svg:first-child { color: var(--warn); }
+.wc-permissions [role='menuitem'] > svg:last-child { color: var(--acc-fg, var(--acc)); }

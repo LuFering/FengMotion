@@ -1031,24 +1031,39 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   useEffect(() => {
     if (!activePendingReveal || boundSessionId !== activePendingReveal.sessionId || currentSession?.id !== activePendingReveal.sessionId || !panelOpen) return
     let nextFrame = 0
+    let observer: MutationObserver | undefined
+    let revealTimeout = 0
     const frame = requestAnimationFrame(() => {
       if (currentSession.messagesError) {
         setNotice('原对话加载失败，暂时无法定位该轮消息。')
         setPendingReveal((current) => current?.messageId === activePendingReveal.messageId && current.sessionId === activePendingReveal.sessionId ? null : current)
         return
       }
-      nextFrame = requestAnimationFrame(() => {
+      const locate = () => {
         const target = layoutRef.current?.querySelector<HTMLElement>(`[data-round-id="${CSS.escape(activePendingReveal.messageId)}"]`)
         if (!target) return
+        observer?.disconnect()
         target.scrollIntoView({ block: 'center', behavior: 'instant' })
         target.focus({ preventScroll: true })
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           target.querySelector('.cm-user')?.animate([{ outline: '2px solid var(--acc)' }, { outline: '2px solid transparent' }], 1350)
         }
         setPendingReveal((current) => current?.messageId === activePendingReveal.messageId && current.sessionId === activePendingReveal.sessionId ? null : current)
-      })
+      }
+      if (activePendingReveal.messageId.startsWith('approval:') && layoutRef.current) {
+        // 另一窗口可能已处理审批，避免在当前页面无限观察 DOM。
+        revealTimeout = window.setTimeout(() => {
+          observer?.disconnect()
+          setPendingReveal(current => current === activePendingReveal ? null : current)
+        }, 10000)
+        observer = new MutationObserver(locate)
+        observer.observe(layoutRef.current, { childList: true, subtree: true })
+      }
+      nextFrame = requestAnimationFrame(locate)
     })
     return () => {
+      observer?.disconnect()
+      window.clearTimeout(revealTimeout)
       cancelAnimationFrame(frame)
       cancelAnimationFrame(nextFrame)
     }
@@ -1581,7 +1596,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
               renderBlockedReason={renderBlockedReason}
               previewRender={proxyEligible ? previewRender : undefined}
               draftComposeState={{
-                composeMode: selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction),
+                composeMode: sessionDraft.draft.permissionMode === 'plan' ? 'ask' : selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction),
                 hasLocalTarget: isLocalTargetSnapshot(sessionDraft.draft.targetSnapshot)
                   || Boolean(range.span)
                   || references.some((ref) => ref.role === 'target' && ref.kind !== 'project'),

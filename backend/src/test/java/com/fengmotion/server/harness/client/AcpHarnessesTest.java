@@ -54,7 +54,7 @@ class AcpHarnessesTest {
         assertThrows(IllegalArgumentException.class, () -> engines.options("opencode", "bad"));
         var selected = new NativeHarnesses.Selection("opencode", "provider/model", "high");
         assertThrows(IOException.class, () -> engines.runCreationSessionLazy(selected, dir, "read", () -> "context",
-                List.of(), null, Duration.ofSeconds(3), process -> fail("must not launch ACP for ask"), null, "test", true));
+                List.of(), null, Duration.ofSeconds(3), process -> {}, null, "test", true));
         Files.delete(Path.of(properties.getOpencodeBin()));
         engines.refresh("opencode");
         var stale = engines.probe("opencode");

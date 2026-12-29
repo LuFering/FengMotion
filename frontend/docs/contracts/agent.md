@@ -1,5 +1,13 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
+## 2026-12-29 · 创作权限与交互审批
+
+- `POST /api/projects/{projectId}/creation-jobs` 顶层可选 `permissionMode`。五个值依次为 `plan`（只读）、`approval_required`（逐次审批）、`auto_accept_edits`（自动接受项目内常规编辑）、`auto`（再放行白名单自检）、`full_access`（完全访问）。任务 `selection.permissionMode` 可回显本轮权限。引擎能力见[设置契约](settings-ui.md)。
+- 缺省或 null 沿用服务端 `fengmotion.creation.default-permission-mode`，默认 `full_access`。旧 `outputMode=ask`、显式 `plan` 或最新指令明确要求先给方案时优先走只读，不执行渲染。要求先出方案的运行中插话返回 delivered=false，由工作台排入新回合，原任务仍按原权限继续。非法模式或交互模式缺少 requestId、sessionId 返回 400 `validation_error`。无法中途审批的引擎返回 409 `capability_unavailable`。
+- `GET /api/projects/{projectId}/creation-progress?sessionId=…` 与同路径的 `/stream?sessionId=…` 支持原有 `/workflow/creation-progress` 前缀。快照含 `awaitingApproval` 和 `pendingApprovals[]`，每项含 approvalId、projectId、requestId、sessionId、kind（command / file_change / tool）、toolName、title、summary、detail、paths、command（可空）、createdAt、expiresAt。时间为 ISO 8601。新增和移除均推送 snapshot，空数组清除待审卡，重连跨过变更时返回全量快照。
+- `POST /api/projects/{projectId}/creation-jobs/{requestId}/approvals/{approvalId}` 接受 `{"decision":"deny","reason":"请换一种方式"}`。decision 只能为 allow_once、allow_session、deny。可选 reason 最多 500 字。成功返回 204，非法值返回 400 validation_error，归属不符、重复、过期或已取消返回 409 conflict。allow_session 仅限当前 requestId，同工具的普通本地编辑可以复用，命令需匹配参数。默认 10 分钟自动拒绝，可配置 `fengmotion.creation.approval-timeout`，例如 PT10M。
+- `GET /api/creation-approvals` 返回跨项目未决项数组，仅有 projectId、sessionId、requestId、approvalId。灵动岛按此定位，命令和路径只从本会话的快照读取。
+
 ### 2026-12-26 · 多引擎请求
 
 ### 2026-12-27 · 工作台运行模式与上下文

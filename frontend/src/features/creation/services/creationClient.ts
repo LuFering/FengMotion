@@ -7,7 +7,7 @@ import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import { describeFailure } from '@/features/chat/model/creationTurn'
 import type { AgentReference } from '@/api/studioApi'
-import type { CreationScope, FilmCreateResult } from '@/api/workflowContext'
+import type { ApprovalDecision, ApprovalTarget, CreationScope, FilmCreateResult } from '@/api/workflowContext'
 import type { SourceNote, SourceTarget } from '@/api/sourceRender'
 export interface CreationInput {
   projectId: string; requestId: string; sessionId?: string; userMessageId?: string
@@ -36,6 +36,11 @@ export interface CreationJob { progressFrame?: import('@/features/chat/model/cre
   draftKept?:boolean|null }
 const inFlight=new Map<string,{ fingerprint:string; promise:Promise<FilmCreateResult> }>()
 const path=(p:string)=>`/projects/${encodeURIComponent(p)}/creation-jobs`
+export function submitApproval(item: ApprovalTarget, decision: ApprovalDecision, reason = '') {
+  const url = `${path(item.projectId)}/${encodeURIComponent(item.requestId)}/approvals/${encodeURIComponent(item.approvalId)}`
+  return studioHttpApi().http.post<void>(url, { decision, ...(decision === 'deny' && reason.trim() ? { reason: reason.trim() } : {}) })
+}
+
 const signalWaiters = new Map<string, Set<() => void>>()
 /** 供 SSE 进度流在收到 done 事件时立刻唤醒正在等待中的 pollCreationJob，消除 1.5s 轮询尾延迟。 */
 export function notifyCreationJobSignal(projectId: string): void {

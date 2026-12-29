@@ -8,6 +8,7 @@ import { CheckpointDrawer } from '@/features/chat/components/CheckpointDrawer'
 import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
 import { parseTimecodeSeconds } from '@/features/chat/model/timecodeTokens'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
+import { TurnApprovals } from '@/features/chat/components/conversation/ApprovalCard'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
@@ -439,6 +440,8 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
                     send={sendAndFollow}
                     onCancelCreation={item.turn?.running ? (execution ? execution.onCancel : creation.cancel) : undefined}
                   />
+                  {item.turn && <TurnApprovals key={item.turn.requestId}
+                    pending={item.turn.running ? creation.liveProgressOf(item.turn)?.pendingApprovals : undefined} />}
                 </Fragment>
               )
             })())}
@@ -566,7 +569,7 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
           />
         )}
       </div>
-      {away ? (
+      {away && !creation.liveProgressOf(creation.running)?.pendingApprovals?.length ? (
         <Button variant="secondary" size="sm" type="button" className="cv3-to-bottom wb-to-bottom" aria-label="回到最新" onClick={() => toBottom(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')}>
           <UiIcon icon={SemIcons.collapse} size="sm" />回到最新
         </Button>

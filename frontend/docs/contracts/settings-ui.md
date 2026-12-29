@@ -1,5 +1,11 @@
 # 契约 · 设置界面与现有后端
 
+## 2026-12-29 · 默认权限和能力探测
+
+AI 设置保存本机偏好 defaultPermissionMode，默认 full_access。历史草稿 query 迁移到 plan，modify 采用默认权限。显式选择按草稿保留，切换引擎不自动扩大授权。
+
+`GET /api/harnesses` 的 capabilities 保留 readOnlyPlan，新增 permissionModes 字符串数组和 interactiveApproval 布尔值。Codex、Claude Code、OpenCode 支持[五档权限](agent.md)，交互审批面向协议上报的请求。DSH 只声明 plan、full_access 和 interactiveApproval=false。旧后端缺少声明时只提供完全访问和 readOnlyPlan 允许的规划。
+
 ## 2026-12-28 · 渲染并发
 
 桌面偏好 concurrency 允许 0（自动）或 1–4（显式上限）。桥接调用 set 传数值。自动模式启动后端时清空 FENGMOTION_RENDER_CONCURRENCY，普通渲染沿用单页，长片代理按剩余资源分配 1–3 页。已有值优先保留，切换需重启。

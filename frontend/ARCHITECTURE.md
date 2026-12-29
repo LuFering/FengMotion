@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## 工作台审批（2026-12-29）
+
+settings-model 提供默认权限，useDraftStore 迁移旧意图，harness/model/selection 校验引擎支持范围。WorkbenchComposer 选择权限，creationTurnsStore 从会话快照还原待审项，RightPanelThread 挂载 ApprovalCard。useIslandActivities 读取跨项目索引，由 App 和 Workbench 打开会话并定位审批卡。
+
 ## 工作稿代理与风格参考（2026-12-28）
 
 工作台 usePreviewRender 通过 api/previewRender 调度代理，api/previewRenderSignals 观察已有请求并更新灵动岛。HybridPlayback 管理实时播放器与代理的声音、时钟和同帧交接。首页和工作台共用 features/creation/StyleReferences，按需请求真实检索接口。

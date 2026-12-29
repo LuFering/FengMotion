@@ -7,10 +7,36 @@ import { identity } from '@/features/bots/model/team'
 import { observeBotProgress } from '@/features/chat/services/botProgress'
 import { observeSignals } from '@/shared/lib/islandSignals'
 import { applyBotProgress, matchingRun, creationActivity, renderActivity, updateActivities, type Activity } from './islandActivity'
-import { dismissItem, emptyFeed, mainActivities, receiveSignal, reconcileTasks, replaceItems, signalActivity } from './islandFeed'
+import { studioHttpApi } from '@/api'
+import type { ApprovalTarget } from '@/api/workflowContext'
+import { withApprovals, dismissItem, emptyFeed, mainActivities, receiveSignal, reconcileTasks, replaceItems, signalActivity } from './islandFeed'
 
 export function useIslandActivities(local: Activity[]) {
   const [feed, setFeed] = useState(emptyFeed)
+  const [waiting, setWaiting] = useState<ApprovalTarget[]>([])
+  useEffect(() => {
+    let stopped = false
+    let generation = 0
+    let timer = 0
+    const refresh = async () => {
+      window.clearTimeout(timer)
+      const version = ++generation
+      try {
+        const result = await studioHttpApi().http.get<ApprovalTarget[]>('/creation-approvals')
+        if (!stopped && version === generation && Array.isArray(result)) {
+          setWaiting(prev => JSON.stringify(prev) === JSON.stringify(result) ? prev : result)
+        }
+      } catch { /* Keep the last known request across temporary disconnections. */ }
+      if (!stopped && version === generation) timer = window.setTimeout(refresh, 2000)
+    }
+    void refresh()
+    window.addEventListener('fm-approvals-changed', refresh)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+      window.removeEventListener('fm-approvals-changed', refresh)
+    }
+  }, [])
   const [reading, setReading] = useState(false)
   useEffect(() => {
     const accept = (item: Activity) => {
@@ -68,7 +94,8 @@ export function useIslandActivities(local: Activity[]) {
     const now = Date.now()
     setFeed(prev => dismissItem(prev, id, now))
   }, [])
-  const items = useMemo(() => mainActivities(feed.items), [feed.items])
-  return { items, all: feed.items, history: feed.history, dismiss, setReading }
+  const all = useMemo(() => withApprovals(feed.items, waiting), [feed.items, waiting])
+  const items = useMemo(() => mainActivities(all), [all])
+  return { items, all, history: feed.history, dismiss, setReading }
 }
 export type IslandFeed = ReturnType<typeof useIslandActivities>

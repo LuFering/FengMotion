@@ -1,4 +1,6 @@
 import { useState, useCallback, useSyncExternalStore, useMemo } from 'react'
+import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
+import { selectedPermission } from '@/features/chat/model/sendPlan'
 import type { SessionDraft } from '@/features/chat/model/draft/draftTypes'
 import {
   clearSessionDraft, draftKey, flushSessionDraftText, getSessionDraft, listeners, setSessionDraft,
@@ -39,7 +41,9 @@ export function useSessionDraft(projectId?: string | null, sessionId?: string | 
   }, [key, active])
   // Store 每次有效修改都发布新对象。渲染时按当前键同步读，切项目不会先露出上一条会话的文字。
   const read = useCallback(() => active ? getSessionDraft(projectId, sessionId) : blank, [active, sessionId, projectId, blank])
-  const draft = useSyncExternalStore(subscribe, read, () => blank)
+  const stored = useSyncExternalStore(subscribe, read, () => blank)
+  const preference = useSyncExternalStore(subscribeSettings, () => loadSettings().defaultPermissionMode)
+  const draft = useMemo(() => ({ ...stored, permissionMode: selectedPermission(stored, preference) }), [stored, preference])
 
   const updateDraft = useCallback(
     (updater: Partial<SessionDraft> | ((prev: SessionDraft) => Partial<SessionDraft>)) => {

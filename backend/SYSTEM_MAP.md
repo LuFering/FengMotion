@@ -1,5 +1,9 @@
 # 后端体系地图
 
+## 审批链路（2026-12-29）
+
+CreateRequest 解析权限与只读意图。CreateAgentRunner 把本轮 ApprovalHandler 交给 NativeHarnesses 或 AcpSession。CreationProgressStore 将 PendingApprovalStore 的变化推送给同一会话的订阅者。审批接口不获取制作期间的项目操作锁。详见[决策记录](../docs/decisions/2026-12-28-工作台权限模式与实时审批.md)。
+
 ## 长片预览（2026-12-28）
 
 工作台按源码指纹申请后台代理。ProjectOperationLock 让预热在创作、修改与正式出片时让位，PreviewRenderService 在发布缓存前复核指纹。创作工具通过本机内部接口扣减本轮额度。NativeHarnesses 的 retry 诊断经 CreationProgressStore 或 ChatReplyListener 实时送至订阅方。

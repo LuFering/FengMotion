@@ -66,7 +66,7 @@ function LiveRow({ item, project, open, dismiss, at }: {
   const asking = task?.state === 'awaiting_info' && !task.answered
   const delivered = task?.state === 'delivered'
   const download = !at && item.source === 'system' && item.status === 'waiting' && window.fengmotion?.downloadUpdate
-  const label = item.registryId ? '查看委托' : item.botId ? '看对话' : item.workflowId ? '看工作流'
+  const label = item.approvalId ? '去审批' : item.registryId ? '查看委托' : item.botId ? '看对话' : item.workflowId ? '看工作流'
     : item.destination === 'methods' ? '查看导入' : item.destination === 'assets' || item.destination === 'reference' ? '打开资源库' : '回工作台'
   const title = [owner, project?.name, task?.track || task?.trackId].filter(Boolean).join(' · ')
   const stage = (item.mock ? '演示 · ' : '') + (item.delegation ?? item.stage)
