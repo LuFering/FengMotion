@@ -10,6 +10,7 @@ export type RobotExpression =
   | 'curious'
   | 'focused'
   | 'wake'
+  | 'panic'
 
 export interface GazePoint {
   x: number

@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-30 · 顶栏机器人「出逃 / 穿梭离岗」动画与消防逃生图标（`feat/robot-animations`）
+
+- **源码已改**　在固定分支 `feat/robot-animations` 上扩展 `EyeTracker` 新增 `'panic'` 惊慌表情（圆眼、颤抖小瞳孔与八字眉），新增 `robotPresence.ts` 纯状态机与轻订阅 Store、`useRobotPresence.ts` 调度 Hook、`RobotEscapeSign.tsx` 消防逃生通道（ISO 7010 E001）替岗图标及预留落地环顾组件 `RobotArrivalAvatar.tsx`（本轮不改动 Bot 页面源码，避免与远程分支冲突）。
+- **已查验**　出逃播放「惊慌发抖 + 飞溅冷汗 → 漩涡向内吸附旋转缩小消失」，离岗后原 30×30px 工位切换为 22×22px 安全绿逃生门与疾跑小人标牌且不遮挡外圈环，`<EyeTracker>` 保持常驻挂载、灵动岛展开/消息/操作完全正常；支持召回回位动画（`returning`）与 `?robotPresence=escaping|escaped|returning`、`window.__fmRobotIdle.escape()/recall()` 即时预览。
+- **已通过**　`npx tsc -b`、`npx oxlint --max-warnings 0`、`npm run build`、全量前端单测 1,302 项（1,290 通过 / 0 失败 / 12 跳过，含新增 `tests/robot-presence.test.mjs` 4 项）及 Chromium 三主题（`dark`、`light`、`tactile`）分帧验收（详见[前端开发进度](frontend/docs/dev/开发进度.md)）。
+- **未执行**　未改动 `release/v0.2.2` 或 Bot 页面源码，未合并、未推送远端、未连接桌面运行实例或发布安装包。
+
 ## 2026-12-30 · 顶栏机器人闲时微表情与微动作（`feat/robot-animations`）
 
 - **源码已改**　新增 `robotIdle.ts` 纯逻辑状态机与编排表、`useRobotIdle.ts` 节拍调度 Hook、`RobotIdleStage.tsx` 矢量微道具层与 `robot-idle.css` 三主题样式；向后兼容扩展 `EyeTracker` 的 `expression` 与 `gazeTarget` 可选接口。包含弹琴（`piano`）、哼曲（`hum`）、戴耳机打节拍（`groove`）、轻打盹含惊醒反应（`doze`）与好奇张望（`curious`）五套演出。

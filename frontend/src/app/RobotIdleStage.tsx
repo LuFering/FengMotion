@@ -1,9 +1,11 @@
 import type { RobotIdleAct } from './robotIdle'
+import type { RobotPresencePhase } from './robotPresence'
 
 interface RobotIdleStageProps {
   act: RobotIdleAct | null
   waking: boolean
   reduced: boolean
+  presence?: RobotPresencePhase
 }
 
 const WHITE_KEYS = [35.5, 42.5, 49.5, 56.5, 63.5, 70.5, 77.5] as const
@@ -14,18 +16,45 @@ const BLACK_KEYS = [40.4, 47.4, 61.4, 68.4, 75.4] as const
  * 渲染在 `.fm-island` 之外、`.fm-island-anchor` 之内，绝不撑开 `.fm-island` 30×30px 布局盒，
  * 也不会被 `.fm-island-core` 的 overflow: clip 裁切。
  */
-export function RobotIdleStage({ act, waking, reduced }: RobotIdleStageProps) {
-  if (reduced || (!act && !waking)) return null
+export function RobotIdleStage({ act, waking, reduced, presence = 'present' }: RobotIdleStageProps) {
+  const showPresenceFx = presence === 'escaping' || presence === 'returning'
+  const showIdleFx = presence === 'present' && (!!act || waking)
+  if (reduced || (!showPresenceFx && !showIdleFx)) return null
 
   return (
     <div
       className="fm-robot-stage"
-      data-act={act ?? undefined}
-      data-wake={waking || undefined}
+      data-act={presence === 'present' ? (act ?? undefined) : undefined}
+      data-wake={presence === 'present' && waking ? true : undefined}
+      data-presence={showPresenceFx ? presence : undefined}
       aria-hidden="true"
     >
       <svg className="fm-robot-stage-svg" viewBox="0 0 120 56" fill="none">
-        {act === 'piano' && (
+        {presence === 'escaping' && (
+          <g className="fm-rp-escape-fx">
+            {/* 向圆心旋转收缩的吸入漩涡弧线 */}
+            <path className="fm-rp-vortex fm-rp-vortex-a" d="M39 28a21 21 0 0 1 17-20.6" />
+            <path className="fm-rp-vortex fm-rp-vortex-b" d="M81 28a21 21 0 0 1-17 20.6" />
+            <path className="fm-rp-vortex fm-rp-vortex-c" d="M44 28a16 16 0 0 1 28.5-10" />
+            <circle className="fm-rp-vortex-core" cx="60" cy="28" r="10.5" />
+            {/* 慌张飞溅的冷汗水滴 */}
+            <g transform="translate(80 14)">
+              <path className="fm-rp-sweat fm-rp-sweat-a" d="M2.2 0C3.9 2.3 4.4 3.4 4.4 4.5a2.2 2.2 0 1 1-4.4 0C0 3.4.5 2.3 2.2 0Z" />
+            </g>
+            <g transform="translate(35 16)">
+              <path className="fm-rp-sweat fm-rp-sweat-b" d="M1.8 0C3.2 1.9 3.6 2.8 3.6 3.7a1.8 1.8 0 1 1-3.6 0C0 2.8.4 1.9 1.8 0Z" />
+            </g>
+          </g>
+        )}
+
+        {presence === 'returning' && (
+          <g className="fm-rp-return-fx">
+            <circle className="fm-rp-return-ring" cx="60" cy="28" r="16" />
+            <circle className="fm-rp-return-ring fm-rp-return-ring-b" cx="60" cy="28" r="12" />
+          </g>
+        )}
+
+        {presence === 'present' && act === 'piano' && (
           <g className="fm-rp-piano">
             {/* 迷你弧角琴身底座：贴球体下沿但不遮眼睛 */}
             <rect className="fm-rp-piano-body" x="34" y="37.2" width="52" height="10.4" rx="2.8" />
@@ -80,7 +109,7 @@ export function RobotIdleStage({ act, waking, reduced }: RobotIdleStageProps) {
           </g>
         )}
 
-        {act === 'hum' && (
+        {presence === 'present' && act === 'hum' && (
           <g className="fm-rp-hum">
             {/* 右上连音符 ♫ */}
             <g transform="translate(84 18)">
@@ -115,7 +144,7 @@ export function RobotIdleStage({ act, waking, reduced }: RobotIdleStageProps) {
           </g>
         )}
 
-        {act === 'groove' && (
+        {presence === 'present' && act === 'groove' && (
           <g className="fm-rp-groove">
             {/* 贴合球体的极简头戴耳机与耳罩 */}
             <g className="fm-rp-phones">
@@ -139,7 +168,7 @@ export function RobotIdleStage({ act, waking, reduced }: RobotIdleStageProps) {
           </g>
         )}
 
-        {act === 'doze' && (
+        {presence === 'present' && act === 'doze' && (
           <g className="fm-rp-doze">
             <path className="fm-rp-z fm-rp-z-1" d="M83 22h4.2l-4.2 4.6h4.2" />
             <path className="fm-rp-z fm-rp-z-2" d="M89.5 16.5h5.2l-5.2 5.4h5.2" />
@@ -147,7 +176,7 @@ export function RobotIdleStage({ act, waking, reduced }: RobotIdleStageProps) {
           </g>
         )}
 
-        {act === 'curious' && (
+        {presence === 'present' && act === 'curious' && (
           <g className="fm-rp-curious">
             <path
               className="fm-rp-spark"
@@ -158,7 +187,7 @@ export function RobotIdleStage({ act, waking, reduced }: RobotIdleStageProps) {
           </g>
         )}
 
-        {waking && (
+        {presence === 'present' && waking && (
           <g className="fm-rp-wake">
             <path className="fm-rp-wake-ray fm-rp-wake-a" d="M80 12.5 85.5 8.5" />
             <path className="fm-rp-wake-ray fm-rp-wake-b" d="M83 18.5 89.5 17" />

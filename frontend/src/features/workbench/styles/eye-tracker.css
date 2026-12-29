@@ -34,6 +34,21 @@
   stroke-linejoin: round;
 }
 
+.eyt-panic-sclera {
+  fill: var(--fill-on, #0b0b0d);
+}
+
+.eyt-panic-pupil {
+  fill: var(--eyt-pupil-fill, var(--fill-slab, #0b0b0d));
+}
+
+.eyt-panic-brow {
+  fill: none;
+  stroke: var(--fill-on, #0b0b0d);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+
 /* a press on the toy opens a chat bubble off its lower right: the
    pet's bubble, its square corner pointing back at the face */
 .eyt { position: relative; }

@@ -303,14 +303,14 @@ export function EyeTracker({
         nextBlink = now + (idle ? 2000 : 2600 + Math.random() * 3200);
       }
       const since = now - blink;
-      if (blink && since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
+      const expr: RobotExpression = still ? "neutral" : exprRef.current;
+      if (blink && since < 160 && expr !== "panic") lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
 
       const overrideGaze = still ? null : gazeRef.current;
       if (overrideGaze) {
         t.tx = clamp(overrideGaze.x, -0.85, 0.85);
         t.ty = clamp(overrideGaze.y, -0.85, 0.85);
       }
-      const expr: RobotExpression = still ? "neutral" : exprRef.current;
 
       /* the turn that brings the front of the ball to the face's
          spot: yaw about the vertical, pitch about the horizontal */
@@ -367,26 +367,36 @@ export function EyeTracker({
           wScale = 1.12;
           hScale = 1.16;
         }
+        const isPanic = expr === "panic";
         const w = e0.w * sx * wScale;
         const h = Math.max(0.6, e0.h * k * lid * hScale);
         const rect = g.querySelector<SVGRectElement>(".eyt-eye");
         const arc = g.querySelector<SVGPathElement>(".eyt-expr");
+        const panicLayer = g.querySelector<SVGGElement>(".eyt-panic");
         if (rect) {
           rect.setAttribute("x", (-w / 2).toFixed(2));
           rect.setAttribute("y", (-h / 2).toFixed(2));
           rect.setAttribute("width", w.toFixed(2));
           rect.setAttribute("height", h.toFixed(2));
           rect.setAttribute("rx", Math.min(e0.r, w / 2, h / 2).toFixed(2));
-          rect.style.display = exprArc ? "none" : "";
+          rect.style.display = exprArc || isPanic ? "none" : "";
         }
         if (arc) {
-          if (exprArc) {
+          if (exprArc && !isPanic) {
             arc.setAttribute("d", exprArc.d);
             arc.setAttribute("stroke-width", String(exprArc.width));
             arc.setAttribute("transform", `scale(${sx.toFixed(3)} ${k.toFixed(3)})`);
             arc.style.display = "";
           } else {
             arc.style.display = "none";
+          }
+        }
+        if (panicLayer) {
+          if (isPanic) {
+            panicLayer.setAttribute("transform", `scale(${sx.toFixed(3)} ${k.toFixed(3)})`);
+            panicLayer.style.display = "";
+          } else {
+            panicLayer.style.display = "none";
           }
         }
         g.setAttribute(
@@ -595,6 +605,14 @@ export function EyeTracker({
               rx={eye.r}
             />
             <path className="eyt-expr" d="M-9.5 3.5 Q0 -9.5 9.5 3.5" style={{ display: "none" }} />
+            <g className="eyt-panic" style={{ display: "none" }}>
+              <circle className="eyt-panic-sclera" cx="0" cy="0" r="8.8" />
+              <circle className="eyt-panic-pupil" cx="0" cy="0.6" r="3.1" />
+              <path
+                className="eyt-panic-brow"
+                d={i === 0 ? "M-8 -10 L6.5 -14.2" : "M-6.5 -14.2 L8 -10"}
+              />
+            </g>
             {smile && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
           </g>
         ))}

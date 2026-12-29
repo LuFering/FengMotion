@@ -11,8 +11,10 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { islandFace } from './islandFace'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
+import { RobotEscapeSign } from './RobotEscapeSign'
 import { RobotIdleStage } from './RobotIdleStage'
 import { useRobotIdle } from './useRobotIdle'
+import { useRobotPresence } from './useRobotPresence'
 import './styles/robot-idle.css'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { activityPriority, isStageExecuting, type Activity, type IslandTarget } from './islandActivity'
@@ -223,8 +225,11 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
   const detailsButton = <Button variant="ghost" className="fm-island-details" aria-label="任务操作与最近动态" onClick={showDetails}>
     <UiIcon icon={current ? SemIcons.more : SemIcons.history} size="sm" />
   </Button>
-  const idleEligible = !blocked && !expanded && !current && !player && !crew && !details && !files && !flashOnly
+  const presence = useRobotPresence({ reduced })
+  const idleEligible = !blocked && !expanded && !current && !player && !crew && !details && !files && !flashOnly && presence.phase === 'present'
   const robotIdle = useRobotIdle({ eligible: idleEligible, reduced, hovering, focused })
+  const faceExpression = presence.phase !== 'present' ? presence.expression : (current ? 'neutral' : robotIdle.expression)
+  const faceGaze = presence.phase !== 'present' ? presence.gazeTarget : (current ? null : robotIdle.gazeTarget)
   return (
     <div ref={root} className="fm-agent-bar-shell fm-island-anchor" {...picker.delivery}
       onPointerEnter={e => { if (e.pointerType === 'mouse') setHovering(true) }}
@@ -282,7 +287,9 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
       <div className="fm-island" data-state={current?.status ?? 'idle'} data-working={current && isStageExecuting(current)} data-expanded={expanded} data-reduced={reduced}
         data-split={split} data-preview={!!delta} data-direction={delta || direction}
         data-details={details} data-files={files} data-crew={!!crew} data-dropping={picker.dropping}
-        data-idle-act={robotIdle.act ?? undefined} data-idle-wake={robotIdle.waking || undefined}>
+        data-presence={presence.phase !== 'present' ? presence.phase : undefined}
+        data-idle-act={presence.phase === 'present' ? (robotIdle.act ?? undefined) : undefined}
+        data-idle-wake={presence.phase === 'present' && robotIdle.waking ? true : undefined}>
         <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
           animate={{ width: expanded ? width : diameter }}>
           <Button ref={trigger} type="button" variant="ghost" className="fm-island-trigger"
@@ -297,9 +304,10 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
             </svg>}
             <EyeTracker {...islandFace} eyes={current?.status === 'failed' ? 'Squares' : current?.status === 'waiting' ? 'Dots' : 'Slant'}
               smile={current?.status === 'done'} eyeHeight={current && isStageExecuting(current) ? .68 : 1}
-              expression={current ? 'neutral' : robotIdle.expression}
-              gazeTarget={current ? null : robotIdle.gazeTarget}
+              expression={faceExpression}
+              gazeTarget={faceGaze}
               within="#app" />
+            <RobotEscapeSign phase={presence.phase} reduced={reduced} />
           </Button>
           <div className="fm-island-line" data-multiple={multiple} id={lineId} ref={line} inert={!expanded}>
             {!blocked && <IslandDrop onActive={setFiles} onStart={() => setDetails(false)} root={root} project={memberProject} onOpenMember={onOpenMember} onOpenActivity={onOpenActivity} />}
@@ -363,7 +371,7 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
           </span> : <UiIcon icon={newInMain ? SemIcons.search : SemIcons.plus} size="md" />}
         </IslandSatellite>
       </div>
-      <RobotIdleStage act={robotIdle.act} waking={robotIdle.waking} reduced={reduced} />
+      <RobotIdleStage act={robotIdle.act} waking={robotIdle.waking} reduced={reduced} presence={presence.phase} />
       <span className="sr-only" role="status" aria-atomic="true">{current || crew ? summary : toolsOpen && visibleProject?.name}</span>
     </div>
   )
