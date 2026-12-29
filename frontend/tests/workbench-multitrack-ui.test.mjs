@@ -347,7 +347,7 @@ test('沿用原版轨道双栏和确认条，拆为多轨只放在原更多菜�
   const rows = read('src/features/workbench/components/timeline/TimelineRows.tsx')
   const monitor = read('src/features/workbench/components/stage/WorkbenchMonitor.tsx')
   const toolbar = read('src/features/workbench/styles/workbench-timeline/toolbar.css')
-  assert.match(toolbar, /--wb-tl-gutter: clamp\(164px, 16.5cqi, 184px\)/)
+  assert.match(toolbar, /width: calc\(var\(--wb-tl-gutter\) - 8px\)/)
   assert.doesNotMatch(monitor, /data-solo|soloTimeline/)
   assert.match(monitor, /className="fw-tl-split" hidden=\{!showTimeline\}/)
   assert.doesNotMatch(timeline + rows + head + toolbar, /wb-tl-(solo-|focus-track|head-btn|split-btn)/)

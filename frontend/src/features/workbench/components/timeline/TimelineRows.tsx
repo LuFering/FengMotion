@@ -333,7 +333,7 @@ export function TimelineRows(props: TimelineRowsProps) {
 
         {groups.length === 0 && !hasMainFilm && !unavailable && (
           <div className="wb-tl-empty" role="status">
-            <span title={trackStatus}>当前仅有整片</span> · 拖动画面条选择时间范围
+            <span title={trackStatus}>当前仅有整片</span>拖动画面条选择时间范围
           </div>
         )}
 
@@ -382,7 +382,7 @@ export function TimelineRows(props: TimelineRowsProps) {
                 data-off={(!collapsed || single) && firstTrack.hidden || undefined}
                 data-solo-dimmed={(!collapsed || single) && Boolean(soloTrackId && soloTrackId !== firstTrack.id && group.category !== 'audio') || undefined}
                 data-locked={(!collapsed || single) && Boolean(firstTrack.locked || lockedTrackIds?.has(firstTrack.id)) || undefined}>
-                <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed ? `${group.label} · ${countText}` : firstTrack.name}>
+                <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed && !single ? `${group.label} · ${countText}` : firstTrack.name}>
                   {collapsed && !single ? <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
                   </span> : <TrackCrew id={firstTrack.id} name={firstTrack.name} disabled={unavailable}

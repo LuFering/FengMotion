@@ -310,45 +310,47 @@ export function TimelineHead(props: TimelineHeadProps) {
       {transport}
       <div className="wb-tl-tools">
         {layerSwitch}
-        {/* 找元素：命中的高亮、其余变淡，回车跳到下一个 */}
-        {trackCount > 0 && <label title="搜片段（/）" className="wb-tl-search" data-active={search.query ? true : undefined}>
-          <UiIcon icon={SemIcons.search} size="sm" />
-          <input
-            ref={searchInput}
-            type="search"
-            value={search.query}
-            placeholder="搜索片段"
-            aria-label="在轨道上找元素"
-            onChange={(e) => search.setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); search.step(e.shiftKey ? -1 : 1) }
-              else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (search.query) search.setQuery(''); else e.currentTarget.blur() }
-            }}
-          />
-          {search.query && <span className="wb-tl-search-count" aria-live="polite">{search.count ? `${search.index + 1}/${search.count}` : '0'}</span>}
-        </label>}
-        {/* 常驻入出点分段组（窄面板收回「更多」）；逐帧 / 切点留在「更多」，播控行已有同样按钮 */}
-        <div className="wb-tl-well" data-well="io">{rangeMarkers}</div>
-        <div className="wb-tl-head-left">
-          <TimelineFocusDock {...props} />
-          {trackCount > 0 && !tracksVerified && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="wb-tl-ref-flag" tabIndex={0} role="status" aria-label="轨道尚未确认与当前版本对应">
-                  <span className="wb-tl-ref-dot" aria-hidden="true" />
-                  <small className="wb-tl-note">轨道未核对</small>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{trackStatus || '这些轨道尚未确认与当前版本对应，可浏览和定位。'}</TooltipContent>
-            </Tooltip>
-          )}
-          {note && <small className="wb-tl-note wb-tl-head-note" role="status">{note}</small>}
-        </div>
+        <div className="wb-tl-tools-lane">
+          {/* 找元素：命中的高亮、其余变淡，回车跳到下一个 */}
+          {trackCount > 0 && <label title="搜片段（/）" className="wb-tl-search" data-active={search.query ? true : undefined}>
+            <UiIcon icon={SemIcons.search} size="sm" />
+            <input
+              ref={searchInput}
+              type="search"
+              value={search.query}
+              placeholder="搜索片段"
+              aria-label="在轨道上找元素"
+              onChange={(e) => search.setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); search.step(e.shiftKey ? -1 : 1) }
+                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (search.query) search.setQuery(''); else e.currentTarget.blur() }
+              }}
+            />
+            {search.query && <span className="wb-tl-search-count" aria-live="polite">{search.count ? `${search.index + 1}/${search.count}` : '0'}</span>}
+          </label>}
+          {/* 常驻入出点分段组（窄面板收回「更多」）；逐帧 / 切点留在「更多」，播控行已有同样按钮 */}
+          <div className="wb-tl-well" data-well="io">{rangeMarkers}</div>
+          <div className="wb-tl-head-left">
+            <TimelineFocusDock {...props} />
+            {trackCount > 0 && !tracksVerified && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="wb-tl-ref-flag" tabIndex={0} role="status" aria-label="轨道尚未确认与当前版本对应">
+                    <span className="wb-tl-ref-dot" aria-hidden="true" />
+                    <small className="wb-tl-note">轨道未核对</small>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{trackStatus || '这些轨道尚未确认与当前版本对应，可浏览和定位。'}</TooltipContent>
+              </Tooltip>
+            )}
+            {note && <small className="wb-tl-note wb-tl-head-note" role="status">{note}</small>}
+          </div>
 
-        <div className="wb-tl-head-right">
-          {viewWindow && <span className="wb-tl-view-window" title="当前可见时间窗">{viewWindow}</span>}
-          {zoomControls}
-          {moreMenu}
+          <div className="wb-tl-head-right">
+            {viewWindow && <span className="wb-tl-view-window" title="当前可见时间窗">{viewWindow}</span>}
+            {zoomControls}
+            {moreMenu}
+          </div>
         </div>
       </div>
     </div>

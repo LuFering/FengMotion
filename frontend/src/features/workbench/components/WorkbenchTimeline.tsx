@@ -5,6 +5,7 @@ import { quietSpans } from '../model/crewReview'
 import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
 import { TimelineFilmstrip } from './Filmstrip'
 import { useAudioPeaks } from '../hooks/useAudioPeaks'
+import { useTimelineGutter } from '../hooks/stage/useTimelineGutter'
 import { AudioWaveform } from './timeline/AudioWaveform'
 import type { TimelinePlayback } from '@/features/workbench/components/timeline/TimelineHead'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -501,8 +502,11 @@ export function WorkbenchTimeline({
     setHover({ time: clamp(viewStart + ratio * width, 0, limit), ratio })
   }
 
+  const hasLinkedTrack = Boolean(crew?.roster && rowGroups.some(group =>
+    group.tracks.some(row => crew.links.has(row.id))))
+  const { containerRef: root, ...gutter } = useTimelineGutter(hasLinkedTrack)
+
   /* 轨道区宽度：刻度密度与标签避让都按它算 */
-  const root = useRef<HTMLElement>(null)
   const [laneWidth, setLaneWidth] = useState(0)
   useEffect(() => {
     const lane = track.current
@@ -640,7 +644,7 @@ export function WorkbenchTimeline({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [filmMediaRef, filmPlaying, viewStart, width, frameFps, limit, laneWidth])
+  }, [root, filmMediaRef, filmPlaying, viewStart, width, frameFps, limit, laneWidth])
   const playhead = playheadVisible ? <span className="wb-tl-playhead" style={{ left: `${pct(currentTime)}%` }} aria-hidden="true" /> : null
   const reply = !span && !unavailable && reviewCues?.cues.find(cue => cue.reply)
   const hoverGuide = <>
@@ -672,6 +676,9 @@ export function WorkbenchTimeline({
   return (
     <section
       className="wb-tl"
+      style={{ '--wb-tl-gutter': `${gutter.width}px` } as React.CSSProperties}
+      data-gutter-compact={gutter.width < 172 || undefined}
+      data-resizing-gutter={gutter.resizing || undefined}
       data-reel={compactFilm || undefined}
       data-compact={dense || undefined}
       data-whole={!tracks.length || undefined}
@@ -688,7 +695,7 @@ export function WorkbenchTimeline({
       onKeyDownCapture={(e) => {
         if (!unavailable) return
         const target = e.target as HTMLElement | null
-        if (target && (!e.currentTarget.contains(target) || target.closest('.fw-transport') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        if (target && (!e.currentTarget.contains(target) || target.closest('.fw-transport, [role="separator"]') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
         if (!isTimelineShortcutKey(e.key)) return
         e.preventDefault()
         e.stopPropagation()
@@ -817,6 +824,20 @@ export function WorkbenchTimeline({
         multitrackSplit={multitrackSplit}
         note={note}
         viewWindow={effectiveZoom > 1.001 ? `${formatTenths(viewStart)}–${formatTenths(viewEnd)}` : undefined}
+      />
+
+      <div
+        className="wb-tl-gutter-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整轨道名称栏宽度"
+        aria-valuemin={gutter.min}
+        aria-valuemax={gutter.max}
+        aria-valuenow={gutter.width}
+        aria-valuetext={`${gutter.width} 像素`}
+        tabIndex={0}
+        title={gutter.resizing ? '' : '拖动调整轨道名称栏宽度，双击恢复默认'}
+        {...gutter.separatorProps}
       />
 
       {/* ── 2. 待确认修改浮层（若存在，浮在顶部通知，不挤压内容） ── */}

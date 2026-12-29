@@ -35,16 +35,50 @@
   padding: 0 0 var(--c-pad);
 }
 
-/* 固定轨头与内容区共用一条分界线。 */
-.wb-tl-sticky-head::before, .wb-tl-rows::before {
+/* 绝对定位的网格项以内容区为坐标原点，不含监看器左右留白。
+   跨过可选的确认条，止于工作区底部，平移条在下一行。 */
+.wb-tl[data-preview] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.wb-tl-pending { grid-row: 2; z-index: 11; }
+.wb-tl-workspace { grid-row: 3; }
+.wb-tl-pan { grid-row: 4; }
+.wb-tl-gutter-resizer {
+  position: absolute;
+  grid-area: 1 / 1 / 4 / 2;
+  top: var(--wb-tl-head-h);
+  bottom: 0;
+  left: calc(var(--wb-tl-gutter) - 9px);
+  margin-left: -5px;
+  width: 11px;
+  z-index: 10;
+  cursor: col-resize;
+  touch-action: none;
+}
+.wb-tl-gutter-resizer::before {
   content: '';
   position: absolute;
-  left: calc(var(--wb-tl-gutter) - 9px);
-  top: 0;
-  bottom: 0;
+  inset: 0 auto 0 5px;
   width: 1px;
   background: var(--line);
-  pointer-events: none;
+}
+.wb-tl-gutter-resizer:focus-visible { outline: none; }
+.wb-tl-gutter-resizer:is(:hover, :focus-visible)::before,
+.wb-tl[data-resizing-gutter] .wb-tl-gutter-resizer::before {
+  width: 2px;
+  background: var(--acc-fg, var(--acc));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .wb-tl:not([data-resizing-gutter]) .wb-tl-gutter-resizer::before {
+    transition: background-color var(--fm-dur-micro) ease-out;
+  }
+}
+.wb-tl[data-resizing-gutter], .wb-tl[data-resizing-gutter] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  transition: none !important;
 }
 
 /* 选区与播放头覆盖层：严格对齐右侧轨道槽，不穿透左侧轨头 */

@@ -46,7 +46,9 @@
 }
 
 .wb-tl-empty {
-  padding: 10px 4px;
+  display: grid;
+  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+  padding-block: 10px;
   color: var(--tx3);
   font-size: 11px;
 }
