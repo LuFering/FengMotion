@@ -1,6 +1,6 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
 import { prepareEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
@@ -9,19 +9,8 @@ import { HomeComposer } from '@/features/home/components/HomeComposer'
 import { homeSendGate, queuedSendOutcome } from '@/features/home/model/homeSendGate'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 import { toast } from '@/shared/lib/toast'
+import { HeroStage } from '@/features/home/components/HeroStage'
 
-/**
- * 首页 · 第一屏
- *
- * 原样取自 public/preview/home-film-v3.html 的 nav + hero；
- * 首屏动效也按原逻辑搬：逐字入场 → 牵线 → 续写 → 下划线 → 印章 → 内容上浮。
- */
-const CHAR_STEP = 95
-const CURVE_START = 5 * CHAR_STEP + 220
-const CURVE_MS = 620
-const L2_START = CURVE_START + CURVE_MS + 260
-const UNDER_START = L2_START + 5 * CHAR_STEP + 260
-const READY_AT = UNDER_START + 500
 const MIST_PHRASES = [
   '做一条 15 秒香水广告，画面简洁、有质感',
   '做一个雨夜重逢的故事短片，氛围温暖',
@@ -30,145 +19,6 @@ const MIST_PHRASES = [
   '做一条 30 秒科普视频，讲清什么是 Token',
   '把这段字幕放大一点，其他画面保持不变',
 ]
-
-/**
- * 右侧首屏轮转：文案模块 → 视频，共 3 轮。
- * 每轮只换文案、强调色与对应演示视频及真实时长。
- */
-type HeroCycle = { l1: string; l2a: string; kw: string; accent: string; reel: string; durationSec: number }
-
-const HERO_CYCLES: HeroCycle[] = [
-  { l1: '从一句话，', l2a: '到一条', kw: '片子', accent: '#3B8CF8', reel: './media/home/reel-1.mp4', durationSec: 9 },
-  { l1: '从一个念头，', l2a: '到一场', kw: '好戏', accent: '#39B7A8', reel: './media/home/reel-2.mp4', durationSec: 15 },
-  { l1: '从一段故事，', l2a: '到一部', kw: '作品', accent: '#E08A3C', reel: './media/home/reel-3.mp4', durationSec: 6 },
-]
-
-const HERO_LEAD = '让 AI agent 用一行行代码，重新定义你内心的小巧思。'
-const TEXT_HOLD = 4600
-const FLIP_MS = 620
-
-type HeroPhase = 'text' | 'textOut' | 'video' | 'videoOut'
-
-function Chars({ text, cls, start }: { text: string; cls: string; start: number }) {
-  return (
-    <>
-      {[...text].map((ch, i) => (
-        <span key={`${cls}-${i}`} className={`hf-char ${cls}`}
-              style={{ animationDelay: `${start + i * CHAR_STEP}ms` }}>
-          {ch === ' ' ? '\u00A0' : ch}
-        </span>
-      ))}
-    </>
-  )
-}
-
-function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
-  const titleRef = useRef<HTMLHeadingElement>(null)
-  const inkRef = useRef<SVGSVGElement>(null)
-  const curveRef = useRef<SVGPathElement>(null)
-  const underRef = useRef<SVGPathElement>(null)
-
-  // 每轮都要重测：换文案后字宽变了（「念头」「故事」比「一句话」宽），牵线与下划线必须重算
-  useEffect(() => {
-    const timers: number[] = []
-    const measure = () => {
-      const title = titleRef.current
-      const ink = inkRef.current
-      const curve = curveRef.current
-      const under = underRef.current
-      if (!title || !ink || !curve || !under) return
-      // 只读布局坐标，不取消入场动画。窗口缩放时不会重新播放逐字动画。
-      const host = title.getBoundingClientRect()
-      const l1 = title.querySelectorAll<HTMLElement>('.hf-char-l1')
-      const l2 = title.querySelectorAll<HTMLElement>('.hf-char-l2')
-      const kw = title.querySelector<HTMLElement>('.hf-kw')
-      if (!l1.length || !l2.length || !kw) return
-      const last = l1[l1.length - 1].getBoundingClientRect()
-      const first = l2[0].getBoundingClientRect()
-      const kwRect = kw.getBoundingClientRect()
-      const x1 = last.right - host.left + 4
-      const y1 = l1[l1.length - 1].offsetTop + last.height * .62
-      const x2 = first.left - host.left - 8
-      const y2 = (l2[0].parentElement?.offsetTop ?? 0) + l2[0].offsetTop + first.height * .62
-      curve.setAttribute('d', `M ${x1} ${y1} C ${x1 + 78} ${y1 + 30}, ${x2 - 70} ${y2 - 40}, ${x2} ${y2}`)
-      const len = curve.getTotalLength()
-      curve.style.strokeDasharray = String(len)
-      curve.style.strokeDashoffset = String(len)
-      ink.setAttribute('viewBox', `0 0 ${host.width} ${host.height}`)
-      ink.style.width = `${host.width}px`
-      ink.style.height = `${host.height}px`
-
-      const ux1 = kwRect.left - host.left
-      const ux2 = kwRect.right - host.left
-      const uy = kwRect.bottom - host.top + 6
-      under.setAttribute('d', `M ${ux1} ${uy} C ${ux1 + 14} ${uy + 7}, ${ux2 - 16} ${uy + 9}, ${ux2} ${uy + 2}`)
-      const ulen = under.getTotalLength()
-      under.style.strokeDasharray = String(ulen)
-      under.style.strokeDashoffset = String(ulen)
-    }
-
-    // 等字体布局稳定后再测线，并在容器宽度变化（如侧栏展开/收起）或主题切换时重测，避免牵线/下划线错位
-    let rafA = 0
-    let rafB = 0
-    const scheduleMeasure = () => {
-      measure()
-      window.cancelAnimationFrame(rafA)
-      window.cancelAnimationFrame(rafB)
-      // 容器查询（cqi）字号向 .hf-kw 子节点继承可能晚一帧完成，补两帧确保起终点与字宽同步。
-      rafA = window.requestAnimationFrame(() => {
-        measure()
-        rafB = window.requestAnimationFrame(measure)
-      })
-    }
-
-    document.fonts?.ready.then(() => { scheduleMeasure() })
-    timers.push(window.setTimeout(scheduleMeasure, 60))
-    timers.push(window.setTimeout(() => curveRef.current?.classList.add('is-drawn'), CURVE_START))
-    timers.push(window.setTimeout(() => underRef.current?.classList.add('is-drawn'), UNDER_START))
-    const ro = typeof ResizeObserver !== 'undefined' && titleRef.current
-      ? new ResizeObserver(() => scheduleMeasure())
-      : null
-    if (ro && titleRef.current) {
-      ro.observe(titleRef.current)
-      // 容器断点切换后字宽可能晚一帧才更新，同时观察首字与关键词末字，确保 .hf-kw 缩放后重测。
-      const firstChar = titleRef.current.querySelector('.hf-char-l1')
-      const kwChars = titleRef.current.querySelectorAll('.hf-kw .hf-char')
-      const lastKwChar = kwChars[kwChars.length - 1]
-      if (firstChar) ro.observe(firstChar)
-      if (lastKwChar) ro.observe(lastKwChar)
-    }
-    const mo = typeof MutationObserver !== 'undefined'
-      ? new MutationObserver(() => scheduleMeasure())
-      : null
-    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => {
-      timers.forEach((t) => window.clearTimeout(t))
-      window.cancelAnimationFrame(rafA)
-      window.cancelAnimationFrame(rafB)
-      ro?.disconnect()
-      mo?.disconnect()
-    }
-  }, [cycle])
-
-  return (
-    <h1 className="hf-title" ref={titleRef}>
-      <span className="hf-l1"><Chars text={copy.l1} cls="hf-char-l1" start={0} /></span>
-      <span className="hf-l2"><Chars text={copy.l2a} cls="hf-char-l2" start={L2_START} /><span className="hf-kw"><Chars text={copy.kw} cls="hf-char-l2" start={L2_START + 3 * CHAR_STEP} /></span></span>
-      <svg className="hf-ink" ref={inkRef} aria-hidden="true">
-        <path ref={curveRef} className="hf-curve" />
-        <path ref={underRef} className="hf-under" />
-      </svg>
-      <span className="hf-seal" aria-hidden="true">
-        <svg viewBox="0 0 54 54">
-          <circle cx="27" cy="27" r="25" fill="none" stroke="currentColor" strokeWidth=".8" opacity=".7" />
-          <circle cx="27" cy="27" r="21" fill="none" stroke="currentColor" strokeWidth=".4" opacity=".45" />
-          <text x="27" y="25" textAnchor="middle">FENG</text>
-          <text x="27" y="34" textAnchor="middle">MOTION</text>
-        </svg>
-      </span>
-    </h1>
-  )
-}
 
 export type Attachment = { id: number; file: File; name: string; size: number; kind: HomeAttachmentKind; previewUrl?: string; purpose?: 'reference' }
 
@@ -204,8 +54,6 @@ export function Home(props: {
   /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应 */
   projects?: { id: string; name: string; path: string }[]
 }) {
-  // 启动片头已承担入场。第一轮直接排好标题，保留后续视频和文字轮转。
-  const [skipEntrance, setSkipEntrance] = useState(!!props.skipEntrance)
   const [ready, setReady] = useState(!!props.skipEntrance)
   /* 草稿往返：离开首页再回来，输入、附件与所选项目还在（见 homeDraft）；发送成功才清空 */
   const [restoredDraft] = useState(() => readHomeDraft<Attachment>())
@@ -281,12 +129,10 @@ export function Home(props: {
   const fileRef = useRef<HTMLInputElement>(null)
   const imageRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLInputElement>(null)
-  const [cycle, setCycle] = useState(0)
-  const [phase, setPhase] = useState<HeroPhase>('text')
-  const [reduced, setReduced] = useState(false)
+  const [reduced, setReduced] = useState(() =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce')
   const [hidden, setHidden] = useState(() => document.documentElement.dataset.windowInactive === 'true')
   const [idle, setIdle] = useState(false)
-  const reel = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     let timer: number
     const wake = () => {
@@ -304,20 +150,11 @@ export function Home(props: {
       events.forEach(name => window.removeEventListener(name, wake))
     }
   }, [])
-  useEffect(() => {
-    const video = reel.current
-    if (!video) return
-    if (!hidden && !idle && !reduced) void video.play().catch(() => {})
-    return () => video.pause()
-  }, [phase, cycle, hidden, idle, reduced])
 
-  // 页面锁一页 + 首轮就绪；墨线测量搬进 HeroTitle，每轮重跑
   useEffect(() => {
     document.documentElement.classList.add('home-one-page')
     document.body.classList.add('home-one-page')
-    const timer = window.setTimeout(() => setReady(true), READY_AT)
     return () => {
-      window.clearTimeout(timer)
       document.documentElement.classList.remove('home-one-page')
       document.body.classList.remove('home-one-page')
     }
@@ -328,7 +165,6 @@ export function Home(props: {
     const sync = () => {
       const reduce = mq.matches || document.documentElement.dataset.motion === 'reduce'
       setReduced(reduce)
-      if (reduce) setPhase('text')
     }
     sync()
     const observer = new MutationObserver(sync)
@@ -336,22 +172,6 @@ export function Home(props: {
     mq.addEventListener('change', sync)
     return () => { mq.removeEventListener('change', sync); observer.disconnect() }
   }, [])
-
-  // 右侧轮转：文案完整展示后 3D 翻出 → 按当前视频实际时长播放 → 翻出 → 下一轮文案
-  useEffect(() => {
-    if (reduced || hidden || idle) return
-    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? HERO_CYCLES[cycle].durationSec * 1000 : FLIP_MS
-    const id = window.setTimeout(() => {
-      if (phase === 'text') setPhase('textOut')
-      else if (phase === 'textOut') {
-        setSkipEntrance(false)
-        setPhase('video')
-      }
-      else if (phase === 'video') setPhase('videoOut')
-      else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
-    }, hold)
-    return () => window.clearTimeout(id)
-  }, [phase, cycle, reduced, hidden, idle])
 
   /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
@@ -594,25 +414,8 @@ export function Home(props: {
         </div>
 
         <div className="hf-copy">
-          <div className="hf-stage" style={{ '--hf-cycle-ink': HERO_CYCLES[cycle].accent } as CSSProperties}>
-            <div key={`text-${cycle}`} data-arrived={skipEntrance || undefined}
-                 className={`hf-panel hf-panel-text${phase === 'textOut' ? ' is-out' : ''}${phase === 'video' || phase === 'videoOut' ? ' is-hidden' : ''}`}>
-              <HeroTitle copy={HERO_CYCLES[cycle]} cycle={cycle} />
-              <p className="hf-lead">{HERO_LEAD}</p>
-            </div>
-
-            {(phase === 'video' || phase === 'videoOut') && (
-              <div key={`video-${cycle}`}
-                   className={`hf-panel hf-video-panel${phase === 'videoOut' ? ' is-out' : ''}`} aria-hidden="true">
-                <div className="hf-reel-frame">
-                  <video className="hf-reel" src={HERO_CYCLES[cycle].reel}
-                         ref={reel}
-                         style={{ animationDuration: `${HERO_CYCLES[cycle].durationSec}s` }}
-                         muted loop playsInline preload="auto" />
-                </div>
-              </div>
-            )}
-          </div>
+          <HeroStage skipEntrance={props.skipEntrance} reduced={reduced} hidden={hidden} idle={idle}
+                     onReady={() => setReady(true)} />
         </div>
       </section>
     </div>
