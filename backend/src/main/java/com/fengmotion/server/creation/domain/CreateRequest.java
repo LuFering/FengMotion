@@ -175,7 +175,9 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                 throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "当前引擎、模型或任务不支持所选运行模式");
             }
         }
-        if (!askOnly() && Boolean.TRUE.equals(botDispatch)) {
+        // 显式 outputMode="ask" 仍严格拒绝 botDispatch 与源码目标；仅对 draft 请求因先出方案或 plan 权限降级只读时豁免。
+        boolean implicitPlan = !"ask".equals(outputMode) && askOnly();
+        if (!implicitPlan && Boolean.TRUE.equals(botDispatch)) {
             if (harness != null && com.fengmotion.server.harness.domain.HarnessEngine.find(harness).isEmpty()) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "capability_unavailable", "当前引擎尚未接入 Bot 派遣");
             if (!draftOnly() || skillStepRun() || workflow != null || sessionId == null || sessionId.isBlank()
@@ -183,7 +185,7 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                 throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "Bot 派遣需要工作台改稿会话和消息身份");
             }
         }
-        if (!askOnly() && (target != null || sourceTargets != null || sourceHash != null || scope != null) && (!draftOnly() || baseVersion == null || baseVersion < 0
+        if (!implicitPlan && (target != null || sourceTargets != null || sourceHash != null || scope != null) && (!draftOnly() || baseVersion == null || baseVersion < 0
                 || sourceHash == null || !sourceHash.matches("files=\\d+;sha256=(?:[0-9a-f]{64}|empty)"))) {
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "validation_error", "源码目标或修改范围需要 draft 模式、baseVersion 和 sourceHash");

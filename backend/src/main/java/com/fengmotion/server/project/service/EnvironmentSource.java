@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import static com.fengmotion.server.common.LocalPrivacy.clean;
+import static com.fengmotion.server.common.LocalPrivacy.cleanPathAndSecrets;
 
 /** 每次调用从授权记录重建。单文件授权永不扩大到其父目录。 */
 final class EnvironmentSource {
@@ -35,7 +36,7 @@ final class EnvironmentSource {
 
     static boolean hidden(String name) {
         return PRIVATE.matcher(name).find() || ProjectEnvironmentService.IGNORED_DIRS.contains(name.toLowerCase(Locale.ROOT))
-                || !clean(name).equals(name);
+                || !cleanPathAndSecrets(name).equals(name);
     }
 
     static void noLinks(Path root, Path target) {

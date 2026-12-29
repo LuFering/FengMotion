@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-29 · 五分支本地集成合入与桌面端更新（release/v0.2.2）
+
+- **已查验**　将 `feat/permission-approval-modes`、`feat/backend-lite-and-lifecycle`、`feat/env-scout-bot`、`feat/workbench-console-redesign`、`feat/launch-intro-experience` 按序 `--no-ff` 合入本地 `release/v0.2.2`（`3ac67070` → `ddf478c4` → `a3c76ac5` → `f99a1079` → `7f98bb1a`），保留 `0.2.2` 版本号、精简版 `ROADMAP.md` 与此前实时草稿/出片修复。
+- **已查验**　补齐三处集成加固：① `LocalPrivacy.java` 跳过空 `user.name` 正则并新增 `cleanPathAndSecrets()`，`EnvironmentSource.hidden()` 避免短用户名误杀正常源码文件；② `frontend/src/app/launch/flight.ts` 改用纯 JS 计算缩放比例，避免旧内核不支持 CSS `calc(px/px)`；③ `CreateRequest.validateOutputMode()` 将 `!askOnly()` 豁免收窄为仅对 `draft` 降级只读规划生效，保留显式 `outputMode: "ask"` 对 `botDispatch` 与源码目标的严格拒绝。
+- **已通过**　桌面壳 `build:shell` 与脚本测试 40 项（39 通过 / 0 失败 / 1 跳过）；后端 Node 桥接测试 122/122；前端 `tsc -b`、`npm run lint`、`npm run build` 及全量单测 1,279 项（1,271 通过 / 0 失败 / 8 跳过）；后端 Maven 全量 1,518 项初跑暴露 2 处 `CreateRequest` 契约回退与 3 处上下文并发 `SQLITE_BUSY`，修复后定向复跑 `ApprovalApiTest` / `SourceNotesRequestTest` / `BotTurnTest`（14/14）与 `SkillPackageApiTest` / `ProjectPresetApiTest`（17/17）全部通过，`mvn -DskipTests package` 已生成最新 JAR。
+- **未执行**　未运行 `mvn test` 全量二次重跑（修复仅涉及 `CreateRequest.validateOutputMode` 分支并已定向复跑全部受影响测试类）；未推送远端，未合并到 `main`，未做真实付费模型与跨平台实机验收。
+
 ## 2026-12-29 · 桌面冷启动与灵动岛交接
 
 - **已查验**　窗口首帧与 Java 冷启动并行。曝光轨迹与折带合成真实产品标记，轮廓收圆、折带变为双眼。服务或首页未就绪时机器人在中央呼吸，首页首轮加载结束后飞到真实头像，从落点揭幕。支持三主题、减弱动效、就绪后跳过与失败恢复。见[决策记录](docs/decisions/2026-12-29-桌面启动与首帧交接.md)。

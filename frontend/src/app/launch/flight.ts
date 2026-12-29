@@ -16,7 +16,9 @@ export function flyToIsland(layer: HTMLElement, finish: () => void) {
     const dy = y - innerHeight / 2
     const elapsed = Math.max(0, now - start)
     const t = smooth(Math.min(1, elapsed / 860))
-    const scale = `calc((var(--launch-size) * ${1 - t} + ${rect.width * t}px) / ${bot.offsetWidth}px)`
+    const startSize = Math.min(innerHeight * 0.18, 148)
+    const baseWidth = bot.offsetWidth || startSize
+    const scale = (startSize * (1 - t) + rect.width * t) / baseWidth
     bot.style.transform = `translate(-50%, -50%) translate(${dx * t}px, ${dy * t}px) scale(${scale})`
 
     wake.style.transform = `translate(${dx * t}px, ${dy * t}px) scale(${1 - t * .8}, ${t})`
