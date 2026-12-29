@@ -7,7 +7,7 @@
 | 范围 | 版本 | 说明 |
 | :--- | :--- | :--- |
 | **GitHub 公开版** | [v0.1.3][release] | 发布于 2026-11-24，提供 macOS arm64（[DMG][dmg] / [ZIP][mac]）、Windows x64（[安装版][setup] / [便携版][portable]）与 Linux x86_64（[AppImage][linux]）。 |
-| **当前源码** | `0.2.1` | 位于 [前端](../frontend/package.json) 与 [桌面端](../desktop/package.json)，尚未公开发布。首页展示的新版工作台需从源码启动体验。 |
+| **当前源码** | `0.2.2` | 位于 [前端](../frontend/package.json) 与 [桌面端](../desktop/package.json)，尚未公开发布。首页展示的新版工作台需从源码启动体验。 |
 | **本地后端服务** | `0.1.3` | 对应 [Maven 配置](../backend/pom.xml)，启动后可通过 `GET /api/health` 查验运行状态与版本号。 |
 
 > **设置入口差异**：公开版 `v0.1.3` 的引擎配置入口为「设置 → AI 与模型」，当前开发源码入口为「设置 → AI 引擎」。首次执行 Remotion 渲染时可能需要自动下载 Chromium。
@@ -16,7 +16,7 @@
 
 准备环境：Node.js 22.18+、npm、JDK 21、Maven；媒体元信息解析与缩略图提取需要 `ffmpeg` 与 `ffprobe`。
 
-当前集成开发分支为 [`feat/v0.2.1-integrated`](https://github.com/LuFering/FengMotion/tree/feat/v0.2.1-integrated)。以下命令会将开发数据与测试项目隔离保存在 `~/FengMotion-dev/`，不影响日常项目。
+当前集成开发分支为 [`release/v0.2.2`](https://github.com/LuFering/FengMotion/tree/release/v0.2.2)。以下命令会将开发数据与测试项目隔离保存在 `~/FengMotion-dev/`，不影响日常项目。
 
 **终端一：安装前端依赖并启动本地后端**
 
