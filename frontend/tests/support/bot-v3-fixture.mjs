@@ -21,7 +21,8 @@ const members = [
   ['subtitle', '小字', 'subtitle.reflow.v1'], ['review', '白白', 'render.repair.v1'], ['visual', '小帧', 'asset.repair.v1'],
   ['script', '小羽', 'script.outline.v1'], ['polish', '阿墨', 'copy.polish.v1'],
 ].map(([role, name, capability]) => ({ botId: role, role, name, capability }))
-const snapshot = { items: [], roster: { members, bindings: [], detached: [] } }
+const snapshot = { items: [], roster: { members, bindings: [], detached: [],
+  environment: { botId: 'environment', role: 'environment', name: '析境', capability: 'env.scout.v1' } } }
 const assets = ['海岸晨光', '片头背景', '栈道', '潮汐', '航拍', '片尾'].map((name, i) => ({
   id: 'a' + i, name: name + '.jpg', demo: true, mediaType: 'image', mimeType: 'image/jpeg', sizeBytes: 102400,
   sourceType: 'imported', processingStatus: 'ready', availability: 'enabled', licenseStatus: i % 2 ? 'unknown' : 'allowed',
@@ -85,7 +86,15 @@ export async function openStudio(theme, base) {
   const pending = new Promise(resolve => { release = resolve })
   const page = await fixture(theme, true, async ({ path, request, reply, route }) => {
     if (request.method() === 'POST') writes.push(path)
-    if (path === '/bot-members/presets') {
+    if (path.endsWith('/models')) {
+      await reply({ items: [
+        { id: 'gpt-5.5', label: '示例模型', isDefault: true, reasoningEfforts: ['low', 'medium', 'high'] },
+        { id: 'storyboard', label: '分镜测试模型', reasoningEfforts: ['low', 'medium', 'high'] },
+      ] })
+    } else if (path.endsWith('/environments')) {
+      await reply({ items: [{ id: 'harbor', name: '海港取景', fileCount: 2, displaySource: '授权资料',
+        liveCaptures: [], capabilities: {}, warnings: [], assets: [], designTokens: [], includePaths: [] }] })
+    } else if (path === '/bot-members/presets') {
       if (request.method() === 'POST') {
         const next = request.postDataJSON()
         if (presets.revision !== next.revision) throw new Error('轨道方案版本冲突')

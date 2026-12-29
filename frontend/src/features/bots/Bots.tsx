@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { statusOf } from '@/shared/lib/status'
@@ -6,16 +7,17 @@ import { toast } from '@/shared/lib/toast'
 import { Button } from '@/shared/ui/button'
 import { ActionComposer } from './components/ActionComposer'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { MemberFace } from './components/BotParts'
 import { BotContacts } from './components/BotContacts'
 import { StudioGlyph } from './components/StudioGlyph'
 import { Journal } from './components/Journal'
 import { canDelegate, DOMAINS, policies, type Domain, type Policy } from './agents/catalog'
-import { useAgents } from './agents/context'
+import { BotTitleSlot, useAgents } from './agents/context'
 import { ProjectDesk } from './components/ProjectDesk'
 import { registryId } from './services/memberProfiles'
 import { BOT_TEMPLATES } from './model/templates'
 import { availableMembers } from './model/members'
-import { createBot, useBotStore } from './model/botStore'
+import { createBot, getBotStoreSnapshot, useBotStore } from './model/botStore'
 import { resolveBotLaunch } from './model/workbench'
 import { resumeBotRuns } from './services/botRunner'
 import { identity } from './model/team'
@@ -24,20 +26,24 @@ import './styles/space.css'
 
 const stateOf = (policy: Policy) => statusOf(policy === 'allow' ? 'done' : policy === 'ask' ? 'waiting' : 'idle').s
 
-export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
+export function Bots(props: BotsPageProps & { currentProjectId?: string; initialPartner?: string }) {
   const { projects, launch, onProjectChange } = props
   const { bots, runs, saveError } = useBotStore()
   const { specialists, focusDomain, consumeDomain, registry, previews, openBotSettings } = useAgents()
   const members = useMemo(() => availableMembers(bots, previews), [bots, previews])
   const [selection, select] = useState<string>()
-  const [memberId, setMember] = useState<string>()
-  const [expanded, expand] = useState<Domain>()
+  const titleSlot = useContext(BotTitleSlot)
+  const [memberId, setMember] = useState(props.initialPartner)
+  const [expanded, expand] = useState<Domain | undefined>(() => !props.initialPartner ? undefined
+    : members.find(m => m.id === props.initialPartner)?.templateId === 'environment' ? 'environment' : 'studio')
   const [target, setTarget] = useState(launch)
   const [previous, remember] = useState<BotsPageProps['launch']>()
   const [history, showHistory] = useState(false)
   const project = projects.find(p => p.id === (selection ?? launch?.projectId ?? props.currentProjectId))
     ?? (!selection && !launch ? projects[0] : undefined)
-  const member = memberId === undefined ? members.find(m => m.templateId !== 'environment') : members.find(m => m.id === memberId)
+  const member = expanded === 'environment' ? members.find(m => registryId(m, members) === 'environment')
+    : memberId === undefined ? members.find(m => m.templateId !== 'environment') : members.find(m => m.id === memberId)
+  const partner = expanded && canDelegate(expanded) ? member : undefined
   const chosen = expanded && DOMAINS[expanded]
   const spec = expanded && specialists[expanded]
   const linked = !!project && !!spec?.projects.includes(project.id)
@@ -70,10 +76,15 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
     setMember(chosen?.templateId === 'environment' ? undefined : entry?.botId ?? (specific ? '' : undefined))
     expand(chosen?.templateId === 'environment' || launch.view === 'crew' && launch.registryId === 'environment' ? 'environment' : 'studio')
   }
-  const save = () => {
-    if (!member) throw new Error('这位专员已不可用。')
-    const template = BOT_TEMPLATES.find(t => t.id === member.templateId)
-    if (template && !bots.some(b => b.id === member.id)) createBot(template, member.id)
+  const resolveSender = () => {
+    // 审批期间可能从设置修改了模型，发送时按原成员 id 重新读取。
+    const stored = getBotStoreSnapshot().bots
+    const current = availableMembers(stored, previews).find(item => item.id === member?.id)
+    if (!current) throw new Error('这位专员已不可用。')
+    if (stored.some(item => item.id === current.id)) return current
+    const template = BOT_TEMPLATES.find(t => t.id === current.templateId)
+    if (!template) throw new Error('缺少成员模板，请重新选择。')
+    return createBot(template, current.id)
   }
   const noProject = !project && !props.projectsLoading
   const assignment = expanded && chosen && spec && effectivePolicy &&
@@ -98,8 +109,12 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
         <Button variant="ghost" size="icon-sm" aria-label={history ? '回到对话' : '回到全局 Bot'}
           onClick={() => history ? showHistory(false) : choose()}><UiIcon icon={SemIcons.back} size="md" /></Button>
       </HintTooltip>}
-      <BotContacts members={members} member={member} domain={expanded} projectId={project?.id} runs={runs}
-        choose={bot => choose(!bot ? undefined : bot.templateId === 'environment' ? 'environment' : 'studio', bot?.id)} />
+      {titleSlot && createPortal(<BotContacts selected={partner?.id} global={!expanded} projectId={project?.id}
+        choose={bot => choose(!bot ? undefined : bot.templateId === 'environment' ? 'environment' : 'studio', bot?.id)} />, titleSlot)}
+      <div className="agent-contact-title">
+        {partner ? <MemberFace bot={partner} size={24} /> : expanded && <StudioGlyph domain={expanded} />}
+        <strong>{partner ? identity(partner).name : chosen?.name ?? '全局 Bot'}</strong>
+      </div>
       {projects.length > 0 && <>
         <span className="agent-divider" />
         <MenuSelect label="" quiet ariaLabel="协作项目" icon={<UiIcon icon={SemIcons.creation} size="sm" />}
@@ -139,7 +154,7 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
             {noProject && !projects.length && <Button size="sm" onClick={() => choose()}>回到全局 Bot 新建项目</Button>}
           </div> : !member ? <p role="alert">该成员已不可用，请重新选择。</p>
             : <ProjectDesk key={project.id + expanded} domain={expanded} projectId={project.id}
-              props={props} assignment={assignment} members={members} target={target} member={member} save={save}
+              props={props} assignment={assignment} members={members} target={target} member={member} resolveSender={resolveSender}
               picker={<MenuSelect label="" ariaLabel="项目任务专员" quiet value={member.id}
                 options={members.filter(m => m.templateId !== 'environment')
                   .map(m => ({ value: m.id, label: identity(m).title }))} onChange={id => choose('studio', id)} />} />}

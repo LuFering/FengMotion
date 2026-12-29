@@ -1,4 +1,5 @@
-import { BotRailContext } from '@/features/bots/agents/context'
+import { BotTitleSlot } from '@/features/bots/agents/context'
+import { BotContacts } from '@/features/bots/components/BotContacts'
 import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
 import { useIslandActivities } from './useIslandActivities'
@@ -123,7 +124,7 @@ export function AppShell({
   view, onNavigate, onOpenLibrary, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
-  activities = [], onOpenActivity, onActivitySettled, memberProjectId, onOpenMember,
+  activities = [], onOpenActivity, onActivitySettled, memberProjectId, onOpenMember, onOpenPartner,
   children,
 }: {
   view: ViewId
@@ -147,12 +148,13 @@ export function AppShell({
   activities?: Activity[]
   onActivitySettled?: () => void
   memberProjectId?: string | null
+  onOpenPartner: (id?: string) => void
   onOpenMember?: (target: MemberTarget, excerpt?: string) => void
   onOpenActivity?: (target: IslandTarget) => void
   children: ReactNode
 }) {
   const pending = usePendingAssets()
-  const [botRail, setBotRail] = useState<HTMLDivElement | null>(null)
+  const [botTitle, setBotTitle] = useState<HTMLDivElement | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -333,6 +335,9 @@ export function AppShell({
           onToggleNav={onToggleNav}
           theme={theme}
           onChangeTheme={onChangeTheme}
+          partners={<div className="fm-tb-partners" ref={setBotTitle}>
+            {view !== 'bots' && <BotContacts choose={bot => onOpenPartner(bot?.id)} />}
+          </div>}
           island={{
             feed, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
             recent: recentProjects.filter(p => view !== 'production' || p.id !== openProject),
@@ -407,7 +412,6 @@ export function AppShell({
                 collapsed={navCollapsed}
               />
 
-              {view === 'bots' && !navCollapsed && <div ref={setBotRail} className="hm-rail-recent-group" />}
               <div className="hm-rail-recent-group">
                 <div className="hm-rail-recent-head">
                   <span className="hm-rail-recent-title">
@@ -500,7 +504,7 @@ export function AppShell({
           <NavigationDivider workbench={view === 'production'} folded={navCollapsed} onToggle={onToggleNav} />
 
           <div className="hm-sheet-viewport" data-slot="island">
-            <BotRailContext value={botRail}>{children}</BotRailContext>
+            <BotTitleSlot value={botTitle}>{children}</BotTitleSlot>
           </div>
         </div>
 

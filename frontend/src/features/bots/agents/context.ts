@@ -7,7 +7,7 @@ const unavailable = (): never => { throw new Error('当前窗口没有应用操�
 const scope: Scope = { view: 'home', theme: 'light', followSystemTheme: false, projects: [] }
 const adapter: Adapter = { scope, theme: unavailable, settings: unavailable, openBotSettings: unavailable, navigate: unavailable, create: unavailable, compose: unavailable }
 const registry = new ActionRegistry(adapter)
-export const BotRailContext = createContext<HTMLDivElement | null>(null)
+export const BotTitleSlot = createContext<HTMLDivElement | null>(null)
 
 export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
   scope: Scope; registry: ActionRegistry; perform: ActionRegistry['perform']

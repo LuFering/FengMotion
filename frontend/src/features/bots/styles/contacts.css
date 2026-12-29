@@ -1,0 +1,65 @@
+.agent-contact-pop[data-slot] {
+  width: 252px; padding: 8px; overflow-y: auto; max-height: min(520px, var(--radix-popover-content-available-height));
+  color: var(--fg); background: var(--surf); border: 1px solid var(--line);
+  border-radius: var(--fm-radius-panel); box-shadow: var(--fm-shadow-float);
+}
+.agent-contacts {
+  --fm-slide-radius: var(--fm-radius-card);
+  display: flex; flex-direction: column; gap: 2px; padding-block: 4px;
+}
+.agent-contacts .fm-slide-thumb { background: var(--hole); box-shadow: none; }
+.agent-contacts button[data-slot] {
+  width: 100%; height: 38px; padding: 4px 10px; gap: 10px; justify-content: flex-start;
+  color: var(--fg); font-size: var(--fm-text-body); border-radius: var(--fm-radius-card);
+}
+.agent-contacts button[aria-pressed="true"] { background: transparent; }
+.agent-contacts button .bt-member-face, .agent-contacts button .bt-avatar,
+.agent-contacts button .agent-face { width: 30px; height: 30px; }
+.agent-contacts button strong, .agent-contacts button small {
+  overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap;
+}
+.agent-contacts button strong { font-weight: 500; }
+.agent-contacts button small {
+  color: var(--dim); font-size: var(--fm-text-meta); font-weight: 400;
+}
+.agent-contacts button small i { display: inline-block; margin: 0 4px 1px 0; }
+.agent-face {
+  display: flex; flex: none; gap: 10%; justify-content: center; align-items: center;
+  background: var(--fm-monitor); width: 24px; height: 24px; border-radius: var(--fm-radius-pill);
+}
+.agent-face::before, .agent-face::after {
+  content: ''; width: 13%; height: 26%; border-radius: var(--fm-radius-pill); background: var(--fm-caption-ink);
+}
+html[data-theme="dark"] .agent-face { background: var(--fg); }
+html[data-theme="dark"] .agent-face::before, html[data-theme="dark"] .agent-face::after { background: var(--surf); }
+html[data-theme="tactile"] .agent-face::before, html[data-theme="tactile"] .agent-face::after { background: var(--acc); }
+html[data-theme="tactile"] .agent-contacts .fm-slide-thumb { background: var(--acc); }
+html[data-theme="tactile"] .agent-contacts [aria-pressed=true] small { color: var(--fg); }
+html[data-theme="dark"] .agent-contacts .fm-slide-thumb {
+  background: color-mix(in srgb, var(--fg) 12%, var(--fm-canvas));
+}
+.agent-contacts button[data-slot], .agent-contact-heading, .agent-faces {
+  display: flex; min-width: 0; align-items: center;
+}
+.agent-contact-heading {
+  margin: 4px 8px; gap: 12px; justify-content: space-between; white-space: nowrap;
+  color: var(--dim); font: 500 var(--fm-text-meta)/var(--fm-leading-meta) var(--font-sans);
+}
+.agent-contact-heading span { overflow: hidden; text-overflow: ellipsis; }
+.agent-contact-trigger[data-slot] {
+  height: 30px; padding-inline: 6px 8px; gap: 6px; color: var(--fg);
+  border-radius: var(--fm-radius-pill); font-size: var(--fm-text-sub); font-weight: 500;
+}
+.agent-contact-trigger[data-slot]:is(:hover, [aria-expanded="true"]) { background: var(--fm-island); }
+.agent-contact-trigger > svg { color: var(--dim); }
+.agent-faces { flex: none; }
+.agent-faces .bt-member-face { border: 1.5px solid var(--fm-canvas); }
+.agent-faces .bt-member-face + .bt-member-face { margin-left: -9px; }
+@media (max-width: 1023px) {
+  .agent-contact-trigger .agent-contact-label { display: none; }
+  .agent-contact-trigger[data-slot] { gap: 4px; padding-inline: 4px; }
+  .agent-faces .bt-member-face:nth-child(n+3) { display: none; }
+}
+@media (max-width: 760px) {
+  .agent-faces .bt-member-face:nth-child(n+2) { display: none; }
+}

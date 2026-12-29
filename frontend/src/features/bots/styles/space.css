@@ -33,7 +33,7 @@
 .agent-space button[data-slot] { font-size: var(--fm-text-sub); }
 .agent-space [role="alert"] { color: var(--bad); margin-block: 8px; }
 .agent-bar, .agent-tools, .agent-domains, .agent-section, .agent-assigned, .agent-assigned span,
-.agent-contacts button[data-slot], .agent-receipt, .agent-faces {
+.agent-receipt, .agent-contact-title {
   display: flex; min-width: 0; align-items: center; gap: 8px;
 }
 .agent-bar {
@@ -43,52 +43,11 @@
 .agent-bar .agent-contact-title strong {
   font-weight: 550; font-size: var(--fm-text-view); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-.agent-contact-title > .ui-icon { color: var(--dim); }
 .agent-contact-title > svg:not(.ui-icon) { width: 24px; height: 24px; }
 .agent-bar .fm-menubtn { min-width: 0; max-width: 36%; }
 .agent-divider { flex: none; width: 1px; height: 14px; background: var(--line2); margin-inline: 4px; }
 .agent-spacer { flex: 1; }
-.agent-faces { flex: none; gap: 0; }
-.agent-faces span { border: 2px solid var(--surf); box-sizing: content-box; }
-.agent-faces span + span { margin-left: -10px; }
 .agent-bar button[aria-pressed="true"] { background: var(--hole); color: var(--fg); }
-.agent-contact-pop[data-slot] {
-  width: 252px; padding: 8px; overflow-y: auto; max-height: min(520px, var(--radix-popover-content-available-height));
-  color: var(--fg); background: var(--surf); border: 1px solid var(--line);
-  border-radius: var(--fm-radius-panel); box-shadow: var(--fm-shadow-float);
-}
-.agent-contacts {
-  --fm-slide-radius: var(--fm-radius-card);
-  display: flex; flex-direction: column; gap: 2px; padding-block: 4px;
-}
-.agent-contacts .fm-slide-thumb { background: var(--fm-island); box-shadow: none; }
-.agent-contact-pop .fm-slide-thumb { background: var(--hole); }
-.agent-contacts button[data-slot] {
-  width: 100%; height: 38px; padding: 4px 10px; gap: 10px; justify-content: flex-start;
-  color: var(--fg); font-size: var(--fm-text-body); border-radius: var(--fm-radius-card);
-}
-.agent-contacts button[aria-pressed="true"] { background: transparent; }
-.agent-contacts button .bt-member-face, .agent-contacts button .bt-avatar,
-.agent-contacts button .agent-face { width: 30px; height: 30px; }
-.hm-rail-recent-group .agent-contacts button[data-slot] { height: 34px; }
-.hm-rail-recent-group .agent-contacts button :is(.bt-member-face, .bt-avatar, .agent-face) {
-  width: 26px; height: 26px;
-}
-.agent-contacts button strong, .agent-contacts button small {
-  overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap;
-}
-.agent-contacts button strong { font-weight: 500; }
-.agent-contacts button small {
-  color: var(--dim); font-size: var(--fm-text-meta); font-weight: 400;
-}
-.agent-contacts button small i { display: inline-block; margin: 0 4px 1px 0; }
-.agent-face {
-  display: flex; flex: none; gap: 10%; justify-content: center; align-items: center;
-  background: var(--fm-monitor); width: 24px; height: 24px; border-radius: var(--fm-radius-pill);
-}
-.agent-face::before, .agent-face::after {
-  content: ''; width: 13%; height: 26%; border-radius: var(--fm-radius-pill); background: var(--fm-caption-ink);
-}
 .agent-mark { margin-bottom: 12px; }
 .agent-mark .eyt { --fill-slab: var(--fm-monitor); --fill-on: var(--fm-caption-ink); }
 .agent-mark .eyt-ball { width: var(--eyt-size); height: var(--eyt-size); }
@@ -149,13 +108,8 @@
 .agent-receipt button { width: 56px; }
 html[data-theme="dark"] .agent-composer { background: color-mix(in srgb, var(--fg) 4%, var(--surf)); }
 html[data-theme="dark"] .agent-mark .eyt { --fill-slab: var(--fg); --fill-on: var(--surf); }
-html[data-theme="dark"] .agent-face { background: var(--fg); }
-html[data-theme="dark"] .agent-face::before, html[data-theme="dark"] .agent-face::after { background: var(--surf); }
 html[data-theme="tactile"] .agent-mark .eyt { --fill-slab: var(--fg); --fill-on: var(--acc); }
-html[data-theme="tactile"] .agent-face::before, html[data-theme="tactile"] .agent-face::after { background: var(--acc); }
 html[data-theme="tactile"] .agent-composer { box-shadow: var(--fm-shadow-card); }
-html[data-theme="tactile"] .agent-contacts .fm-slide-thumb { background: var(--acc); }
-html[data-theme="tactile"] .agent-contacts [aria-pressed=true] small { color: var(--fg); }
 @container (max-width: 820px) {
   .agent-page { width: calc(100% - 48px); padding-bottom: 24px; }
   .agent-bar { padding-inline: 12px; }
@@ -175,13 +129,16 @@ html[data-theme="tactile"] .agent-contacts [aria-pressed=true] small { color: va
   .agent-hello > div { margin-top: 8px; }
 }
 .agent-bar .fm-menubtn-value { max-width: 260px; }
-.agent-contact-toggle[data-slot] {
-  height: 20px; padding: 0; gap: 6px; font-size: var(--fm-text-meta); color: var(--dim); font-weight: 500;
-}
-.agent-contact-toggle[data-slot]:hover { color: var(--fg); background: transparent; }
 .agent-project .agent-assigned { margin-bottom: 4px; padding-inline: 8px; }
 .agent-assigned button[data-slot] { color: var(--dim); }
 .agent-assigned button[data-slot]:hover { color: var(--fg); }
-html[data-theme="dark"] .agent-contacts .fm-slide-thumb {
-  background: color-mix(in srgb, var(--fg) 12%, var(--fm-canvas));
+.agent-space button.wc-model-trigger {
+  max-width: min(210px, 36cqi);
+  border-radius: var(--fm-radius-pill);
+  box-shadow: none;
+}
+.agent-space .wc-model-ring { display: none; }
+@container (max-width: 680px) {
+  .agent-space button.wc-model-trigger { padding-inline: 8px; gap: 4px; }
+  .agent-tools .wc-model-trigger .wc-model-effort { display: none; }
 }

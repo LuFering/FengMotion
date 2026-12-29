@@ -7,14 +7,17 @@ import { Textarea } from '@/shared/ui/textarea'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { scoutChange } from '../model/scout'
+import type { Bot } from '../model/types'
 import type { ProjectBotTask } from '../model/projectTasks'
 import { CrewContext, type Crew } from './crewContext'
+import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { CrewCard } from './CrewCards'
 import { useScoutOrder } from './useScoutOrder'
 import { ScoutPanel } from './ScoutPanel'
 
-export function EnvironmentDesk({ project, crew, target, text, change, details }: {
+export function EnvironmentDesk({ member, project, crew, target, text, change, details }: {
+  member: Bot
   project: string; crew: Crew; target?: string; text: string; change: (text: string) => void
   details: (task: ProjectBotTask) => void
 }) {
@@ -53,6 +56,7 @@ export function EnvironmentDesk({ project, crew, target, text, change, details }
         <div className="bt-scout-row">
           {!!items?.length && <MenuSelect field ariaLabel="当前授权环境" label="" value={item?.id ?? ''} placeholder="选择授权环境" onChange={setSelected}
             options={items.map(e => ({ value: e.id, label: e.name }))} />}
+          {!item && <BotModelButton member={member} disabled={busy} />}
           <Button size="sm" variant="outline" onClick={() => setDialog(true)}>{items?.length ? '管理环境' : '注入环境'}</Button>
         </div>
         {failure ? <p role="alert">{failure} <Button size="xs" variant="ghost" onClick={() => setRetry(v => v + 1)}>重试</Button></p>
@@ -76,6 +80,7 @@ export function EnvironmentDesk({ project, crew, target, text, change, details }
         placeholder="请核对首页入口，或描述要补采的界面状态…" />
       <div className="bt-scout-row">
         <small>{error || '建议只留在对话中'}</small>
+        <BotModelButton member={member} disabled={busy} />
         <Button size="sm" variant="outline" disabled={blocked || !text.trim() || !item.liveUrl} onClick={() => submit('capture')}>按描述补采</Button>
         <Button size="sm" disabled={blocked || !text.trim()} onClick={() => submit('advisory')}>询问析境</Button>
       </div>

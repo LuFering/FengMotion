@@ -5,9 +5,10 @@ import { toast } from '@/shared/lib/toast'
 import { Textarea } from '@/shared/ui/textarea'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { useBotStore } from '../model/botStore'
-import { taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDrafts'
+import { scoutDraftKey, taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDrafts'
 import { canFollowUp } from '../model/botModel'
 import { identity } from '../model/team'
 import { sendToBot } from '../services/botRunner'
@@ -25,9 +26,9 @@ import '../styles/scout.css'
 import '../styles/crew.css'
 import '../styles/project-desk.css'
 
-export function ProjectDesk({ domain, projectId, props, member, members, target, picker, save, assignment }: {
+export function ProjectDesk({ domain, projectId, props, member, members, target, picker, resolveSender, assignment }: {
   domain: string; projectId: string; props: BotsPageProps; member: Bot; members: Bot[]; target?: BotLaunch
-  picker: ReactNode; assignment: ReactNode; save: () => void
+  picker: ReactNode; assignment: ReactNode; resolveSender: () => Bot
 }) {
   const { active, registry, perform, specialists } = useAgents()
   const { runs, adoptions } = useBotStore()
@@ -37,7 +38,7 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
   const { drafts, sending, sendErrors } = useBotDrafts()
   const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
   const field = useRef<HTMLTextAreaElement>(null)
-  const scoutKey = JSON.stringify(['app', projectId, 'scout'])
+  const scoutKey = scoutDraftKey(projectId)
   const key = taskKey(projectId, member.id)
   const draft = drafts[key]
   const text = draft?.text || Object.values(draft?.values ?? {}).filter(Boolean).join('\n')
@@ -51,7 +52,7 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     append: (text: string) => void run(() => registry.dispatch({ kind: 'draft', projectId, text })) }
   if (domain === 'environment') return <div className="agent-project">
     {assignment}
-    <EnvironmentDesk project={projectId} crew={actions} text={drafts[scoutKey]?.text ?? ''}
+    <EnvironmentDesk member={member} project={projectId} crew={actions} text={drafts[scoutKey]?.text ?? ''}
       change={value => setDrafts(old => ({ ...old, [scoutKey]: { values: {}, text: value } }))}
       target={requested?.taskId} details={item => props.onOpenRun(projectId, item.sessionId)} />
     {error && <p role="alert">{error}</p>}
@@ -75,10 +76,10 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     try {
       await perform({ domain: 'studio', actor: 'specialist', projectId, memberId: member.id, delegation: true, title: '委托' + name,
         target: '工作台 · 项目会话', detail: text }, async () => {
-        save()
+        const bot = resolveSender()
         const instruction = specialists.studio.instruction
         const submission = instruction ? text + '\n\n补充要求\n' + instruction : text
-        await sendToBot({ bot: member, projectId, direct: true, text: submission, values: draft?.values,
+        await sendToBot({ bot, projectId, direct: true, text: submission, values: draft?.values,
           mode: followUp ? 'followup' : 'brief', onSessionCreated: props.onSessionCreated })
       })
       finish(null)
@@ -107,6 +108,7 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
         </Button>
         {requested?.trackId && <Button variant="ghost" size="sm" onClick={locate}>回到指定轨道</Button>}
         <span className="agent-spacer" />
+        <BotModelButton member={member} disabled={!!busy} />
         <HintTooltip label="发送委托" kbd={shortcut} side="top">
           <Button className="agent-go" size="icon" aria-label="发送委托" disabled={!canSend} onClick={() => void send()}>
             <UiIcon icon={SemIcons.arrowUp} size="md" />

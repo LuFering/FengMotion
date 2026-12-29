@@ -1,6 +1,8 @@
 import { readHarnessSelection, type HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { isTrackLocked } from '@/features/workbench/model/lockedTracks'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushMemberProfiles, primaryProfile } from '../services/memberProfiles'
+import { getBotStoreSnapshot } from '../model/botStore'
 import { refreshProjectTasks, watchProjectTasks, type TaskSnapshot } from '../services/projectTaskStream'
 import { studioHttpApi } from '@/api'
 import type { LocalRequest } from '../agents/catalog'
@@ -86,10 +88,22 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
   }
   const submit = async (input: CrewDispatch, key: string = crypto.randomUUID()) => {
     if (!projectId) throw new Error('请先选择项目')
+    // 析境优先使用服务端固定模型。等刚才的改选或恢复跟随写入，再核对项目与成员。
+    const scout = scope.view === 'bots' && input.botId === 'environment' && (input.scout?.mode === 'advisory'
+      || (input.scout?.mode === 'capture' && !input.scout.steps))
+    const selection = scout ? primaryProfile(getBotStoreSnapshot().bots, 'environment')?.engine : undefined
+    if (scout) {
+      await flushMemberProfiles()
+      const current = primaryProfile(getBotStoreSnapshot().bots, 'environment')?.engine
+      if (latest.current?.projectId !== projectId || latest.current.error || current?.harness !== selection?.harness
+        || current?.model !== selection?.model || current?.reasoningEffort !== selection?.reasoningEffort) {
+        throw new Error('项目或析境的模型已变化，请核对后重新委托。')
+      }
+    }
     const previous = input.previousTaskId ? latest.current?.items.find(t => t.taskId === input.previousTaskId) : undefined
     if (input.previousTaskId && (!previous || previous.botId !== input.botId || previous.answered)) throw new Error('请重新核对原任务。')
     checkTrack(input.trackId ?? previous?.trackId)
-    const { harness, model, reasoningEffort } = input.harness ? input : engine ?? readHarnessSelection()
+    const { harness, model, reasoningEffort } = input.harness ? input : selection ?? engine ?? readHarnessSelection()
     const role = delegationMember(latest.current?.roster, input.botId).role
     if (role !== delegationMember(roster, input.botId).role) throw new Error('专员职责已改变，请重新委托。')
     const text = delegationText(role, input, specialists[role === 'environment' ? 'environment' : 'studio'].instruction)

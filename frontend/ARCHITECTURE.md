@@ -70,7 +70,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 - 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 协作空间 `Bots`、资源库入口、社区占位。
 - **全局 Bot**　`features/bots/agents` 下的 `catalog` 定义类型与可用边界，`commands` 解析应用指令，`actions` 声明参数、风险与范围，`registry` 管理策略、待审请求、记录和撤销。`App` 注入真实应用适配器，`AgentProvider` 跨视图保留状态。`DynamicIsland` 主行复用 `IslandCommand`，`AppToast` 的右下槽承载 `AgentNotice`。跨页预填和发起制作由 `workbench/services/agentHandoff` 与工作台处理。
-- **项目协作**　`features/bots/Bots` 管理项目与当前对话。`BotContacts` 通过 `BotRailContext` 在原导航栏中展示搭档，标题可独立切换。`ActionComposer` 承载全局对话、点名草稿和专员入口，`ProjectDesk` 组合 `ProjectDialogue` 与勘景入口，`Journal` 检索审计摘要。`AgentNotice` 通过 Portal 把同一审批卡放在对话内，离开后复用通知槽。历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
+- **项目协作**　`features/bots/Bots` 管理项目与当前对话。`AppTitleBar` 在灵动岛左侧常驻 `BotContacts`。Bot 页通过 `BotTitleSlot` 原地切换对话，其他页面经导航守卫进入选中的搭档。`BotModelButton` 复用 Harness 的 `ModelCapsule`，全局选择与工作台共享，成员选择与设置共用 `saveMemberPreference`。`ActionComposer` 承载全局对话、点名草稿和专员入口，`ProjectDesk` 组合 `ProjectDialogue` 与勘景入口，`Journal` 检索审计摘要。`AgentNotice` 通过 Portal 把同一审批卡放在对话内，离开后复用通知槽。历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
 - 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 
   我的素材中 useAssetNavigation 管理会话位置，useAssetLoad 读取一页并保留勾选和详情，useAssetCollections 按需读取分类，model/assetPaging 为旧服务提供等价的本地筛选，model/pendingDelivery 维护清单投递规则。

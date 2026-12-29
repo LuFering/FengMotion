@@ -8,6 +8,7 @@ import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { domains, DOMAINS, type Command, type Domain, type Project } from '../agents/catalog'
 import { parseCommand } from '../agents/commands'
+import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { identity } from '../model/team'
 import type { Bot } from '../model/types'
@@ -114,7 +115,7 @@ export function ActionComposer({ project, select, members }: {
     if (project?.id !== scope.projectId) { report('请重新选择协作项目。'); return }
     if (mention) {
       if (!project) { report('请先选择项目，再点名搭档。'); return }
-      if (matches.length !== 1) { report('没有找到唯一的制作搭档，请从对话标题中选择。'); return }
+      if (matches.length !== 1) { report('没有找到唯一的制作搭档，请从顶栏「创作搭档」中选择。'); return }
       const member = matches[0]
       const id = taskKey(project.id, member.id)
       const before = drafts[id]
@@ -176,6 +177,7 @@ export function ActionComposer({ project, select, members }: {
         {project && mode === 'command' && <Button disabled={!!sending[key]} variant="ghost" size="sm" onClick={() => draft('start')}>
           <UiIcon icon={SemIcons.creation} size="sm" />发起制作</Button>}
         <div className="agent-spacer" />
+        <BotModelButton disabled={!!sending[key]} />
         <HintTooltip label={mention ? '带到搭档对话' : '发送'} kbd={shortcut} side="top"><Button size="icon" aria-label="发送协作要求" className="agent-go"
           disabled={!text.trim() || !!active} onClick={() => void submit()}><UiIcon icon={mention ? SemIcons.forward : SemIcons.arrowUp} size="md" /></Button></HintTooltip>
       </div>

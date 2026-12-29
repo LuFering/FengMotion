@@ -330,6 +330,9 @@ function AppContent({ onReady }: AppProps) {
   const [botProject, setBotProject] = useState<string | null>(null)
   const [crewDestination, setCrewDestination] = useState<CrewDestination>()
   if (view !== 'production' && crewDestination) setCrewDestination(undefined)
+  // 跨页面点名只切换初始对话，不创建成员或提交委托。
+  const [initialPartner, setInitialPartner] = useState<string>()
+  if (view !== 'bots' && initialPartner) setInitialPartner(undefined)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
@@ -840,6 +843,11 @@ function AppContent({ onReady }: AppProps) {
                 onActivitySettled={() => void projects.refresh()}
                 memberProjectId={view === 'bots' ? botProject : view === 'production' ? openProject : undefined}
                 onOpenMember={openMember}
+                onOpenPartner={id => navigation.request(() => {
+                  if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+                  setInitialPartner(id)
+                  setView('bots')
+                })}
                 onNewProject={openNewProject}>
 
         {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，统一进入工作台并在就绪后自动发送一次。 */}
@@ -1071,7 +1079,7 @@ function AppContent({ onReady }: AppProps) {
               )}
               {view === 'bots' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
-                  <Bots currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
+                  <Bots initialPartner={initialPartner} currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
                         onSkills={packageId => navigation.request(() => {
                           setWorkflowLaunch({ projectId: botProject ?? '', skills: true, packageId })
                           setView('methods')

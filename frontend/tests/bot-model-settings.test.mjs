@@ -82,3 +82,22 @@ test('同步期间实体已替换预览时不另建成员，不覆盖已同步�
   assert.equal(bots[0].id, 'remote')
   assert.equal(bots[0].engine, null)
 })
+
+test('顶栏点名后的第一份草稿与模型绑定同一成员，切换搭档与恢复跟随不改其他人的选择', () => {
+  const script = preview('script')
+  const scout = preview('environment')
+  const key = drafts.taskKey('studio', script.id)
+  drafts.setBotDraftText(key, '海浪先入画', '')
+  const first = { harness: 'codex', model: 'script-model', reasoningEffort: 'medium' }
+  const second = { harness: 'codex', model: 'scout-model' }
+  preferences.saveMemberPreference(script, previews, { engine: first })
+  preferences.saveMemberPreference(scout, previews, { engine: second })
+  const find = id => profiles.primaryProfile(store.getBotStoreSnapshot().bots, id)
+  assert.deepEqual(find('script').engine, first)
+  assert.deepEqual(find('environment').engine, second)
+  preferences.saveMemberPreference(find('script'), previews, { engine: null })
+  assert.equal(find('script').engine, null)
+  assert.equal(find('script').id, script.id)
+  assert.equal(drafts.getBotDrafts().drafts[key].text, '海浪先入画')
+  assert.deepEqual(find('environment').engine, second)
+})

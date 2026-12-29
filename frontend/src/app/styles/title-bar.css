@@ -527,7 +527,7 @@ html[data-theme="tactile"] .fm-island {
 .fm-island button.fm-island-dismiss { color: var(--quiet); }
 .fm-island[data-expanded="false"] .fm-island-eq i { animation: none; }
 @media (max-width: 760px) {
-  .fm-island { --island-limit: calc(100vw - 250px); }
+  .fm-island { --island-limit: calc(100vw - 320px); }
 }
 @media (max-width: 500px) {
   .fm-tb-social, .fm-tb-trailing .fm-tb-sep { display: none; }
@@ -815,8 +815,26 @@ html[data-theme="tactile"] .fm-island {
 .fm-island .fm-island-command button.agent-submit:not(:disabled):hover { background: var(--quiet); }
 .fm-island button[data-mood="approval"] .eyt { --fill-on: var(--signal); }
 .fm-island button[data-mood="done"] .eyt-eye { opacity: 0; }
-@media (max-width: 1100px) {
-  .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-social { display: none; }
+/* Windows 的三个窗口按钮在右侧。随可用空间依次收起文案、仓库链接。 */
+@media (max-width: 1300px) {
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-social-note { display: none; }
+}
+@media (max-width: 1140px) {
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] :is(.fm-tb-social, .fm-tb-sep) { display: none; }
   .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-island { --island-limit: min(444px, 100vw - 476px); }
 }
 .fm-island .fm-island-command .fm-menubtn.is-quiet { color: var(--island-ink); }
+
+/* 对齐主面板左缘，同时给中线两侧的岛和原生窗口控制留出拖拽空白。 */
+.fm-tb-partners {
+  position: absolute;
+  left: clamp(112px, var(--hm-rail-w) + 8px, 50% - 408px);
+  display: flex;
+  align-items: center;
+}
+@media (max-width: 1023px) {
+  .fm-tb-partners { left: 104px; }
+}
+@media (max-width: 500px) {
+  .fm-tb-partners { display: none; }
+}

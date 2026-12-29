@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
@@ -29,6 +29,7 @@ const DEFAULT_STATE: WindowState = { maximized: false, fullscreen: false, focuse
 export interface AppTitleBarProps {
   navCollapsed?: boolean
   onToggleNav?: () => void
+  partners?: ReactNode
   island: DynamicIslandProps
   theme: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
@@ -191,6 +192,7 @@ function WindowControls({
  */
 export function AppTitleBar({
   island,
+  partners,
   theme,
   onChangeTheme,
 }: AppTitleBarProps) {
@@ -243,6 +245,7 @@ export function AppTitleBar({
         <WindowControls platform={platform} buttons={leadingButtons} maximized={windowState.maximized} />
       </div>
 
+      {partners}
       <div className="fm-tb-center">
         <DynamicIsland {...island} />
       </div>
