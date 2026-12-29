@@ -27,11 +27,11 @@ export function Question({ text }: { text: string }) {
   </div>
 }
 
-export function Answer({ member, time, meta, children }: {
-  member?: Bot; time?: string; meta?: ReactNode; children: ReactNode
+export function Answer({ member, time, meta, children, avatar }: {
+  member?: Bot; time?: string; meta?: ReactNode; children: ReactNode; avatar?: ReactNode
 }) {
   return <div className="agent-answer">
-    {member ? <MemberFace bot={member} size={24} /> : <span className="agent-face" aria-hidden="true" />}
+    {avatar ?? (member ? <MemberFace bot={member} size={24} /> : <span className="agent-face" aria-hidden="true" />)}
     <div className="agent-answer-body">
       <div className="agent-answer-meta">
         <strong>{member ? identity(member).name : '全局 Bot'}</strong>

@@ -5,7 +5,8 @@ import { Textarea } from '@/shared/ui/textarea'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
-import { EyeTracker } from '@/features/workbench/components/EyeTracker'
+import type { RobotAttention } from '@/features/robot/useRobotDock'
+import { RobotDock } from '@/features/robot/RobotDock'
 import { domains, DOMAINS, type Command, type Domain, type Project } from '../agents/catalog'
 import { parseCommand } from '../agents/commands'
 import { BotModelButton } from './BotModelButton'
@@ -25,7 +26,7 @@ const modes = [
 ] as const
 type Mode = typeof modes[number]['value']
 
-function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode: Mode, text?: string) => void }) {
+function GlobalThread({ project, suggest, attention }: { attention: RobotAttention; project?: Project; suggest: (mode: Mode, text?: string) => void }) {
   const { active, history, scope } = useAgents()
   const rows = history.filter(r => r.chat && r.chat.projectId === project?.id).reverse()
   const pending = active?.chat && active.chat.projectId === project?.id ? active : undefined
@@ -39,8 +40,7 @@ function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode:
   const dark = scope.theme === 'dark'
   return <div className="agent-dialogue agent-global" role="region" aria-label="全局 Bot 对话" ref={feed}>
     {!rows.length && !pending && <div className="agent-hello">
-      <span className="agent-mark" aria-hidden="true"><EyeTracker size={88} shape="Ball" eyeScale={1.6}
-        follow={32} bounce={24} eyes="Slant" interactive={false} within=".agent-space" /></span>
+      <RobotDock kind="welcome" {...attention} />
       <h1>你好，我是全局 Bot</h1>
       <p>我可以帮你建项目、找搭档，或把想法交给工作台导演。</p>
       <div>
@@ -54,7 +54,8 @@ function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode:
     </div>}
     {rows.map(item => <article className="agent-turn" key={item.id}>
       <Question text={item.chat!.text} />
-      <Answer time={new Date(item.at).toISOString()}>
+      <Answer time={new Date(item.at).toISOString()} avatar={!pending && item.id === latest
+        ? <RobotDock kind="reply" replyId={item.id} {...attention} /> : undefined}>
         <div className="agent-result">
           <p><i className="fm-dot" data-s={receiptState(item)} />
             <span>{item.message && item.message !== '已完成' ? item.message : outcome[item.outcome] + ' · ' + item.title}</span>
@@ -66,7 +67,7 @@ function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode:
     </article>)}
     {pending && <article className="agent-turn">
       <Question text={pending.chat!.text} />
-      <Answer>
+      <Answer avatar={<RobotDock kind="reply" replyId={pending.id} />}>
         {pending.phase === 'running' ? <Activity>{pending.title} · {pending.step}</Activity>
           : <ApprovalSlot project={project?.id} />}
       </Answer>
@@ -84,6 +85,11 @@ export function ActionComposer({ project, select, members }: {
   const key = JSON.stringify(['app', project?.id, 'global'])
   const { text = '', intent } = drafts[key] ?? {}
   const mode = intent === 'start' || intent === 'draft' ? intent : 'command'
+  const [column, track] = useState<number>()
+  const follow = (input: HTMLTextAreaElement) => {
+    const end = input.selectionStart
+    track(Math.min(32, end - input.value.lastIndexOf('\n', end - 1) - 1))
+  }
   const [error, report] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
   const edit = (value: string, next: Mode) => {
@@ -142,7 +148,7 @@ export function ActionComposer({ project, select, members }: {
     }
   }
   return <>
-    <GlobalThread project={project} suggest={draft} />
+    <GlobalThread project={project} suggest={draft} attention={{ column, invalid: !!error }} />
     {(issue || error) && <p role="alert">{issue || error}</p>}
     {mention && matches.length === 1 && !error && <p className="agent-mention" role="status">
       将打开{mention[1]}的对话{mention[2] ? '，把要求放进草稿，暂不发送' : ''}。
@@ -161,6 +167,7 @@ export function ActionComposer({ project, select, members }: {
       <Textarea aria-label="协作要求" ref={field} rows={2} maxLength={20000} value={sending[key] ? '' : text} readOnly={!!sending[key]}
         placeholder={sending[key] ? active?.step ?? '正在发送…' : mode === 'command' ? '试试「打开素材库」，或 @小羽 写下你的想法…' :
           mode === 'draft' ? '写下要求，追加到所选项目的导演输入框…' : '描述要制作的视频，将在这个项目的新会话中发起制作…'}
+        onFocus={e => follow(e.currentTarget)} onSelect={e => follow(e.currentTarget)} onBlur={() => track(undefined)}
         onChange={e => edit(e.target.value, mode)} {...compositionProps} onKeyDown={e => onSendKeyDown(e, submit)} />
       <div className="agent-tools">
         <MenuSelect disabled={!!sending[key]} ariaLabel="交给谁" label="" quiet icon={<UiIcon icon={mode === 'command' ? SemIcons.bot : SemIcons.creation} size="sm" />}

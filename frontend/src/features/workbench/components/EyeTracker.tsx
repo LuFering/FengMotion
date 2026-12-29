@@ -1,6 +1,8 @@
 /* Eye tracker component — third-party license details in THIRD_PARTY_NOTICES.md */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import type { GazePoint, RobotExpression } from "@/features/robot/robotIdle";
 import "@/features/workbench/styles/eye-tracker.css";
 
 /* ══ Eye tracker ═══════════════════════════════════════════
@@ -51,20 +53,6 @@ import "@/features/workbench/styles/eye-tracker.css";
    requestAnimationFrame already on this bench and there is no
    case for five more. */
 
-// 系统和应用内任一选项均可关闭装饰动效，切换后立即生效。
-const motionQuery = "(prefers-reduced-motion: reduce)";
-const stillness = () => document.documentElement.dataset.motion === "reduce" || window.matchMedia(motionQuery).matches;
-function watchMotion(notify: () => void) {
-  const media = window.matchMedia(motionQuery);
-  const observer = new MutationObserver(notify);
-  observer.observe(document.documentElement, { attributeFilter: ["data-motion"] });
-  media.addEventListener("change", notify);
-  return () => {
-    observer.disconnect();
-    media.removeEventListener("change", notify);
-  };
-}
-
 const R = 50; /* the ball's radius, in the 100-unit viewBox */
 
 /* ── the eyes: a style, and where they rest ─────────────────
@@ -108,7 +96,7 @@ const LINES = [
   "Again? Okay.",
   "You found me.",
 ];
-const TINTS = ["#3b5bff", "#179c52", "#e0307f"];
+const TINTS = ["var(--brand-deep)", "var(--ok)", "var(--bad)"];
 const KEY_MS = 38;
 const HOLD_MS = 1500;
 
@@ -182,6 +170,70 @@ function outline(r: number[]): string {
   return d + "Z";
 }
 
+// 眼型用球面上的局部坐标绘制。只有睁眼使用原来的动态圆角矩形，
+// 其余笔画和小道具共用同一个投影，斜视时不会悬在球体表面。
+function eyeArtwork(mood: RobotExpression, right: boolean) {
+  switch (mood) {
+    case "starry":
+      return <path className="eyt-star" d="M0-14C2-5 3-3 11 0C3 3 2 5 0 14C-2 5-3 3-11 0C-3-3-2-5 0-14Z" />;
+    case "bashful":
+      return <>
+        <path className="eyt-expr" d="M-7.5 0 Q0 -7 7.5 0" strokeWidth="5.5" />
+        <path className="eyt-expr eyt-blush" transform={right ? undefined : "scale(-1 1)"}
+          d="M5 8l-3 5 M12 8l-3 5" strokeWidth="3.3" />
+      </>;
+    case "skeptical":
+      return right
+        ? <path className="eyt-expr" d="M-7 1L7 3" strokeWidth="6.5" />
+        : <path className="eyt-expr eyt-raised" d="M-9-13 Q-6-19 6-15" strokeWidth="4.6" />;
+    case "delighted":
+      return <path className="eyt-grin" d="M-10 4C-8-12 8-12 10 4Q10 8 7 6Q0-2-7 6Q-10 8-10 4Z" />;
+    case "hearts":
+      return <path className="eyt-heart" d="M0-4C-4-13-15-7-8 2L0 10L8 2C15-7 4-13 0-4Z" />;
+    case "dizzy":
+      return <g transform={right ? "scale(-1 1)" : undefined}>
+        <path className="eyt-expr eyt-spiral" d="M0 1C4 2 5-4 0-5C-7-7-11 4-4 8C4 13 13 4 8-6" strokeWidth="4.1" />
+      </g>;
+    case "peek":
+      return right
+        ? <path className="eyt-peek" d="M-8-2Q-8-6-4-6L5-7Q8-7 8-3C8 12-8 12-8-2Z" />
+        : <path className="eyt-expr" d="M-8 0 Q0 5 8 0" strokeWidth="5.6" />;
+    case "squint":
+      return <path className="eyt-slit" transform={right ? "scale(-1 1)" : undefined}
+        d="M-9-2Q-9-4-6-4L7-2C12-1 10 4 5 4L-5 3Q-9 3-9-2Z" />;
+    case "happy":
+      return <path className="eyt-expr" d="M-8 3 Q0 -9 8 3" strokeWidth="5.8" />;
+    case "sleepy":
+      return <path className="eyt-expr" d="M-8 -1 Q0 6 8 -1" strokeWidth="5.4" />;
+    case "squeezed":
+      return <path className="eyt-expr" d={right ? "M7-7L-7 0L7 7" : "M-7-7L7 0L-7 7"} strokeWidth="5.8" />;
+    case "wink":
+      return right && <path className="eyt-expr" d="M-8 3 Q0 -8.5 8 3" strokeWidth="6.2" />;
+    case "furrow":
+      return <path className="eyt-expr eyt-furrow-brow" d={right ? "M-9-11L9-17" : "M-9-17L9-11"} strokeWidth="4.2" />;
+    case "panic":
+      return <g className="eyt-panic">
+        <circle className="eyt-panic-sclera" r={right ? 8.2 : 10} />
+        <circle className="eyt-panic-pupil" r="3.1" />
+        <path className="eyt-expr" d={right ? "M-7-16L9-11" : "M-9-12L7-17"} strokeWidth="3.6" />
+      </g>;
+  }
+}
+
+// 一侧眨眼或挑眉时，另一侧仍能随指针自然眨眼。
+function openEye(mood: RobotExpression, right: boolean, eye: Eye): Eye | null {
+  switch (mood) {
+    case "neutral": return eye;
+    case "wink": return right ? null : eye;
+    case "skeptical": return right ? null : { ...eye, h: eye.h * .78 };
+    case "curious": return { ...eye, w: eye.w * 1.06, h: eye.h * (right ? .66 : 1.16) };
+    case "focused": return { ...eye, w: eye.w * 1.06, h: eye.h * .76 };
+    case "furrow": return { ...eye, w: eye.w * 1.06, h: eye.h * .72 };
+    case "wake": return { ...eye, w: eye.w * 1.12, h: eye.h * 1.16 };
+    default: return null;
+  }
+}
+
 export function EyeTracker({
   /* how far the ball turns toward the pointer, 0..100 */
   follow = 60,
@@ -212,6 +264,8 @@ export function EyeTracker({
   /* Disable click-to-talk bubble when hosted inside a clickable shell like Dynamic Island. */
   interactive = true,
   smile = false,
+  expression = "neutral",
+  gazeTarget = null,
   className,
 }: {
   follow?: number;
@@ -228,9 +282,12 @@ export function EyeTracker({
   extendToViewportOrigin?: boolean;
   interactive?: boolean;
   smile?: boolean;
+  expression?: RobotExpression;
+  gazeTarget?: GazePoint | null;
   className?: string;
 } = {}) {
-  const still = useSyncExternalStore(watchMotion, stillness, () => true);
+  const still = useReducedMotion();
+  const mood = still ? "neutral" : expression;
   const box = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState("");
   const [talking, setTalking] = useState(false);
@@ -260,15 +317,26 @@ export function EyeTracker({
   };
   const eyes = useRef<(SVGGElement | null)[]>([]);
   const knobs = useRef({ follow, bounce, eyeScale });
-  useLayoutEffect(() => { knobs.current = { follow, bounce, eyeScale }; }, [follow, bounce, eyeScale]);
+  const pupils = useRef<(SVGRectElement | null)[]>([]);
+  const projections = useRef<(SVGGElement | null)[]>([]);
+  const gazeRef = useRef<GazePoint | null>(gazeTarget);
+  const resumeRef = useRef<(() => void) | null>(null);
   const base = STYLES[look] ?? STYLES.Slant;
-  const eye = {
-    w: base.w * eyeScale * eyeWidth,
-    h: base.h * eyeScale * eyeHeight,
-    r: base.r * eyeScale * eyeWidth * eyeRound,
-  };
-  const eyeNow = useRef(eye);
-  useLayoutEffect(() => { eyeNow.current = eye; });
+  const lids = useMemo(() => {
+    const eye = {
+      w: base.w * eyeScale * eyeWidth,
+      h: base.h * eyeScale * eyeHeight,
+      r: base.r * eyeScale * eyeWidth * eyeRound,
+    };
+    return [openEye(mood, false, eye), openEye(mood, true, eye)];
+  }, [base, eyeScale, eyeWidth, eyeHeight, eyeRound, mood]);
+  const eyeNow = useRef(lids);
+  useLayoutEffect(() => {
+    knobs.current = { follow, bounce, eyeScale };
+    eyeNow.current = lids;
+    gazeRef.current = gazeTarget;
+    resumeRef.current?.();
+  }, [follow, bounce, eyeScale, lids, gazeTarget]);
 
   useEffect(() => {
     const el = box.current;
@@ -276,7 +344,9 @@ export function EyeTracker({
     /* where the face is on the ball (fractions of the radius),
        its speed, and where it is heading — one spring on a point,
        read as a turn when the eyes are drawn */
-    const t = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0 };
+    const t = { x: 0, y: 0, vx: 0, vy: 0 };
+    // 编排视线优先，但不覆盖指针目标。动作一结束便回到最新指针或正前方。
+    const aimPoint = { x: 0, y: 0 };
     let raf = 0;
     let prev = 0;
     let blink = 0;
@@ -285,12 +355,15 @@ export function EyeTracker({
     const draw = (now: number) => {
       /* a blink is 160ms down and up, as a squash on each eye */
       let lid = 1;
-      if (now > nextBlink) {
+      if (!still && now > nextBlink) {
         blink = now;
         nextBlink = now + (idle ? 2000 : 2600 + Math.random() * 3200);
       }
       const since = now - blink;
-      if (blink && since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
+      if (blink && since < 160) {
+        const opening = since / 160;
+        lid = 1 - .92 * Math.sin(Math.PI * (opening < .35 ? opening / .7 : .5 + (opening - .35) / 1.3));
+      }
 
       /* the turn that brings the front of the ball to the face's
          spot: yaw about the vertical, pitch about the horizontal */
@@ -327,17 +400,18 @@ export function EyeTracker({
            corners, rounder on one side than the other. Writing the
            width and height directly keeps every corner the same
            radius, clamped so it never exceeds half a side. */
-        const e0 = eyeNow.current;
-        const w = e0.w * sx;
-        const h = Math.max(0.6, e0.h * k * lid);
-        const rect = g.firstElementChild as SVGRectElement | null;
-        if (rect) {
+        const e0 = eyeNow.current[i];
+        const rect = pupils.current[i];
+        if (rect && e0) {
+          const w = e0.w * sx;
+          const h = Math.max(.6, e0.h * k * lid);
           rect.setAttribute("x", (-w / 2).toFixed(2));
           rect.setAttribute("y", (-h / 2).toFixed(2));
           rect.setAttribute("width", w.toFixed(2));
           rect.setAttribute("height", h.toFixed(2));
           rect.setAttribute("rx", Math.min(e0.r, w / 2, h / 2).toFixed(2));
         }
+        projections.current[i]?.setAttribute("transform", `scale(${sx.toFixed(3)} ${k.toFixed(3)})`);
         g.setAttribute(
           "transform",
           `translate(${(50 + x1 * R).toFixed(2)} ${(50 + y2 * R).toFixed(2)}) rotate(${tilt.toFixed(2)})`,
@@ -360,21 +434,19 @@ export function EyeTracker({
       if (!seen || document.hidden) { raf = 0; prev = 0; return; }
       const dt = prev ? Math.min(2.5, (now - prev) / 16.67) : 1;
       prev = now;
-      if (still) {
-        t.x = t.tx;
-        t.y = t.ty;
-      } else {
-        /* one spring for both axes; Bounce loosens the damping */
-        const k = 0.06;
-        const d = 0.34 - (clamp(knobs.current.bounce, 0, 100) / 100) * 0.22;
-        t.vx += ((t.tx - t.x) * k - t.vx * d) * dt;
-        t.vy += ((t.ty - t.y) * k - t.vy * d) * dt;
-        t.x += t.vx * dt;
-        t.y += t.vy * dt;
-      }
+      const target = gazeRef.current ?? aimPoint;
+      const tx = clamp(target.x, -.85, .85);
+      const ty = clamp(target.y, -.85, .85);
+      /* one spring for both axes; Bounce loosens the damping */
+      const k = .06;
+      const d = .34 - (clamp(knobs.current.bounce, 0, 100) / 100) * .22;
+      t.vx += ((tx - t.x) * k - t.vx * d) * dt;
+      t.vy += ((ty - t.y) * k - t.vy * d) * dt;
+      t.x += t.vx * dt;
+      t.y += t.vy * dt;
       draw(now);
       // 顶栏常驻头像静止时不用每帧改写 SVG。指针移动或眨眼前再唤醒。
-      if (!interactive && !idle && now - blink >= 160 && Math.abs(t.tx - t.x) + Math.abs(t.ty - t.y) + Math.abs(t.vx) + Math.abs(t.vy) < 0.001) {
+      if (now - blink >= 160 && Math.abs(tx - t.x) + Math.abs(ty - t.y) + Math.abs(t.vx) + Math.abs(t.vy) < 0.001) {
         raf = 0;
         prev = 0;
         wakeTimer = window.setTimeout(resume, Math.max(0, nextBlink - now));
@@ -385,10 +457,16 @@ export function EyeTracker({
       window.clearTimeout(wakeTimer);
       if (!raf && seen && !document.hidden) raf = requestAnimationFrame(tick);
     };
+    resumeRef.current = resume;
     const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; resume(); });
     io.observe(el);
     document.addEventListener("visibilitychange", resume);
-    const unwatch = () => { window.clearTimeout(wakeTimer); io.disconnect(); document.removeEventListener("visibilitychange", resume); };
+    const unwatch = () => {
+      if (resumeRef.current === resume) resumeRef.current = null;
+      window.clearTimeout(wakeTimer);
+      io.disconnect();
+      document.removeEventListener("visibilitychange", resume);
+    };
 
     /* ── the face goes where you are ──────────────────────────
        A spot out along the pointer's direction, further the
@@ -404,15 +482,15 @@ export function EyeTracker({
        as you arrive at its edge. */
     const frame = el.closest<HTMLElement>(within ?? ".bench-card, .dtl-block, .board, .sf-thumb") ?? el;
     const aim = (e: PointerEvent) => {
-      resume();
+      if (!gazeRef.current) resume();
       const f = frame.getBoundingClientRect();
       /* The workbench also watches its navigation and header, but
          stops at the conversation edge and above the composer. */
       const left = extendToViewportOrigin ? 0 : f.left;
       const top = extendToViewportOrigin ? 0 : f.top;
       if (e.clientX < left || e.clientX > f.right || e.clientY < top || e.clientY > f.bottom) {
-        t.tx = 0;
-        t.ty = 0;
+        aimPoint.x = 0;
+        aimPoint.y = 0;
         return;
       }
       const r = el.getBoundingClientRect();
@@ -421,10 +499,13 @@ export function EyeTracker({
       const d = Math.hypot(dx, dy) || 1;
       const reach = Math.max(60, Math.min(f.width, f.height) * 0.28);
       const far = Math.min(0.85, Math.tanh(d / reach) * (clamp(knobs.current.follow, 0, 100) / 100) * 1.5);
-      t.tx = (dx / d) * far;
-      t.ty = (dy / d) * far;
+      aimPoint.x = (dx / d) * far;
+      aimPoint.y = (dy / d) * far;
     };
-    const rest = () => { t.tx = 0; t.ty = 0; resume(); };
+    const rest = () => {
+      aimPoint.x = 0; aimPoint.y = 0;
+      if (!gazeRef.current) resume();
+    };
 
     /* ── idle: straight ahead, and now and then a glance ──────
        Every 5 seconds it looks off in a random direction,
@@ -434,8 +515,9 @@ export function EyeTracker({
       const look = () => {
         const a = Math.random() * Math.PI * 2;
         const far = 0.45 + Math.random() * 0.25;
-        t.tx = Math.cos(a) * far;
-        t.ty = Math.sin(a) * far;
+        aimPoint.x = Math.cos(a) * far;
+        aimPoint.y = Math.sin(a) * far;
+        if (!gazeRef.current) resume();
         glance = window.setTimeout(() => {
           rest();
           glance = window.setTimeout(look, 5000 - 900);
@@ -457,7 +539,7 @@ export function EyeTracker({
       window.removeEventListener("pointermove", aim);
       document.documentElement.removeEventListener("pointerleave", rest);
     };
-  }, [still, idle, within, extendToViewportOrigin, interactive]);
+  }, [still, idle, within, extendToViewportOrigin]);
 
   const s = clamp(size, 16, 180);
   const [initialBody] = useState(() => SHAPES[shape] ?? SHAPES.Ball);
@@ -473,17 +555,18 @@ export function EyeTracker({
   const shown = useRef<number[] | null>(null);
   const from = useRef(shape);
   useLayoutEffect(() => {
-    if (from.current === shape && !still) return;
-    const start = shown.current ?? measure(from.current);
-    const end = measure(shape);
-    from.current = shape;
     if (still) {
-      shown.current = end;
-      const d = outline(end);
+      from.current = shape;
+      shown.current = null;
+      const d = SHAPES[shape] ?? SHAPES.Ball;
       bodyEl.current?.setAttribute("d", d);
       clipEl.current?.setAttribute("d", d);
       return;
     }
+    if (from.current === shape) return;
+    const start = shown.current ?? measure(from.current);
+    const end = measure(shape);
+    from.current = shape;
     const t0 = performance.now();
     const ms = 520;
     let raf = 0;
@@ -506,6 +589,7 @@ export function EyeTracker({
     <div
       className={className ? `eyt ${className}` : "eyt"}
       ref={box}
+      data-expression={mood}
       style={{ "--eyt-size": `${s}px` } as React.CSSProperties}
       role="img"
       aria-label="A ball with two eyes that follows the cursor"
@@ -523,19 +607,18 @@ export function EyeTracker({
         </defs>
         <path ref={bodyEl} className="eyt-body" d={initialBody} />
         <g clipPath={`url(#${clip})`}>
-        {[0, 1].map((i) => (
-          <g key={i} ref={(n) => { eyes.current[i] = n; }}>
-            <rect
-              className="eyt-eye"
-              x={-eye.w / 2}
-              y={-eye.h / 2}
-              width={eye.w}
-              height={eye.h}
-              rx={eye.r}
-            />
-            {smile && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
-          </g>
-        ))}
+          {lids.map((lid, i) => {
+            const art = eyeArtwork(mood, i === 1);
+            return <g key={i} className="eyt-orbit" ref={n => { eyes.current[i] = n; }}
+              transform={`translate(${50 + (i ? 1 : -1) * R * GAP * Math.max(1, eyeScale * .8)} 50)`}>
+              {lid && <rect className="eyt-eye" ref={n => { pupils.current[i] = n; }}
+                x={-lid.w / 2} y={-lid.h / 2} width={lid.w} height={lid.h} rx={lid.r} />}
+              {art && <g ref={n => { projections.current[i] = n; }}>
+                <g key={mood} className="eyt-pose">{art}</g>
+              </g>}
+              {smile && mood === "neutral" && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
+            </g>;
+          })}
         </g>
       </svg>
       {idle || !interactive ? null : (

@@ -780,9 +780,6 @@ html[data-theme="tactile"] .fm-island {
 @keyframes fm-island-orbit { to { rotate: 270deg; } }
 .fm-island .fm-island-playback button.fm-playback-name { display: block; min-width: 0; padding-inline: 3px; }
 .fm-island[data-state="waiting"] .eyt-ball { rotate: -12deg; }
-.fm-island[data-state="done"] .eyt-eye { opacity: 0; }
-.fm-island[data-reduced="false"][data-state="done"] .eyt-eye { animation: fm-island-relax .15s 1.2s forwards; }
-.fm-island[data-reduced="false"] .eyt-smile { animation: fm-island-relax .15s 1.2s reverse forwards; }
 .fm-island[data-reduced="false"][data-state="waiting"] .eyt-ball { animation: fm-island-nod .72s ease-out; }
 .fm-island[data-reduced="false"][data-state="failed"] .eyt-ball { animation: fm-island-alert .32s ease-out; }
 .fm-island[data-reduced="false"][data-working="true"] .eyt-ball { animation: fm-island-scan 4s ease-in-out infinite; }
@@ -796,7 +793,6 @@ html[data-theme="tactile"] .fm-island {
   animation: fm-island-hold .33s ease-out;
 }
 @keyframes fm-island-hold { from { scale: .7; opacity: .15; } }
-@keyframes fm-island-relax { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fm-island-nod { 0%, 55% { rotate: 0deg; } 35%, 100% { rotate: -12deg; } }
 @keyframes fm-island-alert { 30% { translate: -2px; } 65% { translate: 2px; } }
 @keyframes fm-island-scan { 0%, 50%, 100% { translate: 0; } 25% { translate: -1.5px; } 75% { translate: 1.5px; } }
@@ -828,7 +824,6 @@ html[data-theme="tactile"] .fm-island {
 .fm-island-command button.agent-submit { background: var(--island-ink); color: var(--base); height: 22px; min-width: 22px; }
 .fm-island .fm-island-command button.agent-submit:not(:disabled):hover { background: var(--quiet); }
 .fm-island button[data-mood="approval"] .eyt { --fill-on: var(--signal); }
-.fm-island button[data-mood="done"] .eyt-eye { opacity: 0; }
 /* Windows 的三个窗口按钮在右侧。随可用空间依次收起文案、仓库链接。 */
 @media (max-width: 1300px) {
   .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-social-note { display: none; }

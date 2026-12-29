@@ -1,3 +1,14 @@
+import { createPortal } from 'react-dom'
+import { RobotArrivalAvatar } from '@/features/robot/RobotArrivalAvatar'
+import { useRobotDock } from '@/features/robot/useRobotDock'
+import { useRobotIdle } from '@/features/robot/useRobotIdle'
+import { RobotIdleStage } from '@/features/robot/RobotIdleStage'
+import { RobotEscapeSign } from './RobotEscapeSign'
+import { RobotFlight } from './RobotFlight'
+import { faces } from '@/features/robot/robotMood'
+import { useRobotFeedback } from './useRobotFeedback'
+import { useRobotPresence } from './useRobotPresence'
+import './styles/robot-idle.css'
 import { IslandCommand } from '@/features/bots/agents/IslandCommand'
 import { useAgents } from '@/features/bots/agents/context'
 import { Elapsed, IslandRail } from './IslandRail'
@@ -85,15 +96,8 @@ function actionFor(item: Activity) {
 
 export function DynamicIsland({ feed, inspector, projects, recent = [], blocked, memberProjectId, onOpenMember, onOpenSearch, onNewProject, onOpenActivity }: DynamicIslandProps) {
   const agent = useAgents()
-  const last = agent.history[0]
-  const [acknowledged, acknowledge] = useState(last?.id)
-  const smile = last?.outcome === 'success' && last.id !== acknowledged
-  useEffect(() => {
-    if (!smile) return
-    const timer = window.setTimeout(() => acknowledge(last.id), 1350)
-    return () => clearTimeout(timer)
-  }, [smile, last])
-  const mood = agent.active?.phase ?? (agent.open ? 'listening' : smile ? 'done' : 'idle')
+  const feedback = useRobotFeedback(agent.history)
+  const mood = agent.active?.phase ?? (agent.open ? 'listening' : feedback?.mood ?? 'idle')
   const [files, setFiles] = useState(false)
   const [details, setDetails] = useState<boolean | string>(false)
   const inspected = typeof details === 'string' ? feed.all.find(item => item.id === details) : undefined
@@ -248,7 +252,28 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
   const detailsButton = <Button variant="ghost" className="fm-island-details" aria-label="任务操作与最近动态" onClick={showDetails}>
     <UiIcon icon={current ? SemIcons.more : SemIcons.history} size="sm" />
   </Button>
-  return (
+  const dock = useRobotDock()
+  const presence = useRobotPresence({ reduced, destination: dock?.kind ?? null })
+  const home = presence.phase === 'present'
+  const arrived = presence.phase === 'escaped'
+  const [engaged, engage] = useState(false)
+  const resting = !blocked && !expanded && !current && !player && !background && mood === 'idle'
+  const peek = home && resting && !reduced && (hovering || focused)
+  const idle = useRobotIdle({
+    scope: dock ? 'bot' : 'island', reduced, hovering, focused,
+    eligible: resting && !engaged
+      && (home || (arrived && dock?.kind === 'welcome' && dock.column === undefined && !dock.invalid)),
+  })
+  const expression = !home ? presence.expression : mood !== 'idle' ? faces[mood]
+    : picker.dropping ? 'wake' : crew || files ? 'peek'
+    : signal === 'failed' ? 'furrow' : signal === 'waiting' || signal === 'unknown' ? 'skeptical'
+    : signal === 'done' ? 'happy' : signal === 'cancelled' ? 'squint'
+    : signal === 'running' || player?.playing ? 'focused' : player ? 'curious'
+    : peek && !idle.waking ? 'peek' : idle.expression
+  const localMood = agent.active?.phase ?? (dock?.invalid ? 'confused'
+    : feedback && feedback.id === dock?.replyId ? feedback.mood
+    : dock?.column !== undefined || agent.open ? 'listening' : 'idle')
+  return <>
     <div ref={root} className="fm-agent-bar-shell fm-island-anchor" {...(!command ? picker.delivery : {})}
       onPointerEnter={e => { if (e.pointerType === 'mouse') setHovering(true) }}
       onPointerLeave={() => setHovering(false)}
@@ -304,7 +329,8 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
       }}>
       <div className="fm-island" data-state={signal} data-working={command ? signal === 'running' : current && isStageExecuting(current)} data-expanded={expanded} data-reduced={reduced}
         data-split={split} data-preview={!!delta} data-direction={delta || direction}
-        data-details={!!details} data-files={files} data-crew={!!crew} data-dropping={picker.dropping}>
+        data-details={!!details} data-files={files} data-crew={!!crew} data-dropping={picker.dropping}
+        data-presence={presence.phase} data-peek={peek && !idle.waking} data-idle-act={home ? idle.act ?? undefined : undefined} data-idle-wake={home && idle.waking}>
         <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
           animate={{ width: expanded ? width : diameter }}>
           <HintTooltip label={agent.active?.phase === 'approval' ? '定位审批卡' : agent.open ? '收起全局 Bot' : '唤起全局 Bot'} meta={command ? undefined : '右键查看实况'} kbd={[/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl', 'J']} side="bottom">
@@ -318,8 +344,12 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
               <circle cx="15" cy="15" r={expanded || !first ? 13.6 : 11} pathLength="100" strokeWidth="1.7" data-state="running"
                 strokeDasharray={(background.progress == null ? 24 : background.progress * 100) + ' 100'} />
             </svg>}
-            <EyeTracker {...islandFace} eyes={mood === 'approval' ? 'Squares' : mood === 'listening' ? 'Dots' : 'Slant'}
-              smile={mood === 'done'} eyeHeight={mood === 'running' ? .56 : mood === 'listening' ? 1.16 : 1} within="#app" />
+            <span className="fm-robot-body" aria-hidden="true">
+              <EyeTracker {...islandFace} eyes={mood === 'approval' ? 'Squares' : mood === 'listening' ? 'Dots' : 'Slant'}
+                expression={expression} gazeTarget={home ? idle.gazeTarget : presence.gazeTarget}
+                eyeHeight={mood === 'running' ? .56 : mood === 'listening' ? 1.16 : 1} within="#app" />
+            </span>
+            <RobotEscapeSign phase={presence.phase} reduced={reduced} />
           </Button>
           </HintTooltip>
           <div className="fm-island-line" data-multiple={multiple} data-bot={command ? mood : undefined} id={lineId} ref={line} inert={!expanded}>
@@ -384,7 +414,15 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
           </span> : <UiIcon icon={newInMain ? SemIcons.search : SemIcons.plus} size="md" />}
         </IslandSatellite>
       </div>
+      <RobotIdleStage act={home ? idle.act : null} waking={home && idle.waking}
+        presence={presence.phase} reduced={reduced} />
       <span className="sr-only" role="status" aria-atomic="true">{command ? agent.active?.step : details ? null : current || crew ? summary : toolsOpen && visibleProject?.name}</span>
     </div>
-  )
+    {dock && arrived && createPortal(<RobotArrivalAvatar kind={dock.kind} idle={idle} reduced={reduced} onEngage={engage}
+      mood={localMood} column={dock.column} />, dock.node)}
+    {dock?.kind === 'welcome' && presence.phase === 'escaping' && !reduced && <>
+      <RobotFlight source={trigger} target={dock.node} />
+      {createPortal(<span className="fm-robot-landing" aria-hidden="true" />, dock.node)}
+    </>}
+  </>
 }
