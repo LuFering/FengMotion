@@ -18,8 +18,9 @@
   --robot-paw-stroke: var(--fm-monitor);
   --robot-cup-fill: var(--fm-monitor);
   --robot-cup-stroke: var(--fm-caption-ink);
-  --robot-vortex-stroke: var(--brand-sky);
-  --robot-sweat-fill: var(--brand-sky);
+  --robot-vortex-arm: var(--brand-sky);
+  --robot-vortex-sink: color-mix(in srgb, var(--brand-sky) 55%, var(--fm-monitor));
+  --robot-shiver-stroke: color-mix(in srgb, var(--fm-caption-ink) 80%, var(--brand-sky));
   position: absolute;
   left: 50%;
   top: 50%;
@@ -58,6 +59,9 @@ html[data-theme="dark"] .fm-robot-stage {
   --robot-key-dark: var(--fm-monitor);
   --robot-paw-fill: var(--fm-caption-ink);
   --robot-paw-stroke: var(--fm-monitor);
+  --robot-vortex-arm: var(--brand-sky);
+  --robot-vortex-sink: color-mix(in srgb, var(--brand-sky) 62%, var(--fm-monitor));
+  --robot-shiver-stroke: var(--fm-caption-ink);
 }
 
 html[data-theme="light"] .fm-robot-stage {
@@ -71,6 +75,9 @@ html[data-theme="light"] .fm-robot-stage {
   --robot-paw-stroke: var(--fm-monitor);
   --robot-cup-fill: var(--fm-caption-ink);
   --robot-cup-stroke: var(--fm-monitor);
+  --robot-vortex-arm: var(--brand-sky);
+  --robot-vortex-sink: color-mix(in srgb, var(--brand-sky) 55%, var(--fg));
+  --robot-shiver-stroke: var(--fg);
 }
 
 html[data-theme="tactile"] .fm-robot-stage {
@@ -84,6 +91,9 @@ html[data-theme="tactile"] .fm-robot-stage {
   --robot-paw-stroke: var(--fm-nav-active-fg);
   --robot-cup-fill: var(--fm-nav-active-fg);
   --robot-cup-stroke: var(--fm-nav-active-bg);
+  --robot-vortex-arm: var(--brand-sky);
+  --robot-vortex-sink: color-mix(in srgb, var(--brand-sky) 45%, var(--fm-nav-active-fg));
+  --robot-shiver-stroke: var(--fm-nav-active-fg);
 }
 
 .fm-robot-stage-svg {
@@ -404,127 +414,230 @@ html[data-theme="tactile"] .fm-robot-stage {
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
-/* ── 7. 机器人出逃 / 消防逃生通道替岗 / 回到工位 ── */
-.fm-island .eyt {
-  transition: opacity 0.16s ease, transform 0.22s ease;
+/* 出逃漩涡垫在机器人圆盘背后（.fm-island 提升到 z-index: 1，漩涡保持 z-index: 0），
+   让 > < 等表情始终清晰露在前面；整圆坍缩时三臂螺旋完整显露。 */
+.fm-island[data-presence="escaping"] {
+  position: relative;
+  z-index: 1;
 }
 
-.fm-island[data-presence="escaped"] .eyt {
+.fm-robot-stage[data-presence="escaping"] {
+  z-index: 0;
+}
+
+/* ── 7. 机器人整圆出逃 / 从无长出消防逃生图标 / 对称回到工位 ── */
+.fm-robot-body {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  transform-origin: center;
+}
+
+/* 收起态进入出逃/离岗/回位时，把视觉圆底从外壳移交给 .fm-robot-body / .fm-robot-escape-disc，
+   让整个机器人连同背景圆盘一起缩小变无，再由逃生圆盘从无向外长出。 */
+.fm-island[data-expanded="false"][data-presence] .fm-island-core {
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.fm-island[data-expanded="false"][data-presence] .fm-robot-body,
+.fm-island[data-expanded="false"][data-presence] .fm-robot-escape-disc {
+  background: var(--base);
+  box-shadow: var(--island-shadow);
+}
+
+.fm-island[data-presence="escaped"] .fm-robot-body {
   opacity: 0;
   transform: scale(0);
   pointer-events: none;
 }
 
-.fm-island[data-reduced="false"][data-presence="escaping"] .eyt-ball {
-  animation: fm-robot-escape-suck 0.96s cubic-bezier(0.5, 0, 0.85, 0.35) both;
+.fm-island[data-reduced="false"][data-presence="escaping"] .fm-robot-body {
+  animation: fm-robot-escape-body 1.52s linear both;
 }
 
-.fm-island[data-reduced="false"][data-presence="returning"] .eyt-ball {
-  animation: fm-robot-return-pop 0.68s cubic-bezier(0.22, 1.38, 0.36, 1) both;
+.fm-island[data-reduced="false"][data-presence="returning"] .fm-robot-body {
+  animation: fm-robot-return-body 0.46s cubic-bezier(0.22, 1.38, 0.36, 1) 0.32s both;
 }
 
-@keyframes fm-robot-escape-suck {
+@keyframes fm-robot-escape-body {
+  /* 第一幕 0–25%（0–380ms）：皱眉察觉异样，微缩绷紧警觉 */
   0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
-  7% { transform: translate(-1.8px, -0.6px) rotate(-5deg) scale(1.06); opacity: 1; }
-  14% { transform: translate(2px, 0.5px) rotate(6deg) scale(1.03); opacity: 1; }
-  21% { transform: translate(-2px, 0.4px) rotate(-6deg) scale(1.05); opacity: 1; }
-  29% { transform: translate(1.8px, -0.8px) rotate(5deg) scale(1.01); opacity: 1; }
-  38% { transform: translate(0, 0) rotate(-14deg) scale(0.92); opacity: 1; }
-  58% { transform: translate(0, 0) rotate(-110deg) scale(0.58); opacity: 0.92; }
-  80% { transform: translate(0, 0) rotate(-260deg) scale(0.22); opacity: 0.65; }
+  8% { transform: translate(-0.8px, 0.4px) rotate(-3deg) scale(0.96, 1.02); opacity: 1; }
+  17% { transform: translate(1px, 0.2px) rotate(3.5deg) scale(0.98, 0.96); opacity: 1; }
+  24% { transform: translate(-0.6px, 0.5px) rotate(-2deg) scale(0.94, 1.03); opacity: 1; }
+  /* 第二幕 25–56%（380–860ms）：极度慌乱不规则剧烈抖动与抵抗拉伸 */
+  29% { transform: translate(-2.2px, -0.8px) rotate(-7deg) scale(1.07, 0.93); opacity: 1; }
+  34% { transform: translate(2.5px, 0.9px) rotate(8deg) scale(0.93, 1.07); opacity: 1; }
+  39% { transform: translate(-2.4px, 0.7px) rotate(-8deg) scale(1.08, 0.92); opacity: 1; }
+  44% { transform: translate(2.6px, -0.9px) rotate(7deg) scale(0.94, 1.06); opacity: 1; }
+  49% { transform: translate(-2.1px, -0.6px) rotate(-6deg) scale(1.06, 0.94); opacity: 1; }
+  54% { transform: translate(2.0px, 0.6px) rotate(6deg) scale(0.95, 1.04); opacity: 1; }
+  /* 第三幕 57–65%（860–990ms）：吓到死闭双眼 > <，憋气紧缩再被吸力猛拽 */
+  59% { transform: translate(0, 0.8px) rotate(-4deg) scale(0.9, 0.92); opacity: 1; }
+  65% { transform: translate(0, 0) rotate(-18deg) scale(1.1, 0.84); opacity: 1; }
+  /* 65–93%（990–1415ms）：整颗机器人连同背景圆盘高速螺旋坍缩变无 */
+  74% { transform: translate(0, 0) rotate(-95deg) scale(0.72); opacity: 0.98; }
+  82% { transform: translate(0, 0) rotate(-210deg) scale(0.4); opacity: 0.92; }
+  89% { transform: translate(0, 0) rotate(-330deg) scale(0.14); opacity: 0.72; }
+  93% { transform: translate(0, 0) rotate(-420deg) scale(0); opacity: 0; }
+  /* 93–100%：彻底空无留白 */
   100% { transform: translate(0, 0) rotate(-420deg) scale(0); opacity: 0; }
 }
 
-@keyframes fm-robot-return-pop {
-  0% { transform: rotate(220deg) scale(0); opacity: 0; }
-  55% { transform: rotate(-10deg) scale(1.12); opacity: 1; }
-  78% { transform: rotate(4deg) scale(0.96); opacity: 1; }
+@keyframes fm-robot-return-body {
+  0% { transform: rotate(200deg) scale(0); opacity: 0; }
+  58% { transform: rotate(-8deg) scale(1.1); opacity: 1; }
+  80% { transform: rotate(3deg) scale(0.97); opacity: 1; }
   100% { transform: rotate(0deg) scale(1); opacity: 1; }
 }
 
-/* 吸入漩涡与慌张冷汗 */
-.fm-rp-vortex {
+/* ── 漫画感急促慌乱颤动电波 ── */
+.fm-rp-shiver-main {
   fill: none;
-  stroke: var(--robot-vortex-stroke);
-  stroke-width: 1.9;
+  stroke: var(--robot-shiver-stroke);
+  stroke-width: 1.6;
   stroke-linecap: round;
-  transform-origin: 60px 28px;
-  animation: fm-rp-vortex-spin 0.96s cubic-bezier(0.35, 0, 0.75, 0.3) both;
+  stroke-linejoin: round;
 }
 
-.fm-rp-vortex-b {
-  animation-delay: 0.04s;
-  opacity: 0.85;
-}
-
-.fm-rp-vortex-c {
-  stroke-width: 1.4;
-  animation-delay: 0.08s;
+.fm-rp-shiver-sub {
+  fill: none;
+  stroke: var(--robot-shiver-stroke);
+  stroke-width: 1.25;
+  stroke-linecap: round;
   opacity: 0.72;
 }
 
-.fm-rp-vortex-core {
-  fill: none;
-  stroke: var(--robot-vortex-stroke);
-  stroke-width: 1.6;
-  stroke-dasharray: 4 3;
+.fm-rp-shiver {
+  opacity: 0;
+  animation: fm-rp-shiver-flash 0.56s steps(2, end) 0.34s both;
+}
+
+.fm-rp-shiver-r {
+  animation-delay: 0.38s;
+}
+
+@keyframes fm-rp-shiver-flash {
+  0% { opacity: 0; transform: translateX(0); }
+  18% { opacity: 0.94; transform: translateX(-1px); }
+  36% { opacity: 0.45; transform: translateX(1px); }
+  54% { opacity: 1; transform: translateX(-1.3px); }
+  72% { opacity: 0.62; transform: translateX(1px); }
+  100% { opacity: 0; transform: translateX(0); }
+}
+
+/* ── 三臂对数螺旋吸入漩涡与速度流线 ── */
+.fm-rp-vortex-halo {
   transform-origin: 60px 28px;
-  animation: fm-rp-vortex-core 0.96s ease-in both;
+  opacity: 0;
+  animation: fm-rp-halo-sink 0.92s ease-in-out 0.62s both;
 }
 
-@keyframes fm-rp-vortex-spin {
-  0% { opacity: 0; transform: rotate(0deg) scale(1.06); }
-  22% { opacity: 0.92; transform: rotate(45deg) scale(0.94); }
-  65% { opacity: 0.86; transform: rotate(210deg) scale(0.62); }
-  100% { opacity: 0; transform: rotate(380deg) scale(0.08); }
+@keyframes fm-rp-halo-sink {
+  0% { opacity: 0; transform: scale(1.1); }
+  28% { opacity: 0.95; transform: scale(1.02); }
+  76% { opacity: 0.85; transform: scale(0.55); }
+  100% { opacity: 0; transform: scale(0.06); }
 }
 
-@keyframes fm-rp-vortex-core {
-  0% { opacity: 0; transform: scale(1.22) rotate(0deg); }
-  32% { opacity: 0.85; transform: scale(1.0) rotate(-60deg); }
-  100% { opacity: 0; transform: scale(0.05) rotate(-280deg); }
+.fm-rp-vortex-group {
+  transform-origin: 60px 28px;
+  opacity: 0;
+  animation: fm-rp-spiral-in 0.86s cubic-bezier(0.38, 0, 0.78, 0.25) 0.64s both;
 }
 
-.fm-rp-sweat {
-  fill: var(--robot-sweat-fill);
-  animation: fm-rp-sweat-fly 0.62s ease-out both;
+/* 紧致版颤动电波放在顶栏内可见前景，略向外展开避免被圆盘遮住 */
+.fm-robot-stage[data-presence="escaping"] .fm-rp-shiver {
+  transform-origin: center;
 }
 
-.fm-rp-sweat-b {
-  animation: fm-rp-sweat-fly-l 0.58s ease-out 0.06s both;
+.fm-rp-spiral-arm {
+  fill: var(--robot-vortex-arm);
+  opacity: 0.92;
 }
 
-@keyframes fm-rp-sweat-fly {
-  0% { opacity: 0; transform: translate(-4px, 3px) scale(0.5); }
-  25% { opacity: 1; transform: translate(0, 0) scale(1); }
-  100% { opacity: 0; transform: translate(7px, -7px) scale(0.7); }
+@keyframes fm-rp-spiral-in {
+  0% { opacity: 0; transform: rotate(0deg) scale(1.0); }
+  18% { opacity: 0.95; transform: rotate(42deg) scale(0.95); }
+  52% { opacity: 0.95; transform: rotate(155deg) scale(0.76); }
+  82% { opacity: 0.85; transform: rotate(310deg) scale(0.36); }
+  100% { opacity: 0; transform: rotate(460deg) scale(0.05); }
 }
 
-@keyframes fm-rp-sweat-fly-l {
-  0% { opacity: 0; transform: translate(4px, 2px) scale(0.5); }
-  25% { opacity: 1; transform: translate(0, 0) scale(1); }
-  100% { opacity: 0; transform: translate(-7px, -6px) scale(0.7); }
+.fm-rp-mote {
+  fill: none;
+  stroke: var(--robot-vortex-arm);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-dasharray: 8 18;
+  opacity: 0;
+  animation: fm-rp-mote-pull 0.56s ease-in 0.82s both;
+}
+
+.fm-rp-mote-2 { animation-delay: 0.88s; }
+.fm-rp-mote-3 { animation-delay: 0.92s; }
+.fm-rp-mote-4 { animation-delay: 0.96s; }
+
+@keyframes fm-rp-mote-pull {
+  0% { opacity: 0; stroke-dashoffset: 6; }
+  28% { opacity: 0.95; stroke-dashoffset: 0; }
+  100% { opacity: 0; stroke-dashoffset: -16; }
+}
+
+/* 归零收口闪星与细环 */
+.fm-rp-vanish-star {
+  fill: var(--robot-vortex-arm);
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: fm-rp-star-pop 0.26s ease-out 1.3s both;
+}
+
+.fm-rp-vanish-ring {
+  fill: none;
+  stroke: var(--robot-vortex-arm);
+  stroke-width: 1.5;
+  transform-origin: 60px 28px;
+  opacity: 0;
+  animation: fm-rp-vanish-ring-pop 0.28s ease-out 1.3s both;
+}
+
+@keyframes fm-rp-star-pop {
+  0% { opacity: 0; transform: scale(0.2) rotate(-25deg); }
+  45% { opacity: 1; transform: scale(1.05) rotate(0deg); }
+  100% { opacity: 0; transform: scale(0.1) rotate(35deg); }
+}
+
+@keyframes fm-rp-vanish-ring-pop {
+  0% { opacity: 0; transform: scale(0.3); }
+  24% { opacity: 0.92; transform: scale(0.58); }
+  100% { opacity: 0; transform: scale(1.2); }
 }
 
 .fm-rp-return-ring {
   fill: none;
-  stroke: var(--robot-vortex-stroke);
+  stroke: var(--robot-vortex-arm);
   stroke-width: 1.8;
   transform-origin: 60px 28px;
-  animation: fm-rp-return-ripple 0.62s ease-out both;
+  opacity: 0;
+  animation: fm-rp-return-ripple 0.46s ease-out 0.32s both;
 }
 
 .fm-rp-return-ring-b {
-  animation-delay: 0.08s;
-  stroke-width: 1.3;
+  animation-delay: 0.4s;
+  stroke-width: 1.25;
 }
 
 @keyframes fm-rp-return-ripple {
-  0% { opacity: 0.9; transform: scale(0.45); }
-  100% { opacity: 0; transform: scale(1.42); }
+  0% { opacity: 0.9; transform: scale(0.35); }
+  100% { opacity: 0; transform: scale(1.22); }
 }
 
-/* 消防逃生通道替岗图标（居中 22×22px，不遮挡外圈进度/活动环） */
+/* 消防逃生通道替岗圆盘（30×30 背景圆 + 22×22 安全出口图标，从无向外一起长出） */
 .fm-robot-escape-sign {
   position: absolute;
   inset: 0;
@@ -532,6 +645,15 @@ html[data-theme="tactile"] .fm-robot-stage {
   place-items: center;
   pointer-events: none;
   z-index: 2;
+}
+
+.fm-robot-escape-disc {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  transform-origin: center;
 }
 
 .fm-robot-escape-svg {
@@ -574,34 +696,50 @@ html[data-theme="tactile"] .fm-robot-stage {
   opacity: 0.72;
 }
 
-.fm-robot-escape-sign[data-reduced="false"][data-phase="escaped"] .fm-robot-escape-svg {
-  animation: fm-exit-sign-in 0.34s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+.fm-robot-escape-sign[data-reduced="false"][data-phase="escaped"] .fm-robot-escape-disc {
+  animation: fm-exit-disc-grow 0.38s cubic-bezier(0.22, 1.34, 0.36, 1) both;
 }
 
-.fm-robot-escape-sign[data-reduced="false"][data-phase="returning"] .fm-robot-escape-svg {
-  animation: fm-exit-sign-out 0.24s ease-in both;
+.fm-robot-escape-sign[data-reduced="false"][data-phase="returning"] .fm-robot-escape-disc {
+  animation: fm-exit-disc-shrink 0.26s cubic-bezier(0.55, 0, 0.9, 0.35) both;
 }
 
-@keyframes fm-exit-sign-in {
-  0% { opacity: 0; transform: scale(0.45) rotate(-8deg); }
-  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+@keyframes fm-exit-disc-grow {
+  0% { opacity: 0; transform: scale(0); }
+  62% { opacity: 1; transform: scale(1.1); }
+  84% { opacity: 1; transform: scale(0.97); }
+  100% { opacity: 1; transform: scale(1); }
 }
 
-@keyframes fm-exit-sign-out {
+@keyframes fm-exit-disc-shrink {
   0% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(0.35); }
+  100% { opacity: 0; transform: scale(0); }
 }
 
-/* 预留：全局 Bot 页面抵达后的轻微弹性落地 */
-.fm-robot-arrival.is-surveying .eyt-ball {
-  animation: fm-robot-arrival-land 0.56s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+/* 预留：全局 Bot 页面抵达后的整圆从无长大到原样 */
+.fm-robot-arrival {
+  display: inline-grid;
+  place-items: center;
+}
+
+.fm-robot-arrival-disc {
+  width: var(--fm-arrival-size, 44px);
+  height: var(--fm-arrival-size, 44px);
+  border-radius: 50%;
+  background: var(--fm-monitor);
+  display: grid;
+  place-items: center;
   transform-origin: center;
 }
 
-@keyframes fm-robot-arrival-land {
-  0% { opacity: 0; transform: scale(0.2) translateY(8px); }
-  65% { opacity: 1; transform: scale(1.08) translateY(-2px); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
+.fm-robot-arrival.is-surveying .fm-robot-arrival-disc {
+  animation: fm-robot-arrival-grow 0.56s cubic-bezier(0.22, 1.34, 0.36, 1) both;
+}
+
+@keyframes fm-robot-arrival-grow {
+  0% { opacity: 0; transform: scale(0); }
+  65% { opacity: 1; transform: scale(1.09); }
+  100% { opacity: 1; transform: scale(1); }
 }
 
 /* ── 减弱动效兜底 ── */
@@ -609,9 +747,9 @@ html[data-theme="tactile"] .fm-robot-stage {
   .fm-robot-stage { display: none; }
   .fm-island[data-idle-act] .eyt-ball,
   .fm-island[data-idle-wake="true"] .eyt-ball,
-  .fm-island[data-presence] .eyt-ball,
-  .fm-robot-escape-svg,
-  .fm-robot-arrival.is-surveying .eyt-ball { animation: none !important; }
+  .fm-island[data-presence] .fm-robot-body,
+  .fm-robot-escape-disc,
+  .fm-robot-arrival.is-surveying .fm-robot-arrival-disc { animation: none !important; }
 }
 
 html[data-motion="reduce"] .fm-robot-stage,

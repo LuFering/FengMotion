@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import {
   ESCAPE_DURATION_MS,
   ESCAPE_PANIC_BEATS,
+  RETURN_BEATS,
   RETURN_DURATION_MS,
   ROBOT_ARRIVAL_SURVEY_BEATS,
   ROBOT_ARRIVAL_TOTAL_MS,
@@ -59,12 +60,23 @@ test('robotPresence 状态机：present -> escaping -> escaped -> returning -> p
   }
 })
 
-test('ESCAPE_PANIC_BEATS 与 ROBOT_ARRIVAL_SURVEY_BEATS 时序严格递增且视线不越界', () => {
+test('ESCAPE_PANIC_BEATS 严格演绎 furrow -> panic -> squeezed 三幕递进', () => {
+  const sequence = ESCAPE_PANIC_BEATS.map((b) => b.expression)
+  const firstFurrow = sequence.indexOf('furrow')
+  const firstPanic = sequence.indexOf('panic')
+  const firstSqueezed = sequence.indexOf('squeezed')
+  assert.ok(firstFurrow >= 0 && firstPanic > firstFurrow && firstSqueezed > firstPanic, `表情递进错误: ${sequence.join(' -> ')}`)
+
+  assert.deepEqual(RETURN_BEATS.map((b) => b.expression), ['wake', 'happy'])
+})
+
+test('ESCAPE_PANIC_BEATS / RETURN_BEATS / ROBOT_ARRIVAL_SURVEY_BEATS 时序严格递增且视线不越界', () => {
   for (const [name, beats, limit] of [
     ['ESCAPE_PANIC_BEATS', ESCAPE_PANIC_BEATS, ESCAPE_DURATION_MS],
+    ['RETURN_BEATS', RETURN_BEATS, RETURN_DURATION_MS],
     ['ROBOT_ARRIVAL_SURVEY_BEATS', ROBOT_ARRIVAL_SURVEY_BEATS, ROBOT_ARRIVAL_TOTAL_MS],
   ]) {
-    assert.ok(beats.length >= 3, `${name} 节拍数过少`)
+    assert.ok(beats.length >= 2, `${name} 节拍数过少`)
     let prev = -1
     for (const beat of beats) {
       assert.ok(beat.atMs > prev, `${name} 时间戳必须严格递增`)
@@ -73,7 +85,6 @@ test('ESCAPE_PANIC_BEATS 与 ROBOT_ARRIVAL_SURVEY_BEATS 时序严格递增且视
       prev = beat.atMs
     }
   }
-  assert.ok(RETURN_DURATION_MS >= 400)
 })
 
 test('readPreviewPresence 与 freeze 参数解析合法', () => {
@@ -87,15 +98,21 @@ test('readPreviewPresence 与 freeze 参数解析合法', () => {
   assert.equal(readPreviewPresenceFreeze('?robotPresence=escaping&robotPresenceFreeze=0'), false)
 })
 
-test('源码契约：EyeTracker 保持常驻挂载、逃生图标穿透点击且 CSS 零裸十六进制色值', () => {
+test('源码契约：整圆缩无/长出、颤动电波 + 三臂螺旋漩涡 + 闪星（无汗珠残留）且零硬编码色值', () => {
   const island = src('app/DynamicIsland.tsx')
   const sign = src('app/RobotEscapeSign.tsx')
+  const stage = src('app/RobotIdleStage.tsx')
   const css = src('app/styles/robot-idle.css')
 
-  assert.match(island, /<EyeTracker[\s\S]*?<RobotEscapeSign/, '逃生图标必须与常驻 EyeTracker 并列')
+  assert.match(island, /className="fm-robot-body"[\s\S]*?<EyeTracker[\s\S]*?<\/span>[\s\S]*?<RobotEscapeSign/)
+  assert.match(sign, /fm-robot-escape-disc/)
   assert.match(sign, /aria-hidden="true"/)
+  assert.match(stage, /fm-rp-shiver/)
+  assert.match(stage, /fm-rp-spiral-arm/)
+  assert.match(stage, /fm-rp-vanish-star/)
+  assert.doesNotMatch(stage, /sweat/i, '已按设计确认移除汗珠元素')
+  assert.doesNotMatch(css, /sweat/i, '已清理汗珠样式')
   assert.match(css, /\.fm-robot-escape-sign[\s\S]*?pointer-events:\s*none/)
-  assert.match(css, /\.fm-island\[data-presence="escaped"\]\s+\.eyt\s*\{[\s\S]*?opacity:\s*0/)
-  assert.match(css, /\.fm-island\[data-presence\]\s+\.eyt-ball/)
+  assert.match(css, /\.fm-island\[data-presence="escaped"\]\s+\.fm-robot-body\s*\{[\s\S]*?opacity:\s*0/)
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, 'robot-idle.css 禁止硬编码十六进制颜色')
 })

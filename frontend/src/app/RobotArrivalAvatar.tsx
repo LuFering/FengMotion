@@ -72,18 +72,24 @@ export function RobotArrivalAvatar({
     .join(' ')
 
   return (
-    <div className={classes} data-surveying={activeBeat ? 'true' : undefined}>
-      <EyeTracker
-        size={size}
-        shape="Ball"
-        eyeScale={1.55}
-        follow={32}
-        bounce={26}
-        interactive={false}
-        within={within}
-        expression={activeBeat ? activeBeat.expression : 'neutral'}
-        gazeTarget={activeBeat ? activeBeat.gaze : null}
-      />
+    <div
+      className={classes}
+      data-surveying={activeBeat ? 'true' : undefined}
+      style={{ '--fm-arrival-size': `${size}px` } as React.CSSProperties}
+    >
+      <span className="fm-robot-arrival-disc">
+        <EyeTracker
+          size={size}
+          shape="Ball"
+          eyeScale={1.55}
+          follow={32}
+          bounce={26}
+          interactive={false}
+          within={within}
+          expression={activeBeat ? activeBeat.expression : 'neutral'}
+          gazeTarget={activeBeat ? activeBeat.gaze : null}
+        />
+      </span>
     </div>
   )
 }

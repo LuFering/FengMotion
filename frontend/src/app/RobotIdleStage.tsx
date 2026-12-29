@@ -31,18 +31,61 @@ export function RobotIdleStage({ act, waking, reduced, presence = 'present' }: R
     >
       <svg className="fm-robot-stage-svg" viewBox="0 0 120 56" fill="none">
         {presence === 'escaping' && (
+          <defs>
+            <radialGradient id="fm-vortex-sink" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="var(--robot-vortex-sink)" stopOpacity="0.62" />
+              <stop offset="52%" stopColor="var(--robot-vortex-arm)" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="var(--robot-vortex-arm)" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+        )}
+
+        {presence === 'escaping' && (
           <g className="fm-rp-escape-fx">
-            {/* 向圆心旋转收缩的吸入漩涡弧线 */}
-            <path className="fm-rp-vortex fm-rp-vortex-a" d="M39 28a21 21 0 0 1 17-20.6" />
-            <path className="fm-rp-vortex fm-rp-vortex-b" d="M81 28a21 21 0 0 1-17 20.6" />
-            <path className="fm-rp-vortex fm-rp-vortex-c" d="M44 28a16 16 0 0 1 28.5-10" />
-            <circle className="fm-rp-vortex-core" cx="60" cy="28" r="10.5" />
-            {/* 慌张飞溅的冷汗水滴 */}
-            <g transform="translate(80 14)">
-              <path className="fm-rp-sweat fm-rp-sweat-a" d="M2.2 0C3.9 2.3 4.4 3.4 4.4 4.5a2.2 2.2 0 1 1-4.4 0C0 3.4.5 2.3 2.2 0Z" />
+            {/* 空间吸洞深度光晕（位于机器人圆盘背后） */}
+            <circle className="fm-rp-vortex-halo" cx="60" cy="28" r="16.5" fill="url(#fm-vortex-sink)" />
+
+            {/* 三臂由粗渐细的对数螺旋吸入带（严格收敛在 r<=18.2 内，绝不裁切顶栏） */}
+            <g className="fm-rp-vortex-group">
+              <path
+                className="fm-rp-spiral-arm"
+                d="M78.0 28.0 C77.8 36.2 71.2 42.6 62.8 43.2 C55.6 43.8 50.8 38.6 52.8 32.0 C54.2 27.6 58.2 25.4 61.6 26.8 C58.6 27.2 56.2 29.2 55.6 32.2 C54.8 36.8 58.4 40.6 63.6 39.8 C70.4 38.8 75.4 33.8 75.4 28.0 Z"
+              />
+              <path
+                className="fm-rp-spiral-arm"
+                transform="rotate(120 60 28)"
+                d="M78.0 28.0 C77.8 36.2 71.2 42.6 62.8 43.2 C55.6 43.8 50.8 38.6 52.8 32.0 C54.2 27.6 58.2 25.4 61.6 26.8 C58.6 27.2 56.2 29.2 55.6 32.2 C54.8 36.8 58.4 40.6 63.6 39.8 C70.4 38.8 75.4 33.8 75.4 28.0 Z"
+              />
+              <path
+                className="fm-rp-spiral-arm"
+                transform="rotate(240 60 28)"
+                d="M78.0 28.0 C77.8 36.2 71.2 42.6 62.8 43.2 C55.6 43.8 50.8 38.6 52.8 32.0 C54.2 27.6 58.2 25.4 61.6 26.8 C58.6 27.2 56.2 29.2 55.6 32.2 C54.8 36.8 58.4 40.6 63.6 39.8 C70.4 38.8 75.4 33.8 75.4 28.0 Z"
+              />
             </g>
-            <g transform="translate(35 16)">
-              <path className="fm-rp-sweat fm-rp-sweat-b" d="M1.8 0C3.2 1.9 3.6 2.8 3.6 3.7a1.8 1.8 0 1 1-3.6 0C0 2.8.4 1.9 1.8 0Z" />
+
+            {/* 4 道沿切向狂吸入心的速度流线 */}
+            <path className="fm-rp-mote fm-rp-mote-1" d="M42.5 21.5 Q49 21 53.5 25" />
+            <path className="fm-rp-mote fm-rp-mote-2" d="M77.5 34.5 Q71 35 66.5 31" />
+            <path className="fm-rp-mote fm-rp-mote-3" d="M51 11.8 Q55 17 58 22.5" />
+            <path className="fm-rp-mote fm-rp-mote-4" d="M69 44.2 Q65 39 62 33.5" />
+
+            {/* 漫画感急促慌乱颤动电波（第二幕 panic 高抖期间显现） */}
+            <g className="fm-rp-shiver fm-rp-shiver-l">
+              <path className="fm-rp-shiver-main" d="M40.8 18.8l-1.9 2.6 1.5 2.6-1.8 3.2 1.8 3.2-1.5 2.6 1.9 2.6" />
+              <path className="fm-rp-shiver-sub" d="M36.6 22.2c-1.4 1.8-1.4 9.8 0 11.6" />
+            </g>
+            <g className="fm-rp-shiver fm-rp-shiver-r">
+              <path className="fm-rp-shiver-main" d="M79.2 18.8l1.9 2.6-1.5 2.6 1.8 3.2-1.8 3.2 1.5 2.6-1.9 2.6" />
+              <path className="fm-rp-shiver-sub" d="M83.4 22.2c1.4 1.8 1.4 9.8 0 11.6" />
+            </g>
+
+            {/* 第四幕归零瞬间：圆心利落收口闪星 + 细环 */}
+            <circle className="fm-rp-vanish-ring" cx="60" cy="28" r="10.5" />
+            <g transform="translate(60 28)">
+              <path
+                className="fm-rp-vanish-star"
+                d="M0-7.5c.75 4.2 2.4 5.75 7.5 7.5-5.1 1.75-6.75 3.3-7.5 7.5-.75-4.2-2.4-5.75-7.5-7.5 5.1-1.75 6.75-3.3 7.5-7.5Z"
+              />
             </g>
           </g>
         )}

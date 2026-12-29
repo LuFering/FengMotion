@@ -2,9 +2,9 @@
 
 ## 2026-12-30 · 顶栏机器人「出逃 / 穿梭离岗」动画与消防逃生图标（`feat/robot-animations`）
 
-- **源码已改**　在固定分支 `feat/robot-animations` 上扩展 `EyeTracker` 新增 `'panic'` 惊慌表情（圆眼、颤抖小瞳孔与八字眉），新增 `robotPresence.ts` 纯状态机与轻订阅 Store、`useRobotPresence.ts` 调度 Hook、`RobotEscapeSign.tsx` 消防逃生通道（ISO 7010 E001）替岗图标及预留落地环顾组件 `RobotArrivalAvatar.tsx`（本轮不改动 Bot 页面源码，避免与远程分支冲突）。
-- **已查验**　出逃播放「惊慌发抖 + 飞溅冷汗 → 漩涡向内吸附旋转缩小消失」，离岗后原 30×30px 工位切换为 22×22px 安全绿逃生门与疾跑小人标牌且不遮挡外圈环，`<EyeTracker>` 保持常驻挂载、灵动岛展开/消息/操作完全正常；支持召回回位动画（`returning`）与 `?robotPresence=escaping|escaped|returning`、`window.__fmRobotIdle.escape()/recall()` 即时预览。
-- **已通过**　`npx tsc -b`、`npx oxlint --max-warnings 0`、`npm run build`、全量前端单测 1,302 项（1,290 通过 / 0 失败 / 12 跳过，含新增 `tests/robot-presence.test.mjs` 4 项）及 Chromium 三主题（`dark`、`light`、`tactile`）分帧验收（详见[前端开发进度](frontend/docs/dev/开发进度.md)）。
+- **源码已改**　重打磨出逃与回位全链路：① 视觉背景圆盘由 `.fm-island-core` 移交至 `.fm-robot-body` 与 `.fm-robot-escape-disc`，实现**整颗机器人连同背景圆一起螺旋坍缩至 `scale(0)` 变无**、短暂留白后原位**从无向外长出逃生图标与其背景圆**（回位及预留 `RobotArrivalAvatar` 均对称执行整圆从无长大）；② `EyeTracker` 升级四幕连贯演技：`furrow`（紧皱下压眉头）→ 不对称 `panic`（大小惊恐圆眼 + 颤抖针尖瞳孔 + 漫画感折曲颤动电波）→ `squeezed`（紧闭双眼 `> <`）；③ 移除生硬汗珠，替换为垫在圆盘背后的三臂渐细对数螺旋引力漩涡、空间吸洞光晕、4 道切向速度流线与归零收口闪星。
+- **已查验**　Chromium 三主题（`dark`、`light`、`tactile`）6 联电影分帧 + 展开态实拍确认零顶边裁切、层叠景深正确（`> <` 表情始终清晰露在漩涡前）、全阶段几何框严格保持 `30×30 @y=5 centerΔ=0.00px` 且离岗态不影响灵动岛正常展开（详见[前端开发进度](frontend/docs/dev/开发进度.md)）。
+- **已通过**　`npx tsc -b`、`npx oxlint --max-warnings 0`、`npm run build`、全量前端单测 1,303 项（1,291 通过 / 0 失败 / 12 跳过，含 `tests/robot-presence.test.mjs` 5 项与 `tests/robot-idle.test.mjs` 6 项）。
 - **未执行**　未改动 `release/v0.2.2` 或 Bot 页面源码，未合并、未推送远端、未连接桌面运行实例或发布安装包。
 
 ## 2026-12-30 · 顶栏机器人闲时微表情与微动作（`feat/robot-animations`）

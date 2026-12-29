@@ -3,6 +3,7 @@ import type { GazePoint, RobotExpression } from './robotIdle'
 import {
   ESCAPE_DURATION_MS,
   ESCAPE_PANIC_BEATS,
+  RETURN_BEATS,
   RETURN_DURATION_MS,
   escapeRobot,
   getRobotPresence,
@@ -69,7 +70,7 @@ export function useRobotPresence({ reduced }: UseRobotPresenceOptions): RobotPre
     if (phase === 'escaping') {
       if (reduced && !frozenRef.current) {
         timers.push(window.setTimeout(() => setRobotPresence('escaped', target), 0))
-      } else {
+      } else if (!frozenRef.current) {
         ESCAPE_PANIC_BEATS.forEach((beat, idx) => {
           if (idx === 0) {
             timers.push(window.setTimeout(() => setBeatIndex(0), 0))
@@ -77,19 +78,24 @@ export function useRobotPresence({ reduced }: UseRobotPresenceOptions): RobotPre
           }
           timers.push(window.setTimeout(() => setBeatIndex(idx), beat.atMs))
         })
-        if (!frozenRef.current) {
-          timers.push(
-            window.setTimeout(() => {
-              setRobotPresence('escaped', target)
-              setBeatIndex(0)
-            }, ESCAPE_DURATION_MS),
-          )
-        }
+        timers.push(
+          window.setTimeout(() => {
+            setRobotPresence('escaped', target)
+            setBeatIndex(0)
+          }, ESCAPE_DURATION_MS),
+        )
       }
     } else if (phase === 'returning') {
       if (reduced && !frozenRef.current) {
         timers.push(window.setTimeout(() => resetRobotPresence(), 0))
       } else if (!frozenRef.current) {
+        RETURN_BEATS.forEach((beat, idx) => {
+          if (idx === 0) {
+            timers.push(window.setTimeout(() => setBeatIndex(0), 0))
+            return
+          }
+          timers.push(window.setTimeout(() => setBeatIndex(idx), beat.atMs))
+        })
         timers.push(
           window.setTimeout(() => {
             resetRobotPresence()
@@ -111,7 +117,7 @@ export function useRobotPresence({ reduced }: UseRobotPresenceOptions): RobotPre
       const target = (window.__fmRobotIdle ?? {}) as NonNullable<typeof window.__fmRobotIdle> & {
         escape?: (dest?: string) => boolean
         recall?: () => boolean
-        setPresence?: (phase: RobotPresencePhase, freeze?: boolean) => boolean
+        setPresence?: (phase: RobotPresencePhase, freeze?: boolean, beatIdx?: number) => boolean
         presence?: () => RobotPresencePhase
       }
       target.escape = (dest = 'global-bot') => {
@@ -130,10 +136,10 @@ export function useRobotPresence({ reduced }: UseRobotPresenceOptions): RobotPre
         }
         return recallRobot()
       }
-      target.setPresence = (phase, freeze = false) => {
+      target.setPresence = (phase, freeze = false, beatIdx = 0) => {
         if (!isValidPresencePhase(phase)) return false
         frozenRef.current = freeze
-        setBeatIndex(0)
+        setBeatIndex(Math.max(0, beatIdx))
         setRobotPresence(phase, phase === 'escaping' || phase === 'escaped' ? 'global-bot' : null)
         return true
       }
@@ -154,11 +160,12 @@ export function useRobotPresence({ reduced }: UseRobotPresenceOptions): RobotPre
   }
 
   if (snapshot.phase === 'returning') {
+    const beat = RETURN_BEATS[Math.min(beatIndex, RETURN_BEATS.length - 1)]
     return {
       phase: snapshot.phase,
       target: snapshot.target,
-      expression: reduced ? 'neutral' : 'happy',
-      gazeTarget: reduced ? null : { x: 0, y: -0.04 },
+      expression: reduced ? 'neutral' : beat.expression,
+      gazeTarget: reduced ? null : beat.gaze,
     }
   }
 

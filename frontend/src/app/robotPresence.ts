@@ -18,8 +18,8 @@ export interface RobotPresenceBeat {
   gaze: GazePoint
 }
 
-export const ESCAPE_DURATION_MS = 960
-export const RETURN_DURATION_MS = 680
+export const ESCAPE_DURATION_MS = 1520
+export const RETURN_DURATION_MS = 780
 
 export const ROBOT_PRESENCE_PHASES: readonly RobotPresencePhase[] = [
   'present',
@@ -28,12 +28,26 @@ export const ROBOT_PRESENCE_PHASES: readonly RobotPresencePhase[] = [
   'returning',
 ] as const
 
-/** 出逃期间的惊慌快速环视节拍（先愣住向右瞥，再猛回头向左躲，最后被吸入收束）。 */
+/**
+ * 出逃四幕连贯演技节拍：
+ * 1) furrow（0–380ms）：察觉异样，紧皱眉头左右斜瞥；
+ * 2) panic（380–860ms）：极度慌乱，不对称惊恐圆眼 + 瞳孔乱转；
+ * 3) squeezed（860–1420ms）：彻底吓到紧闭双眼 `> <`，连同背景圆一起螺旋吸附缩无；
+ * 4) 1420–1520ms 彻底留白，随后原位从无长出逃生图标与其背景圆。
+ */
 export const ESCAPE_PANIC_BEATS: readonly RobotPresenceBeat[] = [
-  { atMs: 0, expression: 'panic', gaze: { x: 0.24, y: -0.06 } },
-  { atMs: 130, expression: 'panic', gaze: { x: -0.32, y: -0.08 } },
-  { atMs: 260, expression: 'panic', gaze: { x: 0.34, y: 0.04 } },
-  { atMs: 410, expression: 'panic', gaze: { x: 0, y: -0.04 } },
+  { atMs: 0, expression: 'furrow', gaze: { x: 0.28, y: -0.06 } },
+  { atMs: 190, expression: 'furrow', gaze: { x: -0.34, y: -0.04 } },
+  { atMs: 380, expression: 'panic', gaze: { x: 0.22, y: -0.1 } },
+  { atMs: 540, expression: 'panic', gaze: { x: -0.26, y: 0.08 } },
+  { atMs: 700, expression: 'panic', gaze: { x: 0.14, y: -0.12 } },
+  { atMs: 860, expression: 'squeezed', gaze: { x: 0, y: 0 } },
+] as const
+
+/** 回到工位节拍：逃生图标先缩无，机器人圆从无长回后先惊讶眨醒再开心微笑。 */
+export const RETURN_BEATS: readonly RobotPresenceBeat[] = [
+  { atMs: 0, expression: 'wake', gaze: { x: 0, y: 0 } },
+  { atMs: 520, expression: 'happy', gaze: { x: 0, y: -0.04 } },
 ] as const
 
 /** 预留：机器人抵达新界面（如全局 Bot 页）后的环顾四周节拍，演完自动恢复 neutral。 */

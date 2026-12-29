@@ -6,8 +6,8 @@
 
 ### 顶栏机器人出逃动画与消防逃生图标（2026-12-30）
 
-- 新增机器人「穿梭离岗 / 回到工位」完整动画：出逃时先露出惊慌害怕表情（圆眼、小瞳孔、八字眉与飞溅冷汗），随后被吸入漩涡高速旋转缩小消失；离岗后原位替换为参考消防逃生通道标识的 22×22px 安全出口小人图标，完全不影响灵动岛原有消息展示、展开与交互；召回时带涟漪弹回工位。
-- 同步预留独立 `RobotArrivalAvatar` 落地环顾组件与 `robotPresence` 订阅 Store，供后续全局 Bot 页面一行接入（本轮未修改 Bot 页面）。支持 `?robotPresence=escaping|escaped|returning`（可加 `&robotPresenceFreeze=1` 定格）或 `window.__fmRobotIdle.escape()` / `recall()` 即时体验。
+- 深度打磨机器人「整圆出逃 / 从无长出」全流程：出逃时演完「皱眉惊疑（`furrow`）→ 不对称惊恐圆眼乱抖 + 漫画颤动电波（`panic`）→ 吓到紧闭双眼 `> <`（`squeezed`）」四幕连贯演技，随后**整颗机器人连同背景圆盘**被三臂渐细对数螺旋引力漩涡高速吸附坍缩至 `0` 并闪出收口星芒（已移除汗珠）；留白后原位**从无向外弹性长出** 30×30 背景圆与 22×22px ISO 7010 E001 消防逃生通道图标，回位及预留的 `RobotArrivalAvatar` 同样对称执行整圆从无长大。
+- `<EyeTracker>` 保持常驻挂载且逃生图标穿透点击，完全不影响灵动岛消息运行与展开。支持 `?robotPresence=escaping|escaped|returning`（可加 `&robotPresenceFreeze=1` 定格）或 `window.__fmRobotIdle.escape()` / `recall()` / `setPresence('escaping', true, beatIdx)` 即时预览。
 
 ### 顶栏机器人闲时微表情与微动作（2026-12-30）
 

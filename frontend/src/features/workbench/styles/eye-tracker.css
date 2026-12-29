@@ -34,6 +34,13 @@
   stroke-linejoin: round;
 }
 
+.eyt-furrow-brow {
+  fill: none;
+  stroke: var(--fill-on, #0b0b0d);
+  stroke-width: 4.2;
+  stroke-linecap: round;
+}
+
 .eyt-panic-sclera {
   fill: var(--fill-on, #0b0b0d);
 }
@@ -45,7 +52,7 @@
 .eyt-panic-brow {
   fill: none;
   stroke: var(--fill-on, #0b0b0d);
-  stroke-width: 3.4;
+  stroke-width: 3.6;
   stroke-linecap: round;
 }
 

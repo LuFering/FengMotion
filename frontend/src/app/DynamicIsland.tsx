@@ -302,11 +302,13 @@ export function DynamicIsland({ feed, projects, recent = [], blocked, memberProj
               <circle cx="15" cy="15" r={expanded || !first ? 13.6 : 11} pathLength="100" strokeWidth="1.7" data-state="running"
                 strokeDasharray={(background.progress == null ? 24 : background.progress * 100) + ' 100'} />
             </svg>}
-            <EyeTracker {...islandFace} eyes={current?.status === 'failed' ? 'Squares' : current?.status === 'waiting' ? 'Dots' : 'Slant'}
-              smile={current?.status === 'done'} eyeHeight={current && isStageExecuting(current) ? .68 : 1}
-              expression={faceExpression}
-              gazeTarget={faceGaze}
-              within="#app" />
+            <span className="fm-robot-body">
+              <EyeTracker {...islandFace} eyes={current?.status === 'failed' ? 'Squares' : current?.status === 'waiting' ? 'Dots' : 'Slant'}
+                smile={current?.status === 'done'} eyeHeight={current && isStageExecuting(current) ? .68 : 1}
+                expression={faceExpression}
+                gazeTarget={faceGaze}
+                within="#app" />
+            </span>
             <RobotEscapeSign phase={presence.phase} reduced={reduced} />
           </Button>
           <div className="fm-island-line" data-multiple={multiple} id={lineId} ref={line} inert={!expanded}>

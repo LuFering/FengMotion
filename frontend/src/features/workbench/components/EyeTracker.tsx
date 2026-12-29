@@ -304,7 +304,7 @@ export function EyeTracker({
       }
       const since = now - blink;
       const expr: RobotExpression = still ? "neutral" : exprRef.current;
-      if (blink && since < 160 && expr !== "panic") lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
+      if (blink && since < 160 && expr !== "panic" && expr !== "squeezed") lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
 
       const overrideGaze = still ? null : gazeRef.current;
       if (overrideGaze) {
@@ -355,6 +355,11 @@ export function EyeTracker({
           exprArc = { d: "M-9.5 3.5 Q0 -9.5 9.5 3.5", width: 6.2 };
         } else if (expr === "sleepy") {
           exprArc = { d: "M-9.5 -1.5 Q0 7.5 9.5 -1.5", width: 5.4 };
+        } else if (expr === "squeezed") {
+          exprArc = {
+            d: i === 0 ? "M-8.2 -7.2 L7.2 0 L-8.2 7.2" : "M8.2 -7.2 L-7.2 0 L8.2 7.2",
+            width: 5.8,
+          };
         } else if (expr === "wink" && i === 1) {
           exprArc = { d: "M-9 3 Q0 -8.5 9 3", width: 6.2 };
         } else if (expr === "curious") {
@@ -363,16 +368,21 @@ export function EyeTracker({
         } else if (expr === "focused") {
           wScale = 1.06;
           hScale = 0.76;
+        } else if (expr === "furrow") {
+          wScale = 1.06;
+          hScale = 0.8;
         } else if (expr === "wake") {
           wScale = 1.12;
           hScale = 1.16;
         }
         const isPanic = expr === "panic";
+        const isFurrow = expr === "furrow";
         const w = e0.w * sx * wScale;
         const h = Math.max(0.6, e0.h * k * lid * hScale);
         const rect = g.querySelector<SVGRectElement>(".eyt-eye");
         const arc = g.querySelector<SVGPathElement>(".eyt-expr");
         const panicLayer = g.querySelector<SVGGElement>(".eyt-panic");
+        const furrowBrow = g.querySelector<SVGPathElement>(".eyt-furrow-brow");
         if (rect) {
           rect.setAttribute("x", (-w / 2).toFixed(2));
           rect.setAttribute("y", (-h / 2).toFixed(2));
@@ -391,8 +401,23 @@ export function EyeTracker({
             arc.style.display = "none";
           }
         }
+        if (furrowBrow) {
+          if (isFurrow) {
+            furrowBrow.setAttribute("transform", `scale(${sx.toFixed(3)} ${k.toFixed(3)})`);
+            furrowBrow.style.display = "";
+          } else {
+            furrowBrow.style.display = "none";
+          }
+        }
         if (panicLayer) {
           if (isPanic) {
+            const jitterX = Math.sin(now * 0.06 + i * 2.1) * 1.15;
+            const jitterY = Math.cos(now * 0.075 + i * 1.7) * 0.85;
+            const pupil = panicLayer.querySelector<SVGCircleElement>(".eyt-panic-pupil");
+            if (pupil) {
+              pupil.setAttribute("cx", jitterX.toFixed(2));
+              pupil.setAttribute("cy", (0.4 + jitterY).toFixed(2));
+            }
             panicLayer.setAttribute("transform", `scale(${sx.toFixed(3)} ${k.toFixed(3)})`);
             panicLayer.style.display = "";
           } else {
@@ -605,12 +630,17 @@ export function EyeTracker({
               rx={eye.r}
             />
             <path className="eyt-expr" d="M-9.5 3.5 Q0 -9.5 9.5 3.5" style={{ display: "none" }} />
+            <path
+              className="eyt-furrow-brow"
+              d={i === 0 ? "M-9.5 -14.8 L9.2 -8.8" : "M-9.2 -8.8 L9.5 -14.8"}
+              style={{ display: "none" }}
+            />
             <g className="eyt-panic" style={{ display: "none" }}>
-              <circle className="eyt-panic-sclera" cx="0" cy="0" r="8.8" />
-              <circle className="eyt-panic-pupil" cx="0" cy="0.6" r="3.1" />
+              <circle className="eyt-panic-sclera" cx="0" cy="0" r={i === 0 ? 10 : 8.2} />
+              <circle className="eyt-panic-pupil" cx="0" cy="0.4" r="2.2" />
               <path
                 className="eyt-panic-brow"
-                d={i === 0 ? "M-8 -10 L6.5 -14.2" : "M-6.5 -14.2 L8 -10"}
+                d={i === 0 ? "M-9.2 -10.8 L6.8 -16.2" : "M-6.8 -16.2 L9.2 -10.8"}
               />
             </g>
             {smile && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
