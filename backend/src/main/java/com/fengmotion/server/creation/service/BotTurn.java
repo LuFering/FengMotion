@@ -35,6 +35,7 @@ final class BotTurn implements CodexTurnTools {
     private final Map<String, Task> byId = new HashMap<>();
     private volatile boolean closed;
     private BotProjectTasks engineering;
+    private EnvironmentTools environments;
     private CreateRequest parent;
     private ResourceContextBuilder.ResourceContext resources;
     private final Map<String, BotProjectTasks.Work> projectTasks = new HashMap<>();
@@ -47,6 +48,7 @@ final class BotTurn implements CodexTurnTools {
         this(root, projectId, request.sessionId(), request.requestId());
         this.parent = request;
         this.engineering = engineering;
+        if (engineering != null) environments = engineering.environmentTools(projectId);
         this.resources = resources;
     }
 
@@ -73,17 +75,19 @@ final class BotTurn implements CodexTurnTools {
             var dispatch = (ObjectNode)tools.get(1);
             dispatch.put("description", "委托项目成员。按 list 的能力传入 botId、capability、key 和 input。仅字数核查改传 text 和 maxChars。");
             ((ObjectNode)tools.get(2)).put("description", "返回 {taskId,state,phase,engine,model,elapsedMs}。waitSeconds 为 0–8 秒，默认立即返回，推荐传 5。长任务直接用 result 并设 untilReady=true。");
-            ((ObjectNode)tools.get(3)).put("description", "返回 {taskId,state,copy?,summary?,report?,choices?,diff?}，稿件在 copy。untilReady=true 最多等 30 秒。JS 收到字符串先 JSON.parse。");
+            ((ObjectNode)tools.get(3)).put("description", "返回 {taskId,state,upstreamInput,evidence,downstreamArtifacts,authority,copy?,summary?,report?,choices?,diff?}，稿件在 copy。untilReady=true 最多等 30 秒。JS 收到字符串先 JSON.parse。");
             var schema = (ObjectNode)dispatch.path("inputSchema");
             schema.putArray("required").add("key").add("botId").add("capability");
             var fields = ((ObjectNode)schema.path("properties")).putObject("input").put("type", "object").put("additionalProperties", false).putObject("properties");
             BotProjectTasks.describeInputs(fields);
             define(tools, "apply", "工作台采用本轮已取回并验证的候选，写入当前工作稿。只检查或尚未确认时禁用。", "taskId");
         }
+        if (environments != null) tools.addAll(environments.definitions());
         return tools;
     }
 
     @Override public boolean supports(String name) {
+        if (environments != null && environments.supports(name)) return true;
         if (engineering != null && "fm_bot_apply".equals(name)) return true;
         for (var spec : DEFINITIONS) if (name.equals(spec.path("name").textValue())) return true;
         return false;
@@ -99,7 +103,9 @@ final class BotTurn implements CodexTurnTools {
                 只查字数时不修改工程。用户明确拒绝委托时，不调用这些工具。""" + (engineering == null ? "" : """
 
                 ## 工程任务
-                用户 @成员 时按 list 中的名称和能力委托。可并行委托不同职责，等待全部任务有结果后再合入。需要修复入口时先派白白，再并行派其他成员。候选带 entryTaskId 时先采用该入口修复。分镜和润色的原稿放在 input.text，reviewed 表示只读建议。
+                析境 env.scout.v1 仅整理事实。补采用 mode=capture 和受控 steps，只有显式询问建议时才传 mode=advisory 与 text。
+                核对结果的 upstreamInput、evidence、downstreamArtifacts、authority。环境事实有遗漏时可直接查授权原件。
+                用户 @成员 时按 list 中的名称和能力委托。可并行委托不同职责，等待全部任务有结果后再合入。需要修复入口时先派白白，再并行派其他成员。候选带 entryTaskId 时先采用该入口修复。分镜和润色的原稿放在 input.text，reviewed 表示只读交付，按 authority 区分事实与建议。
                 若工作台回复 merge_conflict，保留双方修改并告知冲突文件，请用户裁决。禁止自行覆盖。
                 调整已有字幕的断句或分行、找回或补齐缺图、试渲检查或修复工程入口与合成时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
                 track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
@@ -167,10 +173,12 @@ final class BotTurn implements CodexTurnTools {
             }
             args = JSON.objectNode().put("taskId", id);
         }
+        if (environments != null && environments.supports(name)) return environments.invoke(name, args);
         var response = execute(name, args);
         if (status && response.has("capability")) {
             response.retain("taskId", "botId", "state", "capability", "phase", "engine", "model", "elapsedMs", "error");
         }
+        com.fengmotion.server.common.LocalPrivacy.scrub(response);
         return response;
     }
 
@@ -193,6 +201,8 @@ final class BotTurn implements CodexTurnTools {
             Path file = SubtitleLineReport.directory(root, false).resolve(result.get("taskId").textValue() + ".json");
             SubtitleLineReport.verify(file, result.get("report"));
             result.put("artifact", root.relativize(file).toString().replace('\\', '/'));
+            result.putArray("evidence").add("逐行 Unicode 码点计数");
+            BotReceipt.attach(result);
         } catch (IOException | SecurityException unavailable) {
             result.remove("report");
             result.put("error", "report_unavailable");
@@ -305,6 +315,7 @@ final class BotTurn implements CodexTurnTools {
 
     @Override public synchronized void close() {
         closed = true;
+        if (environments != null) environments.close();
         projectTasks.values().forEach(BotProjectTasks.Work::stop);
         byId.values().forEach(Task::cancel);
         byId.clear();
@@ -336,7 +347,12 @@ final class BotTurn implements CodexTurnTools {
         ObjectNode snapshot(boolean includeReport) {
             var result = JSON.objectNode().put("taskId", id).put("state", state);
             if ("failed".equals(state)) result.put("error", "report_failed");
-            if (includeReport && report != null) result.set("report", report.deepCopy());
+            if (includeReport) {
+                result.put("capability", CAPABILITY);
+                result.putObject("upstreamInput").put("requirement", input.text()).put("maxChars", input.limit());
+                if (report != null) result.set("report", report.deepCopy());
+                BotReceipt.attach(result);
+            }
             return result;
         }
 

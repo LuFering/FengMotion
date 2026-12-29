@@ -6,11 +6,24 @@ export type CrewRole = 'subtitle' | 'visual' | 'review' | 'script' | 'polish'
 export type CrewMember = { botId: string; role: CrewRole; name: string; capability: string; description?: string; instruction?: string; harness?: string; model?: string }
 export type TrackBinding = { trackId: string; botId: string; mode: 'advisory' | 'review' | 'auto'; maxChars: number; track?: string }
 export type HelperMount = { botId: string; skillId: string; revision: number; name: string; packageId: string }
-export type Roster = { assigned?: number; detached?: string[]; helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
-export type CrewDispatch = { botId: string; trackId?: string; maxChars?: number; text?: string; harness?: string; model?: string
+export type Roster = { environment?: { botId: 'environment'; role: 'environment'; name: string; capability: 'env.scout.v1' }; assigned?: number; detached?: string[]; helpers?: HelperMount[]; members: CrewMember[]; bindings: TrackBinding[] }
+export type CrewDispatch = { scout?: import('@/api/projectEnvironments').ScoutInput; reasoningEffort?: string; botId: string; trackId?: string; maxChars?: number; text?: string; harness?: string; model?: string
   answer?: string; previousTaskId?: string; selection?: object }
 
 export interface ProjectBotTask {
+  envId?: string
+  reasoningEffort?: string
+  capturePlan?: import('@/api/projectEnvironments').CaptureStep[]
+  liveCaptures?: import('@/api/projectEnvironments').EnvironmentLiveCapture[]
+  authority?: 'fact' | 'advisory' | 'candidate_patch'
+  upstreamInput?: {
+    requirement?: string; text?: string; sourceHash?: string; baseVersion?: number; previousTaskId?: string
+    track?: string; targetFile?: string; targetFiles?: string[]; entry?: string; missing?: string; replacement?: string
+    manifestPath?: string; syncedAt?: string; liveUrl?: string; url?: string; envId?: string; skillId?: string
+    steps?: import('@/api/projectEnvironments').CaptureStep[]
+  }
+  evidence?: string[]
+  downstreamArtifacts?: string[]
   engine?: string
   model?: string
   phase?: string
@@ -29,7 +42,7 @@ export interface ProjectBotTask {
   sessionId: string
   requestId: string
   botId: string
-  role?: CrewRole
+  role?: CrewRole | 'architect' | 'environment'
   botName?: string
   trackId?: string
   manual?: boolean
@@ -86,28 +99,30 @@ const states: Record<ProjectBotTask['state'], StatusStyle> = {
 }
 
 export const projectTaskState = (task: ProjectBotTask): StatusStyle => task.answered && task.state === 'awaiting_info'
-  ? { s: 'done', label: '已回答' } : states[task.state] ?? { s: 'waiting', label: '状态未知' }
+  ? { s: 'done', label: '已回答' } : task.state === 'reviewed' && task.authority === 'fact' ? { s: 'done', label: '已核验事实' } : states[task.state] ?? { s: 'waiting', label: '状态未知' }
 export const projectTaskActive = (task: ProjectBotTask) => projectTaskState(task).s === 'running'
 export const canCancelTask = (task: ProjectBotTask) => task.state === 'queued' || task.state === 'running'
 export const canApplyTask = (task: ProjectBotTask) => task.state === 'delivered' && !!task.sourceHash?.trim()
 const capabilities = {
+  environment: { id: 'env.scout.v1', title: '环境勘景', description: '整理授权环境事实和交互状态。' },
+  architect: { id: 'skill.inspect.v1', title: '技能核验', description: '核对技能来源与接入条件。' },
   script: { id: 'script.outline.v1', title: '分镜编排', description: '按要求整理镜头与口播提纲。' },
   polish: { id: 'copy.polish.v1', title: '口播润色', description: '在保留原意的基础上润色文案。' },
   subtitle: { id: 'subtitle.reflow.v1', title: '字幕语义断行', description: '调整视频中带时间码的字幕断点，保留原文和时间。' },
   visual: { id: 'asset.repair.v1', title: '素材缺件修复', description: '查找缺失的图片。找不到原件时，先和你确认替代素材。' },
   review: { id: 'render.repair.v1', title: '试渲与入口修复', description: '试渲工程并修复失效的入口或合成。多个合成可用时，先和你确认。' },
 } as const
-export const trackRoleOf = (bot: Bot): CrewRole | null => bot.templateId === 'architect' ? null
+export const trackRoleOf = (bot: Bot): CrewRole | null => bot.templateId === 'architect' || bot.templateId === 'environment' ? null
   : bot.trackRole ?? (bot.templateId && Object.hasOwn(capabilities, bot.templateId) ? bot.templateId as CrewRole : 'polish')
 export const projectTaskAbility = (bot: Bot) => {
   const role = trackRoleOf(bot)
   return role ? capabilities[role] : null
 }
-export const roleFor = (task: ProjectBotTask) => (task.botId?.startsWith('member-') ? task.role : task.botId) as CrewRole
+export const roleFor = (task: ProjectBotTask) => (task.botId?.startsWith('member-') ? task.role : task.botId) as keyof typeof capabilities
 export const knownProjectTask = (task: ProjectBotTask) => !!task.botId && Object.hasOwn(capabilities, roleFor(task))
   && capabilities[roleFor(task)].id === task.capability
-export const roleTitle = (role: CrewRole) => capabilities[role]?.title
-export const projectTaskSource = (task: ProjectBotTask) => task.manual && !task.mentionedBotId && task.trackId ? '轨道委派' : '工作台派遣'
+export const roleTitle = (role: keyof typeof capabilities) => capabilities[role]?.title
+export const projectTaskSource = (task: ProjectBotTask) => task.botId === 'environment' && task.manual && !task.mentionedBotId ? '环境勘景' : task.manual && !task.mentionedBotId && task.trackId ? '轨道委派' : '工作台派遣'
 export const projectTaskTitle = (task: ProjectBotTask) => roleTitle(roleFor(task)) || '工作台任务'
 
 /** 仅缩写后端为本任务生成的字幕副本。原始相对路径保留在文件详情。 */

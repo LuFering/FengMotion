@@ -1,3 +1,4 @@
+import { EnvironmentDesk } from './components/EnvironmentDesk'
 import { ArchitectDesk, CrewPresets, Connections } from './components/StudioTools'
 import { ModelCapsule } from '@/features/harness/components/ModelCapsule'
 import { CrewCard, CopyOutput } from './components/CrewCards'
@@ -384,8 +385,8 @@ export function Bots(props: BotsPageProps) {
               jump: jump?.botId === member.id ? jump : undefined,
             } : null}>
               <BotConversation tracks={tracks} passText={(text) => {
-                const target = partner ?? nextMember(member, available.filter(m => m.templateId !== 'architect'))
-                  ?? available.find(m => m.id !== member.id && m.templateId !== 'architect')
+                const target = partner ?? nextMember(member, available.filter(m => m.templateId !== 'architect' && m.templateId !== 'environment'))
+                  ?? available.find(m => m.id !== member.id && m.templateId !== 'architect' && m.templateId !== 'environment')
                 if (!target) return
                 saveMember(target)
                 const draft = appendExcerpt(target, projectId, draftFor(target), text)
@@ -446,7 +447,7 @@ function BotConversation({ tracks, passText, dispatch, delegated, bot, project, 
 }) {
   const { id: projectId, name: projectName } = project
   const [filter, setFilter] = useState('all')
-  const isArchitect = bot.templateId === 'architect'
+  const isArchitect = bot.templateId === 'architect' || bot.templateId === 'environment'
   const target = props.launch?.view === 'crew' && props.launch.projectId === projectId ? props.launch.taskId : undefined
   const returnTask = (task: ProjectBotTask, draft?: string, seconds = taskSeconds(task)) =>
     props.onLocate({ projectId, sessionId: task.sessionId === 'crew-' + projectId ? undefined : task.sessionId,
@@ -806,7 +807,10 @@ function BotConversation({ tracks, passText, dispatch, delegated, bot, project, 
           </div>
         </header>
 
-        {isArchitect ? <ArchitectDesk open={props.onSkills} /> : opening ? (
+        {bot.templateId === 'environment' ? <EnvironmentDesk key={projectId + (target ?? '')} project={projectId}
+          crew={dispatch} target={target} details={showTask} text={draft.values.request ?? draft.text}
+          change={request => onDraft({ ...draft, assigning: false, text: '', values: { ...draft.values, request } })} />
+          : isArchitect ? <ArchitectDesk open={props.onSkills} /> : opening ? (
           <div className="bt-opening">
             <div className="bt-welcome">
               {role}
@@ -945,7 +949,7 @@ function GlobalMember({ bot, props, error, open, edit, close, duplicate, remove 
                 <Button size="sm" onClick={edit}><UiIcon icon={SemIcons.sliders} size="sm" />配置与试跑</Button>
                 <Button size="sm" variant="outline" onClick={props.onHome}>新建视频项目</Button>
               </div>
-              <p className="bt-invite">成员配置可跨项目复用。选择项目后即可连接轨道、派单和查看交付。</p>
+              <p className="bt-invite">{bot.templateId === 'environment' ? '选择项目后即可查看授权环境、整理索引和勘景。' : '成员配置可跨项目复用。选择项目后即可连接轨道、派单和查看交付。'}</p>
             </>}
         </div>
       </div>

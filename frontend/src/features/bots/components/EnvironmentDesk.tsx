@@ -1,0 +1,82 @@
+import { useEffect, useRef, useState } from 'react'
+import { studioHttpApi } from '@/api'
+import { listProjectEnvironments, type ProjectEnvironmentItem } from '@/api/projectEnvironments'
+import { EnvironmentInjectDialog } from '@/features/workbench/components/EnvironmentInjectDialog'
+import { Button } from '@/shared/ui/button'
+import { Textarea } from '@/shared/ui/textarea'
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import { scoutChange } from '../model/scout'
+import type { ProjectBotTask } from '../model/projectTasks'
+import type { Crew } from './crewContext'
+import { ArchitectSettings } from './ArchitectSettings'
+import { CrewCard } from './CrewCards'
+import { useScoutOrder } from './useScoutOrder'
+import { ScoutPanel } from './ScoutPanel'
+
+export function EnvironmentDesk({ project, crew, target, text, change, details }: {
+  project: string; crew: Crew; target?: string; text: string; change: (text: string) => void
+  details: (task: ProjectBotTask) => void
+}) {
+  const [items, setItems] = useState<ProjectEnvironmentItem[]>()
+  const [failure, setFailure] = useState('')
+  const [dialog, setDialog] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [retry, setRetry] = useState(0)
+  const version = scoutChange(crew.items)
+  const targetTask = crew.items.find(t => t.taskId === target && t.botId === 'environment')
+  const item = items?.find(e => e.id === (selected || targetTask?.envId)) ?? items?.[0]
+  const { send, busy, error } = useScoutOrder(crew, item?.id ?? '')
+  const focus = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void listProjectEnvironments(studioHttpApi().http, project, controller.signal).then(data => {
+      if (controller.signal.aborted) return
+      setItems(data.items)
+      setFailure('')
+    }, cause => {
+      if (!controller.signal.aborted) setFailure(errorMessage(cause, '读取环境失败'))
+    })
+    return () => controller.abort()
+  }, [project, version, dialog, retry])
+  useEffect(() => {
+    if (targetTask) focus.current?.scrollIntoView({ block: 'nearest' })
+  }, [targetTask, item?.id])
+  const history = crew.items.filter(t => t.botId === 'environment' && (!t.envId || t.envId === item?.id || t.taskId === target))
+  const submit = (mode: 'capture' | 'advisory') => void send(text.trim(), { mode }, () => change(''))
+  return <>
+    <div className="bt-scout-desk">
+      <div className="bt-scout-content">
+        <div className="bt-scout-row">
+          {item && <MenuSelect field ariaLabel="当前授权环境" label="" value={item.id} onChange={setSelected}
+            options={items!.map(e => ({ value: e.id, label: e.name }))} />}
+          <Button size="sm" variant="outline" onClick={() => setDialog(true)}>{item ? '管理环境' : '注入环境'}</Button>
+          <ArchitectSettings role="environment" disabled={busy} />
+        </div>
+        {failure ? <p role="alert">{failure} <Button size="xs" variant="ghost" onClick={() => setRetry(v => v + 1)}>重试</Button></p>
+          : !items ? <p>正在读取授权环境…</p> : !item ? <p>先注入产品目录或设计资料。析境会列出事实和来源，建议单独保留在对话中。</p>
+          : <div className="bt-scout-source">
+            <small>{item.displaySource} · {item.fileCount} 个文件 · {item.liveCaptures?.length ?? 0} 张实拍</small>
+            <ScoutPanel key={item.id} item={item} project={project} crew={crew} />
+          </div>}
+        <h3>勘景记录</h3>
+        {crew.error && <p role="alert">连接中断 <Button variant="ghost" size="xs" onClick={crew.reload}>重新连接</Button></p>}
+        {!history.length && <p>整理事实、连拍或提问后，可以在这里查看来源与交付记录。</p>}
+        {history.map(task => <div key={task.taskId} data-task={task.taskId} ref={task.taskId === target ? focus : undefined}>
+          {task.upstreamInput?.requirement && <p className="bt-scout-question">{task.upstreamInput.requirement}</p>}
+          <CrewCard task={task} crew={crew} studio details={() => details(task)} />
+        </div>)}
+      </div>
+    </div>
+    {item && <div className="bt-scout-composer">
+      <Textarea aria-label="向析境提问" rows={2} maxLength={8000} disabled={busy} value={text} onChange={e => change(e.target.value)}
+        placeholder="请核对首页入口，或描述要补采的界面状态…" />
+      <div className="bt-scout-row">
+        <small>{error || '建议只留在对话中'}</small>
+        <Button size="sm" variant="outline" disabled={busy || !text.trim() || !item.liveUrl} onClick={() => submit('capture')}>按描述补采</Button>
+        <Button size="sm" disabled={busy || !text.trim()} onClick={() => submit('advisory')}>询问析境</Button>
+      </div>
+    </div>}
+    <EnvironmentInjectDialog projectId={project} open={dialog} onOpenChange={setDialog} />
+  </>
+}

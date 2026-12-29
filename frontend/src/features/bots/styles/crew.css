@@ -76,3 +76,11 @@
 .bt-crew-card > * { min-width: 0; }
 .bt-crew-card .bt-copy-body { max-width: 100%; overflow: auto; }
 .bt-crew-card .bt-copy-body[data-folded] { overflow-y: hidden; }
+.bt-receipt { min-width: 0; font-size: 11px; }
+.bt-receipt summary span {
+  display: inline-block; border: 1px solid var(--line); border-radius: 5px;
+  padding: 1px 6px; margin-right: 4px; color: var(--acc-fg, var(--acc));
+}
+.bt-receipt dl { max-height: 180px; overflow: auto; margin: 6px 0; }
+.bt-receipt dt { color: var(--tx); font-weight: 600; }
+.bt-receipt dd { margin: 2px 0 6px; color: var(--tx2); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -61,8 +61,14 @@ class ProjectEnvironmentServiceTest {
         when(project.rootPath()).thenReturn(projectRoot.toString());
         ProjectRepository repo = mock(ProjectRepository.class);
         when(repo.findById("p1")).thenReturn(Optional.of(project));
+        // 相同快照复制到另一项目也不继承授权。
+        when(repo.findById("other")).thenReturn(Optional.of(project));
 
-        return new Fixture(new ProjectEnvironmentService(repo), projectRoot, uiSource, blenderSource, figmaSource);
+        var store = new com.fengmotion.server.project.store.LocalStateStore(new org.springframework.jdbc.core.JdbcTemplate(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:sqlite:" + tempDir.resolve("state.db"))),
+                new com.fasterxml.jackson.databind.ObjectMapper());
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(store, "init");
+        return new Fixture(new ProjectEnvironmentService(repo, store), projectRoot, uiSource, blenderSource, figmaSource);
     }
 
     @Test
@@ -109,18 +115,18 @@ class ProjectEnvironmentServiceTest {
         String ds = Files.readString(envDir.resolve("files/design-system.json"));
         assertTrue(ds.contains("\"light\""));
 
-        // 提示词摘要检查：自动声明帧驱动 Remotion 界面 Demo 能力与可点选分层，无活体抓拍时不误报实拍图
+        // 事实简报不夹带制作与分镜建议
         String brief = ProjectEnvironmentService.syncBriefFile(f.projectRoot());
         assertTrue(brief.contains("Sample UI"));
         assertTrue(brief.contains("禁止"));
-        assertTrue(brief.contains("帧驱动 Remotion 界面 Demo"));
-        assertTrue(brief.contains("独立组件分层"));
+        assertFalse(brief.contains("帧驱动 Remotion 界面 Demo"));
+        assertFalse(brief.contains("独立组件分层"));
         assertTrue(brief.contains("staticFile('env-assets/" + created.id() + "/sample-logo.png')"));
-        assertFalse(brief.contains("活体实拍图与 DOM 几何坐标（已就绪，可直接采用）"));
-        assertTrue(manifest.contains("帧驱动 Remotion 界面 Demo"));
+        assertFalse(brief.contains("活体实拍截图与 DOM 几何"));
+        assertFalse(manifest.contains("帧驱动 Remotion 界面 Demo"));
         assertFalse(manifest.contains("**活体实拍图与 DOM 几何**"));
 
-        // 模拟存在活体抓拍记录后，摘要自动追加实拍图与 DOM 几何双用途指引
+        // 仅挂载实拍和 DOM 引用
         Path indexFile = f.projectRoot().resolve(ProjectEnvironmentService.META_INDEX_REL);
         String updatedIndex = Files.readString(indexFile).replace(
                 "\"liveCaptures\":[]",
@@ -137,8 +143,8 @@ class ProjectEnvironmentServiceTest {
         );
         Files.writeString(indexFile, updatedIndex);
         String briefWithLive = ProjectEnvironmentService.buildPromptBrief(f.projectRoot());
-        assertTrue(briefWithLive.contains("活体实拍图与 DOM 几何坐标（已就绪，可直接采用）"));
-        assertTrue(briefWithLive.contains("像素级布局与视觉对齐锚点"));
+        assertTrue(briefWithLive.contains("活体实拍截图与 DOM 几何"));
+        assertFalse(briefWithLive.contains("像素级布局与视觉对齐锚点"));
         assertTrue(briefWithLive.contains("env-assets/" + created.id() + "/live-captures/cap-1.png"));
 
         // 移除环境后同步清理 public/env-assets 与 environment-in-use.md
@@ -184,5 +190,80 @@ class ProjectEnvironmentServiceTest {
         assertThrows(ApiException.class, () -> f.service().inject("p1",
                 new ProjectEnvironmentService.InjectRequest(f.uiSource().toString(), "bad-url", "auto", null, null, null, "http://example.com")));
         assertThrows(ApiException.class, () -> f.service().remove("p1", "../escape"));
+    }
+
+    @Test void singleFileGrantCannotExpandToSiblingsOrFollowForgedSnapshot() throws Exception {
+        var f = createFixture();
+        var service = f.service();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String id = service.inject("p1", new ProjectEnvironmentService.InjectRequest(
+                f.blenderSource().resolve("notes.md").toString(), null, "custom", null, null, null, null)).id();
+        Path index = f.projectRoot().resolve(ProjectEnvironmentService.META_INDEX_REL);
+        var stored = json.readTree(Files.readString(index));
+        assertFalse(stored.get(0).has("sourcePath"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) stored.get(0)).put("sourcePath", f.uiSource().toString());
+        Files.writeString(index, stored.toString());
+        assertEquals(1, service.query("p1", id, "env_list", json.createObjectNode()).path("entries").size());
+        assertTrue(service.query("p1", id, "env_read", json.createObjectNode().put("relativePath", "notes.md"))
+                .path("content").asText().contains("主光"));
+        assertThrows(ApiException.class, () -> service.query("p1", id, "env_read",
+                json.createObjectNode().put("relativePath", "frontend/package.json")));
+        service.scout("p1", id);
+        assertFalse(Files.readString(index).contains("sourcePath"));
+        assertThrows(ApiException.class, () -> service.captureLive("p1", id,
+                new ProjectEnvironmentService.CaptureRequest("http:opaque", null, null, null, null)));
+    }
+
+    @Test void sourceToolsRequireGrantAndBoundReads() throws Exception {
+        var f = createFixture();
+        Path root = f.uiSource();
+        Files.writeString(root.resolve("main.tsx"), "first\nconst route = '/welcome'\n" + root + " " + System.getProperty("user.name") + "\n" + "a".repeat(40000));
+        Files.writeString(root.resolve(".env.local"), "hidden");
+        Files.writeString(root.resolve("credentials.json"), "hidden");
+        Files.writeString(root.resolve("key.pem"), "hidden");
+        Files.createSymbolicLink(root.resolve("outside"), f.blenderSource());
+        var service = f.service();
+        String id = service.inject("p1", new ProjectEnvironmentService.InjectRequest(root.toString(), null, "product-ui",
+                "分镜建议", null, null, null)).id();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var args = json.createObjectNode();
+        var listed = service.query("p1", id, "env_list", args).toString();
+        assertTrue(listed.contains("main.tsx"));
+        assertFalse(listed.contains("credentials") || listed.contains("outside") || listed.contains(".env") || listed.contains("pem"));
+        assertTrue(service.query("p1", id, "env_list", args.put("maxEntries", 1)).path("truncated").asBoolean());
+        assertFalse(service.query("p1", id, "env_list", json.createObjectNode().put("subdir", "frontend")).toString().contains("node_modules"));
+        var read = service.query("p1", id, "env_read", json.createObjectNode().put("relativePath", "main.tsx").put("startLine", 2));
+        assertTrue(read.path("truncated").asBoolean());
+        assertTrue(read.path("content").asText().startsWith("const route"));
+        assertFalse(read.toString().contains(root.toString()) || read.toString().contains(System.getProperty("user.name")));
+        assertTrue(read.path("content").asText().getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 32768);
+        var hits = service.query("p1", id, "env_search", json.createObjectNode().put("query", "welcome")).path("hits");
+        assertEquals(2, hits.get(0).path("line").asInt());
+        for (String path : List.of("../secret.txt", "frontend/../main.tsx", ".env.local", "key.pem", "credentials.json",
+                "outside/notes.md", "frontend/dist/app.js", root.resolve("main.tsx").toString())) {
+            assertThrows(ApiException.class, () -> service.query("p1", id, "env_read", json.createObjectNode().put("relativePath", path)));
+        }
+        for (String path : List.of("outside", "..", "frontend/node_modules"))
+            assertThrows(ApiException.class, () -> service.query("p1", id, "env_search", json.createObjectNode().put("query", "notes").put("subdir", path)));
+        assertThrows(ApiException.class, () -> service.query("p1", "unknown", "env_list", json.createObjectNode()));
+        assertEquals("environment_denied", assertThrows(ApiException.class, () ->
+                service.query("other", id, "env_list", json.createObjectNode())).getCode());
+        assertThrows(ApiException.class, () -> service.query("p1", id, "env_list", json.createObjectNode().put("envId", "other")));
+        Files.writeString(root.resolve("Added.tsx"), "export const AddedPage = 42");
+        Files.writeString(root.resolve("lines.txt"), "short\n".repeat(400));
+        var bounded = service.query("p1", id, "env_read", json.createObjectNode().put("relativePath", "lines.txt").put("startLine", 20));
+        assertEquals(219, bounded.path("endLine").asInt());
+        assertTrue(bounded.path("truncated").asBoolean());
+        var facts = service.scout("p1", id);
+        assertEquals("fact", facts.at("/index/authority").asText());
+        assertEquals("fact", facts.at("/interactions/authority").asText());
+        assertTrue(facts.toString().contains("/welcome"));
+        assertTrue(facts.toString().contains("AddedPage"));
+        String brief = ProjectEnvironmentService.buildPromptBrief(f.projectRoot());
+        assertTrue(brief.contains("env-fact-index.json") && brief.contains("interaction-map.json"));
+        assertFalse(brief.contains("分镜建议") || facts.toString().contains(root.toString()));
+        assertFalse(Files.readString(f.projectRoot().resolve(ProjectEnvironmentService.META_INDEX_REL)).contains(root.toString()));
+        service.remove("p1", id);
+        assertThrows(ApiException.class, () -> service.query("p1", id, "env_list", json.createObjectNode()));
     }
 }

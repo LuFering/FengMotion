@@ -4,6 +4,7 @@ export type EnvironmentKind = 'product-ui' | 'figma' | 'blender' | 'codebase' | 
 export type EnvironmentKindInput = 'auto' | EnvironmentKind
 
 export interface EnvironmentAssetEntry {
+  source?: string
   name: string
   staticPath: string
   role: string
@@ -72,7 +73,8 @@ export interface InjectProjectEnvironmentRequest {
 export interface CaptureProjectEnvironmentRequest {
   url?: string
   label?: string
-  theme?: 'dark' | 'light'
+  theme?: 'dark' | 'light' | 'tactile'
+  steps?: CaptureStep[]
   width?: number
   height?: number
 }
@@ -162,4 +164,35 @@ export function removeProjectEnvironment(
   envId: string,
 ): Promise<void> {
   return http.data<void>('DELETE', `${basePath(projectId)}/${encodeURIComponent(envId)}`)
+}
+
+export type CaptureStep =
+  | { action: 'click' | 'hover'; selector: string }
+  | { action: 'theme'; theme: 'dark' | 'light' | 'tactile' }
+  | { action: 'wait'; ms: number }
+  | { action: 'capture'; label?: string }
+
+export type ScoutInput = Omit<CaptureProjectEnvironmentRequest, 'width' | 'height'> & { envId: string; mode: 'index' | 'capture' | 'advisory' }
+export type EnvironmentFacts = {
+  index?: { authority: 'fact'; envId: string; source: string; syncedAt: string; assets: EnvironmentAssetEntry[]
+    sources: { relativePath: string; truncated?: boolean; unavailable?: boolean }[]
+    topology: { kind: 'route' | 'component' | 'import'; name: string; relativePath: string; line: number }[] }
+  interactions?: { authority: 'fact'; envId: string; states: { id: string; from?: string; label: string; url: string; theme: string; domPath: string; imageStaticPath: string
+    actions: { action: CaptureStep['action']; x?: number; y?: number; name?: string; theme?: string; ms?: number }[]
+    controls: { name: string; role: string; rect: { x: number; y: number; w: number; h: number } }[] }[] }
+}
+type SourceTools = {
+  env_list: [{ subdir?: string; maxEntries?: number }, { entries: { relativePath: string; kind: 'directory' | 'file' }[] }]
+  env_read: [{ relativePath: string; startLine?: number; endLine?: number }, { relativePath: string; startLine: number; endLine: number; content: string }]
+  env_search: [{ query: string; subdir?: string; maxHits?: number }, { hits: { relativePath: string; line: number; snippet: string }[] }]
+}
+const itemPath = (project: string, id: string) => basePath(project) + '/' + encodeURIComponent(id)
+export function queryEnvironment<T extends keyof SourceTools>(http: HttpClient, project: string, id: string, tool: T, args: SourceTools[T][0]) {
+  return http.post<SourceTools[T][1] & { envId: string; truncated: boolean }>(itemPath(project, id) + '/' + tool, args)
+}
+export function readEnvironmentFacts(http: HttpClient, project: string, id: string, signal?: AbortSignal) {
+  return http.get<EnvironmentFacts>(itemPath(project, id) + '/facts', { signal })
+}
+export function environmentImageUrl(http: HttpClient, project: string, id: string, capture: string) {
+  return http.url(itemPath(project, id) + '/captures/' + encodeURIComponent(capture))
 }

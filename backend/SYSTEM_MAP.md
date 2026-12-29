@@ -1,5 +1,9 @@
 # 后端体系地图
 
+## 环境授权与项目任务（2026-12-29）
+
+环境控制器和工作台工具都根据项目与 `envId` 回查私有授权。详情见[环境契约](../frontend/docs/contracts/project-environment.md)。`BotTurn` 和直接委托均进入 `BotProjectTasks`。架构角色通过 `BotArchitecture` 执行，沿用 `BotEvents`、原项目存储与取消协议。析境只能整理环境文件与回执，指纹、候选采用和原始来源权限各自独立。
+
 ## 2026-12-29 · 桌面后端与产物
 
 - Spring Boot 虚拟线程承接内嵌 Tomcat 与默认异步执行器。Hikari 保留 SQLite 每连接 10 秒等锁，空闲下限 1，最多 4 条连接。项目操作锁维持同项目排他。

@@ -1,8 +1,13 @@
+import { ArchitectSettings } from '@/features/bots/components/ArchitectSettings'
+import { ScoutPanel } from '@/features/bots/components/ScoutPanel'
+import { useCrew } from '@/features/bots/components/crewContext'
+import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
+import { scoutChange } from '@/features/bots/model/scout'
+import { projectTaskActive } from '@/features/bots/model/projectTasks'
 import { useEffect, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import {
   ENVIRONMENT_KIND_OPTIONS,
-  captureProjectEnvironmentLive,
   environmentKindLabel,
   formatEnvironmentBytes,
   injectProjectEnvironment,
@@ -92,11 +97,11 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const [captureTargetId, setCaptureTargetId] = useState<string | null>(null)
-  const [captureUrl, setCaptureUrl] = useState('')
-  const [captureLabel, setCaptureLabel] = useState('')
-  const [captureTheme, setCaptureTheme] = useState<'dark' | 'light'>('dark')
-  const [capturingId, setCapturingId] = useState<string | null>(null)
-
+  const context = useCrew()
+  const parent = context?.projectId === projectId ? context : undefined
+  const standalone = useProjectTasks(open && !parent ? projectId : null)
+  const crew = parent ?? standalone
+  const version = scoutChange(crew.items)
   const [sourcePath, setSourcePath] = useState('')
   const [kind, setKind] = useState<EnvironmentKindInput>('auto')
   const [name, setName] = useState('')
@@ -134,7 +139,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
         })
     })
     return () => { alive = false; controller.abort() }
-  }, [open, projectId, onCountChange])
+  }, [open, projectId, onCountChange, version])
 
   const handlePickDirectory = async () => {
     const picker = window.fengmotion?.pickDirectory
@@ -242,32 +247,6 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
       return
     }
     setCaptureTargetId(item.id)
-    setCaptureUrl(item.liveUrl || '')
-    setCaptureLabel('')
-    setCaptureTheme('dark')
-  }
-
-  const handleCaptureSubmit = async (item: ProjectEnvironmentItem) => {
-    const url = captureUrl.trim() || item.liveUrl || ''
-    if (!url) {
-      toast('请填写本机运行中界面的地址（如 http://127.0.0.1:5173）')
-      return
-    }
-    setCapturingId(item.id)
-    try {
-      const updated = await captureProjectEnvironmentLive(studioHttpApi().http, projectId, item.id, {
-        url,
-        label: captureLabel.trim() || undefined,
-        theme: captureTheme,
-      })
-      setItems((prev) => prev.map((entry) => (entry.id === item.id ? updated : entry)))
-      setCaptureLabel('')
-      toast(`已抓拍「${item.name}」实时画面与 DOM 布局树`)
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '活体抓拍失败')
-    } finally {
-      setCapturingId(null)
-    }
   }
 
   return (
@@ -284,6 +263,8 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
         </DialogHeader>
 
         <div className="wb-env-scroll">
+          <ArchitectSettings role="environment" />
+          {crew.error && <div role="alert">任务连接中断 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></div>}
           <section className="wb-env-section" aria-label="已注入环境">
             <div className="wb-env-section-head">
               <span>已注入环境</span>
@@ -308,7 +289,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
             {items.length > 0 && (
               <div className="wb-env-list">
                 {items.map((item) => {
-                  const busy = busyId === item.id || capturingId === item.id
+                  const busy = busyId === item.id || crew.items.some(t => t.envId === item.id && projectTaskActive(t))
                   const assets = item.assets ?? []
                   const captures = item.liveCaptures ?? []
                   const showCap = captureTargetId === item.id
@@ -389,64 +370,8 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                         </div>
                       )}
 
-                      {captures.length > 0 && (
-                        <div className="wb-env-captures">
-                          <span className="wb-env-sublabel">活体运行态抓拍（高清 PNG + DOM 坐标 JSON）</span>
-                          {captures.map((cap) => (
-                            <div key={cap.id} className="wb-env-capture-item">
-                              <strong>{cap.label}</strong>
-                              <span>{cap.theme} · {cap.width}×{cap.height} · {cap.nodeCount} 节点</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {showCap && (
-                        <div className="wb-env-capture-panel">
-                          <span className="wb-env-sublabel">抓拍本机运行态界面（仅允许 127.0.0.1 / localhost）</span>
-                          <div className="wb-env-capture-controls">
-                            <Input
-                              value={captureUrl}
-                              placeholder="http://127.0.0.1:5173"
-                              onChange={(e) => setCaptureUrl(e.target.value)}
-                            />
-                            <Input
-                              value={captureLabel}
-                              placeholder="画面标签（如：首页-暗色）"
-                              onChange={(e) => setCaptureLabel(e.target.value)}
-                            />
-                          </div>
-                          <div className="wb-env-form-footer">
-                            <div className="wb-env-kind-group">
-                              <Button
-                                type="button"
-                                variant={captureTheme === 'dark' ? 'default' : 'outline'}
-                                size="sm"
-                                onClick={() => setCaptureTheme('dark')}
-                              >
-                                暗色
-                              </Button>
-                              <Button
-                                type="button"
-                                variant={captureTheme === 'light' ? 'default' : 'outline'}
-                                size="sm"
-                                onClick={() => setCaptureTheme('light')}
-                              >
-                                浅色
-                              </Button>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={capturingId === item.id || !(captureUrl.trim() || item.liveUrl)}
-                              onClick={() => void handleCaptureSubmit(item)}
-                            >
-                              <UiIcon icon={capturingId === item.id ? SemIcons.loading : SemIcons.camera} size="xs" />
-                              <span>{capturingId === item.id ? '抓拍中…' : '立即抓拍'}</span>
-                            </Button>
-                          </div>
-                        </div>
-                      )}
+                      <ScoutPanel compact project={projectId} item={item} crew={crew}
+                        expanded={showCap} toggle={() => handleOpenCapture(item)} />
 
                       {item.designTokens.length > 0 && (
                         <div className="wb-env-tokens" aria-label="提取的设计变量预览">
@@ -569,7 +494,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
               </div>
 
               <div className="wb-env-field">
-                <label className="wb-env-label" htmlFor="wb-env-note">展示重点说明（可选，会随摘要送给 AI）</label>
+                <label className="wb-env-label" htmlFor="wb-env-note">展示重点说明（仅在这里保留，不写入事实摘要）</label>
                 <Textarea
                   id="wb-env-note"
                   rows={2}

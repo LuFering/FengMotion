@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
+import com.fengmotion.server.project.service.ProjectEnvironmentService;
 import com.fengmotion.server.project.service.ProjectWorktreeService;
 import com.fengmotion.server.project.service.SourceEditSession;
 import com.fengmotion.server.skill.service.SkillCatalog;
@@ -270,9 +271,10 @@ public class SourceDraftService {
                     try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
                         outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
                     }
+                } else if (usePersistentSession) {
+                    outcome = withEnvironment(agent, root, projectId, request.sessionId(), resumeTurnPrompt, run);
                 } else {
-                    outcome = usePersistentSession
-                            ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
+                    outcome = run.get();
                 }
                 stillsUsed = budget.used();
             }
@@ -599,6 +601,15 @@ public class SourceDraftService {
         return out.toString();
     }
 
+    private CreateAgentRunner.AgentOutcome withEnvironment(CreateAgentRunner agent, Path root, String projectId,
+            String session, String resumePrompt, java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run) {
+        if (botTasks == null || ProjectEnvironmentService.buildPromptBrief(root).isBlank())
+            return agent.withPersistentSession(root, session, resumePrompt, run);
+        try (var tools = botTasks.environmentTools(projectId)) {
+            return agent.withPersistentSession(root, session, resumePrompt, tools, run);
+        }
+    }
+
     /**
      * 只提问 / Plan 模式：走同一套项目持久会话与进度流，但强制底层只读权限 + 结束基线回滚，保证项目零修改。
      */
@@ -613,10 +624,10 @@ public class SourceDraftService {
             String askInstruction = history + basePrompt + ASK_INSTRUCTION;
             String resumeTurnPrompt = usePersistentSession ? history + buildResumeTurnPrompt(request, instruction) : null;
             try {
+                java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> ask(agent, false, workspace.path(),
+                        askInstruction, resources, request.previewImage(), projectId, request, false);
                 var outcome = agent.withReadOnly(true, () -> usePersistentSession
-                        ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,
-                                () -> ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request, false))
-                        : ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request, false));
+                        ? withEnvironment(agent, root, projectId, request.sessionId(), resumeTurnPrompt, run) : run.get());
                 requireRunning();
                 return new CreateAgentRunner.AgentOutcome(
                         outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(), outcome.hasConfig(),

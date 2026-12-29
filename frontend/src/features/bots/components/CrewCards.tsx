@@ -1,3 +1,4 @@
+import { TaskReceipt } from './TaskReceipt'
 import { useEffect, useState } from 'react'
 import { MarkdownText } from '@/features/chat/components/MarkdownText'
 import { toast } from '@/shared/lib/toast'
@@ -12,11 +13,11 @@ import { MemberFace, MemberPortrait } from './BotParts'
 import { useCrew, useCrewAction, type Crew } from './crewContext'
 import '../styles/crew.css'
 
-export function CrewFace({ role, botId }: { role: CrewRole; botId?: string }) {
+export function CrewFace({ role, botId }: { role: CrewRole | 'architect' | 'environment'; botId?: string }) {
   const { bots } = useBotStore()
   const bot = botId?.startsWith('member-') ? bots.find(b => 'member-' + b.id === botId) : primaryProfile(bots, role)
   if (bot) return <MemberFace bot={bot} size={24} />
-  return <MemberPortrait portrait={role} icon="bot" tone={0} size={24} />
+  return <MemberPortrait portrait={role === 'environment' || role === 'architect' ? null : role} icon={role === 'environment' ? 'scan' : 'bot'} tone={0} size={24} />
 }
 
 function ExecutionMeta({ task }: { task: ProjectBotTask }) {
@@ -95,6 +96,7 @@ export function CrewCard({ task, crew, studio, handoff, locate, details }: {
       {locate && <Button variant="ghost" size="xs" onClick={locate}>回到工作台</Button>}
       {crew.openMember && <Button variant="ghost" size="xs" onClick={() => crew.openMember?.(task.botId, task.taskId, false, task.trackId)}>在 Bot 页查看</Button>}
     </div>
+    <TaskReceipt task={task} />
     <ExecutionMeta task={task} />
     {error && <p role="alert">{error}</p>}
   </section>
@@ -124,13 +126,14 @@ export function CrewMention({ draft, change, mentionedBotId, onChoose, target }:
 }) {
   const crew = useCrew()
   const match = draft.match(/@([^@\s]{0,40})$/u)
-  const selected = crew?.roster?.members.find(m => m.botId === mentionedBotId)
-  const choices = match && crew?.roster?.members.filter(m => m.name.startsWith(match[1]))
+  const members = [...crew?.roster?.members ?? [], ...crew?.roster?.environment ? [crew.roster.environment] : []]
+  const selected = members.find(m => m.botId === mentionedBotId)
+  const choices = match && members.filter(m => m.name.startsWith(match[1]))
   if (!mentionedBotId && !choices?.length) return null
   return <div className="bt-crew-actions bt-mention" aria-label="选择委托成员">
     {mentionedBotId && <Button size="xs" type="button" variant="outline" aria-label="取消指定成员" onClick={() => onChoose()}>
       {selected && <CrewFace role={selected.role} botId={selected.botId} />}
-      <span>@{selected?.name || '成员不可用'} · {target || '当前工作稿'}</span> ×
+      <span>@{selected?.name || '成员不可用'} · {selected?.role === 'environment' ? '授权环境' : target || '当前工作稿'}</span> ×
     </Button>}
     {match && choices?.map(m => <Button size="xs" type="button" variant="ghost" key={m.botId} onClick={() => {
       onChoose(m.botId)

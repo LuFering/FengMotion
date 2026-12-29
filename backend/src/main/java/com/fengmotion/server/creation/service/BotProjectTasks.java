@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.common.LocalPrivacy;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.harness.client.ActiveProcessRegistry;
 import com.fengmotion.server.harness.client.NativeHarnesses;
@@ -56,11 +57,18 @@ public class BotProjectTasks {
     private final BotTextEditor editor;
     private final BotRegistry registry;
     private final CreationSessionAccess sessions;
+    private final BotArchitecture architecture;
+
+    EnvironmentTools environmentTools(String project) { return architecture.tools(project); }
+    private static final Set<String> ARCHITECTURE = Set.of("environment", "architect");
     private final Map<String, Work> live = new ConcurrentHashMap<>();
     private final Semaphore capacity = new Semaphore(3, true);
 
     private record Ability(String bot, String name, String id, String action, String description, Set<String> fields) { }
     private static final List<Ability> ABILITIES = List.of(
+            new Ability("environment", "析境", "env.scout.v1", "整理环境事实", "只读勘景。input.envId 指定授权来源，mode 为 index、capture 或显式询问时的 advisory。补采传 steps 或 text。",
+                    Set.of("envId", "mode", "steps", "text", "url", "theme", "label")),
+            new Ability("architect", "析木", "skill.inspect.v1", "核对技能来源", "只读查看已导入技能的来源与接入核验。传 input.skillId。", Set.of("skillId")),
             new Ability("script", "小羽", "script.outline.v1", "编排分镜", "只读编排分镜。input.text 提供创作要求或原稿。", Set.of("text")),
             new Ability("polish", "阿墨", "copy.polish.v1", "润色文案", "只读润色文案。input.text 提供原稿。", Set.of("text")),
             new Ability("subtitle", "小字", "subtitle.reflow.v1", "按语义调整字幕", "工程已有 staticFile 引用的句级 JSON 或 SRT 字幕。input 可指定 track 和每行 maxChars，默认 16 字。",
@@ -75,7 +83,11 @@ public class BotProjectTasks {
     }
 
     void discover(String project, ArrayNode list) {
-        registry.roster(project).path("members").forEach(member -> {
+        var roster = registry.roster(project);
+        for (var a : ABILITIES) if (ARCHITECTURE.contains(a.bot))
+            list.addObject().put("botId", a.bot).put("role", a.bot).put("capability", a.id)
+                    .put("name", roster.path(a.bot).path("name").asText(a.name)).put("description", a.description);
+        roster.path("members").forEach(member -> {
             var card = (ObjectNode)member.deepCopy();
             card.remove(List.of("harness", "model", "reasoningEffort", "instruction"));
             list.add(card);
@@ -83,13 +95,20 @@ public class BotProjectTasks {
     }
 
     static void listAbilities(ArrayNode list) {
-        for (var a : ABILITIES) list.addObject().put("botId", a.bot).put("role", a.bot).put("name", a.name).put("capability", a.id).put("description", a.description);
+        for (var a : ABILITIES) if (!ARCHITECTURE.contains(a.bot)) list.addObject().put("botId", a.bot).put("role", a.bot).put("name", a.name).put("capability", a.id).put("description", a.description);
     }
 
     static void describeInputs(ObjectNode properties) {
         properties.putObject("previousTaskId").put("type", "string");
         ABILITIES.stream().flatMap(a -> a.fields.stream()).distinct().sorted().forEach(name ->
                 properties.putObject(name).put("type", name.equals("maxChars") ? "integer" : "string"));
+        var step = properties.putObject("steps").put("type", "array").put("maxItems", 12)
+                .putObject("items").put("type", "object").put("additionalProperties", false);
+        step.putArray("required").add("action");
+        var fields = step.putObject("properties");
+        fields.putObject("action").put("type", "string").putArray("enum").add("click").add("hover").add("theme").add("wait").add("capture");
+        for (String key : List.of("selector", "theme", "label")) fields.putObject(key).put("type", "string");
+        fields.putObject("ms").put("type", "integer");
     }
 
     public List<ObjectNode> list(String projectId) {
@@ -107,7 +126,9 @@ public class BotProjectTasks {
     private ObjectNode view(JsonNode data) {
         ObjectNode node = data.deepCopy();
         if (data.has("startedAt") && !data.has("finishedAt")) node.put("elapsedMs", elapsed(data));
+        BotReceipt.attach(node);
         node.remove(List.of("snapshot", "input", "patch", "dispatch", "previews", "requiresConfig"));
+        LocalPrivacy.scrub(node);
         return node;
     }
 
@@ -130,6 +151,7 @@ public class BotProjectTasks {
                     row.put("finishedAt", System.currentTimeMillis());
             }
         }
+        BotReceipt.attach(row);
         var saved = documents.put(STORE, row.path("taskId").asText(), row.path("projectId").asText(), revision, row, false);
         events.tasksChanged(saved.projectId(), revision == 0 ? view(saved.data()) : null);
         return saved;
@@ -145,7 +167,14 @@ public class BotProjectTasks {
                            @JsonInclude(JsonInclude.Include.NON_NULL) String mentionedBotId,
                            @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
                            @JsonInclude(JsonInclude.Include.NON_NULL) String userMessageId,
-                           @JsonInclude(JsonInclude.Include.NON_NULL) String reasoningEffort) {
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String reasoningEffort,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) ObjectNode scout) {
+        public Dispatch(String key, String botId, String trackId, Integer maxChars, String text, String harness,
+                        String model, String previousTaskId, String answer, JsonNode selection, String mentionedBotId,
+                        String sessionId, String userMessageId, String reasoningEffort) {
+            this(key, botId, trackId, maxChars, text, harness, model, previousTaskId, answer, selection, mentionedBotId,
+                    sessionId, userMessageId, reasoningEffort, null);
+        }
         public Dispatch(String key, String botId, String trackId, Integer maxChars, String text, String harness,
                         String model, String previousTaskId, String answer, JsonNode selection) {
             this(key, botId, trackId, maxChars, text, harness, model, previousTaskId, answer, selection, null, null, null, null);
@@ -176,6 +205,8 @@ public class BotProjectTasks {
                 || body.harness != null && com.fengmotion.server.harness.domain.HarnessEngine.find(body.harness).isEmpty()
                 || body.model != null && !body.model.matches("[a-zA-Z0-9._:/-]{1,128}")
                 || body.reasoningEffort != null && !body.reasoningEffort.matches("[a-zA-Z0-9_-]{1,32}")) throw invalid();
+        if (body.scout != null && (!"environment".equals(body.botId) || body.previousTaskId != null
+                || body.scout.has("previousTaskId") || body.scout.has("text"))) throw invalid();
         validateMention(project, body);
         try (var activity = operations.participate(project)) {
             Path root = ProjectWorktreeService.root(projects.findById(project).orElseThrow(BotProjectTasks::invalid));
@@ -211,8 +242,9 @@ public class BotProjectTasks {
                     input.put(field, intent);
                 }
             } else {
+                if (body.scout != null) input.setAll(body.scout);
                 if (body.maxChars != null) input.put("maxChars", body.maxChars);
-                if (body.text != null && (body.mentionedBotId == null || List.of("script", "polish").contains(member.role())))
+                if (body.text != null && (body.mentionedBotId == null || List.of("script", "polish", "environment").contains(member.role())))
                     input.put("text", body.text);
             }
             var request = new CreateRequest(intent, null, null, null, null, id, session, body.userMessageId,
@@ -313,7 +345,7 @@ public class BotProjectTasks {
         try {
             registry.followApplied(projectId, row);
         } catch (RuntimeException failure) {
-            log.warn("已采用字幕，但未能同步轨道绑定 task={}", row.path("taskId").asText(), failure);
+            log.warn("已采用字幕，但未能同步轨道绑定 task={}", row.path("taskId").asText());
         }
         return view(row);
     }
@@ -329,6 +361,8 @@ public class BotProjectTasks {
     private Work start(Path root, String projectId, CreateRequest request, ResourceContextBuilder.ResourceContext resources,
                        JsonNode args, Collection<Work> turnTasks, Dispatch manual, String trackId) {
         var member = registry.member(projectId, args.path("botId").textValue());
+        boolean architectureOnly = ARCHITECTURE.contains(member.role());
+        if (architectureOnly) trackId = null;
         var binding = registry.binding(projectId, trackId);
         if (binding != null && !binding.botId().equals(member.id())) binding = null;
         String requested = args.path("capability").textValue();
@@ -342,7 +376,9 @@ public class BotProjectTasks {
             String key = entry.getKey();
             var value = entry.getValue();
             if (!ability.fields.contains(key) && !"previousTaskId".equals(key)) throw invalid();
-            if ("maxChars".equals(key)) {
+            if ("steps".equals(key)) {
+                if (!value.isArray() || value.isEmpty() || value.size() > 12 || value.toString().length() > 4096) throw invalid();
+            } else if ("maxChars".equals(key)) {
                 if (!value.isInt() || value.intValue() < 2 || value.intValue() > 80) throw invalid();
             } else if (!value.isTextual() || value.asText().isBlank()) throw invalid();
         }
@@ -356,7 +392,13 @@ public class BotProjectTasks {
             else input.remove(field);
         }
         if (ability.id.equals("asset.repair.v1")) BotAssetRepair.authorize(input, request.intent(), resources);
-        if (ability.fields.contains("text") && !input.has("text")) throw invalid();
+        if (!architectureOnly && ability.fields.contains("text") && !input.has("text")) throw invalid();
+        if ("architect".equals(ability.bot) && !input.has("skillId")) throw invalid();
+        if ("environment".equals(ability.bot)) {
+            if (manual == null && input.has("url")) throw invalid();
+            if (manual == null && !input.has("mode") && !input.has("steps") && !input.has("previousTaskId")) input.put("mode", "index");
+            LocalPrivacy.scrub(input);
+        }
         if ("subtitle".equals(member.role()) && !input.has("previousTaskId")) {
             String preferences = member.instruction() == null ? "" : member.instruction();
             if (manual != null && manual.mentionedBotId != null) preferences += "\n" + manual.text;
@@ -406,6 +448,8 @@ public class BotProjectTasks {
         var row = json.createObjectNode().put("projectId", projectId).put("sessionId", request.sessionId())
                 .put("requestId", request.requestId()).put("botId", member.id()).put("role", member.role()).put("botName", member.name() == null ? ability.name : member.name()).put("capability", ability.id)
                 .put("state", "queued").put("summary", ability.action).put("baseVersion", current.version()).put("sourceHash", source);
+        String requirement = manual != null && manual.text != null ? manual.text : request.intent();
+        row.putObject("upstreamInput").put("requirement", LocalPrivacy.clean(requirement == null ? "" : requirement));
         if (trackId != null) row.put("trackId", trackId);
         if (manual != null) {
             row.set("dispatch", json.valueToTree(manual));
@@ -424,7 +468,7 @@ public class BotProjectTasks {
                 || priorTask != null && priorTask.path("advisory").asBoolean()) row.put("advisory", true);
         // 续答不能把原先要求人工确认的委托提升为自动采用。
         if (priorTask != null && "review".equals(priorTask.path("mode").asText())) row.put("mode", "review");
-        if (request.scope() != null) {
+        if (!architectureOnly && request.scope() != null) {
             var scope = request.scope();
             var target = row.putObject("scope").put("kind", scope.kind());
             if (scope.timeRange() != null) target.set("timeRange", json.valueToTree(scope.timeRange()));
@@ -439,6 +483,7 @@ public class BotProjectTasks {
         row.set("input", input);
         if (priorTask != null) {
             row.set("previousTaskId", previous);
+            if (priorTask.has("upstreamInput")) row.set("upstreamInput", priorTask.get("upstreamInput").deepCopy());
             if (manual != null) {
                 var prior = priorTask;
                 if (prior.hasNonNull("selection")) row.set("selection", prior.get("selection"));
@@ -447,6 +492,7 @@ public class BotProjectTasks {
                 if (prior.hasNonNull("mentionedBotId")) row.set("mentionedBotId", prior.get("mentionedBotId"));
             }
         }
+        if (architectureOnly) architecture.prepare(projectId, row, input);
         // 只接受名册里显式选择的固定修订，续答沿用原选择并重新核验。
         if (manual != null) {
             var helper = registry.helper(projectId, member, row.path("selection"));
@@ -466,7 +512,8 @@ public class BotProjectTasks {
                 .put("engine", com.fengmotion.server.harness.domain.HarnessEngine.selected(engine.harness()).id)
                 .put("model", model == null ? "default" : model);
         // 在派单返回前固定当前工作稿。即使并发配额耗尽，排队不会漂移到后续编辑。
-        String frozen = snapshots.captureVerified(root, source);
+        if (engine.reasoningEffort() != null) row.put("reasoningEffort", engine.reasoningEffort());
+        String frozen = architectureOnly ? null : snapshots.captureVerified(root, source);
         try {
             var work = new Work(projectId, root, request, id, ability, input, save(row, 0), frozen, member, engine, resources);
             if (ability.bot.equals("visual") || ability.bot.equals("subtitle")) {
@@ -478,7 +525,7 @@ public class BotProjectTasks {
             return work;
         } catch (RuntimeException failure) {
             live.remove(id);
-            snapshots.discard(root, frozen);
+            if (frozen != null) snapshots.discard(root, frozen);
             throw failure;
         }
     }
@@ -557,7 +604,7 @@ public class BotProjectTasks {
 
         boolean acceptsAutomaticWrite() {
             var row = document.data();
-            if (row.path("advisory").asBoolean()) return false;
+            if (ARCHITECTURE.contains(ability.bot) || row.path("advisory").asBoolean()) return false;
             if (!row.has("mode")) return BotTurn.allowsAdoption(request.intent());
             if (!row.path("manual").asBoolean() && !BotTurn.allowsAdoption(request.intent())) return false;
             var policy = registry.binding(projectId, row.path("trackId").textValue());
@@ -597,7 +644,7 @@ public class BotProjectTasks {
             if (partial.length() > 800) partial.delete(0, partial.length() - 800);
             long now = System.nanoTime();
             if (lastPreview == 0 || now - lastPreview >= 200_000_000L) {
-                events.preview(projectId, id, partial.toString());
+                events.preview(projectId, id, LocalPrivacy.clean(partial.toString()));
                 lastPreview = now;
             }
         }
@@ -611,6 +658,12 @@ public class BotProjectTasks {
                 CreationCancellation.requireRunning();
                 update("running", json.createObjectNode().put("summary", ability.action));
                 String source = document.data().path("sourceHash").asText();
+                if (ARCHITECTURE.contains(ability.bot)) {
+                    var result = architecture.run(projectId, input, member, engine, id, phase -> update("running", phase));
+                    CreationCancellation.requireRunning();
+                    update(result.has("question") ? "awaiting_info" : "reviewed", result);
+                    return;
+                }
                 try (var session = snapshots.createWorkspace(root, frozen, source)) {
                     Path workspace = session.path();
                     if (ability.fields.contains("text")) {
@@ -696,16 +749,19 @@ public class BotProjectTasks {
                 }
             } catch (Exception failure) {
                 if (!stopped) {
-                    log.warn("Bot 任务失败 task={} capability={}", id, ability.id, failure);
+                    log.warn("Bot 任务失败 task={} capability={} type={}", id, ability.id, failure.getClass().getSimpleName());
                     String message = failure instanceof IOException && !(failure instanceof java.nio.file.FileSystemException)
                             && failure.getMessage() != null && !failure.getMessage().contains(root.toString())
                             ? failure.getMessage() : "未能准备或验证工程副本，请检查输入后重试。";
-                    update("failed", json.createObjectNode().put("summary", message).put("error", message));
+                    if (ARCHITECTURE.contains(ability.bot)) message = failure instanceof ApiException api ? api.getMessage()
+                            : "未能完成只读核验，请检查来源、抓拍步骤或模型配置。";
+                    update("failed", json.createObjectNode().put("summary", LocalPrivacy.clean(message))
+                            .put("error", failure instanceof ApiException api ? api.getCode() : LocalPrivacy.clean(message)));
                 }
             } finally {
                 config.complete(null);
                 if (acquired) capacity.release();
-                snapshots.discard(root, frozen);
+                if (frozen != null) snapshots.discard(root, frozen);
                 if (candidate != null) snapshots.discard(root, candidate);
                 if (stopped) {
                     Thread.interrupted();

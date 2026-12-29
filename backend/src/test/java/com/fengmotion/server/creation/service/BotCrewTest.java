@@ -38,6 +38,8 @@ class BotCrewTest {
     private final BotTextEditor editor = mock(BotTextEditor.class);
     private BotProjectTasks tasks;
     private BotRegistry registry;
+    private ProjectEnvironmentService environments;
+    private final com.fengmotion.server.skill.service.SkillIntegrationService skills = mock(com.fengmotion.server.skill.service.SkillIntegrationService.class);
     private CreateRequest request;
     private final com.fengmotion.server.creation.domain.CreationSessionAccess sessions =
             mock(com.fengmotion.server.creation.domain.CreationSessionAccess.class);
@@ -60,8 +62,9 @@ class BotCrewTest {
         });
         var events = new BotEvents();
         registry = new BotRegistry(documents, json, events, films, mock(BotHelpers.class));
+        environments = new ProjectEnvironmentService(projects, documents);
         tasks = new BotProjectTasks(documents, projects, ops, new ProjectWorktreeService(projects, mock(ProjectSceneRepository.class), ops),
-                new ProjectSourceSnapshots(), films, json, new BotCaptionReflow(json, editor), renders, events, editor, registry, sessions);
+                new ProjectSourceSnapshots(), films, json, new BotCaptionReflow(json, editor), renders, events, editor, registry, sessions, new BotArchitecture(environments, skills, editor, json));
         request = json.readValue("""
                 {"requestId":"parent","sessionId":"chat","userMessageId":"message","intent":"修复入口","baseVersion":0,
                  "harness":"codex","outputMode":"draft","botDispatch":true,"sourceHash":"files=0;sha256=empty"}
@@ -133,7 +136,7 @@ class BotCrewTest {
                   if method=='initialize': send(dict(id=msg['id'],result={}))
                   if method=='model/list': send(dict(id=msg['id'],result=dict(data=[dict(id='fixture',isDefault=True)],nextCursor=None)))
                   if method=='thread/resume':
-                    assert len(msg['params']['dynamicTools'])==6
+                    assert {'env_list','env_read','env_search','fm_bot_result'} <= {item['name'] for item in msg['params']['dynamicTools']}
                     send(dict(id=msg['id'],result=dict(thread=dict(id='existing'))))
                   if method=='turn/start':
                     send(dict(id=msg['id'],result=dict(turn=dict(id='t'))))
@@ -174,7 +177,7 @@ class BotCrewTest {
             release.countDown();
             harness.shutdownPools();
         }
-        // 取消请求返回后，后台任务仍需向临时 SQLite 写入最终状态。
+        // 取消请求返回后，后台任务仍需向临时 SQLite 写入最终状态再回收隔离库。
         var id = tasks.list("p").getFirst().path("taskId").asText();
         assertEquals("cancelled", waitFor(id).path("state").asText());
     }
@@ -515,7 +518,7 @@ class BotCrewTest {
     @Test void catalogAndPresetsPersistAndNeverReplaceAnExistingBinding() {
         registry.initializeMembers();
         var catalog = registry.global();
-        assertEquals(6, catalog.path("members").size());
+        assertEquals(7, catalog.path("members").size());
         assertEquals(catalog, registry.global());
         var custom = new BotRegistry.Definition("script", "导演", "script", "少用形容词", "codex", "editor");
         registry.sync(new BotRegistry.Profiles(List.of(custom), List.of(), catalog.get("revision").longValue(), null));
@@ -529,5 +532,75 @@ class BotCrewTest {
         assertEquals(1, applied.path("assigned").asInt());
         assertEquals("script", registry.binding("p", "a").botId());
         assertEquals("subtitle", registry.binding("p", "b").botId());
+    }
+
+    @Test void scoutSharesOriginalsWithParentAndKeepsAdviceOutOfFacts(@TempDir Path source) throws Exception {
+        Files.writeString(source.resolve("App.tsx"), "export function Workspace() {}");
+        var env = environments.inject("p", new ProjectEnvironmentService.InjectRequest(source.toString(), null,
+                "product-ui", null, null, null, null));
+        registry.sync(new BotRegistry.Profiles(List.of(new BotRegistry.Definition("environment", "析境", "environment",
+                "逐项引用", "codex", "small", "low")), List.of()));
+        assertEquals("env.scout.v1", registry.roster("p").at("/environment/capability").asText());
+        assertThrows(ApiException.class, () -> registry.bind("p", new BotRegistry.Binding("text", "environment", 16, "review", null)));
+        var turn = new BotTurn(root, "p", request, tasks, ResourceContextBuilder.ResourceContext.EMPTY);
+        var list = turn.invoke("fm_bot_list", json.createObjectNode());
+        assertTrue(list.toString().contains("env.scout.v1"));
+        var args = json.createObjectNode().put("key", "scout").put("botId", "environment").put("capability", "env.scout.v1");
+        args.putObject("input").put("envId", env.id()).put("mode", "index");
+        var dispatched = turn.invoke("fm_bot_dispatch", args);
+        var ref = json.createObjectNode().put("taskId", dispatched.path("taskId").asText()).put("untilReady", true);
+        var result = turn.invoke("fm_bot_result", ref);
+        assertEquals("reviewed", result.path("state").asText(), result::toString);
+        assertEquals("fact", result.path("authority").asText());
+        assertEquals(request.intent(), result.at("/upstreamInput/requirement").asText());
+        assertEquals(2, result.path("downstreamArtifacts").size());
+        assertTrue(result.path("evidence").toString().contains("App.tsx#L1"));
+        assertEquals("small", result.path("model").asText());
+        assertEquals("low", result.path("reasoningEffort").asText());
+        assertFalse(result.toString().contains(source.toString()));
+        assertEquals("result_required", turn.invoke("fm_bot_apply", json.createObjectNode().set("taskId", ref.get("taskId"))).path("error").asText());
+        Files.writeString(source.resolve("missed.tsx"), "first\nexport const MissingView = 1");
+        assertFalse(environments.facts("p", env.id()).toString().contains("MissingView"));
+        var query = json.createObjectNode().put("envId", env.id());
+        assertTrue(turn.invoke("env_list", query).toString().contains("missed.tsx"));
+        var hit = turn.invoke("env_search", query.deepCopy().put("query", "MissingView")).at("/hits/0");
+        assertEquals("missed.tsx", hit.path("relativePath").asText());
+        var read = turn.invoke("env_read", query.deepCopy().put("relativePath", "missed.tsx").put("startLine", hit.path("line").asInt()));
+        assertTrue(read.path("content").asText().startsWith("export const MissingView"));
+        turn.close();
+        assertEquals("turn_closed", turn.invoke("env_list", query).path("error").asText());
+
+        when(editor.generate(eq(new NativeHarnesses.Selection("codex", "small", "low")), anyString(), anyString()))
+                .thenReturn("{\"tool\":\"env_search\",\"arguments\":{\"query\":\"MissingView\"}}", "建议用空镜 " + source);
+        var selection = json.createObjectNode().put("sourceHash", ProjectWorktreeService.fingerprint(root));
+        var body = new BotProjectTasks.Dispatch("explicit", "environment", null, null, "推荐分镜", "codex", "parent",
+                null, null, selection, "environment", "chat", "message", "medium");
+        var advice = waitFor(tasks.dispatch("p", body).path("taskId").asText());
+        assertEquals("advisory", advice.path("authority").asText());
+        assertTrue(advice.path("copy").asText().contains("建议用空镜"));
+        assertFalse(advice.toString().contains(source.toString()));
+        assertTrue(advice.path("evidence").toString().contains("missed.tsx#L2"));
+        assertEquals(advice.path("taskId"), tasks.dispatch("p", body).path("taskId"));
+        assertEquals(2, tasks.list("p").size());
+        for (String name : List.of("environment-in-use.md", env.manifestPath(), "environment/" + env.id() + "/files/env-fact-index.json"))
+            assertFalse(Files.readString(root.resolve(name)).contains("建议用空镜"));
+    }
+
+    @Test void legacyReceiptsExposeProvenanceWithoutPrivateState() {
+        for (String bot : List.of("script", "polish", "review", "subtitle", "visual", "architect", "environment")) {
+            var row = json.createObjectNode().put("role", bot).put("state", "reviewed").put("sourceHash", "original");
+            row.putObject("input").put("text", "请检查 " + root);
+            BotReceipt.attach(row);
+            assertTrue(row.path("upstreamInput").isObject());
+            assertFalse(row.path("upstreamInput").toString().contains(root.toString()));
+            assertTrue(row.path("evidence").isArray());
+            assertTrue(row.path("downstreamArtifacts").isArray());
+            assertEquals(List.of("script", "polish").contains(bot) ? "advisory" : "fact", row.path("authority").asText());
+        }
+        var patch = json.createObjectNode().put("role", "subtitle").put("state", "delivered");
+        patch.putArray("changedFiles").add("captions/demo.json");
+        BotReceipt.attach(patch);
+        assertEquals("candidate_patch", patch.path("authority").asText());
+        assertEquals("captions/demo.json", patch.at("/downstreamArtifacts/0").asText());
     }
 }

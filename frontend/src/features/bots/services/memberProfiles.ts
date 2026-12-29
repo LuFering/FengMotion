@@ -25,8 +25,8 @@ export function registryId(bot: Bot, bots: Bot[]) {
 export function memberProfiles(bots: Bot[]) {
   return bots.flatMap(bot => {
     const id = registryId(bot, bots)
-    const role = trackRoleOf(bot) ?? 'architect'
-    if (role === 'architect' && id !== role) return []
+    const role = trackRoleOf(bot) ?? (bot.templateId === 'environment' ? 'environment' : 'architect')
+    if ((role === 'architect' || role === 'environment') && id !== role) return []
     const { harness, model, reasoningEffort } = bot.engine ?? {}
     const template = BOT_TEMPLATES.find(t => t.id === bot.templateId)
     // 不把普通会话的默认提问模板当成字幕断行或审片要求。
@@ -48,7 +48,7 @@ type Catalog = { revision: number; members: Profile[] }
 const MIGRATED = 'fengmotion:member-migration:v2'
 const PENDING = 'fengmotion:member-pending:v2'
 const defaultsAt = '2026-12-28T00:00:00.000Z'
-const defaultNames = new Set(['小羽', '阿墨', '小字', '白白', '小帧', '析木'])
+const defaultNames = new Set(['小羽', '阿墨', '小字', '白白', '小帧', '析木', '析境'])
 
 function payload(bots: Bot[]) {
   const recipes: Record<string, Omit<Bot, 'threads'>> = {}
@@ -73,7 +73,7 @@ export function readMembers(catalog: Catalog, local: Bot[], migrate: boolean) {
     const bot = newBotFromTemplate(template, defaultsAt, old?.id ?? (template ? 'builtin-' + item.id : item.id.replace(/^member-/, '')))
     if (!template && item.role !== 'architect') bot.trackRole = item.role as Bot['trackRole']
     if (item.name !== identity(bot).name) bot.name = item.name
-    if (item.instruction && item.id !== 'architect') bot.instruction = item.instruction + '\n' + bot.inputs.map(i => '{{' + i.key + '}}').join('\n')
+    if (item.instruction && !['architect', 'environment'].includes(item.id)) bot.instruction = item.instruction + '\n' + bot.inputs.map(i => '{{' + i.key + '}}').join('\n')
     if (item.harness) bot.engine = { harness: item.harness, model: item.model ?? undefined, reasoningEffort: item.reasoningEffort ?? undefined }
     return bot
   })
@@ -187,6 +187,13 @@ function enqueue(refresh = false) {
     warned = true
     revision = undefined
   })
+}
+
+export async function flushMemberProfiles() {
+  window.clearTimeout(pending)
+  enqueue()
+  await queue
+  if (warned) throw new Error('成员配置尚未同步，请重试。')
 }
 
 export function useMemberSync() {

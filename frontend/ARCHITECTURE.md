@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## 环境勘景与透明回执（2026-12-29）
+
+`features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ArchitectSettings`、`ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
+
 ## 工作台审批（2026-12-29）
 
 settings-model 提供默认权限，useDraftStore 迁移旧意图，harness/model/selection 校验引擎支持范围。WorkbenchComposer 选择权限，creationTurnsStore 从会话快照还原待审项，RightPanelThread 挂载 ApprovalCard。useIslandActivities 读取跨项目索引，由 App 和 Workbench 打开会话并定位审批卡。

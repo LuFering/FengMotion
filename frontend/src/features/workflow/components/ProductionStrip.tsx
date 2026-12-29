@@ -64,7 +64,9 @@ export function ProductionStrip(props: ProductionProps) {
   const runningMember = (nodeId: string) => {
     const active = tasks.find(t => t.projectId === projectId && t.selection?.workflowId === wf.id
       && t.selection.nodeId === nodeId && projectTaskState(t).s === 'running')
-    return active ? { role: roleFor(active), name: active.botName } : undefined
+    if (!active) return
+    const role = roleFor(active)
+    return role === 'environment' || role === 'architect' ? undefined : { role, name: active.botName }
   }
   const cells = [
     ...stations.filter(s => s.side === 'before').map(node),
