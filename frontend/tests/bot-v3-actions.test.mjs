@@ -606,3 +606,52 @@ test('原有本机授权可直接在设置中读取，修改备注与调用范�
   assert.equal(restored.history.length, 2)
   assert.equal(JSON.stringify(restored.history).includes('保留原声'), false)
 })
+
+test('Bot 页原话和审批、撤销共用同一条记录，重开窗口仅恢复审计摘要', async () => {
+  const { gate, reload, storage } = setup({ ...studio, view: 'bots' })
+  const text = '帮我把主题切换到深色'
+  const work = gate.dispatch(theme, text)
+  const { id, chat } = ticket(gate)
+  assert.deepEqual(chat, { projectId: 'a', text })
+  decide(gate)
+  await work
+  assert.equal(gate.read().history[0].id, id)
+  assert.deepEqual(gate.read().history[0].chat, chat)
+  gate.undo(id)
+  assert.equal(gate.read().history[0].outcome, 'undone')
+  assert.deepEqual(gate.read().history[0].chat, chat)
+  assert.ok(!JSON.stringify(storage).includes(text))
+  const item = reload().read().history[0]
+  assert.equal(item.chat, undefined)
+  assert.equal(item.outcome, 'undone')
+})
+
+test('切换项目后原审批失效，拒绝回执仍属于原对话，灵动岛与其他页面不混入对话', async () => {
+  const { gate, calls, attach } = setup({ ...studio, view: 'bots' })
+  const work = gate.dispatch({ kind: 'draft', text: '只给原项目', projectId: 'a' }, '未提交的要求')
+  attach({ projectId: 'b' })
+  await assert.rejects(work)
+  assert.equal(calls.length, 0)
+  const rejected = gate.read().history[0]
+  assert.equal(rejected.outcome, 'rejected')
+  assert.equal(rejected.chat.projectId, 'a')
+  await gate.dispatch(update)
+  assert.equal(gate.read().history[0].chat, undefined)
+  attach({ view: 'production' })
+  await gate.dispatch(update, '来自其他页面')
+  assert.equal(gate.read().history[0].chat, undefined)
+})
+
+test('审批所在的成员对话不授予项目权限，也不会改变子 Bot 的禁用策略', async () => {
+  const { gate, storage } = setup({ ...studio, view: 'bots' })
+  const local = { ...track, memberId: 'local-member-1' }
+  let count = 0
+  const work = gate.perform(local, () => count++)
+  assert.equal(ticket(gate).memberId, local.memberId)
+  decide(gate, 'reject')
+  await assert.rejects(work)
+  gate.configure('studio', { policy: 'deny' })
+  await assert.rejects(gate.perform(local, () => count++))
+  assert.equal(count, 0)
+  assert.ok(!JSON.stringify(storage).includes(local.memberId))
+})

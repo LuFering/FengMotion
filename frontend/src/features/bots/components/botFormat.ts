@@ -1,9 +1,10 @@
 /**
  * Bot 页的展示辅助：头像图标、时间与状态文案。只做格式化，不碰数据层。
  */
+import type { Receipt } from '../agents/registry'
 import { parseFormAnswers } from '@/features/chat/model/questionForm'
 import { SemIcons } from '@/shared/icons/UiIcon'
-import { fmtDay, type StatusKey } from '@/shared/lib/status'
+import { fmtDay, statusOf, type StatusKey } from '@/shared/lib/status'
 import { resolveHarnessBrand, type Harness } from '@/features/harness/model/harnesses'
 import type { BotIconKey, BotRun, BotRunState, BotTaskState } from '../model/types'
 
@@ -125,3 +126,7 @@ export function taskSentence(task: BotTaskState, adoptedAt: string | null, opts:
     default: return opts.awaiting ? '等你补充信息' : '上一轮需要处理'
   }
 }
+
+export const outcome = { success: '已完成', failed: '未完成', rejected: '未执行', undone: '已撤销' } as const
+export const receiptState = (item: Receipt) =>
+  statusOf(item.outcome === 'success' ? 'done' : item.outcome === 'failed' ? 'failed' : 'idle').s

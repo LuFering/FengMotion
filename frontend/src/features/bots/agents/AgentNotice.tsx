@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
@@ -9,8 +10,9 @@ import { useAgents } from './context'
 import '../styles/agent-notice.css'
 
 export function AgentNotice({ suspended }: { suspended: boolean }) {
-  const { active, registry, history, scope, folded, fold, open } = useAgents()
+  const { active, registry, history, scope, folded, fold, open, chatHost } = useAgents()
   const latest = history[0]
+  const inChat = scope.view === 'bots' && chatHost?.isConnected && chatHost
   const notice = useRef<number | undefined>(undefined)
   const seen = useRef(latest?.id)
   const card = useRef<HTMLElement>(null)
@@ -23,7 +25,7 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
   useEffect(() => {
     if (!latest || seen.current === latest.id) return
     seen.current = latest.id
-    if (latest.actor === '你') return
+    if (latest.actor === '你' || (inChat && !inChat.dataset.member && latest.chat && latest.chat.projectId === scope.projectId)) return
     if (latest.outcome !== 'success') {
       if (latest.actor === '全局 Bot' && latest.message) notice.current = toast(latest.message)
       return
@@ -34,11 +36,12 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
         catch (e) { toast(e instanceof Error ? e.message : '操作无法撤销。') }
       } } })
     } else if (latest.actor === '全局 Bot' && latest.message && latest.message !== '已打开') notice.current = toast(latest.message)
-  }, [latest, registry])
+  }, [latest, registry, inChat, scope.projectId])
   useLayoutEffect(() => {
     if (!waiting) return
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
+      if (document.querySelector('[data-radix-popper-content-wrapper] :is([role="dialog"],[role="menu"],[role="listbox"])')) return
       e.preventDefault()
       e.stopImmediatePropagation()
       registry.decide(active.id, 'reject')
@@ -49,6 +52,8 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
   if (!waiting) return null
   const { id, title, target, actor, detail, risk, reversible, green } = active
   const nested = document.querySelector('[data-slot="dialog-content"][data-state="open"]:not(.agent-nested)')
+  const inline = inChat && !nested && (active.memberId ? active.memberId === inChat.dataset.member
+    : !inChat.dataset.member && active.chat && active.chat.projectId === scope.projectId) ? inChat : null
   const body = <section className="agent-approval" ref={card} aria-label="操作审批" tabIndex={-1} role="alertdialog"
     aria-labelledby="agent-action" aria-describedby="agent-scope">
     <header><UiIcon icon={SemIcons.shield} size="sm" />{actor}<span><i className="fm-dot" data-s={statusOf('waiting').s} />{risk}</span>
@@ -58,7 +63,7 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
     <div id="agent-scope">
       <strong id="agent-action">{title}</strong>
       <p>{target}</p>
-      {detail && <p className="agent-impact">{detail}</p>}
+      {detail && !(inline && active.delegation) && <p className="agent-impact">{detail}</p>}
       <small>{reversible ? '可撤销' : '无法一键撤销'}{green && ' · 绿灯范围 ' + green}</small>
     </div>
     <footer>
@@ -68,6 +73,8 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
       <Button size="sm" onClick={() => registry.decide(id, 'once')}>本次允许</Button>
     </footer>
   </section>
+  // 本页发起的请求紧随这句对话。离开对话后沿用右下通知与灵动岛。
+  if (inline) return createPortal(body, inline)
   // Keep an approval initiated in a modal reachable inside its focus stack.
   if (nested) {
     return <Dialog open onOpenChange={show => { if (!show) registry.decide(id, 'reject') }}>

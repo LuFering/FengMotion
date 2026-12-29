@@ -10,11 +10,14 @@ import { pages } from './commands'
 type Decision = 'once' | 'green' | 'reject'
 type Outcome = 'success' | 'rejected' | 'failed' | 'undone'
 type Undo = () => void
-type Description = {
+// 原话仅随本窗口的动作流转，作用域来自提交时的真实项目。
+type Dialogue = { chat?: { projectId?: string; text: string } }
+type Description = Dialogue & {
+  memberId?: string; delegation?: boolean
   actor: string; title: string; target: string; detail?: string
   risk: '只读' | '低风险' | '项目变更' | '授权变更'; reversible?: boolean
 }
-export type Receipt = Pick<Description, 'actor' | 'title' | 'target'> & {
+export type Receipt = Dialogue & Pick<Description, 'actor' | 'title' | 'target'> & {
   id: string; at: number; outcome: Outcome; message: string; basis: string
 }
 type Pending = Description & { id: string; phase: 'approval' | 'running'; step: string; green?: string }
@@ -45,6 +48,10 @@ export function authorizeLocal(req: LocalRequest, scope: Scope, prefs: Preferenc
   return project && s.greenProjects.includes(project.id) ? 'allow' : s.policy
 }
 
+function storableReceipt({ id, at, actor, title, target, outcome, basis }: Receipt): Receipt {
+  return { id, at, actor, title, target, outcome, basis, message: '' }
+}
+
 function load(storage?: Storage): Snapshot {
   const initial = { ...preferences(), history: [] }
   try {
@@ -53,7 +60,7 @@ function load(storage?: Storage): Snapshot {
     const parsed = JSON.parse(raw) as Snapshot
     const history = Array.isArray(parsed.history) ? parsed.history.filter(r => r && typeof r.at === 'number'
       && [r.id, r.actor, r.title, r.target, r.message, r.basis].every(field => typeof field === 'string')
-      && ['success', 'failed', 'rejected', 'undone'].includes(r.outcome)).slice(0, 60) : []
+      && ['success', 'failed', 'rejected', 'undone'].includes(r.outcome)).slice(0, 60).map(storableReceipt) : []
     return { ...preferences(parsed), history }
   } catch { return { ...initial, issue: '本机权限记录无法读取，已启用默认审批。' } }
 }
@@ -100,7 +107,7 @@ export class ActionRegistry {
       try {
         if (!this.storage) throw new Error()
         // Do not persist drafts, approval payloads, error bodies or executable callbacks.
-        this.storage.setItem(storageKey, JSON.stringify({ global, specialists, history: history.map(r => ({ ...r, message: '' })) }))
+        this.storage.setItem(storageKey, JSON.stringify({ global, specialists, history: history.map(storableReceipt) }))
         this.snapshot.issue = undefined
       } catch { this.snapshot.issue = '无法保存到本机，变动仅在本次窗口有效。' }
     }
@@ -164,8 +171,8 @@ export class ActionRegistry {
   private async run<T>(op: Operation<T>): Promise<T> {
     if (this.snapshot.active) throw new Error('还有一项操作正在处理，请稍后再试。')
     const id = crypto.randomUUID()
-    const { actor, title, target } = op.description
-    const receipt = { actor, title, target, id }
+    const { actor, title, target, chat } = op.description
+    const receipt = { actor, title, target, id, chat }
     let basis = ''
     let rejected = false
     try {
@@ -213,7 +220,8 @@ export class ActionRegistry {
     const specialist = this.snapshot.specialists[domain]
     const newProject = project && !specialist?.projects?.includes(project.id)
     return this.run({
-      description: { actor: actor === 'harness' ? 'Harness → ' + name : name, title, detail, reversible: !!req.undo,
+      description: { actor: actor === 'harness' ? 'Harness → ' + name : name, title, detail, memberId: req.memberId,
+        delegation: req.delegation, reversible: !!req.undo,
         target: project ? project.name + ' · ' + target : target, risk: readOnly ? '只读' : project ? '项目变更' : '低风险' },
       authorize: () => authorizeLocal(req, this.adapter.scope, this.snapshot),
       green: req.ceiling || (newProject && specialist?.harness) ? undefined : { label: name + (newProject ? ' · 同时指派到此项目' : project ? ' · 仅此项目' : ' · 本界面操作'),
@@ -224,7 +232,7 @@ export class ActionRegistry {
       execute, undo: req.undo,
     })
   }
-  dispatch = (command: Command) => {
+  dispatch = (command: Command, prompt?: string) => {
     const action = validate(command)
     const { scope } = this.adapter
     const resolve = (id?: string) => {
@@ -233,12 +241,13 @@ export class ActionRegistry {
       return p
     }
     const cmd = { ...command }
+    const chat = scope.view === 'bots' && prompt ? { projectId: scope.projectId, text: prompt } : undefined
     const global = (key: Category, description: Omit<Description, 'actor' | 'risk'>, execute: Operation<string>['execute'], undo?: Undo, validUndo?: () => boolean) => {
       const enlargesAccess = cmd.kind === 'assign' && cmd.assigned &&
         (this.snapshot.specialists[cmd.domain].harness || this.snapshot.specialists[cmd.domain].policy === 'allow')
       const tier = enlargesAccess ? 'L3_PRIVILEGED_OR_DESTRUCTIVE' : action.riskTier
       const privileged = tier === 'L3_PRIVILEGED_OR_DESTRUCTIVE'
-      return this.run({ description: { actor: '全局 Bot', ...description, risk: risks[tier], reversible: action.reversible && !!undo },
+      return this.run({ description: { actor: '全局 Bot', chat, ...description, risk: risks[tier], reversible: action.reversible && !!undo },
         authorize: () => {
           const policy = this.snapshot.global[key]
           const current = this.adapter.scope

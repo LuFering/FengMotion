@@ -10,6 +10,7 @@ function storage() {
 
 export function AgentProvider({ adapter, children }: { adapter: Adapter; children: ReactNode }) {
   // 设置中第一次指定模型时仍使用协作页的成员 ID，保留该成员尚未发送的草稿。
+  const [chatHost, setChatHost] = useState<HTMLDivElement | null>(null)
   const [previews] = useState(newPreviews)
   const [focusDomain, setFocus] = useState<Domain>()
   const consumeDomain = useCallback(() => setFocus(undefined), [])
@@ -71,6 +72,6 @@ export function AgentProvider({ adapter, children }: { adapter: Adapter; childre
       window.removeEventListener('pointerdown', outside, true)
     }
   }, [toggle, open])
-  return <AgentContext value={{ ...state, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
+  return <AgentContext value={{ ...state, chatHost, setChatHost, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
     folded, fold, review, open, toggle, summon, requested, focusDomain, consumeDomain }}>{children}</AgentContext>
 }

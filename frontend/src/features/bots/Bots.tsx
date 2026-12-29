@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { statusOf } from '@/shared/lib/status'
 import { toast } from '@/shared/lib/toast'
 import { Button } from '@/shared/ui/button'
 import { ActionComposer } from './components/ActionComposer'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import { BotContacts } from './components/BotContacts'
 import { StudioGlyph } from './components/StudioGlyph'
 import { Journal } from './components/Journal'
-import { canDelegate, domains, DOMAINS, policies, type Domain, type Policy } from './agents/catalog'
+import { canDelegate, DOMAINS, policies, type Domain, type Policy } from './agents/catalog'
 import { useAgents } from './agents/context'
 import { ProjectDesk } from './components/ProjectDesk'
 import { registryId } from './services/memberProfiles'
@@ -32,7 +34,7 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
   const [expanded, expand] = useState<Domain>()
   const [target, setTarget] = useState(launch)
   const [previous, remember] = useState<BotsPageProps['launch']>()
-  const region = useRef<HTMLDivElement>(null)
+  const [history, showHistory] = useState(false)
   const project = projects.find(p => p.id === (selection ?? launch?.projectId ?? props.currentProjectId))
     ?? (!selection && !launch ? projects[0] : undefined)
   const member = memberId === undefined ? members.find(m => m.templateId !== 'environment') : members.find(m => m.id === memberId)
@@ -42,7 +44,12 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
   const projectGreen = linked && spec?.policy !== 'deny' && spec?.greenProjects.includes(project.id)
   const effectivePolicy = projectGreen ? 'allow' : spec?.policy === 'allow' && expanded && canDelegate(expanded) && !linked
     ? 'ask' : spec?.policy
-  const assigned = projects.filter(p => spec?.projects.includes(p.id)).map(p => p.name)
+  const choose = (domain?: Domain, botId?: string) => {
+    expand(domain)
+    if (domain === 'studio') setMember(botId)
+    setTarget(undefined)
+    showHistory(false)
+  }
   const visit = async (domain: Domain) => {
     try { await registry.dispatch({ kind: 'visit', domain }) }
     catch (e) { toast(e instanceof Error ? e.message : '无法打开专员。') }
@@ -54,6 +61,7 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
   }, [focusDomain, consumeDomain])
   if (launch && launch !== previous && projects.some(p => p.id === launch.projectId)) {
     remember(launch)
+    showHistory(false)
     const entry = resolveBotLaunch(launch, members, runs)
     select(launch.projectId)
     setTarget(launch)
@@ -62,77 +70,80 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string }) {
     setMember(chosen?.templateId === 'environment' ? undefined : entry?.botId ?? (specific ? '' : undefined))
     expand(chosen?.templateId === 'environment' || launch.view === 'crew' && launch.registryId === 'environment' ? 'environment' : 'studio')
   }
-  useEffect(() => {
-    if (expanded) region.current?.scrollIntoView({ block: 'nearest' })
-  }, [expanded, target])
   const save = () => {
     if (!member) throw new Error('这位专员已不可用。')
     const template = BOT_TEMPLATES.find(t => t.id === member.templateId)
     if (template && !bots.some(b => b.id === member.id)) createBot(template, member.id)
   }
+  const noProject = !project && !props.projectsLoading
+  const assignment = expanded && chosen && spec && effectivePolicy &&
+    <div className="agent-assigned">
+      <span><i className="fm-dot" data-s={stateOf(effectivePolicy)} />{chosen.name} · {projectGreen ? '项目绿灯' : policies[effectivePolicy]}</span>
+      {linked && canDelegate(expanded) && <span>{spec.harness && spec.policy !== 'deny' ? '导演可调用' : '导演不可调用'}</span>}
+      <span className="agent-spacer" />
+      {project && projectGreen && <Button size="xs" variant="ghost" onClick={() =>
+        registry.configure(expanded, { greenProjects: spec.greenProjects.filter(id => id !== project.id) })}>收回项目绿灯</Button>}
+      {project && <Button size="xs" variant="ghost" onClick={() =>
+        registry.configure(expanded, { projects: linked
+          ? spec.projects.filter(id => id !== project.id) : [...spec.projects, project.id] })}>
+        <UiIcon icon={linked ? SemIcons.check : SemIcons.plus} size="xs" />
+        {linked ? '取消指派' : '指派给当前项目'}</Button>}
+    </div>
+  const openSettings = () => openBotSettings({
+    domain: expanded ?? 'global', memberId: expanded === 'studio' && member ? registryId(member, members) : undefined,
+  })
   return <div className="agent-space" aria-label="Bot 空间">
-    <div className="agent-page">
-      <ActionComposer project={project} picker={!!projects.length &&
+    <header className="agent-bar">
+      {(expanded || history) && <HintTooltip label={history ? '回到对话' : '回到全局 Bot'} side="bottom">
+        <Button variant="ghost" size="icon-sm" aria-label={history ? '回到对话' : '回到全局 Bot'}
+          onClick={() => history ? showHistory(false) : choose()}><UiIcon icon={SemIcons.back} size="md" /></Button>
+      </HintTooltip>}
+      <BotContacts members={members} member={member} domain={expanded} projectId={project?.id} runs={runs}
+        choose={bot => choose(!bot ? undefined : bot.templateId === 'environment' ? 'environment' : 'studio', bot?.id)} />
+      {projects.length > 0 && <>
+        <span className="agent-divider" />
         <MenuSelect label="" quiet ariaLabel="协作项目" icon={<UiIcon icon={SemIcons.creation} size="sm" />}
           value={project?.id ?? ''} options={projects.map(p => ({ value: p.id, label: p.name }))}
-          placeholder="选择项目" onChange={id => { select(id); setTarget(undefined) }} />} />
+          placeholder="选择项目" onChange={id => { select(id); setTarget(undefined); showHistory(false) }} />
+      </>}
+      <span className="agent-spacer" />
+      {project && <HintTooltip label="打开项目工作台" side="bottom">
+        <Button variant="ghost" aria-label="打开项目工作台" size="sm" onClick={() => void visit('studio')}>
+          <span>工作台</span><UiIcon icon={SemIcons.external} size="sm" />
+        </Button>
+      </HintTooltip>}
+      <HintTooltip label={history ? '回到对话' : '协作记录'} side="bottom">
+        <Button variant="ghost" size="icon-sm" aria-label="协作记录" aria-pressed={history} onClick={() => showHistory(!history)}>
+          <UiIcon icon={SemIcons.history} size="md" />
+        </Button>
+      </HintTooltip>
+      <HintTooltip label={expanded ? '专员设置' : 'Bot 设置'} side="bottom">
+        <Button variant="ghost" size="icon-sm" aria-label={expanded ? '专员设置' : 'Bot 设置'} onClick={openSettings}>
+          <UiIcon icon={SemIcons.settings} size="md" /></Button>
+      </HintTooltip>
+    </header>
+    <div className="agent-page">
       {props.projectError && <p role="alert">暂时无法读取项目。<Button size="xs" variant="ghost" onClick={props.onRetryProjects}>重试</Button></p>}
       {saveError && <p role="alert">{saveError}</p>}
-      <div className="agent-section">
-        <h2>找专员协作</h2>
-        <div className="agent-spacer" />
-        <Button size="xs" variant="ghost" onClick={() => openBotSettings({ domain: 'global' })}>
-          <UiIcon icon={SemIcons.settings} size="xs" />Bot 设置</Button>
-        {project && <Button size="xs" variant="ghost" onClick={() => void visit('studio')}>
-          打开项目工作台<UiIcon icon={SemIcons.forward} size="xs" /></Button>}
-      </div>
-      <div className="agent-team">
-        {domains.map(domain => {
-          const { name, home } = DOMAINS[domain]
-          const s = specialists[domain]
-          const selected = expanded === domain
-          const linked = project && s.projects.includes(project.id)
-          return <Button variant="ghost" key={domain} className="agent-specialist" data-domain={domain}
-            aria-expanded={selected} aria-label={name + ' · ' + home} onClick={() => {
-              expand(selected ? undefined : domain); setTarget(undefined)
-            }}>
-            <StudioGlyph domain={domain} />
-            <strong>{name}</strong><small>{home}</small>
-            {s.policy === 'deny' || linked ? <span className="agent-linked"><i className="fm-dot"
-              data-s={statusOf(s.policy === 'deny' ? 'idle' : 'done').s} />{s.policy === 'deny' ? '禁用' : '已指派'}</span> : null}
-          </Button>
-        })}
-      </div>
-      {expanded && chosen && spec && effectivePolicy && <section ref={region} key={expanded} className="agent-focus">
-        <header>
-          <strong>{chosen.name}</strong>
-          <span>{chosen.job}</span>
-          <Button size="xs" variant="ghost" onClick={() => openBotSettings({
-            domain: expanded, memberId: expanded === 'studio' && member ? registryId(member, members) : undefined,
-          })}><UiIcon icon={SemIcons.settings} size="xs" />专员设置</Button>
-          {expanded !== 'environment' && (!canDelegate(expanded) || project) && <Button size="sm" onClick={() => void visit(expanded)}>
-            前往{chosen.home}<UiIcon icon={SemIcons.external} size="xs" /></Button>}
-        </header>
-        <div className="agent-assigned">
-          <span><i className="fm-dot" data-s={stateOf(effectivePolicy)} />
-            {projectGreen ? '项目绿灯' : policies[effectivePolicy]}</span>
-          {assigned.length ? '已指派到 ' + assigned.join('、') : '未指派'}
-          {canDelegate(expanded) && <span>{linked && spec.harness && spec.policy !== 'deny' ? '导演可调用' : '导演不可调用'}</span>}
-          {project && projectGreen && <Button size="xs" variant="ghost" onClick={() =>
-            registry.configure(expanded, { greenProjects: spec.greenProjects.filter(id => id !== project.id) })}>收回项目绿灯</Button>}
-          {project && <Button size="xs" variant="ghost"
-            onClick={() => registry.configure(expanded, { projects: linked
-              ? spec.projects.filter(id => id !== project.id) : [...spec.projects, project.id] })}>
-            {linked ? '取消指派' : '指派给当前项目'}</Button>}
-        </div>
-        {canDelegate(expanded) && !project && <p>先选择创作项目，再向专员委托任务。</p>}
-        {canDelegate(expanded) && !member && <p role="alert">该成员已不可用，请重新选择。</p>}
-        {project && member && canDelegate(expanded) && <ProjectDesk key={project.id + expanded} domain={expanded} projectId={project.id}
-          props={props} members={members} target={target} member={member} save={save}
-          picker={<MenuSelect label="" ariaLabel="项目任务专员" value={member.id} options={members.filter(m => m.templateId !== 'environment')
-            .map(m => ({ value: m.id, label: identity(m).title }))} onChange={id => { setMember(id); setTarget(undefined) }} />} />}
-      </section>}
-      <Journal />
+      {history ? <Journal /> : !expanded ? <ActionComposer key={project?.id ?? ''} project={project} members={members} select={choose} /> :
+        chosen && spec && <>
+          {(!canDelegate(expanded) || !project || !member) && assignment}
+          {!canDelegate(expanded) ? <div className="agent-hello agent-tool" data-domain={expanded}>
+            <StudioGlyph domain={expanded} />
+            <h2>{chosen.name}</h2>
+            <p>{chosen.job}。{spec.policy === 'deny' ? '这位专员已禁用。' : '请在' + chosen.home + '中选择要检查的内容。'}</p>
+            <Button size="sm" onClick={() => void visit(expanded)}>前往{chosen.home}<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+          </div> : !project ? <div className="agent-hello">
+            <h2>{chosen.name}</h2>
+            <p>{noProject ? '先选择创作项目，再向专员委托任务。' : '正在读取项目…'}</p>
+            {noProject && !projects.length && <Button size="sm" onClick={() => choose()}>回到全局 Bot 新建项目</Button>}
+          </div> : !member ? <p role="alert">该成员已不可用，请重新选择。</p>
+            : <ProjectDesk key={project.id + expanded} domain={expanded} projectId={project.id}
+              props={props} assignment={assignment} members={members} target={target} member={member} save={save}
+              picker={<MenuSelect label="" ariaLabel="项目任务专员" quiet value={member.id}
+                options={members.filter(m => m.templateId !== 'environment')
+                  .map(m => ({ value: m.id, label: identity(m).title }))} onChange={id => choose('studio', id)} />} />}
+        </>}
     </div>
   </div>
 }

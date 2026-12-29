@@ -1,3 +1,4 @@
+import { BotRailContext } from '@/features/bots/agents/context'
 import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
 import { useIslandActivities } from './useIslandActivities'
@@ -151,6 +152,7 @@ export function AppShell({
   children: ReactNode
 }) {
   const pending = usePendingAssets()
+  const [botRail, setBotRail] = useState<HTMLDivElement | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -405,6 +407,7 @@ export function AppShell({
                 collapsed={navCollapsed}
               />
 
+              {view === 'bots' && !navCollapsed && <div ref={setBotRail} className="hm-rail-recent-group" />}
               <div className="hm-rail-recent-group">
                 <div className="hm-rail-recent-head">
                   <span className="hm-rail-recent-title">
@@ -497,7 +500,7 @@ export function AppShell({
           <NavigationDivider workbench={view === 'production'} folded={navCollapsed} onToggle={onToggleNav} />
 
           <div className="hm-sheet-viewport" data-slot="island">
-            {children}
+            <BotRailContext value={botRail}>{children}</BotRailContext>
           </div>
         </div>
 

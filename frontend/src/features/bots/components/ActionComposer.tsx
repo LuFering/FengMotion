@@ -1,76 +1,184 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { MenuSelect } from '@/shared/components/MenuSelect'
+import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
-import type { Command, Project } from '../agents/catalog'
+import { domains, DOMAINS, type Command, type Domain, type Project } from '../agents/catalog'
 import { parseCommand } from '../agents/commands'
 import { useAgents } from '../agents/context'
+import { identity } from '../model/team'
+import type { Bot } from '../model/types'
+import { beginBotSend, setDrafts, taskKey, useBotDrafts } from '../model/botDrafts'
+import { fmtStamp, outcome, receiptState } from './botFormat'
+import { UndoReceipt } from './Journal'
+import { StudioGlyph } from './StudioGlyph'
 
 const modes = [
-  { value: 'command', label: '全局 Bot' },
+  { value: 'command', label: '应用指令' },
   { value: 'draft', label: '预填导演草稿' },
   { value: 'start', label: '交给导演制作' },
 ] as const
 type Mode = typeof modes[number]['value']
 
-export function ActionComposer({ project, picker }: { project?: Project; picker: ReactNode }) {
-  const { registry, active, scope, issue } = useAgents()
-  const [text, edit] = useState('')
+function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode: Mode, text?: string) => void }) {
+  const { active, history, scope, review, folded, setChatHost } = useAgents()
+  const rows = history.filter(r => r.chat && r.chat.projectId === project?.id).reverse()
+  const pending = active?.chat && active.chat.projectId === project?.id ? active : undefined
+  const feed = useRef<HTMLDivElement>(null)
+  const approval = useRef<HTMLDivElement>(null)
+  const latest = rows.at(-1)?.id
+  useLayoutEffect(() => {
+    const el = feed.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    if (!pending || !approval.current) return
+    const observer = new ResizeObserver(() => { el.scrollTop = el.scrollHeight })
+    observer.observe(approval.current)
+    return () => observer.disconnect()
+  }, [pending, latest, folded])
+  const dark = scope.theme === 'dark'
+  return <div className="agent-dialogue agent-global" role="region" aria-label="全局 Bot 对话" ref={feed}>
+    {!rows.length && !pending && <div className="agent-hello">
+      <span className="agent-mark" aria-hidden="true"><EyeTracker size={88} shape="Ball" eyeScale={1.6}
+        follow={32} bounce={24} eyes="Slant" interactive={false} within=".agent-space" /></span>
+      <h1>你好，我是全局 Bot</h1>
+      <p>我可以帮你建项目、找搭档，或把想法交给工作台导演。</p>
+      <div>
+        <Button variant="ghost" size="sm" onClick={() => suggest('command', '新建项目 ')}>
+          <UiIcon icon={SemIcons.plus} size="sm" />新建项目</Button>
+        {project && <Button variant="ghost" size="sm" onClick={() => suggest('draft')}>
+          <UiIcon icon={SemIcons.edit} size="sm" />预填导演草稿</Button>}
+        <Button variant="ghost" size="sm" onClick={() => suggest('command', dark ? '切换到浅色主题' : '切换到深色主题')}>
+          <UiIcon icon={dark ? SemIcons.sun : SemIcons.moon} size="sm" />切换到{dark ? '浅色' : '深色'}主题</Button>
+      </div>
+    </div>}
+    {rows.map(item => <article className="agent-turn" key={item.id}>
+      <div className="agent-question"><span className="sr-only">我</span><p>{item.chat?.text}</p></div>
+      <div className="agent-answer">
+        <span className="agent-face" aria-hidden="true" />
+        <div className="agent-answer-body">
+          <div className="agent-answer-meta"><strong>全局 Bot</strong>
+            <span><i className="fm-dot" data-s={receiptState(item)} />{outcome[item.outcome]}</span>
+            <time dateTime={new Date(item.at).toISOString()}>{fmtStamp(new Date(item.at).toISOString())}</time>
+          </div>
+          <p>{item.message || outcome[item.outcome]}</p>
+          <div className="agent-answer-actions">
+            <span>{[item.target, item.basis].filter(Boolean).join(' · ')}</span>
+            <UndoReceipt item={item} />
+          </div>
+        </div>
+      </div>
+    </article>)}
+    {pending && <article className="agent-turn">
+      <div className="agent-question"><p>{pending.chat?.text}</p></div>
+      {pending.phase === 'running' && <p role="status">{pending.title} · {pending.step}</p>}
+      {pending.phase === 'approval' && folded &&
+        <Button variant="outline" size="sm" onClick={review}>查看审批 · {pending.title}</Button>}
+    </article>}
+    <div className="agent-approval-slot" ref={approval}><div ref={setChatHost} className="agent-chat-approval" /></div>
+  </div>
+}
+
+export function ActionComposer({ project, select, members }: {
+  project?: Project; select: (domain: Domain, botId?: string) => void; members: Bot[]
+}) {
+  const { registry, active, scope, issue, specialists } = useAgents()
+  const { compositionProps, shortcut, onSendKeyDown } = useSendShortcut()
+  const { drafts, sending } = useBotDrafts()
+  const key = JSON.stringify(['app', project?.id, 'global'])
+  const { text = '', intent } = drafts[key] ?? {}
+  const mode = intent === 'start' || intent === 'draft' ? intent : 'command'
   const [error, report] = useState('')
-  const [mode, choose] = useState<Mode>('command')
   const field = useRef<HTMLTextAreaElement>(null)
-  const draft = (mode: Mode, prefix = '') => {
-    choose(mode)
+  const edit = (value: string, next: Mode) => {
     report('')
-    if (prefix) edit(old => old.startsWith(prefix) ? old : prefix + old)
+    setDrafts(old => ({ ...old, [key]: { text: value, intent: next, values: {} } }))
+  }
+  const draft = (next: Mode, prefix = '') => {
+    if (sending[key]) return
+    if (prefix && text.trim() && prefix !== '新建项目 ' && text !== prefix) {
+      report('输入框里还有草稿，请先处理或清空。')
+    } else {
+      edit(text.startsWith(prefix) ? text : prefix + text, next)
+    }
     field.current?.focus()
   }
+  // 点名只把本句带进同项目的草稿，保留搭档已有的文字。发送仍须当面确认。
+  const mention = mode === 'command' && text.trim().match(/^[@＠]([^\s，,:：]+)[\s，,:：]*([\s\S]*)$/)
+  const matches = mention ? members.filter(b => identity(b).name === mention[1] && b.templateId !== 'environment') : []
   const submit = async () => {
     if (!text.trim() || active) return
     if (project?.id !== scope.projectId) { report('请重新选择协作项目。'); return }
+    if (mention) {
+      if (!project) { report('请先选择项目，再点名搭档。'); return }
+      if (matches.length !== 1) { report('没有找到唯一的制作搭档，请从对话标题中选择。'); return }
+      const member = matches[0]
+      const id = taskKey(project.id, member.id)
+      const before = drafts[id]
+      const content = before?.text || Object.values(before?.values ?? {}).filter(Boolean).join('\n')
+      const next = [content, mention[2]].filter(Boolean).join('\n')
+      if (next.length > 16000 || sending[id]) {
+        report(sending[id] ? '搭档正在发送上一条委托，请稍后再试。' : '加上已有草稿将超过 16,000 字，请缩短这段话。')
+        return
+      }
+      setDrafts(old => {
+        const updated = { ...old }
+        if (mention[2]) updated[id] = { ...before, text: next, values: {} }
+        delete updated[key]
+        return updated
+      })
+      select('studio', member.id)
+      return
+    }
     const action: Command | string = mode === 'command' ? parseCommand(text, scope) : project
       ? { kind: mode, text, projectId: project.id } : '请先选择项目。'
     if (typeof action === 'string') { report(action); return }
     report('')
     const previous = registry.read().history[0]?.id
-    try { await registry.dispatch(action); edit('') }
-    catch (e) {
-      if (registry.read().history[0]?.id === previous) report(e instanceof Error ? e.message : '未能执行。')
+    const finish = beginBotSend(key, true)
+    try {
+      await registry.dispatch(action, text)
+      finish(null)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '未能执行。'
+      finish(message)
+      if (registry.read().history[0]?.id === previous) report(message)
     }
   }
   return <>
-    <div className="agent-greeting">
-      <span className="agent-mark" aria-hidden="true"><EyeTracker size={48} shape="Ball" eyeScale={1.69}
-        follow={28} bounce={24} eyes={active ? 'Squares' : 'Slant'} interactive={false} within=".agent-space" /></span>
-      <h1>{mode === 'command' ? '今天想一起做什么？' : mode === 'draft' ? '先把想法写进草稿' : '给导演一个创作方向'}</h1>
-    </div>
+    <GlobalThread project={project} suggest={draft} />
+    {(issue || error) && <p role="alert">{issue || error}</p>}
+    {mention && matches.length === 1 && !error && <p className="agent-mention" role="status">
+      将打开{mention[1]}的对话{mention[2] ? '，把要求放进草稿，暂不发送' : ''}。
+    </p>}
+    <nav aria-label="按工作区域找专员" className="agent-domains">
+      {domains.map(domain => {
+        const { name, home, job } = DOMAINS[domain]
+        return <HintTooltip key={domain} label={job} meta={specialists[domain].policy === 'deny' ? '已禁用' : home} side="top">
+          <Button variant="ghost" size="sm" aria-label={name + ' · ' + home} data-domain={domain} onClick={() => select(domain)}>
+            <StudioGlyph domain={domain} />{name}
+          </Button>
+        </HintTooltip>
+      })}
+    </nav>
     <div className="agent-composer">
-      <Textarea aria-label="协作要求" ref={field} maxLength={20000} value={text} disabled={!!active}
-        placeholder={mode === 'command' ? '试试「新建项目 春日」或「打开素材整理」' :
+      <Textarea aria-label="协作要求" ref={field} rows={2} maxLength={20000} value={sending[key] ? '' : text} readOnly={!!sending[key]}
+        placeholder={sending[key] ? active?.step ?? '正在发送…' : mode === 'command' ? '试试「打开素材库」，或 @小羽 写下你的想法…' :
           mode === 'draft' ? '写下要求，追加到所选项目的导演输入框…' : '描述要制作的视频，将在这个项目的新会话中发起制作…'}
-        onChange={e => { edit(e.target.value); report('') }}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }
-        }} />
+        onChange={e => edit(e.target.value, mode)} {...compositionProps} onKeyDown={e => onSendKeyDown(e, submit)} />
       <div className="agent-tools">
-        <MenuSelect ariaLabel="交给谁" label="" quiet icon={<UiIcon icon={mode === 'command' ? SemIcons.bot : SemIcons.creation} size="sm" />}
+        <MenuSelect disabled={!!sending[key]} ariaLabel="交给谁" label="" quiet icon={<UiIcon icon={mode === 'command' ? SemIcons.bot : SemIcons.creation} size="sm" />}
           value={mode} options={modes.map(m => ({ ...m, disabled: !project && m.value !== 'command' }))}
           onChange={value => draft(value as Mode)} />
-        {picker}
+        {project && mode === 'command' && <Button disabled={!!sending[key]} variant="ghost" size="sm" onClick={() => draft('start')}>
+          <UiIcon icon={SemIcons.creation} size="sm" />发起制作</Button>}
         <div className="agent-spacer" />
-        <HintTooltip label="发送" kbd="Enter"><Button size="icon" aria-label="发送协作要求" className="agent-go"
-          disabled={!text.trim() || !!active} onClick={() => void submit()}><UiIcon icon={SemIcons.arrowUp} size="md" /></Button></HintTooltip>
+        <HintTooltip label={mention ? '带到搭档对话' : '发送'} kbd={shortcut} side="top"><Button size="icon" aria-label="发送协作要求" className="agent-go"
+          disabled={!text.trim() || !!active} onClick={() => void submit()}><UiIcon icon={mention ? SemIcons.forward : SemIcons.arrowUp} size="md" /></Button></HintTooltip>
       </div>
-    </div>
-    {(issue || error) && <p role="alert">{issue || error}</p>}
-    <div className="agent-suggestions">
-      <Button variant="ghost" size="sm" onClick={() => draft('command', '新建项目 ')}><UiIcon icon={SemIcons.plus} size="sm" />新建项目</Button>
-      {project && <Button variant="ghost" size="sm" onClick={() => draft('draft')}><UiIcon icon={SemIcons.edit} size="sm" />预填导演草稿</Button>}
-      {project && <Button variant="ghost" size="sm" onClick={() => draft('start')}><UiIcon icon={SemIcons.creation} size="sm" />发起制作</Button>}
-      <Button variant="ghost" size="sm" onClick={() => void registry.dispatch({ kind: 'visit', domain: 'workflow' }).catch(e => report(e.message))}><UiIcon icon={SemIcons.workflow} size="sm" />前往流程检查</Button>
     </div>
   </>
 }

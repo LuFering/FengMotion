@@ -1,0 +1,82 @@
+.agent-project {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-project > .agent-composer { flex: none; }
+.agent-project > .bt-scout-composer { margin: 12px 0 0; width: 100%; }
+.agent-project .agent-tools .fm-menubtn { min-width: 0; }
+.agent-dialogue {
+  --md-fs: var(--fm-text-body);
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 24px;
+  padding: 20px 8px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.agent-dialogue > * { flex: none; }
+.agent-approval-slot { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.agent-chat-approval { width: 100%; }
+.agent-approval-slot:has(> .agent-chat-approval:only-child:empty) { display: none; }
+.agent-hello { display: grid; justify-items: center; margin: auto; gap: 8px; text-align: center; }
+.agent-hello :is(.bt-member-face, .bt-avatar) { margin-bottom: 8px; }
+.agent-space .agent-hello h2 {
+  font-size: var(--fm-text-heading);
+  font-weight: var(--fm-weight-page);
+  line-height: var(--fm-leading-heading);
+}
+.agent-hello p { color: var(--dim); max-width: 36em; text-wrap: pretty; }
+.agent-hello > div, .agent-answer-actions, .agent-answer-meta, .agent-answer-meta span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.agent-hello > div { justify-content: center; margin-top: 12px; }
+.agent-hello > div button[data-slot] {
+  height: 32px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--fm-radius-pill);
+  font-weight: 400;
+  gap: 8px;
+}
+.agent-hello > div button svg { color: var(--dim); }
+.agent-hello > div button:hover svg { color: var(--acc-fg, var(--acc)); }
+.agent-turn { display: flex; flex-direction: column; gap: 16px; }
+.agent-earlier, .agent-dialogue .agent-session-label {
+  align-self: center;
+  text-align: center;
+  color: var(--dim);
+  font-size: var(--fm-text-meta);
+}
+.agent-dialogue div > .agent-session-label { margin-bottom: 16px; }
+.agent-question {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 10px 16px;
+  background: var(--hole);
+  border-radius: var(--fm-radius-panel) var(--fm-radius-panel) var(--fm-radius-mark) var(--fm-radius-panel);
+}
+.agent-question p { white-space: pre-wrap; }
+.agent-question button { margin-top: 4px; color: var(--dim); }
+.agent-answer { display: flex; align-items: flex-start; gap: 12px; }
+.agent-answer-body { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.agent-answer-meta {
+  min-height: 24px;
+  font-size: var(--fm-text-meta);
+  color: var(--dim);
+  line-height: var(--fm-leading-meta);
+}
+.agent-answer-meta span { gap: 4px; }
+.agent-answer-meta strong { color: var(--fg); font-size: var(--fm-text-body); font-weight: 550; }
+.agent-answer-actions { gap: 4px; }
+.agent-answer-actions button[data-variant="ghost"] { color: var(--dim); }
+.agent-answer-actions button[data-variant="ghost"]:hover { color: var(--fg); }
