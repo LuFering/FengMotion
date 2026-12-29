@@ -386,6 +386,7 @@ export function TimelineRows(props: TimelineRowsProps) {
                   {collapsed && !single ? <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
                   </span> : <TrackCrew id={firstTrack.id} name={firstTrack.name} disabled={unavailable}
+                      locked={Boolean(firstTrack.locked || lockedTrackIds?.has(firstTrack.id))}
                       text={firstTrack.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
                       role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
                       selection={{ atSeconds: currentTime, clipId: firstTrack.clips.find(c => clipKey(firstTrack.id, c.id) === pickedId)?.id }}
@@ -439,6 +440,7 @@ export function TimelineRows(props: TimelineRowsProps) {
                   data-locked={Boolean(track.locked || lockedTrackIds?.has(track.id)) || undefined}>
                   <div className="wb-tl-lane-label" title={track.name}>
                     <TrackCrew id={track.id} name={track.name} disabled={unavailable}
+                      locked={Boolean(track.locked || lockedTrackIds?.has(track.id))}
                       text={track.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
                       role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
                       selection={{ atSeconds: currentTime, clipId: track.clips.find(c => clipKey(track.id, c.id) === pickedId)?.id }}

@@ -120,8 +120,8 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
       anchor={{ left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }}
       stage={stage} disabled={disabled} close={() => { live.previewReset(); live.clearSelection() }}
       expanded={Boolean(drawer)} collapse={() => { live.previewReset(); setDrawer(null) }} tools={<>
-        <TrackCrew name={label} role={role} text={el?.text} disabled={disabled} dispatchTrackId={clip?.trackId}
-          selection={{ frame, atSeconds: frame / live.fps, clipId: clip?.clipId, rect, src, sourceHash: state?.sourceHash }} />
+        <TrackCrew name={label} role={role} text={el?.text} disabled={disabled} dispatchTrackId={clip?.trackId ?? undefined}
+          selection={{ frame, atSeconds: frame / live.fps, clipId: clip?.clipId, rect, src, sourceHash: state?.sourceHash ?? undefined }} />
         {!el && <span className="wb-annotation-label"><UiIcon icon={SemIcons.scan} size="xs" />{name}</span>}
         {el && (
           <Tip text="选择层级">

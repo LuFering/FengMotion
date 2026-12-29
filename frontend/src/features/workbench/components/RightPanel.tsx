@@ -47,6 +47,7 @@ import { HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
 import {
   clearDraftForAutoSendIfUnedited,
   currentFieldVersions,
+  draftKey,
   getSessionDraft,
   hasDraftTextChangedSince,
   markDraftSent,
@@ -562,11 +563,20 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   // 交接身份由项目和会话决定；只在处理交接时读取最新的草稿写入器与上传器。
   const acceptTransfer = useEffectEvent(() => {
     if (!homeTransfer || homeTransfer.projectId !== projectId) return
-    if (currentSession?.id !== homeTransfer.sessionId) return
+    if (currentSession?.id !== homeTransfer.sessionId || sessionDraft.key !== draftKey(projectId, homeTransfer.sessionId)) return
     if (consumedTransferRef.current === homeTransfer.sessionId) return
     consumedTransferRef.current = homeTransfer.sessionId
     const transfer = homeTransfer
-    sessionDraft.updateDraft({ text: transfer.draft, intentAction: transfer.intent === 'create' ? 'modify' : 'query' })
+    if (transfer.agentTextVersion != null) {
+      if (currentSession.origin !== 'server' || sessionDraft.draft.permissionMode !== 'approval_required' ||
+        hasDraftTextChangedSince(projectId, transfer.sessionId, { text: transfer.draft, textVersion: transfer.agentTextVersion })) {
+        onHomeTransferConsumed?.()
+        onNotice?.('会话、审批权限或草稿已变化，未自动发送。')
+        return
+      }
+    } else {
+      sessionDraft.updateDraft({ text: transfer.draft, intentAction: transfer.intent === 'create' ? 'modify' : 'query' })
+    }
     const baselineText = transfer.draft
     const baselineTextVersion = currentFieldVersions(projectId, transfer.sessionId).text
     activeHomeTransferRef.current = {
@@ -609,6 +619,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
         baselineTextVersion,
         expectedIds: ids,
         engine: transfer.engine,
+        cancelOnSwitch: transfer.agentTextVersion != null,
       })
     }).catch(() => {
       if (activeHomeTransferRef.current?.sessionId === transfer.sessionId) {
@@ -620,7 +631,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   })
   useEffect(() => {
     acceptTransfer()
-  }, [homeTransfer, projectId, currentSession?.id])
+  }, [homeTransfer, projectId, currentSession?.id, sessionDraft.key])
 
   useEffect(() => {
     const decision = decideWorkbenchHomeAutoSend({

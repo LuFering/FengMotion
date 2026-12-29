@@ -9,6 +9,7 @@ export interface PendingWorkbenchHomeAutoSend {
   baselineTextVersion: number
   expectedIds: string[]
   engine?: HarnessSelection
+  cancelOnSwitch?: boolean
 }
 
 /**
@@ -29,7 +30,7 @@ export function decideWorkbenchHomeAutoSend(args: {
 }): 'idle' | 'wait' | 'cancel' | 'send' {
   const { pending, projectId, activeSessionId, cancelled, uploadBusy, engineeringBusy, replyStreamActive, stopping, references } = args
   if (!pending) return 'idle'
-  if (activeSessionId !== pending.sessionId) return 'wait'
+  if (activeSessionId !== pending.sessionId) return pending.cancelOnSwitch ? 'cancel' : 'wait'
   if (
     cancelled ||
     hasDraftTextChangedSince(projectId, pending.sessionId, {

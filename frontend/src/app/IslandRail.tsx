@@ -3,6 +3,7 @@ import { studioHttpApi } from '@/api'
 import { cancelWorktreeRender } from '@/api/sourceRender'
 import { cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
 import { MemberPortrait } from '@/features/bots/components/BotParts'
+import { useAgents } from '@/features/bots/agents/context'
 import { useTaskConnection } from '@/features/bots/components/useProjectTasks'
 import { useCrewAction } from '@/features/bots/components/crewContext'
 import { canApplyTask, canCancelTask, type ProjectBotTask } from '@/features/bots/model/projectTasks'
@@ -15,19 +16,21 @@ import { IslandPlayback } from './IslandPlayback'
 import { formatRecentTime } from './quickSearchModel'
 
 function TaskActions({ task, dismiss }: { task: ProjectBotTask; dismiss: () => void }) {
+  const { scope } = useAgents()
+  const inProject = (scope.view === 'production' || scope.view === 'bots') && scope.projectId === task.projectId
   const crew = useTaskConnection(task.projectId)
   const { pending, run, error } = useCrewAction()
   const current = crew.items.find(t => t.taskId === task.taskId)
   const disabled = pending || !!crew.error || current?.state !== task.state || current.answered
   const asking = task.state === 'awaiting_info' && !task.answered && !task.targetFile && !task.targetFiles
   return <>
-    {asking && task.choices?.map(choice => <Button key={choice} aria-label={task.field === 'maxChars' ? '每行 ' + choice + ' 字' : choice} size="xs" variant="outline" disabled={disabled}
+    {inProject && asking && task.choices?.map(choice => <Button key={choice} aria-label={task.field === 'maxChars' ? '每行 ' + choice + ' 字' : choice} size="xs" variant="outline" disabled={disabled}
       onClick={() => void run(() => crew.dispatch({ botId: task.botId, previousTaskId: task.taskId, answer: choice }))}>
       {task.field === 'maxChars' ? choice + ' 字' : choice}
     </Button>)}
     {canCancelTask(task) && <Button size="xs" variant="outline" disabled={disabled}
       onClick={() => void run(() => crew.change(task, 'cancel'))}>停止</Button>}
-    {canApplyTask(task) && <Button size="xs" disabled={disabled || current?.sourceHash !== task.sourceHash}
+    {inProject && canApplyTask(task) && <Button size="xs" disabled={disabled || current?.sourceHash !== task.sourceHash}
       onClick={() => void run(() => crew.change(task, 'apply'))} aria-label="采用到工作稿">采用</Button>}
     {task.state === 'delivered' && <>
       <Button size="xs" variant="ghost" disabled={pending} onClick={dismiss} aria-label="忽略提醒，保留候选">忽略提醒</Button>

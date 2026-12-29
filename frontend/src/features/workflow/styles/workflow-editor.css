@@ -1038,3 +1038,6 @@ html[data-theme='tactile'] .wfe-drafts-panel {
 }
 
 .wfe-skill-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+:is(.wfe-pill, .ssw-cmd) button.library-agent { padding: 0; width: 28px; height: 28px; }
+:is(.wfe-pill, .ssw-cmd) button.library-agent span { display: none; }

@@ -44,6 +44,24 @@ test('同一角色的本机副本不重复认领派遣，当前项目按运行�
   assert.equal(tasks.featuredTask([]), undefined)
 })
 
+test('工作台点名只展示本项目已授权的专员，其他成员按所属界面提示权限', async () => {
+  const { CrewMention } = await server.ssrLoadModule('/src/features/bots/components/CrewCards.tsx')
+  const { AgentContext } = await server.ssrLoadModule('/src/features/bots/agents/context.ts')
+  const { CrewContext } = await server.ssrLoadModule('/src/features/bots/components/crewContext.ts')
+  const roster = {
+    members: [{ botId: 'subtitle', role: 'subtitle', name: '小字' }, { botId: 'review', role: 'review', name: '审片' }],
+    environment: { botId: 'environment', role: 'environment', name: '析境' },
+  }
+  const specialist = { policy: 'allow', projects: [project.id], harness: true }
+  const value = { specialists: { studio: specialist, environment: { ...specialist, harness: false } } }
+  const menu = projectId => render(h(AgentContext, { value }, h(CrewContext, { value: { projectId, roster } },
+    h(CrewMention, { draft: '@' }))))
+  assert.match(menu(project.id), /小字.*审片.*环境勘景.*未允许 Harness 调用/)
+  const other = menu('project-b')
+  assert.doesNotMatch(other, /小字|审片|析境/)
+  assert.equal(other.match(/未指派到本项目/g)?.length, 2)
+})
+
 test('派遣读取传取消信号并隔离异项目，不把格式错误当成空清单', async () => {
   const signal = new AbortController().signal
   const payload = { items: [task, null, { ...task, projectId: 'project-b' }, { ...task, botId: 'review' },
@@ -127,8 +145,9 @@ test('派遣详情展示来源、实际文件和阶段对应操作，追问回�
   assert.match(detail({ candidateHash: 'hash-c' }), /交付 <code>hash-c/)
   const files = detail({ track: 'captions/main.json', maxChars: 10, changedFiles: ['public/captions/reflow-task-a.json', 'src/index.tsx'] })
   assert.match(files, /原字幕轨.*main.json.*每行最多 10 字.*新版字幕轨 · JSON.*src\/index.tsx/)
-  assert.match(files, /<details.*文件路径和指纹.*reflow-task-a.json.*<\/details>/)
-  assert.match(files, /采用到工作稿.*<details/, '展开指纹时不应将采用按钮挤到折叠内容后方')
+  assert.doesNotMatch(files, /<details/)
+  assert.match(files, /<button[^>]+aria-controls="([^"]+)"[^>]+aria-expanded="false".*文件路径和指纹.*id="\1" hidden="".*reflow-task-a.json/)
+  assert.match(files, /采用到工作稿.*bt-disclosure-trigger/, '展开指纹时不应将采用按钮挤到折叠内容后方')
   assert.match(detail({ botId: 'visual', replacement: 'uploads/hero.png', match: 'expectedSha256' }), /指纹匹配的原件.*hero.png/)
   assert.doesNotMatch(detail({}), /已写入工作稿|已出片/)
   assert.match(detail({}, true), /暂时无法更新任务/)

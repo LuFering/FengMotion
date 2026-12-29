@@ -227,7 +227,7 @@ export function AppShell({
           : n.id === 'conversation'
             ? '创作汇总与项目目录'
             : n.id === 'bots'
-              ? '自动化创作 Bot 与运行状态'
+              ? '全局 Bot、子 Bot 与项目授权'
               : '制作方案与编排画布',
         current: owner === n.id,
         run: () => onNavigate(n.id as ViewId),

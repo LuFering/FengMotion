@@ -1,3 +1,6 @@
+import { CrewDisclosure } from './CrewDisclosure'
+import { useAgents } from '../agents/context'
+import { Textarea } from '@/shared/ui/textarea'
 import { useEffect, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { environmentImageUrl, readEnvironmentFacts, type CaptureStep, type EnvironmentFacts,
@@ -67,17 +70,17 @@ function Evidence({ project, item, compact }: { project: string; item: ProjectEn
   const from = captures.find(c => c.id === state?.from)
   return <>
     {failure && <p role="alert">{failure}</p>}
-    {index && <details className="bt-scout-index" open={!compact}>
-      <summary>事实索引 · {index.sources.length} 个来源 · {index.assets.length} 项资产</summary>
+    {index && <CrewDisclosure className="bt-scout-index" initial={!compact}
+      label={`事实索引 · ${index.sources.length} 个来源 · ${index.assets.length} 项资产`}>
       <div>
         {index.topology.map((node, i) => <p key={i}><b>{{ route: '路由', component: '组件', import: '引用' }[node.kind]}</b>
           <span>{node.name}</span><code>{node.relativePath} #L{node.line}</code></p>)}
         {index.assets.map(asset => <p key={asset.staticPath}><b>资产</b><span>{asset.source || asset.name}</span><code>{asset.staticPath}</code></p>)}
         {!index.topology.length && !index.assets.length && <small>当前来源中未识别到路由、组件或品牌资产。</small>}
-        <details><summary>原始来源</summary>{index.sources.map(src => <div key={src.relativePath}>{src.relativePath}
-          {src.unavailable ? ' · 不可读' : src.truncated ? ' · 节选' : ''}</div>)}</details>
+        <CrewDisclosure label="原始来源">{index.sources.map(src => <div key={src.relativePath}>{src.relativePath}
+          {src.unavailable ? ' · 不可读' : src.truncated ? ' · 节选' : ''}</div>)}</CrewDisclosure>
       </div>
-    </details>}
+    </CrewDisclosure>}
     {shot && <>
       <div className="bt-scout-strip" aria-label="实拍序列">
         {captures.map((cap, i) => <Button size="sm" variant="ghost" key={cap.id} aria-pressed={cap.id === shot.id} onClick={() => setSelected(cap.id)}>
@@ -86,15 +89,14 @@ function Evidence({ project, item, compact }: { project: string; item: ProjectEn
         </Button>)}
       </div>
       <small>{shot.theme} · {shot.width} × {shot.height} · {shot.nodeCount} 个节点</small>
-      {state && <details className="bt-scout-index" open={!compact}>
-        <summary>交互因果表 · {state.label}</summary>
+      {state && <CrewDisclosure className="bt-scout-index" initial={!compact} label={'交互记录 · ' + state.label}>
         <div>
           <div>{[from?.label, ...state.actions.map(a => [actions.find(s => s.value === a.action)?.label, a.name || a.theme || (a.ms != null ? a.ms + ' ms' : '')].join(' ')), state.label].filter(Boolean).join(' → ')}</div>
           {state.controls.map(({ name, role, rect }, i) => <p key={i}><b>{role}</b><span>{name}</span>
             <code>x {rect.x} · y {rect.y} · {rect.w} × {rect.h}</code></p>)}
           <small>{state.url} · {shot.domPath}</small>
         </div>
-      </details>}
+      </CrewDisclosure>}
     </>}
   </>
 }
@@ -103,17 +105,29 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
   project: string; item: ProjectEnvironmentItem; crew: Crew; compact?: boolean; expanded?: boolean; toggle?: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const { history, busy, error, send } = useScoutOrder(crew, item.id)
+  const [question, setQuestion] = useState('')
+  const { specialists } = useAgents()
+  const { history, busy, error, send } = useScoutOrder(crew, item.id, item.name)
+  const denied = specialists.environment.policy === 'deny'
+  const blocked = denied || !!crew.error || busy || !crew.roster?.environment
   const show = expanded ?? open
   const latest = history[0]
   return <section className="bt-scout-panel" aria-label={'勘景 · ' + item.name}>
-    <div className="bt-scout-row">
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void send('整理当前环境的事实索引', { mode: 'index' })}>
-        {item.capabilities?.factIndex ? '刷新并挂载事实索引' : '由析境整理事实索引'}
-      </Button>
-      <Button size="sm" variant="outline" aria-expanded={show} onClick={toggle ?? (() => setOpen(!open))}>声明式多状态抓拍</Button>
-    </div>
-    {show && <PlanEditor url={item.liveUrl || ''} busy={busy}
+    {compact && !denied && <div className="bt-scout-ask">
+      <Textarea aria-label={'向环境勘景专员提问 · ' + item.name} rows={1} disabled={blocked} value={question} maxLength={8000}
+        placeholder="核对授权环境，例如首页用了哪些品牌素材？" onChange={event => setQuestion(event.target.value)} />
+      <Button size="sm" disabled={blocked || !question.trim()}
+        onClick={() => void send(question.trim(), { mode: 'advisory' }, () => setQuestion(''))}>提问</Button>
+    </div>}
+    {denied ? <small>已禁用勘景，可查看此前的核验记录。</small>
+      : !crew.roster?.environment ? <small>{crew.roster ? '当前服务未提供环境勘景。' : '正在读取勘景权限…'}</small>
+      : <div className="bt-scout-row">
+        <Button size="sm" variant="outline" disabled={blocked} onClick={() => void send('整理当前环境的事实索引', { mode: 'index' })}>
+          {item.capabilities?.factIndex ? '刷新事实索引' : '整理事实索引'}
+        </Button>
+        <Button size="sm" variant="ghost" aria-expanded={show} onClick={toggle ?? (() => setOpen(!open))}>多状态抓拍</Button>
+      </div>}
+    {show && !denied && crew.roster?.environment && <PlanEditor url={item.liveUrl || ''} busy={blocked}
       submit={(url, steps) => void send('按声明步骤抓拍界面', { mode: 'capture', url, steps })} />}
     {error && <p role="alert">{error}</p>}
     {compact && latest && <CrewCard task={latest} crew={crew} />}

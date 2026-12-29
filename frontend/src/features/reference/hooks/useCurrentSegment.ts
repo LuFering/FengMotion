@@ -25,7 +25,8 @@ export function useCurrentSegment({ filmId, mediaError, segmentId, segments, vid
     () => new Map(videos.map((v, i) => [v.id, i])),
     [videos],
   )
-  const segment = segmentByIdMap.get(segmentId) ?? filmSegments[0]
+  const chosen = segmentByIdMap.get(segmentId)
+  const segment = chosen && chosen.videoId === film?.id ? chosen : filmSegments[0]
 
   /* 有视频但没有片段是**正常状态**（刚导入、还没标记）。
      这里给出一组安全的默认值，让播放器与分析面板都能渲染，

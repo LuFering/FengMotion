@@ -16,11 +16,12 @@ const TABS = [
 
 /** 导入目标取自当前分区。窄窗收起次级动作的文字，保留名称与待发送数量。 */
 export function LibraryHeaderTabs({
-  active, onSwitch, importAction, onBack, backLabel = '返回首页',
+  active, onSwitch, importAction, specialist, onBack, backLabel = '返回首页',
 }: {
   active: typeof TABS[number]['id']
   onSwitch?: (id: ViewId) => void
   importAction?: { label: string; onClick: () => void; disabled?: boolean; title?: string }
+  specialist?: React.ReactNode
   onBack?: () => void
   backLabel?: string
 }) {
@@ -56,6 +57,7 @@ export function LibraryHeaderTabs({
             <span>{backLabel}</span>
           </Button>
         )}
+        {specialist}
         {openPending && (
           <Button variant="ghost" size="sm" type="button" className="lib-pending-btn" onClick={openPending}
             aria-label={pendingItems.length > 0 ? `待发送，${pendingItems.length} 个素材` : '待发送'}

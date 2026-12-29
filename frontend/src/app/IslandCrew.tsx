@@ -1,4 +1,3 @@
-import type { Activity } from './islandActivity'
 import { watchProjectTasks, type TaskSnapshot } from '@/features/bots/services/projectTaskStream'
 import { registryId } from '@/features/bots/services/memberProfiles'
 import { featuredTask, projectTaskActive, projectTaskState } from '@/features/bots/model/projectTasks'
@@ -6,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Button } from '@/shared/ui/button'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { HintTooltip } from '@/shared/ui/tooltip'
-import { MemberFace, MemberPortrait } from '@/features/bots/components/BotParts'
+import { MemberFace } from '@/features/bots/components/BotParts'
 import { useBotStore } from '@/features/bots/model/botStore'
 import { taskKey, useBotDrafts } from '@/features/bots/model/botDrafts'
 import { availableMembers, memberBusy, type MemberTarget, newPreviews } from '@/features/bots/model/members'
@@ -15,16 +14,10 @@ import { projectBotTasks } from '@/features/bots/model/workbench'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { toast } from '@/shared/lib/toast'
 
-export function CrewButton({ project, onOpen, activities = [] }: { project: ProjectSummary; onOpen: () => void; activities?: Activity[] }) {
-  const [previews] = useState(newPreviews)
-  const { bots } = useBotStore()
-  const active = activities.filter(a => a.projectId === project.id && a.registryId && a.face
-    && (a.status === 'running' || a.status === 'waiting'))
-  const people = active.filter((a, i) => active.findIndex(b => b.registryId === a.registryId) === i).slice(0, 2)
-  return <HintTooltip label={'找成员 · ' + project.name} meta="长按横滑点名，或拖住文稿移到头像" side="bottom">
+export function CrewButton({ project, onOpen }: { project: ProjectSummary; onOpen: () => void }) {
+  return <HintTooltip label={'找成员 · ' + project.name} meta="长按机器人横滑点名" side="bottom">
     <Button variant="ghost" className="fm-island-team" aria-label={'选择项目成员 ' + project.name} onClick={onOpen}>
-      {people.length ? people.map(item => <MemberPortrait key={item.id} {...item.face!} size={24} />)
-        : availableMembers(bots, previews).slice(0, 2).map(bot => <MemberFace key={bot.id} bot={bot} size={24} />)}
+      <UiIcon icon={SemIcons.community} size="sm" />
     </Button>
   </HintTooltip>
 }

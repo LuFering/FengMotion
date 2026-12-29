@@ -1,3 +1,7 @@
+import { useAgents } from '../agents/context'
+import { DOMAINS } from '../agents/catalog'
+import { harnessBlocked } from '../model/crewDelegation'
+import { CrewDisclosure } from './CrewDisclosure'
 import { TaskReceipt } from './TaskReceipt'
 import { useEffect, useState } from 'react'
 import { MarkdownText } from '@/features/chat/components/MarkdownText'
@@ -45,8 +49,10 @@ export function CrewCard({ task, crew, studio, handoff, locate, details }: {
   const [images, setImages] = useState<{ frame: number; jpeg: string }[]>([])
   const status = projectTaskState(task)
   const { pending, run, error } = useCrewAction()
+  const { specialists } = useAgents()
+  const denied = specialists[task.botId === 'environment' ? 'environment' : 'studio'].policy === 'deny'
   const waiting = task.state === 'awaiting_info' && !task.answered && !task.targetFile && !task.targetFiles
-  const disabled = pending || !!crew.error
+  const disabled = pending || !!crew.error || denied
   return <section className="bt-crew-card" aria-label={projectTaskTitle(task)}>
     <div className="bt-crew-line">
       <CrewFace role={roleFor(task)} botId={task.botId} />
@@ -59,17 +65,17 @@ export function CrewCard({ task, crew, studio, handoff, locate, details }: {
     <p>{task.phase && status.s === 'running' ? task.phase : task.summary}</p>
     {task.partial && status.s === 'running' && <div className="bt-preview-text">{task.partial}</div>}
     {task.helper && <small>辅助技能 · {task.helper.name} · v{task.helper.revision}</small>}
-    {task.helperAdvice && <details><summary>查看技能建议</summary><p>{task.helperAdvice}</p>
+    {task.helperAdvice && <CrewDisclosure label="查看技能建议"><p>{task.helperAdvice}</p>
       {crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.helperAdvice!)}>放入草稿</Button>}
-    </details>}
+    </CrewDisclosure>}
     {task.track && <small>{task.track} {task.maxChars && ' · 每行 ' + task.maxChars + ' 字'}</small>}
     {task.copy && <Manuscript task={task} text={task.copy} studio={studio} />}
-    {!!task.diff?.length && <details open={studio || undefined}><summary>对照断行</summary>{task.diff.map((d, i) =>
+    {!!task.diff?.length && <CrewDisclosure initial={studio} label="对照断行">{task.diff.map((d, i) =>
       <div key={i} className="bt-crew-diff">
         <Button size="xs" variant="ghost" disabled={!crew.seek} onClick={() => crew.seek?.(d.time)}>{formatTenths(d.time)}</Button>
         <span>{d.before}</span><strong>{d.after}</strong>
-      </div>)}</details>}
-    {!!task.changedFiles?.length && <details><summary>{task.changedFiles.length} 个文件</summary>{task.changedFiles.map(f => <p key={f}>{f}</p>)}</details>}
+      </div>)}</CrewDisclosure>}
+    {!!task.changedFiles?.length && <CrewDisclosure label={task.changedFiles.length + ' 个文件'}>{task.changedFiles.map(f => <p key={f}>{f}</p>)}</CrewDisclosure>}
     {task.captionWarning && <small>{task.captionWarning}</small>}
     {images.length > 0 && <div className="bt-crew-images">{images.map(image =>
       <img key={image.frame} src={'data:image/jpeg;base64,' + image.jpeg} alt={'试渲第 ' + image.frame + ' 帧'} />)}</div>}
@@ -81,14 +87,16 @@ export function CrewCard({ task, crew, studio, handoff, locate, details }: {
         {crew.seek && <Button size="xs" variant="outline" onClick={() => crew.seek?.(pin.time)}>{formatTenths(pin.time)} · {pin.label}</Button>}
         {pin.track && <small>{pin.track}</small>}
         {pin.kind === 'subtitle' && pin.track && !task.advisory && task.state !== 'delivered' && <Button size="xs" variant="outline" disabled={disabled}
-          onClick={() => void run(() => crew.dispatch({ botId: 'subtitle', selection: { reviewTaskId: task.taskId, pinIndex, atSeconds: pin.time } }))}>派小字精排</Button>}
+          onClick={() => void run(() => crew.dispatch({ botId: 'subtitle', selection: { reviewTaskId: task.taskId, pinIndex, atSeconds: pin.time } },
+            undefined, '审片标记 · ' + formatTenths(pin.time) + ' · ' + pin.label))}>派小字精排</Button>}
         {crew.append && <Button size="xs" variant="ghost" onClick={() => crew.append?.('请复核并修复 ' + formatTenths(pin.time) + ' 至 ' + formatTenths(pin.end) + ' 的' + pin.label + '问题，修复后再请白白复验。')}>交给主创修复</Button>}
       </div>)}
       {waiting && task.choices?.map(choice => <Button key={choice} type="button" size="xs" variant="outline" disabled={disabled}
         onClick={() => void run(() => crew.dispatch({ botId: task.botId, previousTaskId: task.taskId, answer: choice }))}>
         {task.field === 'maxChars' ? '每行 ' + choice + ' 字' : choice}</Button>)}
-      {canCancelTask(task) && <Button type="button" size="xs" variant="outline" disabled={disabled} onClick={() => void run(() => crew.change(task, 'cancel'))}>停止</Button>}
-      {canApplyTask(task) && <Button type="button" size="xs" disabled={disabled} onClick={() => void run(() => crew.change(task, 'apply'))}>采用到工作稿</Button>}
+      {canCancelTask(task) && <Button type="button" size="xs" variant="outline" disabled={pending || !!crew.error} onClick={() => void run(() => crew.change(task, 'cancel'))}>停止</Button>}
+      {canApplyTask(task) && !task.advisory && <Button type="button" size="xs" disabled={disabled} onClick={() => void run(() => crew.change(task, 'apply'))}>采用到工作稿</Button>}
+      {denied && (waiting || canApplyTask(task)) && <small>已禁用专员，保留任务记录。</small>}
       {task.copy && <CopyOutput text={task.copy} />}
       {task.copy && crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.copy!)}>{studio ? '放入工作台草稿' : '放入草稿'}</Button>}
       {handoff && status.s !== 'running' && status.s !== 'failed' && task.state !== 'cancelled' &&
@@ -125,9 +133,12 @@ export function CrewMention({ draft, change, mentionedBotId, onChoose, target }:
   mentionedBotId?: string; onChoose: (id?: string) => void; target?: string
 }) {
   const crew = useCrew()
+  const { specialists } = useAgents()
   const match = draft.match(/@([^@\s]{0,40})$/u)
   const members = [...crew?.roster?.members ?? [], ...crew?.roster?.environment ? [crew.roster.environment] : []]
   const selected = members.find(m => m.botId === mentionedBotId)
+  const domain = (id: string) => id === 'environment' ? 'environment' : 'studio'
+  const blocked = (id: string) => harnessBlocked(specialists[domain(id)], crew?.projectId)
   const choices = match && members.filter(m => m.name.startsWith(match[1]))
   if (!mentionedBotId && !choices?.length) return null
   return <div className="bt-crew-actions bt-mention" aria-label="选择委托成员">
@@ -135,9 +146,16 @@ export function CrewMention({ draft, change, mentionedBotId, onChoose, target }:
       {selected && <CrewFace role={selected.role} botId={selected.botId} />}
       <span>@{selected?.name || '成员不可用'} · {selected?.role === 'environment' ? '授权环境' : target || '当前工作稿'}</span> ×
     </Button>}
-    {match && choices?.map(m => <Button size="xs" type="button" variant="ghost" key={m.botId} onClick={() => {
+    {mentionedBotId && <small>{blocked(mentionedBotId) || '通过 Harness 委托 · 仅当前项目'}</small>}
+    {match && choices?.filter(m => !blocked(m.botId)).map(m => <Button size="xs" type="button" variant="ghost" key={m.botId} onClick={() => {
       onChoose(m.botId)
       change(draft.slice(0, match.index))
     }}><CrewFace role={m.role} botId={m.botId} />{m.name}</Button>)}
+    {match && choices?.filter((m, i) => blocked(m.botId) && choices.findIndex(c => domain(c.botId) === domain(m.botId)) === i)
+      .map(m => <div key={m.botId} className="bt-crew-actions">
+        <small>{DOMAINS[domain(m.botId)].name} · {blocked(m.botId)}</small>
+        {crew?.openMember && <Button size="xs" type="button" variant="ghost"
+          onClick={() => crew.openMember?.(m.botId)}>管理权限</Button>}
+      </div>)}
   </div>
 }

@@ -180,3 +180,23 @@
 .rfc .rfc-rate button:disabled { opacity: .5; }
 .rfc .rfc-dock .rfc-tbtn:disabled { opacity: .5; }
 .rfc .rfc-time { font-variant-numeric: tabular-nums; }
+
+/* 影院工具留在画面边缘，片名给右侧操作留出空间。 */
+.rfc .rfc-stage { container: reference-stage / inline-size; }
+.rfc .rfc-head { max-width: min(600px, 100% - 472px); overflow-wrap: anywhere; }
+.rfc .rfc-head .rfc-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@container reference-stage (max-width: 800px) {
+  .rfc .rfc-head { max-width: calc(100% - 216px); padding-inline: var(--fm-space-4); }
+  .rfc .rfc-actions .rfc-gbtn { width: var(--fm-control-sm); padding: 0; }
+  .rfc .rfc-actions .rfc-gbtn > span { display: none; }
+}
+.rfc .rfc-actions button.library-agent {
+  width: var(--fm-control-sm);
+  padding: 0;
+  background: var(--fm-caption-shade);
+  color: var(--fm-caption-ink);
+  border: 1px solid color-mix(in srgb, var(--fm-caption-ink) 20%, transparent);
+  border-radius: var(--fm-radius-ctl);
+}
+.rfc .rfc-actions button.library-agent span { display: none; }
+.rfc .rfc-actions button.library-agent:is(:hover,[aria-expanded="true"]) { border-color: var(--fm-caption-ink); }

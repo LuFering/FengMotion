@@ -43,6 +43,7 @@ function makeArgs(over = {}) {
   const args = {
     buildRequest: (prompt, kind, constraints) => ({ kind, prompt, scope: 'project', sceneIds: [], references: [], constraints }),
     capturedPreview: { current: null },
+    delegateMention: spy((_id, _scope, text, send) => send(text)),
     chat: { appendMessage: spy(), removeMessage: spy() },
     constraints: { preserveCamera: false, preserveCaptions: false, limitToSelection: false, reuseExistingComponents: false },
     correctionAttempt: { current: null },
@@ -367,7 +368,8 @@ test('分派：工程上下文已初始化时即使没有 Remotion 工程也走�
 })
 
 test('@Bot 保留服务端会话、轨道片段和毫秒范围，只派单一次且不写整片纠偏', async () => {
-  studio = fakeStudio({ 'http.post': async (_path, body) => ({ ...body, taskId: 'delegation', botName: '小字' }) })
+  studio = fakeStudio({ 'http.post': async (_path, body) => ({ ...body, projectId: 'p1', taskId: 'delegation',
+    requestId: 'delegation', capability: 'subtitle.reflow.v1', botName: '小字' }) })
   api.installStudioHttpApi(studio.client)
   const args = makeArgs()
   const selection = { sourceHash: 'h-3', version: 3,
@@ -401,4 +403,44 @@ test('@Bot 不允许失效选区降级为整片任务', async () => {
   assert.equal(creationPosts().length, 0)
   assert.equal(args.threads.sendMessage.calls.length, 0)
   assert.match(args.setRealModifyError.value, /工作稿已变化/)
+})
+
+test('@Bot 读取到其他项目工作稿时不创建会话或派单', async () => {
+  studio = fakeStudio({ sourceState: { projectId: 'other', version: 3, sourceHash: 'h-3' } })
+  api.installStudioHttpApi(studio.client)
+  const args = makeArgs()
+  assert.equal(await useRealModify(args).submitRealModify('润色开场', undefined, undefined, undefined, undefined, undefined, undefined, 'polish'), false)
+  assert.equal(args.ensureBoundSession.calls.length, 0)
+  assert.equal(args.threads.sendMessage.calls.length, 0)
+  assert.equal(creationPosts().length, 0)
+  assert.match(args.setRealModifyError.value, /不属于当前项目/)
+  assertReleased(args)
+})
+
+test('@Bot 审批拒绝或授权器缺失时不创建会话、不发消息、也不启动修改', async () => {
+  for (const delegateMention of [undefined, async () => { throw new Error('未授权当前项目') }]) {
+    const args = makeArgs({ delegateMention })
+    assert.equal(await useRealModify(args).submitRealModify('润色开场', undefined, undefined, undefined, undefined, undefined, undefined, 'polish'), false)
+    assert.match(args.setRealModifyError.value, /授权/)
+    assert.equal(args.ensureBoundSession.calls.length, 0)
+    assert.equal(args.threads.sendMessage.calls.length, 0)
+    assert.equal(creationPosts().length, 0)
+    assertReleased(args)
+  }
+})
+
+test('@Bot 专员要求只随派单下发，用户消息原文不变，跨项目回执记作失败', async () => {
+  studio = fakeStudio({ 'http.post': async (_path, body) => ({ ...body, projectId: 'other', taskId: 'delegation',
+    requestId: 'delegation', capability: 'copy.polish.v1' }) })
+  api.installStudioHttpApi(studio.client)
+  const args = makeArgs({ delegateMention: async (id, target, text, send) => {
+    assert.equal(id, 'polish')
+    assert.equal(target, '当前工作稿')
+    return send(text + '\n用短句')
+  } })
+  assert.equal(await useRealModify(args).submitRealModify('润色开场', undefined, undefined, undefined, undefined, undefined, undefined, 'polish'), false)
+  assert.equal(args.threads.sendMessage.calls[0][1], '润色开场')
+  assert.equal(creationPosts()[0][2].text, '润色开场\n用短句')
+  assert.match(args.setRealModifyError.value, /委托回执/)
+  assertReleased(args)
 })

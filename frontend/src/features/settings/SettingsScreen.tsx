@@ -48,6 +48,7 @@ export function SettingsScreen({
   onThemeChange,
   persistenceError = false,
   onRetrySave,
+  updates = false,
   updateStatus = null,
 }: {
   open: boolean
@@ -60,6 +61,7 @@ export function SettingsScreen({
   persistenceError?: boolean
   onRetrySave?: () => void
   /** 桌面壳主进程推送的更新状态文案 */
+  updates?: boolean
   updateStatus?: string | null
 }) {
   const compact = useIsMobile()
@@ -77,6 +79,7 @@ export function SettingsScreen({
     let cancelled = false
     void Promise.resolve().then(() => {
       if (cancelled) return
+      if (updates) setSection('about')
       setQuery('')
       setNotice('')
       setConfirmWipe(false)
@@ -84,7 +87,7 @@ export function SettingsScreen({
     return () => {
       cancelled = true
     }
-  }, [open])
+  }, [open, updates])
 
   const onWipeLibrary = async () => {
     setNotice('正在清理旧版浏览器素材索引…')
@@ -482,6 +485,7 @@ export function SettingsScreen({
                       </div>
                     </div>
 
+                    {updates && !desktop && !updateStatus && <p>软件更新由桌面版在启动时检查。浏览器中仅显示当前版本。</p>}
                     {(desktop || updateStatus) && (
                       <SettingsGroup title="软件更新">
                         <UpdatePreference />

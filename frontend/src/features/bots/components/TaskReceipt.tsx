@@ -1,3 +1,4 @@
+import { CrewDisclosure } from './CrewDisclosure'
 import { receiptLabel } from '../model/scout'
 import type { ProjectBotTask } from '../model/projectTasks'
 
@@ -9,8 +10,9 @@ export function TaskReceipt({ task }: { task: ProjectBotTask }) {
     upstream.track, upstream.targetFile, ...upstream.targetFiles ?? [], upstream.entry, upstream.missing, upstream.replacement,
     upstream.sourceHash].filter(Boolean)
   const steps = task.capturePlan ?? upstream.steps
-  return <details className="bt-receipt">
-    <summary><span>{label} · {task.authority}</span> 依据 {task.evidence?.length ?? 0} · 产物 {task.downstreamArtifacts?.length ?? 0}</summary>
+  return <CrewDisclosure className="bt-receipt" label={<>
+    <span data-authority={task.authority}>{label}</span>依据 {task.evidence?.length ?? 0} · 产物 {task.downstreamArtifacts?.length ?? 0}
+  </>}>
     <dl>
       <dt>上游需求</dt><dd>{upstream.requirement || upstream.text || '未记录原文'}</dd>
       {upstream.text && upstream.requirement && upstream.text !== upstream.requirement && <><dt>委托原文</dt><dd>{upstream.text}</dd></>}
@@ -19,5 +21,5 @@ export function TaskReceipt({ task }: { task: ProjectBotTask }) {
       <dt>核验依据</dt><dd>{task.evidence?.join('\n') || '暂无引用'}</dd>
       <dt>交付产物</dt><dd>{task.downstreamArtifacts?.join('\n') || '暂无产物'}</dd>
     </dl>
-  </details>
+  </CrewDisclosure>
 }

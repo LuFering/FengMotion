@@ -2,7 +2,7 @@
 
 ## 环境勘景与透明回执（2026-12-29）
 
-`features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ArchitectSettings`、`ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
+`features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
 
 ## 工作台审批（2026-12-29）
 
@@ -64,7 +64,9 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 前端为 React + TypeScript + Vite 单页应用（`src/`）：
 
-- 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 创作 `Bots`（`BotWorkspace` 单人和双栏布局、`PairDelivery` 与 `model/pair.ts` 分镜交接和方案定位、`BotTaskList` 项目成员浮层、`model/team.ts` 成员身份与交接草稿、`BotBrief` 首轮提问、`Assignment` 任务确认、`BotThread` 轻对话、`BotOverview` 角色概览与项目任务、`BotHandoff` 多人交接与内容预览、`BotProfile` 资料编辑，以上三者与 `BotExecution` 共用页面内右栏，执行流复用工作台 `RightPanelThread` 的消息线程与实时执行流、`Delivery` 成稿预览、`BotManuscript` 按需读稿）、资源库入口、社区占位。
+- 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 协作空间 `Bots`、资源库入口、社区占位。
+- **全局 Bot**　`features/bots/agents` 下的 `catalog` 定义类型与可用边界，`commands` 解析应用指令，`actions` 声明参数、风险与范围，`registry` 管理策略、待审请求、记录和撤销。`App` 注入真实应用适配器，`AgentProvider` 跨视图保留状态。`DynamicIsland` 主行复用 `IslandCommand`，`AppToast` 的右下槽承载 `AgentNotice`。跨页预填和发起制作由 `workbench/services/agentHandoff` 与工作台处理。
+- **项目协作**　`features/bots/Bots` 组合 `ActionComposer`、`StudioGlyph`、`ProjectDesk` 和 `Journal`。模型选择、历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
 - 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 
   我的素材中 useAssetNavigation 管理会话位置，useAssetLoad 读取一页并保留勾选和详情，useAssetCollections 按需读取分类，model/assetPaging 为旧服务提供等价的本地筛选，model/pendingDelivery 维护清单投递规则。

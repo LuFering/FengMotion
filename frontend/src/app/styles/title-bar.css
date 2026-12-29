@@ -690,9 +690,8 @@ html[data-theme="tactile"] .fm-island {
 .fm-crew-caption span { min-width: 0; overflow: hidden; color: var(--quiet); text-overflow: ellipsis; }
 .fm-island[data-dropping="true"] .fm-island-core { box-shadow: var(--island-shadow), inset 0 0 0 2px var(--brand-sky); }
 .fm-island[data-dropping="true"] .fm-crew-rail { --signal: var(--brand-sky); }
-.fm-island .fm-island-team { display: flex; align-items: center; width: 42px; min-width: 42px; height: 26px; padding: 2px 4px; margin-inline: 2px; gap: 0; }
-.fm-island-team .bt-member-face, .fm-island-team .bt-avatar { width: 21px; height: 21px; margin-left: -6px; box-shadow: 0 0 0 1.5px var(--base); }
-.fm-island-team .bt-member-face:first-child, .fm-island-team .bt-avatar:first-child { margin-left: 0; }
+.fm-island .fm-island-team { color: var(--quiet); }
+
 @container island-crew (width < 352px) {
   .fm-crew-caption { flex-basis: 84px; }
   .fm-island-crew { gap: 4px; }
@@ -789,3 +788,35 @@ html[data-theme="tactile"] .fm-island {
 @keyframes fm-island-scan { 0%, 50%, 100% { translate: 0; } 25% { translate: -1.5px; } 75% { translate: 1.5px; } }
 @keyframes fm-island-breathe { from { opacity: .35; } to { opacity: 1; } }
 .fm-island[data-reduced="true"] .fm-island-trigger::before, .fm-island[data-reduced="true"] .fm-island-trigger::after { animation: none; }
+
+/* 与实况共用一条 30px 主岛。指令打开时，编辑器和预览不重新排版。 */
+.fm-island .fm-island-line[data-bot] { max-width: var(--island-limit); padding-right: 6px; gap: 4px; }
+.fm-island .fm-island-line[data-bot="listening"] { width: min(432px, var(--island-limit)); }
+.fm-island-line[data-bot] .fm-island-content { padding-inline: 4px 8px; }
+.fm-island-line[data-bot] .fm-island-eq { margin-inline-start: 4px; color: var(--signal); }
+.fm-island-command { display: flex; width: 100%; align-items: center; gap: 4px; min-width: 0; }
+.fm-island-command input[data-slot] {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  height: 26px;
+  color: var(--island-ink);
+  caret-color: var(--island-ink);
+  background: transparent;
+  font-size: var(--fm-text-body);
+  user-select: text;
+  box-shadow: none;
+  border: 0;
+  outline: none;
+}
+.fm-island-command input::placeholder, .fm-island-command .fm-menubtn { color: var(--quiet); }
+.fm-island-command .fm-menubtn { border: 0; background: var(--wash); padding-inline: 8px; }
+.fm-island-command button.agent-submit { background: var(--island-ink); color: var(--base); height: 22px; min-width: 22px; }
+.fm-island .fm-island-command button.agent-submit:not(:disabled):hover { background: var(--quiet); }
+.fm-island button[data-mood="approval"] .eyt { --fill-on: var(--signal); }
+.fm-island button[data-mood="done"] .eyt-eye { opacity: 0; }
+@media (max-width: 1100px) {
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-social { display: none; }
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-island { --island-limit: min(444px, 100vw - 476px); }
+}
+.fm-island .fm-island-command .fm-menubtn.is-quiet { color: var(--island-ink); }

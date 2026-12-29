@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { AssetInspector } from '@/features/assets/components/AssetInspector'
 import { AssetCanvas } from '@/features/assets/components/AssetCanvas'
 import { AssetsToolbar } from '@/features/assets/components/AssetsToolbar'
+import { AssetSpecialist } from './components/AssetSpecialist'
 import './styles/myassets/library.css'
 import './styles/myassets/library-polish.css'
 import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
@@ -184,6 +185,8 @@ export function Assets({
   return (
     <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
       <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+        specialist={<AssetSpecialist label={activeLabel} page={page?.page} busy={busy} loadError={loadError}
+          visible={visible} selected={selected} onSelect={setSelected} onDetail={openDetail} />}
         importAction={initialUnavailable ? undefined : { label: importing ? '导入中…' : '导入素材', disabled: importing,
           title: importTarget ? '导入到 ' + importTarget : undefined, onClick: () => inputRef.current?.click() }} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />

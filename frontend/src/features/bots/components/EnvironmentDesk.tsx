@@ -8,8 +8,8 @@ import { MenuSelect } from '@/shared/components/MenuSelect'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { scoutChange } from '../model/scout'
 import type { ProjectBotTask } from '../model/projectTasks'
-import type { Crew } from './crewContext'
-import { ArchitectSettings } from './ArchitectSettings'
+import { CrewContext, type Crew } from './crewContext'
+import { useAgents } from '../agents/context'
 import { CrewCard } from './CrewCards'
 import { useScoutOrder } from './useScoutOrder'
 import { ScoutPanel } from './ScoutPanel'
@@ -24,9 +24,12 @@ export function EnvironmentDesk({ project, crew, target, text, change, details }
   const [selected, setSelected] = useState('')
   const [retry, setRetry] = useState(0)
   const version = scoutChange(crew.items)
-  const targetTask = crew.items.find(t => t.taskId === target && t.botId === 'environment')
-  const item = items?.find(e => e.id === (selected || targetTask?.envId)) ?? items?.[0]
-  const { send, busy, error } = useScoutOrder(crew, item?.id ?? '')
+  const targetTask = crew.items.find(t => t.projectId === project && t.taskId === target && t.botId === 'environment')
+  const preferred = selected || targetTask?.envId
+  const item = preferred ? items?.find(e => e.id === preferred) : target && !targetTask ? undefined : items?.[0]
+  const { send, busy, error } = useScoutOrder(crew, item?.id ?? '', item?.name)
+  const { specialists } = useAgents()
+  const blocked = busy || !!crew.error || !!failure || specialists.environment.policy === 'deny' || !crew.roster?.environment
   const focus = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -42,19 +45,19 @@ export function EnvironmentDesk({ project, crew, target, text, change, details }
   useEffect(() => {
     if (targetTask) focus.current?.scrollIntoView({ block: 'nearest' })
   }, [targetTask, item?.id])
-  const history = crew.items.filter(t => t.botId === 'environment' && (!t.envId || t.envId === item?.id || t.taskId === target))
+  const history = crew.items.filter(t => t.projectId === project && t.botId === 'environment' && (!t.envId || t.envId === item?.id || t.taskId === target))
   const submit = (mode: 'capture' | 'advisory') => void send(text.trim(), { mode }, () => change(''))
   return <>
     <div className="bt-scout-desk">
       <div className="bt-scout-content">
         <div className="bt-scout-row">
-          {item && <MenuSelect field ariaLabel="当前授权环境" label="" value={item.id} onChange={setSelected}
-            options={items!.map(e => ({ value: e.id, label: e.name }))} />}
-          <Button size="sm" variant="outline" onClick={() => setDialog(true)}>{item ? '管理环境' : '注入环境'}</Button>
-          <ArchitectSettings role="environment" disabled={busy} />
+          {!!items?.length && <MenuSelect field ariaLabel="当前授权环境" label="" value={item?.id ?? ''} placeholder="选择授权环境" onChange={setSelected}
+            options={items.map(e => ({ value: e.id, label: e.name }))} />}
+          <Button size="sm" variant="outline" onClick={() => setDialog(true)}>{items?.length ? '管理环境' : '注入环境'}</Button>
         </div>
         {failure ? <p role="alert">{failure} <Button size="xs" variant="ghost" onClick={() => setRetry(v => v + 1)}>重试</Button></p>
-          : !items ? <p>正在读取授权环境…</p> : !item ? <p>先注入产品目录或设计资料。析境会列出事实和来源，建议单独保留在对话中。</p>
+          : !items ? <p>正在读取授权环境…</p> : !items.length ? <p>先注入产品目录或设计资料。析境会列出事实和来源，建议单独保留在对话中。</p>
+          : !item ? <p>{crew.roster ? '未找到原任务的授权环境，请重新选择。' : '正在核对原任务…'}</p>
           : <div className="bt-scout-source">
             <small>{item.displaySource} · {item.fileCount} 个文件 · {item.liveCaptures?.length ?? 0} 张实拍</small>
             <ScoutPanel key={item.id} item={item} project={project} crew={crew} />
@@ -69,14 +72,16 @@ export function EnvironmentDesk({ project, crew, target, text, change, details }
       </div>
     </div>
     {item && <div className="bt-scout-composer">
-      <Textarea aria-label="向析境提问" rows={2} maxLength={8000} disabled={busy} value={text} onChange={e => change(e.target.value)}
+      <Textarea aria-label="向析境提问" rows={2} maxLength={8000} disabled={blocked} value={text} onChange={e => change(e.target.value)}
         placeholder="请核对首页入口，或描述要补采的界面状态…" />
       <div className="bt-scout-row">
         <small>{error || '建议只留在对话中'}</small>
-        <Button size="sm" variant="outline" disabled={busy || !text.trim() || !item.liveUrl} onClick={() => submit('capture')}>按描述补采</Button>
-        <Button size="sm" disabled={busy || !text.trim()} onClick={() => submit('advisory')}>询问析境</Button>
+        <Button size="sm" variant="outline" disabled={blocked || !text.trim() || !item.liveUrl} onClick={() => submit('capture')}>按描述补采</Button>
+        <Button size="sm" disabled={blocked || !text.trim()} onClick={() => submit('advisory')}>询问析境</Button>
       </div>
     </div>}
-    <EnvironmentInjectDialog projectId={project} open={dialog} onOpenChange={setDialog} />
+    <CrewContext value={crew}>
+      <EnvironmentInjectDialog projectId={project} open={dialog} onOpenChange={setDialog} />
+    </CrewContext>
   </>
 }
