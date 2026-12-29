@@ -9,16 +9,16 @@ import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { useBotStore } from '../model/botStore'
 import { taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDrafts'
-import { canFollowUp } from '../model/botModel'
+import { canFollowUp, scriptShots } from '../model/botModel'
 import { identity } from '../model/team'
 import { sendToBot } from '../services/botRunner'
 import { registryId } from '../services/memberProfiles'
 import { trackRoleOf } from '../model/projectTasks'
 import type { Bot, BotLaunch, BotsPageProps } from '../model/types'
 import { useProjectTasks } from './useProjectTasks'
-import { isActiveRun } from './botFormat'
+import { isActiveRun, plainFirstLine } from './botFormat'
 import { CrewPresets } from './TrackPresets'
-import { CrewCard } from './CrewCards'
+import { dialogueEntries, prepareMessage } from '../model/dialogue'
 import { EnvironmentDesk } from './EnvironmentDesk'
 import { ProjectDialogue } from './ProjectDialogue'
 import { useCrewAction } from './crewContext'
@@ -41,10 +41,12 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
   const key = taskKey(projectId, member.id)
   const draft = drafts[key]
   const text = draft?.text || Object.values(draft?.values ?? {}).filter(Boolean).join('\n')
-  const rows = runs.filter(r => r.projectId === projectId && r.botId === member.id).sort((a, b) => a.startedAt.localeCompare(b.startedAt))
-  const busy = pending || sending[key] || rows.some(isActiveRun)
+  const owner = registryId(member, members)
+  const entries = dialogueEntries(projectId, member.id, owner, runs, crew.items)
+  const { message, quote, error: quoteError } = prepareMessage(text, entries, draft?.quoteId)
+  const busy = pending || sending[key] || entries.some(e => 'run' in e && isActiveRun(e.run))
   const project = props.projects.find(p => p.id === projectId)
-  const requested = target?.view === 'crew' ? target : undefined
+  const requested = target?.view === 'crew' && target.registryId === owner && target.projectId === projectId ? target : undefined
   const task = crew.items.find(t => t.projectId === projectId && t.taskId === requested?.taskId && t.botId === requested.registryId)
   const locate = () => props.onLocate({ projectId, sessionId: requested?.sessionId, trackId: requested?.trackId ?? task?.trackId })
   const actions = { ...crew, projectId, seek: (seconds: number) => props.onLocate({ projectId, sessionId: requested?.sessionId, seconds }),
@@ -55,11 +57,16 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
       target={requested?.taskId} details={item => props.onOpenRun(projectId, item.sessionId)} />
     {error && <p role="alert">{error}</p>}
   </div>
+  const targetKey = target && 'runId' in target ? 'run:' + target.runId : requested?.taskId ? 'task:' + requested.taskId : undefined
   const name = identity(member).name
   const denied = specialists.studio.policy === 'deny'
   const followUp = canFollowUp(member, runs, projectId)
-  const canSend = !busy && !active && !denied && !!text.trim()
-  const edit = (value: string) => setDrafts(old => ({ ...old, [key]: { values: {}, text: value } }))
+  const canSend = !quoteError && !busy && !active && !denied && !!text.trim()
+  const edit = (value: string) => setDrafts(old => ({ ...old, [key]: { values: {}, text: value, quoteId: old[key]?.quoteId } }))
+  const reference = (quoteId?: string) => {
+    setDrafts(old => ({ ...old, [key]: { ...old[key], values: old[key]?.values ?? {}, text, quoteId } }))
+    field.current?.focus()
+  }
   const suggest = (idea: string) => {
     const next = text.trim() ? text + '\n' + idea : idea
     if (!text.includes(idea)) {
@@ -73,10 +80,10 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     const finish = beginBotSend(key, true)
     try {
       await perform({ domain: 'studio', actor: 'specialist', projectId, memberId: member.id, delegation: true, title: '委托' + name,
-        target: '工作台 · 项目会话', detail: text }, async () => {
+        target: '工作台 · 项目会话', detail: message }, async () => {
         const bot = resolveSender()
         const instruction = specialists.studio.instruction
-        const submission = instruction ? text + '\n\n补充要求\n' + instruction : text
+        const submission = instruction ? message + '\n\n补充要求\n' + instruction : message
         await sendToBot({ bot, projectId, direct: true, text: submission, values: draft?.values,
           mode: followUp ? 'followup' : 'brief', onSessionCreated: props.onSessionCreated })
       })
@@ -86,18 +93,16 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
   return <div className="agent-project">
     {presets && <CrewPresets project={project?.name} crew={crew} close={() => showPresets(false)}
       members={members.filter(trackRoleOf).map(m => ({ value: registryId(m, members), label: identity(m).name }))} />}
-    <ProjectDialogue key={key} member={member} projectId={projectId} rows={rows} adoptions={adoptions}
-      targetId={target && 'runId' in target ? target.runId : undefined}
-      disabled={busy || denied || !!active} onOpen={props.onOpenRun}
-      suggest={denied || sending[key] ? undefined : suggest}>
-      {task ? <CrewCard task={task} crew={actions} studio locate={locate} /> : requested?.taskId &&
-        <p role="status">{crew.error || (crew.roster ? '未找到这条任务。' : '正在读取任务…')}</p>}
-    </ProjectDialogue>
-    {(error || sendErrors[key]) && <p role="alert">{error || sendErrors[key]}</p>}
+    <ProjectDialogue key={key + (targetKey ?? '')} member={member} registry={owner} projectId={projectId} entries={entries} crew={actions} adoptions={adoptions}
+      targetKey={targetKey}
+      disabled={busy || denied || !!active} onOpen={props.onOpenRun} onLocate={props.onLocate}
+      quote={denied || sending[key] ? undefined : reference} suggest={denied || sending[key] ? undefined : suggest} />
+    {(error || quoteError || sendErrors[key]) && <p role="alert">{error || quoteError || sendErrors[key]}</p>}
     {assignment}
     <div className="agent-composer">
+      {draft?.quoteId && !sending[key] && <Quote key={draft.quoteId} text={quote} remove={() => reference()} />}
       <Textarea aria-label="项目任务" ref={field} rows={2} maxLength={16000} value={sending[key] ? '' : text} readOnly={!!sending[key]}
-        placeholder={sending[key] ? active?.step ?? '正在发送…' : denied ? '轨道编排已禁用，仍可编辑草稿' : followUp ? '继续和' + name + '聊聊…' : '交给' + name + '的要求或原稿…'}
+        placeholder={sending[key] ? active?.step ?? '正在发送…' : denied ? '轨道编排已禁用，仍可编辑草稿' : quote ? '想怎样修改这一版？' : followUp ? '继续和' + name + '聊聊…' : '交给' + name + '的要求或原稿…'}
         onChange={e => edit(e.target.value)} {...compositionProps} onKeyDown={event => onSendKeyDown(event, send)} />
       <div className="agent-tools">
         {picker}
@@ -114,5 +119,22 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
         </HintTooltip>
       </div>
     </div>
+  </div>
+}
+
+function Quote({ text, remove }: { text?: string; remove: () => void }) {
+  const [open, show] = useState(false)
+  const shots = text && scriptShots(text)
+  const label = shots ? '分镜脚本 · ' + shots.length + ' 镜' : plainFirstLine(text) || '引用稿件'
+  return <div className="agent-quote">
+    <Button variant="ghost" size="sm" disabled={!text} aria-expanded={open} onClick={() => show(!open)}>
+      <UiIcon icon={SemIcons.fileText} size="sm" />
+      <span>{text ? label : '稿件不可用'}</span>
+      <UiIcon icon={open ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" />
+    </Button>
+    <HintTooltip label="移除引用"><Button size="icon-xs" variant="ghost" aria-label="移除引用" onClick={remove}>
+      <UiIcon icon={SemIcons.close} size="xs" />
+    </Button></HintTooltip>
+    {open && <p>{text}</p>}
   </div>
 }

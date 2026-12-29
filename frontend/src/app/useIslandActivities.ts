@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { PartnerStage } from '@/features/bots/agents/context'
 import { observeRenderJobs } from '@/api/sourceRender'
 import { observeCreationJobs } from '@/features/creation/services/creationClient'
 import { getBotStoreSnapshot } from '@/features/bots/model/botStore'
@@ -13,6 +14,7 @@ import { withApprovals, dismissItem, emptyFeed, mainActivities, receiveSignal, r
 
 export function useIslandActivities(local: Activity[]) {
   const [feed, setFeed] = useState(emptyFeed)
+  const [visibleStage, reportStage] = useState<PartnerStage>()
   const [waiting, setWaiting] = useState<ApprovalTarget[]>([])
   useEffect(() => {
     let stopped = false
@@ -97,8 +99,15 @@ export function useIslandActivities(local: Activity[]) {
     const now = Date.now()
     setFeed(prev => dismissItem(prev, id, now))
   }, [])
-  const all = useMemo(() => withApprovals(feed.items, waiting), [feed.items, waiting])
+  const all = useMemo(() => {
+    const items = withApprovals(feed.items, waiting)
+    // 只同步正在阅读的 Bot 回合的短状态。审批、排队、停止和终态仍由原任务流决定。
+    if (!visibleStage) return items
+    return items.map(item => item.source === 'creation' && item.botId && item.executing &&
+      item.projectId === visibleStage.projectId && item.sessionId === visibleStage.sessionId &&
+      item.requestId === visibleStage.requestId ? { ...item, stage: visibleStage.stage } : item)
+  }, [feed.items, waiting, visibleStage])
   const items = useMemo(() => mainActivities(all), [all])
-  return { items, all, history: feed.history, dismiss, setReading, setReadingPartners }
+  return { items, all, reportStage, history: feed.history, dismiss, setReading, setReadingPartners }
 }
 export type IslandFeed = ReturnType<typeof useIslandActivities>

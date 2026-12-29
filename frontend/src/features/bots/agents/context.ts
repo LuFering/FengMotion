@@ -9,7 +9,9 @@ const scope: Scope = { view: 'home', theme: 'light', followSystemTheme: false, p
 const adapter: Adapter = { scope, theme: unavailable, settings: unavailable, openBotSettings: unavailable, navigate: unavailable, create: unavailable, compose: unavailable }
 const registry = new ActionRegistry(adapter)
 export const BotTitleSlot = createContext<HTMLDivElement | null>(null)
+export type PartnerStage = { projectId: string; sessionId: string; requestId: string; stage: string }
 export const PartnerContext = createContext<{
+  reportStage?: (value?: PartnerStage) => void
   signals: PartnerSignal[]
   inspect: (id: string) => void
   reading: (value: boolean) => void

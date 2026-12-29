@@ -1,5 +1,9 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
+## 2026-12-30 · Bot 对话复用创作进度
+
+制作搭档订阅现有创作进度流，复用项目和会话下与用户消息、请求标识匹配的作业。公开叙述随快照和增量更新，工具参数与思考段不拼入正文。只有作业的最终回复可作为文本稿件采用。实时工具审批沿用下方接口和本轮权限，区别于 Bot 页的应用操作绿灯。本次未新增或更改 HTTP 字段。
+
 ## 2026-12-29 · 创作权限与交互审批
 
 - `POST /api/projects/{projectId}/creation-jobs` 顶层可选 `permissionMode`。五个值依次为 `plan`（只读）、`approval_required`（逐次审批）、`auto_accept_edits`（自动接受项目内常规编辑）、`auto`（再放行白名单自检）、`full_access`（完全访问）。任务 `selection.permissionMode` 可回显本轮权限。引擎能力见[设置契约](settings-ui.md)。

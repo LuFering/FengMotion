@@ -54,14 +54,6 @@
 .agent-space .agent-hello .bt-member-face { width: 88px; height: 88px; }
 .agent-space .agent-hello h2 { font-size: var(--fm-text-page); line-height: var(--fm-leading-page); }
 .agent-space .agent-hello button[data-variant="ghost"] { height: 34px; padding-inline: 14px; font-size: var(--fm-text-body); }
-.agent-global .agent-answer-actions { color: var(--dim); font-size: var(--fm-text-sub); gap: 8px; }
-.agent-chat-approval .agent-approval {
-  width: min(100%, 480px); background: var(--surf); border: 1px solid var(--line2);
-  border-radius: var(--fm-radius-panel); box-shadow: var(--fm-shadow-card);
-}
-.agent-chat-approval .agent-approval > div { max-height: min(22vh, 180px); }
-.agent-chat-approval .agent-approval footer { justify-content: flex-end; }
-.agent-chat-approval .agent-approval footer button:first-child { margin-right: auto; }
 .agent-domains { flex: none; flex-wrap: wrap; margin-bottom: 12px; gap: 4px; color: var(--dim); }
 .agent-domains button[data-slot] { gap: 6px; padding-inline: 8px; }
 .agent-domains button[data-slot] svg { width: 22px; height: 20px; }

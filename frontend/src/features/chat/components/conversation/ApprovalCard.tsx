@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { submitApproval } from '@/features/creation/services/creationClient'
 import type { ApprovalDecision, ApprovalRequest } from '@/api/workflowContext'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
@@ -7,17 +7,19 @@ import { Input } from '@/shared/ui/input'
 
 const labels = { allow_once: '已允许本次', allow_session: '本轮同类已允许', deny: '已拒绝' }
 
-export function TurnApprovals({ pending = [] }: { pending?: ApprovalRequest[] }) {
+type Details = { renderDetails?: (content: ReactNode) => ReactNode }
+
+export function TurnApprovals({ pending = [], renderDetails }: { pending?: ApprovalRequest[] } & Details) {
   const [receipts, setReceipts] = useState<Record<string, string>>({})
   return <>
     {Object.entries(receipts).map(([id, text]) => <div key={id} className="approval-receipt" role="status">{text}</div>)}
     {pending.filter(item => !receipts[item.approvalId]).map(item =>
-      <ApprovalCard key={item.approvalId} item={item} onDecision={decision =>
+      <ApprovalCard key={item.approvalId} renderDetails={renderDetails} item={item} onDecision={decision =>
         setReceipts(prev => ({ ...prev, [item.approvalId]: item.title + ' · ' + labels[decision] }))} />)}
   </>
 }
 
-export function ApprovalCard({ item, onDecision }: { item: ApprovalRequest; onDecision: (decision: ApprovalDecision) => void }) {
+export function ApprovalCard({ item, onDecision, renderDetails }: { item: ApprovalRequest; onDecision: (decision: ApprovalDecision) => void } & Details) {
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState<ApprovalDecision>()
   const [error, setError] = useState('')
@@ -38,14 +40,12 @@ export function ApprovalCard({ item, onDecision }: { item: ApprovalRequest; onDe
       setSaving(undefined)
     }
   }
+  const detail = <pre>{[item.command, ...item.paths, item.detail].filter(Boolean).join('\n') || item.toolName}</pre>
   return <section className="approval-card" data-round-id={'approval:' + item.approvalId} tabIndex={-1}
     aria-label={'等待审批 · ' + item.title} aria-busy={!!saving}>
     <header><UiIcon icon={SemIcons.shield} size="sm" />等待审批<span>{item.title}</span></header>
     <div className="approval-summary">{item.summary}</div>
-    <details>
-      <summary>查看详情</summary>
-      <pre>{[item.command, ...item.paths, item.detail].filter(Boolean).join('\n') || item.toolName}</pre>
-    </details>
+    {renderDetails ? renderDetails(detail) : <details><summary>查看详情</summary>{detail}</details>}
     <Input value={reason} disabled={!!saving} aria-label="拒绝原因（可选）" placeholder="拒绝原因（可选）"
       maxLength={500} onChange={event => setReason(event.target.value)} />
     {error && <div role="alert">{error}</div>}

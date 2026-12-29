@@ -27,7 +27,7 @@ export type Preferences = { global: Record<Category, Policy>; specialists: Recor
 export type LocalRequest = {
   actor: 'specialist' | 'harness'; domain: Domain; projectId?: string
   /** 本机成员与工程名册使用不同的身份，仅用来定位实况与审批，不参与授权。 */
-  memberId?: string; registryId?: string; delegation?: boolean
+  memberId?: string; registryId?: string; delegation?: boolean; entryKey?: string
   ceiling?: 'ask' | 'deny'; undo?: () => void
   title: string; target: string; detail?: string; readOnly?: boolean
 }

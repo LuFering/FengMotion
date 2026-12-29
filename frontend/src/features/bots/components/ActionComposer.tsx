@@ -13,7 +13,8 @@ import { useAgents } from '../agents/context'
 import { identity } from '../model/team'
 import type { Bot } from '../model/types'
 import { beginBotSend, setDrafts, taskKey, useBotDrafts } from '../model/botDrafts'
-import { fmtStamp, outcome, receiptState } from './botFormat'
+import { Activity, Answer, ApprovalSlot, Question } from './Dialogue'
+import { outcome, receiptState } from './botFormat'
 import { UndoReceipt } from './Journal'
 import { StudioGlyph } from './StudioGlyph'
 
@@ -25,21 +26,16 @@ const modes = [
 type Mode = typeof modes[number]['value']
 
 function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode: Mode, text?: string) => void }) {
-  const { active, history, scope, review, folded, setChatHost } = useAgents()
+  const { active, history, scope } = useAgents()
   const rows = history.filter(r => r.chat && r.chat.projectId === project?.id).reverse()
   const pending = active?.chat && active.chat.projectId === project?.id ? active : undefined
   const feed = useRef<HTMLDivElement>(null)
-  const approval = useRef<HTMLDivElement>(null)
   const latest = rows.at(-1)?.id
   useLayoutEffect(() => {
     const el = feed.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-    if (!pending || !approval.current) return
-    const observer = new ResizeObserver(() => { el.scrollTop = el.scrollHeight })
-    observer.observe(approval.current)
-    return () => observer.disconnect()
-  }, [pending, latest, folded])
+  }, [pending?.id, latest])
   const dark = scope.theme === 'dark'
   return <div className="agent-dialogue agent-global" role="region" aria-label="全局 Bot 对话" ref={feed}>
     {!rows.length && !pending && <div className="agent-hello">
@@ -57,29 +53,25 @@ function GlobalThread({ project, suggest }: { project?: Project; suggest: (mode:
       </div>
     </div>}
     {rows.map(item => <article className="agent-turn" key={item.id}>
-      <div className="agent-question"><span className="sr-only">我</span><p>{item.chat?.text}</p></div>
-      <div className="agent-answer">
-        <span className="agent-face" aria-hidden="true" />
-        <div className="agent-answer-body">
-          <div className="agent-answer-meta"><strong>全局 Bot</strong>
-            <span><i className="fm-dot" data-s={receiptState(item)} />{outcome[item.outcome]}</span>
-            <time dateTime={new Date(item.at).toISOString()}>{fmtStamp(new Date(item.at).toISOString())}</time>
-          </div>
-          <p>{item.message || outcome[item.outcome]}</p>
-          <div className="agent-answer-actions">
-            <span>{[item.target, item.basis].filter(Boolean).join(' · ')}</span>
-            <UndoReceipt item={item} />
-          </div>
+      <Question text={item.chat!.text} />
+      <Answer time={new Date(item.at).toISOString()}>
+        <div className="agent-result">
+          <p><i className="fm-dot" data-s={receiptState(item)} />
+            <span>{item.message && item.message !== '已完成' ? item.message : outcome[item.outcome] + ' · ' + item.title}</span>
+          </p>
+          <UndoReceipt item={item} />
         </div>
-      </div>
+        <small>{[item.target, item.basis].filter(Boolean).join(' · ')}</small>
+      </Answer>
     </article>)}
     {pending && <article className="agent-turn">
-      <div className="agent-question"><p>{pending.chat?.text}</p></div>
-      {pending.phase === 'running' && <p role="status">{pending.title} · {pending.step}</p>}
-      {pending.phase === 'approval' && folded &&
-        <Button variant="outline" size="sm" onClick={review}>查看审批 · {pending.title}</Button>}
+      <Question text={pending.chat!.text} />
+      <Answer>
+        {pending.phase === 'running' ? <Activity>{pending.title} · {pending.step}</Activity>
+          : <ApprovalSlot project={project?.id} />}
+      </Answer>
     </article>}
-    <div className="agent-approval-slot" ref={approval}><div ref={setChatHost} className="agent-chat-approval" /></div>
+    {!pending && <ApprovalSlot idle project={project?.id} />}
   </div>
 }
 

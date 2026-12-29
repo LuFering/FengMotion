@@ -189,8 +189,8 @@ export function AppShell({
   const feed = useIslandActivities(activities)
   const inspector = useRef<((id: string) => void) | null>(null)
   const partnerView = useMemo(() => ({
-    signals: partnerSignals(feed.all), inspect: (id: string) => inspector.current?.(id), reading: feed.setReadingPartners,
-  }), [feed.all, feed.setReadingPartners])
+    signals: partnerSignals(feed.all), reportStage: feed.reportStage, inspect: (id: string) => inspector.current?.(id), reading: feed.setReadingPartners,
+  }), [feed.all, feed.reportStage, feed.setReadingPartners])
   const liveActivities = feed.items
   const settleTimer = useRef<number | undefined>(undefined)
   const refreshSettled = useEffectEvent(() => onActivitySettled?.())

@@ -1,5 +1,11 @@
 # ARCHITECTURE.md — 代码地图
 
+## Bot 对话（2026-12-30）
+
+- `features/bots/model/dialogue` 按项目、本机成员和工程名册身份组装消息，区分运行与任务标识，校验引用和可预演的秒数。`components/Dialogue` 复用提问、回复、流式文字和审批落点，全局指令与项目委托各自保留执行入口。
+- `components/ProjectDialogue` 负责阅读位置与深链。`RunReply` 消费 `chat/hooks/thread/useCreationTurns`，共享 `StreamedText`、`MarkdownText` 和 `TurnApprovals`。`services/botRunner` 将已核验作业同步到 `creationTurnsStore`，沿用原来的提交、停止和终态处理。`PartnerContext` 仅传当前回合身份与短状态给 `useIslandActivities`，不保存增量正文。
+- `components/ConversationTask` 处理工程委托的追问、样例对照与工作稿采用。`Manuscript` 在识别到标准脚本时展示分镜。动作申请的 `entryKey` 只用于将审批定位到消息，不参与授权或写入持久审计记录。
+
 ## 子 Bot 与创作对象（2026-12-30）
 
 - `features/bots/components/TaskPreview` 在应用壳提供临时预览上下文。`taskPreviewContext` 只传项目与任务标识，区分指针和键盘来源，离开或卸载即释放。`PartnerPresence`、`IslandRail` 和 `ProjectBotMenu` 使用已有任务流，工作台核对当前项目、版本及已知源码摘要后再标出原对象。
@@ -34,7 +40,7 @@ settings-model 提供默认权限，useDraftStore 迁移旧意图，harness/mode
 
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 
-- **项目专员**　ProjectDesk 提供文本委托、历史稿件和方案应用，CrewCards 复用交付操作。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
+- **项目专员**　ProjectDesk 管理委托、草稿与引用。ProjectDialogue 组合对话与委托，工作台仍使用 CrewCards。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 

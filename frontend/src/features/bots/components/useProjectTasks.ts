@@ -36,7 +36,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
   const links = useMemo(() => trackLinks(roster, current?.items ?? []), [current, roster])
   const projectName = name || scope.projects.find(p => p.id === projectId)?.name || projectId
   const approve = <T,>(title: string, target: string, detail: string, execute: () => Promise<T>,
-    options: Partial<Pick<LocalRequest, 'domain' | 'actor' | 'ceiling' | 'registryId'>> = {}) => {
+    options: Partial<Pick<LocalRequest, 'domain' | 'actor' | 'ceiling' | 'registryId' | 'entryKey'>> = {}) => {
     if (!projectId) throw new Error('请先选择项目')
     return perform({ domain: 'studio', actor: 'specialist', projectId, title, target, detail, ...options }, () => {
       if (latest.current?.projectId !== projectId || latest.current.error) {
@@ -85,7 +85,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
           }
           await changeProjectTask(projectId, task, action)
         }, { domain: task.botId === 'environment' ? 'environment' : 'studio',
-          registryId: task.botId, ceiling: task.advisory ? 'deny' : limits(task.botId, task.trackId, true) })
+          registryId: task.botId, entryKey: 'task:' + task.taskId, ceiling: task.advisory ? 'deny' : limits(task.botId, task.trackId, true) })
     } finally {
       submitting.current.delete(task.taskId)
     }
@@ -173,7 +173,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
       : binding ? bindingLabel(binding.mode) : '仅本次'
     return approve('委托' + delegationTitle(roster, input), target || input.scout?.envId || trackId || (file && '整轨 · ' + file) || node || '当前工作稿',
       detail || '仅限已授权环境', () => submit(input, key), { domain, registryId: input.botId,
-        ceiling: limits(input.botId, trackId) ?? (confirmEnvironment ? 'ask' : undefined) })
+        entryKey: input.previousTaskId ? 'task:' + input.previousTaskId : undefined, ceiling: limits(input.botId, trackId) ?? (confirmEnvironment ? 'ask' : undefined) })
   }
   const delegateMention = (botId: string, target: string, prompt: string, send: (text: string) => Promise<boolean>,
     trackId?: string, permission?: HarnessSelection['permissionMode']) => {

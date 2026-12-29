@@ -13,7 +13,7 @@ type Undo = () => void
 // 原话仅随本窗口的动作流转，作用域来自提交时的真实项目。
 type Dialogue = { chat?: { projectId?: string; text: string } }
 type Description = Dialogue & {
-  memberId?: string; registryId?: string; domain?: Domain; projectId?: string; delegation?: boolean
+  memberId?: string; registryId?: string; domain?: Domain; projectId?: string; delegation?: boolean; entryKey?: string
   actor: string; title: string; target: string; detail?: string
   risk: '只读' | '低风险' | '项目变更' | '授权变更'; reversible?: boolean
 }
@@ -221,7 +221,7 @@ export class ActionRegistry {
     const newProject = project && !specialist?.projects?.includes(project.id)
     return this.run({
       description: { actor: actor === 'harness' ? 'Harness → ' + name : name, title, detail, memberId: req.memberId,
-        domain, projectId, registryId: req.registryId, delegation: req.delegation, reversible: !!req.undo,
+        domain, projectId, registryId: req.registryId, delegation: req.delegation, entryKey: req.entryKey, reversible: !!req.undo,
         target: project ? project.name + ' · ' + target : target, risk: readOnly ? '只读' : project ? '项目变更' : '低风险' },
       authorize: () => authorizeLocal(req, this.adapter.scope, this.snapshot),
       green: req.ceiling || (newProject && specialist?.harness) ? undefined : { label: name + (newProject ? ' · 同时指派到此项目' : project ? ' · 仅此项目' : ' · 本界面操作'),

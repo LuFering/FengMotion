@@ -25,7 +25,7 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
   useEffect(() => {
     if (!latest || seen.current === latest.id) return
     seen.current = latest.id
-    if (latest.actor === '你' || (inChat && !inChat.dataset.member && latest.chat && latest.chat.projectId === scope.projectId)) return
+    if (latest.actor === '你' || (scope.view === 'bots' && !chatHost?.dataset.member && latest.chat && latest.chat.projectId === scope.projectId)) return
     if (latest.outcome !== 'success') {
       if (latest.actor === '全局 Bot' && latest.message) notice.current = toast(latest.message)
       return
@@ -36,7 +36,7 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
         catch (e) { toast(e instanceof Error ? e.message : '操作无法撤销。') }
       } } })
     } else if (latest.actor === '全局 Bot' && latest.message && latest.message !== '已打开') notice.current = toast(latest.message)
-  }, [latest, registry, inChat, scope.projectId])
+  }, [latest, registry, chatHost, scope.projectId, scope.view])
   useLayoutEffect(() => {
     if (!waiting) return
     const key = (e: KeyboardEvent) => {
@@ -52,16 +52,18 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
   if (!waiting) return null
   const { id, title, target, actor, detail, risk, reversible, green } = active
   const nested = document.querySelector('[data-slot="dialog-content"][data-state="open"]:not(.agent-nested)')
-  const inline = inChat && !nested && (active.memberId ? active.memberId === inChat.dataset.member
-    : !inChat.dataset.member && active.chat && active.chat.projectId === scope.projectId) ? inChat : null
+  const inline = inChat && !nested && (inChat.dataset.member
+    ? active.domain === 'studio' && active.projectId === inChat.dataset.project && (active.memberId
+      ? active.memberId === inChat.dataset.member : !!active.registryId && active.registryId === inChat.dataset.registry)
+    : active.chat && active.chat.projectId === inChat.dataset.project) ? inChat : null
   const body = <section className="agent-approval" ref={card} aria-label="操作审批" tabIndex={-1} role="alertdialog"
     aria-labelledby="agent-action" aria-describedby="agent-scope">
-    <header><UiIcon icon={SemIcons.shield} size="sm" />{actor}<span><i className="fm-dot" data-s={statusOf('waiting').s} />{risk}</span>
+    <header><UiIcon icon={SemIcons.shield} size="sm" />{inline ? title : actor}<span><i className="fm-dot" data-s={statusOf('waiting').s} />{risk}</span>
       {!nested && <HintTooltip label="收起到灵动岛，稍后审批"><Button variant="ghost" size="icon-xs" aria-label="稍后审批" onClick={fold}>
         <UiIcon icon={SemIcons.chevronDown} size="xs" /></Button></HintTooltip>}
     </header>
     <div id="agent-scope">
-      <strong id="agent-action">{title}</strong>
+      <strong className={inline ? 'sr-only' : undefined} id="agent-action">{inline ? actor + ' · ' + title : title}</strong>
       <p>{target}</p>
       {detail && !(inline && active.delegation) && <p className="agent-impact">{detail}</p>}
       <small>{reversible ? '可撤销' : '无法一键撤销'}{green && ' · 绿灯范围 ' + green}</small>

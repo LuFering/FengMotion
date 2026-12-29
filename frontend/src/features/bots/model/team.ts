@@ -28,6 +28,7 @@ export interface ComposerDraft {
   text: string
   assigning?: boolean
   intent?: string
+  quoteId?: string
   source?: { id: string; label: string; shot?: ShotSource; inserted?: string }
 }
 

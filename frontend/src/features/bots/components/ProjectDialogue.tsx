@@ -1,18 +1,18 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { MarkdownText } from '@/features/chat/components/MarkdownText'
-import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
-import { toast } from '@/shared/lib/toast'
 import { Button } from '@/shared/ui/button'
 import { useAgents } from '../agents/context'
 import { threadOf } from '../model/botModel'
+import type { dialogueEntries } from '../model/dialogue'
 import { identity } from '../model/team'
-import type { Bot, BotAdoption, BotRun, BotsPageProps } from '../model/types'
-import { adoptRun, cancelBotRun, rereadBotRun, useStoppingRunIds } from '../services/botRunner'
+import type { Bot, BotAdoption, BotsPageProps } from '../model/types'
 import { MemberFace } from './BotParts'
-import { CopyOutput } from './CrewCards'
-import { fmtStamp, isActiveRun, requirementText, runStateView } from './botFormat'
-import { useCrewAction } from './crewContext'
+import { ConversationTask } from './ConversationTask'
+import type { Crew } from './crewContext'
+import { Activity, Answer, ApprovalSlot, Question } from './Dialogue'
+import { RunReply } from './RunReply'
 
 const greetings: Record<string, [string, string, string]> = {
   script: ['告诉我想拍什么、片子多长，我来安排画面和口播。', '设计开场的三秒', '写一版完整分镜'],
@@ -25,129 +25,96 @@ const greetings: Record<string, [string, string, string]> = {
 
 type Props = {
   member: Bot
+  registry: string
   projectId: string
-  rows: BotRun[]
+  entries: ReturnType<typeof dialogueEntries>
+  crew: Crew
   adoptions: BotAdoption[]
-  targetId?: string
+  targetKey?: string
   disabled: boolean
   onOpen: BotsPageProps['onOpenRun']
+  onLocate: BotsPageProps['onLocate']
   suggest?: (idea: string) => void
-  children: ReactNode
+  quote?: (id: string) => void
 }
 
-function Turn({ member, row, adopted, disabled, onOpen }: Pick<Props, 'member' | 'disabled' | 'onOpen'> & {
-  row: BotRun; adopted: boolean
-}) {
-  const { perform } = useAgents()
-  const { pending, run, error } = useCrewAction()
-  const [expanded, expand] = useState(false)
-  const stopping = useStoppingRunIds().has(row.id)
-  const status = runStateView(row.state)
-  const phase = isActiveRun(row) && row.phase && (['analyzing', 'working', 'editing', 'checking', 'rendering'].includes(row.phase)
-    ? creationPhaseLabel(row.phase) : row.phase)
-  const message = requirementText(row.userText)
-  const adopt = () => run(async () => {
-    await perform({ domain: 'studio', actor: 'specialist', projectId: row.projectId, memberId: member.id, title: '采用稿件', target: '项目方案', ceiling: 'ask',
-      detail: '把这一版追加到项目方案。' }, () => adoptRun({ bot: member, run: row }))
-    toast('已追加到项目方案')
-  })
-  return <article className="agent-turn">
-    <div className="agent-question">
-      <span className="sr-only">我</span>
-      <p>{!expanded && message.length > 360 ? message.slice(0, 360) + '…' : message}</p>
-      {message.length > 360 && <Button variant="ghost" size="xs" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-        {expanded ? '收起' : '展开全文'}
-      </Button>}
-    </div>
-    <div className="agent-answer">
-      <MemberFace bot={member} size={24} />
-      <div className="agent-answer-body">
-        <div className="agent-answer-meta">
-          <strong>{identity(member).name}</strong>
-          <span role="status"><i className="fm-dot" data-s={status.s} />{stopping ? '正在停止' : adopted ? '已写入项目方案' : phase || status.label}</span>
-          <time dateTime={row.startedAt}>{fmtStamp(row.startedAt)}</time>
-        </div>
-        {row.reply ? <MarkdownText projectId={row.projectId} text={row.reply} /> : row.error && <p>{row.error}</p>}
-        <div className="agent-answer-actions">
-          {isActiveRun(row) && <Button variant="outline" size="xs" disabled={pending || stopping} onClick={() => void run(() => cancelBotRun(row))}>
-            <UiIcon icon={SemIcons.stop} size="xs" />停止
-          </Button>}
-          {row.state === 'unknown' && <Button size="xs" variant="outline" onClick={() => rereadBotRun(row)}>重新读取状态</Button>}
-          {row.reply && row.state === 'completed' && <>
-            {!adopted && <Button size="xs" variant="outline" disabled={disabled || pending} onClick={() => void adopt()}>采用到项目</Button>}
-            <CopyOutput text={row.reply} />
-          </>}
-          <Button size="xs" variant="ghost" onClick={() => onOpen(row.projectId, row.sessionId)}>
-            打开会话<UiIcon icon={SemIcons.external} size="xs" />
-          </Button>
-        </div>
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </div>
-  </article>
-}
-
-export function ProjectDialogue({ member, projectId, rows, adoptions, targetId, disabled, onOpen, suggest, children }: Props) {
-  const { active, folded, review, setChatHost } = useAgents()
-  const waiting = active?.memberId === member.id && active.phase === 'approval'
+export function ProjectDialogue({ member, projectId, entries, registry, adoptions, targetKey, disabled, onOpen, onLocate, crew, suggest, quote }: Props) {
+  const { active } = useAgents()
+  const pending = active?.projectId === projectId && active.domain === 'studio' &&
+    (active.memberId ? active.memberId === member.id : active.registryId === registry) ? active : undefined
+  const owner = entries.find(e => e.key === pending?.entryKey)
+  const tail = pending && !owner
   const scroller = useRef<HTMLDivElement>(null)
-  const target = useRef<HTMLDivElement>(null)
-  const newest = useRef<HTMLDivElement>(null)
-  const tail = useRef<HTMLDivElement>(null)
-  const fromTask = !!children
-  const latest = rows.at(-1)?.id
+  const target = useRef<HTMLElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const fixed = useRef<HTMLDivElement>(null)
+  const [followNew, resume] = useState(false)
+  const anchored = !!targetKey && !followNew
+  const { away, toBottom } = useScrollFollow(scroller, anchored ? fixed : content,
+    anchored ? null : JSON.stringify(['bot', projectId, member.id]))
   const [all, reveal] = useState(false)
   const intro = member.templateId && Object.hasOwn(greetings, member.templateId) ? greetings[member.templateId] : undefined
   const [welcome, ...ideas] = intro ?? [identity(member).specialty || '把这次的任务交给我吧。']
-  const missing = !!targetId && !rows.some(row => row.id === targetId)
-  const start = all || (targetId && !missing) ? 0 : Math.max(rows.length - 4, 0)
+  const missing = !!targetKey && !entries.some(entry => entry.key === targetKey)
+  const start = all || (targetKey && !missing) || owner ? 0 : Math.max(entries.length - 6, 0)
   const current = threadOf(member, projectId)
-  // 先定位最近一轮，深链进入时再对准来源。后续发送仍滚动到新消息。
+  const approval = pending && (pending.phase === 'approval'
+    ? <ApprovalSlot project={projectId} member={member.id} registry={registry} />
+    : <Activity>{pending.delegation ? '正在发送' : pending.step}</Activity>)
+  // 深链打开时优先定位来源。新发消息后恢复与工作台相同的贴底跟随。
+  if (tail && anchored) resume(true)
+  const sent = tail ? pending.id : undefined
+  useLayoutEffect(() => {
+    if (sent) toBottom()
+  }, [sent, toBottom])
   useLayoutEffect(() => {
     const el = scroller.current
-    if (el && newest.current) el.scrollTop = newest.current.offsetTop
-  }, [latest])
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (el && target.current) el.scrollTop = target.current.offsetTop
-  }, [targetId, fromTask])
-  // 审批通过 Portal 挂入，读到卡片实际高度后只滚动当前对话。
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!waiting || !el || !tail.current) return
-    const observer = new ResizeObserver(() => { el.scrollTop = el.scrollHeight })
-    observer.observe(tail.current)
-    return () => observer.disconnect()
-  }, [waiting, folded])
-  return <div className="agent-dialogue" aria-label="项目对话" role="region" ref={scroller}>
-    {!missing && !rows.length && !fromTask && !waiting && <div className="agent-hello">
-      <MemberFace bot={member} size={48} />
-      <h2>你好，我是{identity(member).name}</h2>
-      <p>{welcome}</p>
-      {suggest && ideas.length > 0 && <div>{ideas.map(idea =>
-        <Button key={idea} size="sm" variant="ghost" onClick={() => suggest(idea)}>{idea}<UiIcon icon={SemIcons.external} size="xs" /></Button>,
-      )}</div>}
-    </div>}
-    {start > 0 && <Button variant="ghost" size="xs" className="agent-earlier" onClick={() => reveal(true)}>
-      <UiIcon icon={SemIcons.history} size="xs" />更早的对话
-    </Button>}
-    {rows.slice(start).map((row, index) => <div key={row.id} ref={row.id === targetId ? target : row.id === latest ? newest : undefined}>
-      {(index === 0 ? row.sessionId !== current : rows[start + index - 1].sessionId !== row.sessionId) &&
-        <p className="agent-session-label">{row.sessionId === current ? '当前会话' : '历史会话'}</p>}
-      <Turn member={member} row={row} disabled={disabled} onOpen={onOpen}
-        adopted={adoptions.some(a => a.botId === member.id && a.projectId === projectId && a.runId === row.id)} />
-    </div>)}
-    {rows.length > 0 && rows.at(-1)?.sessionId !== current && <p className="agent-session-label">{current ? '当前会话' : '新会话'}</p>}
-    {missing && <div ref={target} role="status">本项目中找不到指定的委托记录。</div>}
-    {children && <div ref={target}>{children}</div>}
-    {waiting && active.delegation && active.detail && <article className="agent-turn">
-      <div className="agent-question"><p>{active.detail}</p></div>
-    </article>}
-    <div className="agent-approval-slot" ref={tail}>
-      {waiting && folded && <Button variant="outline" size="sm" onClick={review}>
-        <UiIcon icon={SemIcons.shield} size="sm" />查看审批
-      </Button>}
-      <div className="agent-chat-approval" ref={setChatHost} data-member={member.id} />
+    if (anchored && el && target.current) el.scrollTop = target.current.offsetTop - 16
+  }, [targetKey, missing, anchored])
+  return <div className="agent-thread">
+    <div className="agent-dialogue" aria-label="项目对话" role="region" ref={scroller}>
+      <div ref={content} className="agent-messages">
+        {!missing && !entries.length && !tail && <div className="agent-hello">
+          <MemberFace bot={member} size={48} />
+          <h2>你好，我是{identity(member).name}</h2>
+          <p>{welcome}</p>
+          {suggest && ideas.length > 0 && <div>{ideas.map(idea =>
+            <Button key={idea} size="sm" variant="ghost" onClick={() => suggest(idea)}>{idea}<UiIcon icon={SemIcons.external} size="xs" /></Button>,
+          )}</div>}
+        </div>}
+        {start > 0 && <Button variant="ghost" size="xs" className="agent-earlier" onClick={() => reveal(true)}>
+          <UiIcon icon={SemIcons.history} size="xs" />更早的对话
+        </Button>}
+        {entries.slice(start).map((entry, i) => {
+          const previous = entries[start + i - 1]
+          const row = 'run' in entry ? entry.run : undefined
+          const task = 'task' in entry ? entry.task : undefined
+          const previousSession = i && 'run' in previous ? previous.run.sessionId : current
+          const location = task && { projectId, sessionId: task.sessionId, trackId: task.trackId }
+          return <article key={entry.key} className="agent-turn" data-run-id={row?.id} data-task-id={task?.taskId}
+            ref={entry.key === targetKey ? target : undefined}>
+            {row && row.sessionId !== previousSession &&
+              <p className="agent-session-label">{row.sessionId === current ? '当前会话' : '历史会话'}</p>}
+            {row && <RunReply member={member} row={row} disabled={disabled} onOpen={onOpen} quote={quote} suggest={suggest}
+              adopted={adoptions.some(a => a.botId === member.id && a.projectId === projectId && a.runId === row.id)} />}
+            {task && location && <Answer member={member} time={task.updatedAt}>
+              <ConversationTask task={task} crew={{ ...crew, seek: seconds => onLocate({ ...location, seconds }) }}
+                locate={() => onLocate(location)} />
+            </Answer>}
+            {entry === owner && <div className="agent-in-response">{approval}</div>}
+          </article>
+        })}
+        {missing && <article ref={target} role="status">{targetKey.startsWith('task:') && !crew.roster
+          ? crew.error || '正在读取任务…' : '本项目中找不到指定的委托记录。'}</article>}
+        {tail && <article className="agent-turn">
+          {pending.delegation && pending.detail && <Question text={pending.detail} />}
+          <Answer member={member}>{approval}</Answer>
+        </article>}
+      </div>
     </div>
+    {away && <HintTooltip label="回到最新"><Button className="agent-follow" variant="outline" size="icon-sm"
+      aria-label="回到最新" onClick={() => { resume(true); toBottom('smooth') }}>
+      <UiIcon icon={SemIcons.arrowDown} size="sm" />
+    </Button></HintTooltip>}
   </div>
 }
