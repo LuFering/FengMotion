@@ -1,15 +1,16 @@
-/* 两个面板共用退场曲线。文案保留布局高度，视频在退场期间先解码首帧。 */
-.hf-stage { position: relative; }
+/* 两个面板共用原版 3D 翻转缩放转场（保留 hf-stage-out 名称供组件与测试监听）。 */
+.hf-stage { position: relative; perspective: 1600px; }
+.hf-panel { transform-origin: 50% 50%; backface-visibility: hidden; will-change: transform, opacity; }
 .hf-panel-text { position: relative; }
 .hf-video-panel {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   pointer-events: none;
 }
 .hf-stage[data-phase="textOut"] .hf-panel-text,
-.hf-stage[data-phase="videoOut"] .hf-video-panel { animation: hf-stage-out .36s cubic-bezier(.42,0,.72,.52) both; }
+.hf-stage[data-phase="videoOut"] .hf-video-panel { animation: hf-stage-out .62s cubic-bezier(.55,.06,.68,.19) both; }
 .hf-stage:is([data-phase="video"], [data-phase="videoOut"]) .hf-panel-text,
 .hf-stage[data-phase="textOut"] .hf-video-panel { visibility: hidden; opacity: 0; pointer-events: none; }
-.hf-stage[data-phase="video"] .hf-video-panel { animation: hf-stage-in .48s cubic-bezier(.2,.7,.25,1) both; }
+.hf-stage[data-phase="video"] .hf-video-panel { animation: hf-stage-in .62s cubic-bezier(.16,.84,.3,1) both; }
 .hf-reel-frame {
   position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
   border-radius: 14px; border: 1px solid var(--hf-line); background: #000; box-shadow: var(--hf-shadow);
@@ -30,16 +31,16 @@
 .hf-stage[data-paused] .hf-reel { animation-play-state: paused; }
 
 @keyframes hf-stage-in {
-  from { opacity: 0; transform: translateY(7px) scale(.976); filter: blur(3px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: perspective(1600px) rotateY(88deg) scale(.72); }
+  to   { opacity: 1; transform: perspective(1600px) rotateY(0deg) scale(1); }
 }
 @keyframes hf-stage-out {
-  from { opacity: 1; transform: none; filter: none; }
-  to { opacity: 0; transform: translateY(-6px) scale(.98); filter: blur(3px); }
+  from { opacity: 1; transform: perspective(1600px) rotateY(0deg) scale(1); }
+  to   { opacity: 0; transform: perspective(1600px) rotateY(-88deg) scale(.72); }
 }
 @keyframes hf-reel-zoom {
-  from { transform: scale(1); }
-  to { transform: scale(1.035); }
+  from { transform: scale(1.02); }
+  to   { transform: scale(1.08); }
 }
 
 @media (prefers-reduced-motion: reduce) {
