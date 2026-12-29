@@ -51,7 +51,7 @@ export async function dialogueApi(page, reply = script) {
       }
       if (path === '/api/chat-sessions/' + session.id + '/messages') {
         calls.messages.push(req.postDataJSON())
-        return json({ id: 'opening-brief', sessionId: session.id, role: 'user', text: calls.messages.at(-1).text, createdAt: now })
+        return json({ id: calls.messages.length === 1 ? 'opening-brief' : 'follow-' + calls.messages.length, sessionId: session.id, role: 'user', text: calls.messages.at(-1).text, createdAt: now })
       }
       if (path === root + '/creation-jobs') {
         calls.jobs.push(req.postDataJSON())

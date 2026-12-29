@@ -4,6 +4,9 @@
 
 制作搭档订阅现有创作进度流，复用项目和会话下与用户消息、请求标识匹配的作业。公开叙述随快照和增量更新，工具参数与思考段不拼入正文。只有作业的最终回复可作为文本稿件采用。实时工具审批沿用下方接口和本轮权限，区别于 Bot 页的应用操作绿灯。本次未新增或更改 HTTP 字段。
 
+- 和工作台共用 `toolCalls`、`reasoningSegments`、`diagnostics`，依照 `textOffset` 与 `order` 排列正文和过程，以 `callId` 更新节点。工程委托的 `partial` 仅代表该委托的文字，不代表导演回合的工具调用。
+- 回看时读取项目下的 `GET /api/chat-sessions/{sessionId}/messages`。助手回复的 `taskId` 对应触发作业的用户消息。先核对 `sessionId` 与 `render.requestId`，旧记录缺请求号时仅接受同轮正文唯一匹配的记录。任务清单、交付文件及诊断均取自实际消息。历史快照不提供审批操作。
+
 ## 2026-12-29 · 创作权限与交互审批
 
 - `POST /api/projects/{projectId}/creation-jobs` 顶层可选 `permissionMode`。五个值依次为 `plan`（只读）、`approval_required`（逐次审批）、`auto_accept_edits`（自动接受项目内常规编辑）、`auto`（再放行白名单自检）、`full_access`（完全访问）。任务 `selection.permissionMode` 可回显本轮权限。引擎能力见[设置契约](settings-ui.md)。

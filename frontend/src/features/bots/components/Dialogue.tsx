@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { MarkdownText } from '@/features/chat/components/MarkdownText'
-import { StreamedText } from '@/features/chat/components/StreamedText'
+import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { useAgents } from '../agents/context'
@@ -9,11 +8,10 @@ import type { Bot } from '../model/types'
 import { MemberFace } from './BotParts'
 import { fmtStamp } from './botFormat'
 
-export function LiveText({ projectId, text }: { projectId: string; text: string }) {
-  return <div className="agent-live-reply">
-    <StreamedText text={text} live>{visible =>
-      <MarkdownText text={visible} projectId={projectId} streaming />}
-    </StreamedText>
+// 工程委托仅有自己的增量正文。不能借用导演父回合的工具树或审批。
+export function LiveText({ projectId, text, id }: { projectId: string; text: string; id: string }) {
+  return <div className="cv3-col agent-live-reply">
+    <AiMessageBlock m={{ id, text, role: 'ai', streaming: true }} projectId={projectId} isLast pending />
   </div>
 }
 

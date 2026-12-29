@@ -12,6 +12,7 @@ import { MemberFace } from './BotParts'
 import { ConversationTask } from './ConversationTask'
 import type { Crew } from './crewContext'
 import { Activity, Answer, ApprovalSlot, Question } from './Dialogue'
+import { useBotReplies } from './useBotThread'
 import { RunReply } from './RunReply'
 
 const greetings: Record<string, [string, string, string]> = {
@@ -36,9 +37,10 @@ type Props = {
   onLocate: BotsPageProps['onLocate']
   suggest?: (idea: string) => void
   quote?: (id: string) => void
+  send?: (text: string) => void
 }
 
-export function ProjectDialogue({ member, projectId, entries, registry, adoptions, targetKey, disabled, onOpen, onLocate, crew, suggest, quote }: Props) {
+export function ProjectDialogue({ member, projectId, entries, registry, adoptions, targetKey, disabled, onOpen, onLocate, crew, suggest, quote, send }: Props) {
   const { active } = useAgents()
   const pending = active?.projectId === projectId && active.domain === 'studio' &&
     (active.memberId ? active.memberId === member.id : active.registryId === registry) ? active : undefined
@@ -51,13 +53,24 @@ export function ProjectDialogue({ member, projectId, entries, registry, adoption
   const [followNew, resume] = useState(false)
   const anchored = !!targetKey && !followNew
   const { away, toBottom } = useScrollFollow(scroller, anchored ? fixed : content,
-    anchored ? null : JSON.stringify(['bot', projectId, member.id]))
+    anchored ? null : JSON.stringify(['bot', projectId, member.id]), '[data-question-form-interactive="true"]')
   const [all, reveal] = useState(false)
   const intro = member.templateId && Object.hasOwn(greetings, member.templateId) ? greetings[member.templateId] : undefined
   const [welcome, ...ideas] = intro ?? [identity(member).specialty || '把这次的任务交给我吧。']
   const missing = !!targetKey && !entries.some(entry => entry.key === targetKey)
   const start = all || (targetKey && !missing) || owner ? 0 : Math.max(entries.length - 6, 0)
   const current = threadOf(member, projectId)
+  const visible = entries.slice(start)
+  const runs = visible.flatMap(e => 'run' in e ? [e.run] : [])
+  const history = useBotReplies(projectId, runs)
+  const latest = runs.at(-1)
+  const nextInSession = new Map<string, string>()
+  const following = new Map<string, string>()
+  for (const row of runs.slice().reverse()) {
+    const next = following.get(row.sessionId)
+    if (next) nextInSession.set(row.id, next)
+    following.set(row.sessionId, row.userText)
+  }
   const approval = pending && (pending.phase === 'approval'
     ? <ApprovalSlot project={projectId} member={member.id} registry={registry} />
     : <Activity>{pending.delegation ? '正在发送' : pending.step}</Activity>)
@@ -85,7 +98,10 @@ export function ProjectDialogue({ member, projectId, entries, registry, adoption
         {start > 0 && <Button variant="ghost" size="xs" className="agent-earlier" onClick={() => reveal(true)}>
           <UiIcon icon={SemIcons.history} size="xs" />更早的对话
         </Button>}
-        {entries.slice(start).map((entry, i) => {
+        {history.error && <div className="agent-earlier" role="alert">部分执行过程未能读回
+          <Button variant="ghost" size="xs" onClick={history.retry}>重新读取</Button>
+        </div>}
+        {visible.map((entry, i) => {
           const previous = entries[start + i - 1]
           const row = 'run' in entry ? entry.run : undefined
           const task = 'task' in entry ? entry.task : undefined
@@ -95,7 +111,9 @@ export function ProjectDialogue({ member, projectId, entries, registry, adoption
             ref={entry.key === targetKey ? target : undefined}>
             {row && row.sessionId !== previousSession &&
               <p className="agent-session-label">{row.sessionId === current ? '当前会话' : '历史会话'}</p>}
-            {row && <RunReply member={member} row={row} disabled={disabled} onOpen={onOpen} quote={quote} suggest={suggest}
+            {row && <RunReply member={member} row={row} saved={history.reply(row)} onLocate={onLocate}
+              nextUserText={nextInSession.get(row.id)} isLast={row === latest && row.sessionId === current}
+              send={row === latest && row.sessionId === current ? send : undefined} disabled={disabled} onOpen={onOpen} quote={quote} suggest={suggest}
               adopted={adoptions.some(a => a.botId === member.id && a.projectId === projectId && a.runId === row.id)} />}
             {task && location && <Answer member={member} time={task.updatedAt}>
               <ConversationTask task={task} crew={{ ...crew, seek: seconds => onLocate({ ...location, seconds }) }}

@@ -9,8 +9,8 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { storyboardTiming } from '../model/dialogue'
 import { shotPreviewText } from './botFormat'
 
-export function Manuscript({ text, projectId, script, deliverable }: {
-  text: string; projectId: string; script: boolean; deliverable?: string
+export function Manuscript({ text, projectId, script, deliverable, onSeekTime }: {
+  text: string; projectId: string; script: boolean; deliverable?: string; onSeekTime?: (seconds: number) => void
 }) {
   const [open, expand] = useState(false)
   const [long, setLong] = useState(false)
@@ -55,7 +55,7 @@ export function Manuscript({ text, projectId, script, deliverable }: {
     observer.observe(box)
     return () => observer.disconnect()
   }, [text])
-  const full = <MarkdownText projectId={projectId} text={text} />
+  const full = <MarkdownText projectId={projectId} text={text} onSeekTime={onSeekTime} />
   if (!shots && text.length <= 140 && text.split('\n').length <= 3) return full
   return <section className="agent-paper" aria-label="交付稿件">
     <header>

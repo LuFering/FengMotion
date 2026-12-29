@@ -12,7 +12,7 @@ import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { TurnApprovals } from '@/features/chat/components/conversation/ApprovalCard'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
-import { buildThreadItems } from '@/features/chat/model/threadItems'
+import { buildThreadItems, creationThreadMessage } from '@/features/chat/model/threadItems'
 import { creationLiveAgentPhase, creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender, shippedInVersion } from '@/features/chat/model/creationTurn'
 import { RenderCard } from '@/features/chat/components/RenderCard'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
@@ -235,17 +235,9 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
       onRetryMessages?.(currentSession.id)
     }
   }, [creation.running?.requestId, currentSession?.origin, currentSession?.id, onRetryMessages, execution])
-  const items = useMemo(() => buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => {
-    const live = creation.liveProgressOf(turn)
-    return {
-      id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? turn.narration ?? '',
-      ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
-      ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
-      ...(live?.diagnostics?.length ? { diagnostics: live.diagnostics } : {}),
-      ...(turn.cancelled ? { stopped: true } : {}),
-      taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
-    }
-  }), [messages, creation, projectId, currentSession?.id])
+  const items = useMemo(() => buildThreadItems(messages, creation.turnOf, turn =>
+    creationThreadMessage(turn, creation.liveProgressOf(turn), projectId, currentSession?.id)),
+  [messages, creation, projectId, currentSession?.id])
 
   const last = messages[messages.length - 1]
   const replying = last?.role === 'ai' && last.streaming === true

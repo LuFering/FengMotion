@@ -16,7 +16,7 @@ import { registryId } from '../services/memberProfiles'
 import { trackRoleOf } from '../model/projectTasks'
 import type { Bot, BotLaunch, BotsPageProps } from '../model/types'
 import { useProjectTasks } from './useProjectTasks'
-import { isActiveRun, plainFirstLine } from './botFormat'
+import { isActiveRun, plainFirstLine, requirementText } from './botFormat'
 import { CrewPresets } from './TrackPresets'
 import { dialogueEntries, prepareMessage } from '../model/dialogue'
 import { EnvironmentDesk } from './EnvironmentDesk'
@@ -75,15 +75,17 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     }
     field.current?.focus()
   }
-  const send = async () => {
-    if (!canSend) return
-    const finish = beginBotSend(key, true)
+  const send = async (answer?: string) => {
+    // 提问卡和样帧直接回答当前会话。保留输入框草稿与引用，仍经同一条审批路径。
+    if (answer === undefined ? !canSend : !followUp || !answer.trim() || busy || active || denied) return
+    const payload = answer ?? message
+    const finish = beginBotSend(key, answer === undefined)
     try {
       await perform({ domain: 'studio', actor: 'specialist', projectId, memberId: member.id, delegation: true, title: '委托' + name,
-        target: '工作台 · 项目会话', detail: message }, async () => {
+        target: '工作台 · 项目会话', detail: requirementText(payload) }, async () => {
         const bot = resolveSender()
         const instruction = specialists.studio.instruction
-        const submission = instruction ? message + '\n\n补充要求\n' + instruction : message
+        const submission = instruction ? payload + '\n\n补充要求\n' + instruction : payload
         await sendToBot({ bot, projectId, direct: true, text: submission, values: draft?.values,
           mode: followUp ? 'followup' : 'brief', onSessionCreated: props.onSessionCreated })
       })
@@ -94,7 +96,7 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     {presets && <CrewPresets project={project?.name} crew={crew} close={() => showPresets(false)}
       members={members.filter(trackRoleOf).map(m => ({ value: registryId(m, members), label: identity(m).name }))} />}
     <ProjectDialogue key={key + (targetKey ?? '')} member={member} registry={owner} projectId={projectId} entries={entries} crew={actions} adoptions={adoptions}
-      targetKey={targetKey}
+      targetKey={targetKey} send={followUp && !denied ? answer => void send(answer) : undefined}
       disabled={busy || denied || !!active} onOpen={props.onOpenRun} onLocate={props.onLocate}
       quote={denied || sending[key] ? undefined : reference} suggest={denied || sending[key] ? undefined : suggest} />
     {(error || quoteError || sendErrors[key]) && <p role="alert">{error || quoteError || sendErrors[key]}</p>}

@@ -3,7 +3,8 @@
 ## Bot 对话（2026-12-30）
 
 - `features/bots/model/dialogue` 按项目、本机成员和工程名册身份组装消息，区分运行与任务标识，校验引用和可预演的秒数。`components/Dialogue` 复用提问、回复、流式文字和审批落点，全局指令与项目委托各自保留执行入口。
-- `components/ProjectDialogue` 负责阅读位置与深链。`RunReply` 消费 `chat/hooks/thread/useCreationTurns`，共享 `StreamedText`、`MarkdownText` 和 `TurnApprovals`。`services/botRunner` 将已核验作业同步到 `creationTurnsStore`，沿用原来的提交、停止和终态处理。`PartnerContext` 仅传当前回合身份与短状态给 `useIslandActivities`，不保存增量正文。
+- `components/ProjectDialogue` 负责阅读位置与深链。`RunReply` 与工作台共用 `chat/model/threadItems` 的 `creationThreadMessage` 和 `AiMessageBlock`，按同一顺序显示正文、思考段、工具树、搜索与交付。通过 `finalContent` 和 `actions` 放入稿件阅读器与采用操作。实时审批交给 `TurnApprovals`，清单使用 `ChecklistDrawer`。
+- `components/useBotThread` 中的 `useBotReplies` 按可见会话读取历史。`model/conversation` 核对会话、用户消息与作业请求，合并历史和当前稿件。`services/botRunner` 将已核验作业同步到 `creationTurnsStore`，沿用原来的提交、停止和终态处理。`PartnerContext` 仅传当前回合身份与短状态给 `useIslandActivities`，不保存增量正文。
 - `components/ConversationTask` 处理工程委托的追问、样例对照与工作稿采用。`Manuscript` 在识别到标准脚本时展示分镜。动作申请的 `entryKey` 只用于将审批定位到消息，不参与授权或写入持久审计记录。
 
 ## 子 Bot 与创作对象（2026-12-30）

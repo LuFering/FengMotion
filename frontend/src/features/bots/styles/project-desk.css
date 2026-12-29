@@ -258,7 +258,7 @@ html[data-motion="reduce"] .agent-frame-meter { display: none; }
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 16px;
-  margin: 0;
+  margin: 12px 0 0;
   background: var(--surf);
   border: 1px solid var(--line2);
   border-radius: var(--fm-radius-panel);
@@ -272,3 +272,11 @@ html[data-motion="reduce"] .agent-frame-meter { display: none; }
 .agent-thread .approval-card footer button:last-child { margin-right: auto; color: var(--dim); }
 .agent-thread .approval-card footer button:last-child:hover { color: var(--bad); }
 .agent-thread .approval-card input { border-radius: var(--fm-radius-ctl); }
+
+.agent-answer .cv3-ai-block > .ai-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.agent-answer .ai-actions .agent-answer-actions { margin-top: 0; }
+.agent-answer .cv3-ai-block .cm-time { display: none; }

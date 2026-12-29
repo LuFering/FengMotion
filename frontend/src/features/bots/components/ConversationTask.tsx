@@ -165,7 +165,7 @@ export function ConversationTask({ task, crew, locate }: { task: ProjectBotTask;
   return <section className="bt-crew-card bt-dialogue-task" aria-label={projectTaskTitle(task)}>
     <TaskProcess task={task} />
     {body && !(running && task.phase === body) && <p>{body}</p>}
-    {running && task.partial && <LiveText text={task.partial} projectId={task.projectId} />}
+    {running && task.partial && <LiveText id={task.taskId} text={task.partial} projectId={task.projectId} />}
     {answer && <div className="bt-dialogue-actions">
       {task.choices?.map(choice => <Button key={choice} size="sm" variant="outline" disabled={busy || denied}
         onClick={() => void run(() => crew.dispatch({ botId: task.botId, previousTaskId: task.taskId, answer: choice }))}>
