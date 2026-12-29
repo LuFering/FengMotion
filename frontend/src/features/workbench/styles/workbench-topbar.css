@@ -471,7 +471,7 @@ html[data-theme="tactile"] .wb-topbar-note[data-tone="busy"] {
   height: 28px;
   padding: 2px;
   border-radius: var(--fm-radius-ctl);
-  background: color-mix(in srgb, var(--tx) 5%, transparent);
+  --fm-slide-radius: calc(var(--fm-radius-ctl) - 2px);
   border: 1px solid var(--line);
 }
 
@@ -490,38 +490,17 @@ html[data-theme="tactile"] .wb-topbar-note[data-tone="busy"] {
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
-    background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out),
-    box-shadow var(--fm-dur-micro, 140ms) var(--fm-ease, ease-out);
+  transition: color 150ms ease-out;
 }
 
-.wb-topbar-source button:hover:not(:disabled) {
-  color: var(--tx);
-  background: transparent;
-}
+.wb-topbar-source button:hover:not(:disabled, [aria-checked="true"]) { color: var(--tx); }
 
 .wb-topbar-source button[aria-checked="true"] {
-  background: var(--raised);
-  color: var(--tx);
+  color: var(--fm-slide-fg);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .07);
 }
 
-html[data-theme="dark"] .wb-topbar-source button[aria-checked="true"] {
-  background: color-mix(in srgb, var(--tx) 12%, var(--panel));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
-}
-
-html[data-theme="tactile"] .wb-topbar-source {
-  border-color: var(--line2);
-}
-
-html[data-theme="tactile"] .wb-topbar-source button[aria-checked="true"] {
-  background: var(--acc);
-  color: var(--on-accent, var(--acc-ink));
-  box-shadow: inset 0 0 0 1px var(--line2);
-}
+html[data-theme="tactile"] .wb-topbar-source { border-color: var(--line2); }
 
 .wb-topbar-source button:disabled {
   opacity: 0.45;

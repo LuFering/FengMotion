@@ -21,33 +21,29 @@ html[data-theme="tactile"] .wb-resource-picker[data-slot="dialog-content"] {
 .wb-resource-subtitle { margin:0; font-size:12px; line-height:17px; color:var(--dim); }
 .wb-resource-picker [data-slot="tabs-list"] {
   width:100%; height:36px; padding:3px; border-radius:10px;
-  background:var(--hole); border:1px solid var(--line);
+  --fm-slide-radius:7px; border:1px solid var(--line);
 }
 .wb-resource-picker [data-slot="tabs-trigger"] {
   font-size:12.5px; font-weight:500; border-radius:7px; color:var(--dim); gap:6px;
   border:1px solid transparent; box-shadow:none;
 }
-.wb-resource-picker [data-slot="tabs-trigger"][aria-selected="true"] {
-  font-weight:600; color:var(--fg); background:var(--surf);
-  border-color:var(--line); box-shadow:0 1px 2px rgb(0 0 0 / .08);
+.wb-resource-picker .fm-slide > button {
+  background:transparent; color:var(--dim); transition:color 150ms ease-out;
+}
+.wb-resource-picker .fm-slide > button:hover {color:var(--fg)}
+.wb-resource-picker .fm-slide > button:is([aria-selected=true], [aria-pressed=true], [data-state=on]) {
+  font-weight:600; color:var(--fm-slide-fg);
 }
 .wb-resource-picker [data-slot="tabs-content"] {gap:10px; padding:6px 0 2px; overscroll-behavior:contain}
 .wb-resource-section { display:flex; flex-direction:column; gap:6px; }
 .wb-resource-label-row { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
 .wb-resource-label { font-size:11.5px; font-weight:560; color:var(--dim); }
 .wb-resource-picker .wb-resource-hint {font-size:11.5px; color:var(--dim); line-height:16px}
+.wb-resource-picker [data-slot="toggle-group"] {padding:3px; border-radius:10px; --fm-slide-radius:7px}
 .wb-resource-picker .wb-resource-uses {display:grid; width:100%; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px}
 .wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"] {
-  height:32px; min-width:0; gap:4px; padding:0 6px; font-size:12px; font-weight:500;
-  color:var(--dim); background:var(--hole); border:1px solid transparent; border-radius:8px;
-  transition:background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-}
-.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"]:hover { color:var(--fg); background:var(--hm-hover, var(--soft)); }
-.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"][data-state="on"] {
-  border-color:var(--line2); font-weight:600; background:var(--fg); color:var(--surf);
-}
-html[data-theme="tactile"] .wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"][data-state="on"] {
-  background:var(--acc); color:var(--on-accent); border-color:var(--line2); box-shadow:1.5px 1.5px 0 var(--line2);
+  height:32px; min-width:0; gap:4px; padding:0 6px; font-size:12px;
+  border:1px solid transparent; border-radius:7px;
 }
 .wb-resource-picker .wb-resource-uses [data-state="off"] svg {display:none}
 .wb-resource-filters { display:grid; grid-template-columns:minmax(0, 1.25fr) minmax(0, 1fr); gap:8px; }
@@ -89,6 +85,8 @@ html[data-theme="tactile"] .wb-resource-picker .wb-resource-uses [data-slot="tog
 @media(max-width:460px) {
   .wb-resource-picker[data-slot="dialog-content"] {padding-inline:12px; height:min(598px, calc(100dvh - 32px))}
   .wb-resource-picker .wb-resource-uses {grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* 窄窗改为两列，直接落在选中项，避免跨行穿过其他用途。 */
+  .wb-resource-uses > .fm-slide-thumb {transition-property:opacity}
   .wb-resource-filters {grid-template-columns:1fr}
   .wb-resource-picker .wb-resource-row {padding-inline:4px; gap:7px}
 }

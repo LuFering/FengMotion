@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { Button } from '@/shared/ui/button'
 import type * as React from 'react'
 import { SearchField } from '@/shared/components/SearchField'
@@ -68,6 +69,7 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
   const showSource = Boolean(sourceFilter) || sources.length > 1
   const showFilters = showCat || showSource || showExec || showPreview || showImpl || showInput || showComplexity
   const techCount = activeCount
+  const scopeRef = useSlidingIndicator({ activeKey: scope, deps: [SCOPES, showAllCount] })
 
   const sortOptions = [
     { value: 'cat', label: '按分类' },
@@ -78,7 +80,8 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
 
   return (
     <div className="fx-meta">
-      <nav className="fx-meta-scope" aria-label="范围">
+      <nav ref={scopeRef} className="fx-meta-scope fm-slide fm-slide-track" aria-label="范围">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {SCOPES.map((s) => (
           <Button key={s.id} variant="ghost" size="sm" type="button" data-on={scope === s.id ? '' : undefined} aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>
             {/* 「全部」的数字和类型页签的「全部」是同一个数：页签在时不重复写，页签收起时写在这里 */}

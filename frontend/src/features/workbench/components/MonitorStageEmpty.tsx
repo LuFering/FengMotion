@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useRef, useState } from 'react'
 import { aspectOf, briefFormats, DEFAULT_PICTURE_SPEC, resizeSpec, sameSpec, specSummary, type PictureSpec } from '../model/briefFormat'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -331,6 +332,7 @@ function FramingPreview({ framing, onWrite, busyState = null }: { framing: Frami
   const spec = draftSpec ?? project
   const ratio = spec.width / spec.height
   const format = aspectOf(spec)
+  const formatRef = useSlidingIndicator({ activeKey: format?.ratio })
   const isDefault = sameSpec(spec, DEFAULT_PICTURE_SPEC)
   const sizes = [720, 1080, 2160].map(edge => resizeSpec(spec, format ?? briefFormats[0], edge))
   const size = (s: PictureSpec) => `${s.width} × ${s.height}`
@@ -457,7 +459,8 @@ function FramingPreview({ framing, onWrite, busyState = null }: { framing: Frami
               )}
             </div>
             <div className="wb-framing-tools" data-locked={locked || undefined}>
-              <div className="wb-framing-formats" role="group" aria-label="画幅比例">
+              <div ref={formatRef} className="wb-framing-formats fm-slide fm-slide-track" role="group" aria-label="画幅比例">
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 {briefFormats.map(option => (
                   <Button type="button" key={option.ratio} size="sm" variant="ghost" aria-pressed={format === option}
                     aria-label={option.label + ' ' + option.ratio} disabled={saving || locked}

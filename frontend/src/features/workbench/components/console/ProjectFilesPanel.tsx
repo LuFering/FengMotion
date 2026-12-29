@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { ProjectArtifact } from '@/api/artifacts'
@@ -115,6 +116,7 @@ export function ProjectFilesPanel({ projectId, target, onOpen, onReference, film
 }) {
   const { result, refresh } = useProjectFiles(projectId)
   const [filter, setFilter] = useState<FileFilter>('全部')
+  const filterRef = useSlidingIndicator({ activeKey: filter })
   const [query, setQuery] = useState('')
   const panel = useRef<HTMLDivElement>(null)
   const lastPath = useRef<string | null>(null)
@@ -136,7 +138,8 @@ export function ProjectFilesPanel({ projectId, target, onOpen, onReference, film
   const back = () => onOpen(null)
   return <div className="fw-scroll wb-side-page wb-files" ref={panel} role="tabpanel" aria-label="文件" tabIndex={0}>
     {!target && <header className="wb-files-head">
-      <div className="wb-filter-row" role="group" aria-label="文件分类">
+      <div ref={filterRef} className="wb-filter-row fm-slide fm-slide-track" role="group" aria-label="文件分类">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {fileFilters.map(value => <Button key={value} size="xs" variant="ghost" type="button"
           aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</Button>)}
       </div>

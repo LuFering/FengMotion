@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { navigateTabs } from '../tabNavigation'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -61,6 +62,7 @@ export function EditorRunDrawer({
   viewing,
   workflowId,
 }: EditorRunDrawerProps) {
+  const tabsRef = useSlidingIndicator({ activeKey: drawerTab })
   if (!drawerOpen && !running) return null
   const media = workflowArtifactMedia(viewing, lastRun)
 
@@ -109,7 +111,8 @@ export function EditorRunDrawer({
             <pre>{JSON.stringify(lastRun.nodeIO, null, 2)}</pre>
           </details>
         )}
-        <div className="wfe-tabs sm" role="tablist" onKeyDown={navigateTabs} aria-label="日志视图">
+        <div ref={tabsRef} className="wfe-tabs sm fm-slide fm-slide-track" role="tablist" onKeyDown={navigateTabs} aria-label="日志视图">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {([['outputs', '节点'], ['events', '事件'], ['artifacts', '产物'], ['history', '历史']] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={drawerTab === id} tabIndex={drawerTab === id ? 0 : -1} data-on={drawerTab === id ? '' : undefined} onClick={() => setDrawerTab(id)}>
               {label}

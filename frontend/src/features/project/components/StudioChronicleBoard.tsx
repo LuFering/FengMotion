@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -42,6 +43,8 @@ export function StudioChronicleBoard({
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const [pinnedKey, setPinnedKey] = useState<string | null>(null)
 
+  const tabsRef = useSlidingIndicator({ activeKey: tab })
+  const rangeRef = useSlidingIndicator({ activeKey: range })
   const matrixRef = useRef<HTMLDivElement>(null)
   const allCells = summary.weeks.flat()
   const [cursor, setCursor] = useState<string | null>(null)
@@ -88,7 +91,8 @@ export function StudioChronicleBoard({
     <section className="pj-board" aria-label="创作时间汇总" aria-busy={loading}>
       {/* 顶栏分段控制 */}
       <div className="pj-board-bar">
-        <div className="pj-seg" role="group" aria-label="汇总视角">
+        <div ref={tabsRef} className="pj-seg fm-slide fm-slide-track" role="group" aria-label="汇总视角">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           <button
             type="button"
             className="pj-seg-btn"
@@ -107,7 +111,8 @@ export function StudioChronicleBoard({
           </button>
         </div>
 
-        <div className="pj-seg" role="group" aria-label="时间范围">
+        <div ref={rangeRef} className="pj-seg fm-slide fm-slide-track" role="group" aria-label="时间范围">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {RANGE_OPTIONS.map((opt) => (
             <button
               key={opt.value}

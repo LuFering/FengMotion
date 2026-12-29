@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { rememberTracks } from '@/features/bots/services/crewTracks'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { quietSpans } from '../model/crewReview'
@@ -134,6 +135,7 @@ export function WorkbenchTimeline({
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
   const [dense, setDense] = usePlaybackPreference('dense')
+  const densityRef = useSlidingIndicator({ activeKey: dense })
   const track = useRef<HTMLDivElement>(null)
   const workspace = useRef<HTMLDivElement>(null)
   const panBar = useRef<HTMLDivElement>(null)
@@ -748,7 +750,8 @@ export function WorkbenchTimeline({
           </Button>
         ) : <span className="wb-tl-title">时间线</span>}
         densityAction={rowGroups.length > 0 && !compactFilm ? (
-          <div className="wb-tl-well wb-tl-density-seg" role="group" aria-label="轨道高度">
+          <div ref={densityRef} className="wb-tl-well wb-tl-density-seg fm-slide fm-slide-track" role="group" aria-label="轨道高度">
+            <span className="fm-slide-thumb" aria-hidden="true" />
             <Button type="button" variant="ghost" size="xs" className="wb-tl-seg-btn" aria-pressed={!dense}
               title="标准轨高" onClick={() => setDense(false)}>
               <span>标准</span>

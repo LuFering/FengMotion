@@ -206,31 +206,33 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
   }
 
   if (viewMode === 'list') {
+    // 与加载态使用同一层级的页头，让切换动画跨越目录数据返回。
     return (
-      <RefFilmListView
-        analysisGate={analyzeGate}
-        videos={videos}
-        segments={segments}
-        stored={stored}
-        query={query}
-        setQuery={setQuery}
-        tab={tab}
-        setTab={setTab}
-        fileInputRef={fileInputRef}
-        onPickFiles={onPickFiles}
-        importing={importing}
-        onOpenFilm={(id) => {
-          selectFilm(id)
-          setViewMode('cinema')
-        }}
-        onOpenSegment={(_vid, segId) => {
-          selectSegment(segId)
-          setViewMode('cinema')
-        }}
-        onSwitchLibrary={onSwitchLibrary}
-        onBack={onBack}
-        backLabel={backLabel}
-      />
+      <div className="rf-page rf-listpage">
+        <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+          importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
+        <RefFilmListView
+          analysisGate={analyzeGate}
+          videos={videos}
+          segments={segments}
+          stored={stored}
+          query={query}
+          setQuery={setQuery}
+          tab={tab}
+          setTab={setTab}
+          fileInputRef={fileInputRef}
+          onPickFiles={onPickFiles}
+          importing={importing}
+          onOpenFilm={(id) => {
+            selectFilm(id)
+            setViewMode('cinema')
+          }}
+          onOpenSegment={(_vid, segId) => {
+            selectSegment(segId)
+            setViewMode('cinema')
+          }}
+        />
+      </div>
     )
   }
 

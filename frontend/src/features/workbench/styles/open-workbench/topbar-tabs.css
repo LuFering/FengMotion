@@ -132,28 +132,18 @@
 #pane-flow .wb-a2.wb-studio .wb-console-tablist {
   display: flex; align-items: center; margin-right: auto; gap: 2px;
   flex: 1 1 0; min-width: 0; max-width: 316px; container: wb-tablist / inline-size;
-  padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--tx) 6%, transparent);
+  padding: 3px; border-radius: 10px; --fm-slide-radius: 7px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 50%, transparent);
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tab {
   height: 26px; flex: 1 1 0; min-width: 0; padding-inline: 4px; gap: 5px; border: 0; border-radius: 7px;
   font-size: 12px; font-weight: 500; color: var(--tx2);
-  transition: background-color 140ms var(--eo), color 140ms var(--eo), box-shadow 140ms var(--eo);
+  background: transparent; transition: color 150ms ease-out;
 }
-#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hover); color: var(--tx); }
+#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
-  background: var(--raised); color: var(--tx); font-weight: 600;
-  box-shadow: 0 1px 3px var(--line2), inset 0 0 0 1px var(--line);
-}
-html[data-theme='dark'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
-  background: color-mix(in srgb, var(--tx) 13%, var(--panel));
-}
-html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tablist {
-  background: var(--fm-island); box-shadow: inset 0 0 0 1px var(--line2);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
-  background: var(--acc); color: var(--acc-ink); box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--fm-slide-fg); font-weight: 600;
 }
 /* 按扣除会话、收起按钮之后的实际可用宽度调整四等分页签。 */
 @container wb-tablist (min-width: 270px) {

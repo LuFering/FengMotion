@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -193,13 +194,16 @@ function Bar({ live, drawer, setDrawer, annotation, busy }: Parameters<typeof Li
 /* ── 第二级：层级 ── */
 function LayersDrawer({ live, disabled }: { live: LivePreview; disabled: boolean }) {
   const el = live.selection?.kind === 'element' ? live.selection.element : null
+  const overlapRef = useSlidingIndicator({ activeKey: el?.level === 0 ? el.overlap?.index : null })
+  const levelRef = useSlidingIndicator({ activeKey: el?.level })
   if (!el) return null
   const rows = el.chain.map((item, i) => ({ item, i })).reverse()
   return (
     <>
       {el.overlap && el.overlap.items.length > 1 && <>
         <div className="lve-head">此处遮挡 <span>前 → 后</span></div>
-        <div className="lve-list" role="listbox" aria-label="此处遮挡顺序">
+        <div ref={overlapRef} className="lve-list fm-slide" role="listbox" aria-label="此处遮挡顺序">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {el.overlap.items.map((item, index) => (
             <Button key={index} type="button" variant="ghost" size="xs" role="option" className="lve-item"
                     aria-selected={el.level === 0 && index === el.overlap?.index} disabled={disabled}
@@ -212,7 +216,8 @@ function LayersDrawer({ live, disabled }: { live: LivePreview; disabled: boolean
         </div>
       </>}
       <div className="lve-head">层级 <span>外 → 内</span></div>
-      <div className="lve-list" role="listbox" aria-label="组件层级">
+      <div ref={levelRef} className="lve-list fm-slide" role="listbox" aria-label="组件层级">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {rows.map(({ item, i }) => (
           <Button key={i} type="button" variant="ghost" size="xs" role="option" aria-selected={i === el.level} className="lve-item"
                   disabled={disabled}

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel } from '@/shared/ui/dropdown-menu'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
@@ -16,8 +17,11 @@ const CONSOLE_TABS: { id: ConsoleTab; label: string; icon: IconSource; hint: str
 
 /** 收起时保留上次视图入口，也可以直接进入其他页签。 */
 export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (tab?: SideTab) => void }) {
+  const current = consoleRoute(sideTab).tab
+  const railRef = useSlidingIndicator({ activeKey: current })
   return (
-    <aside className="wb-console-rail" aria-label="工作台侧栏">
+    <aside ref={railRef} className="wb-console-rail fm-slide" aria-label="工作台侧栏">
+      <span className="fm-slide-thumb" aria-hidden="true" />
       <HintTooltip label="展开控制台" side="left">
         <Button type="button" className="wb-console-toggle" variant="ghost" size="icon-sm"
           aria-label="展开控制台" onClick={() => onOpen()}>
@@ -28,7 +32,7 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
         <Tooltip key={tab.id}>
           <TooltipTrigger asChild>
             <Button type="button" variant="ghost" size="icon-sm" aria-label={`打开${tab.label}`}
-              aria-current={consoleRoute(sideTab).tab === tab.id || undefined} onClick={() => onOpen(tab.id)}>
+              aria-current={current === tab.id || undefined} onClick={() => onOpen(tab.id)}>
               <UiIcon icon={tab.icon} size="md" />
             </Button>
           </TooltipTrigger>
@@ -49,10 +53,12 @@ export function ConsoleChrome({ sideTab, onChange, editing = false, trailing }: 
 }) {
   const current = consoleRoute(sideTab).tab
   const tabList = useRef<HTMLDivElement>(null)
+  const tabsRef = useSlidingIndicator({ activeKey: editing ? null : current, containerRef: tabList })
   const [tip, setTip] = useState<SideTab | null>(null)
   return (
     <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
-      <div ref={tabList} className="wb-console-tablist" role="tablist" aria-label="控制台视图">
+      <div ref={tabsRef} className="wb-console-tablist fm-slide fm-slide-track" role="tablist" aria-label="控制台视图">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {CONSOLE_TABS.map((t) => {
           const active = !editing && current === t.id
           return (

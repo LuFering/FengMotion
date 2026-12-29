@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useState } from 'react'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { useBotStore } from '@/features/bots/model/botStore'
@@ -26,11 +27,13 @@ export function RecordPanel({ projectId, records, projectRuns, onOpenBots, onOpe
   const crew = useCrew()
   const { bots, runs } = useBotStore()
   const [filter, setFilter] = useState<LogFilter>('全部')
+  const filterRef = useSlidingIndicator({ activeKey: filter })
   const entries = mergeExecutionLog(projectId, items, crew?.items ?? [], bots, runs, projectRuns, filter)
   const includeJobs = filter === '全部' || filter === '创作与出片'
   return (
     <>
-      <div className="wb-filter-row" role="group" aria-label="日志分类">
+      <div ref={filterRef} className="wb-filter-row fm-slide fm-slide-track" role="group" aria-label="日志分类">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {logFilters.map(value => <Button key={value} size="xs" variant="ghost" type="button"
           aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</Button>)}
       </div>

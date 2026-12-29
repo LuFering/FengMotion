@@ -152,9 +152,10 @@ button.wc-model-trigger > svg { width: 11px; height: 11px; color: var(--dim); }
 .wc-model-modes, .wc-reasoning { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
 .wc-model-modes { justify-content: space-between; gap: 4px; }
 .wc-model-modes small { display: block; font-size: 10.5px; color: var(--dim); }
-.wc-model-modes > div { display: flex; background: var(--hole); padding: 2px; border-radius: 9px; }
-.wc-model-modes button { height: 23px; padding: 0 6px; font-size: 11px; border-radius: 7px; }
-.wc-model-modes button[aria-pressed='true'] { background: var(--surf); color: var(--fg); box-shadow: 0 1px 3px var(--line2); }
+.wc-model-modes > div { display: flex; padding: 3px; border-radius: 9px; }
+.wc-model-modes button { height: 23px; padding: 0 6px; font-size: 11px; border-radius: 7px; transition: color 150ms ease-out; }
+.wc-model-modes button:hover { background: transparent; }
+.wc-model-modes button[aria-pressed='true'] { background: transparent; color: var(--fm-slide-fg); }
 
 /* 滑轨亮区及刻度与共享 Slider 的拇指中心同轴，拖动时移除吸附过渡。 */
 .wc-reasoning-rail { position: relative; margin-top: 10px; cursor: pointer; }

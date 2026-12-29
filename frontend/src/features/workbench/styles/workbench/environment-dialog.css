@@ -264,8 +264,13 @@
 .wb-env-kind-group {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
 }
+.wb-env-kind-group button { background: transparent; color: var(--dim); transition: color 150ms ease-out; }
+.wb-env-kind-group button:hover { color: var(--fg); }
+.wb-env-kind-group button[aria-pressed=true] { color: var(--fm-slide-fg); font-weight: 600; }
 .wb-env-probe-box {
   display: flex;
   flex-direction: column;

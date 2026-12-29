@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { navigateTabs } from '../tabNavigation'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -36,11 +37,13 @@ export interface EditorBuildPanelProps {
 const LIB_GROUPS = ['输入', '制作循环', '交付']
 
 export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegment, focusStage, fxIntents, isStructured, leftTab, nodeQuery, nodes, panelOpen, refConsumed, refIds, setLeftTab, setNodeQuery, setPanelOpen, targetForRefs, workflowId }: EditorBuildPanelProps) {
+  const tabsRef = useSlidingIndicator({ activeKey: leftTab, deps: [isStructured, panelOpen, fxIntents.length, refIds.length] })
   return (
     <aside className="wfe-left" aria-label="构建栏" hidden={!panelOpen}>
       {/* 页签就是标题：节点库 / 阶段（分阶段工作流）/ 资源；收起按钮在右侧 */}
       <div className="wfe-panel-title">
-        <div className="wfe-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="侧栏">
+        <div ref={tabsRef} className="wfe-tabs fm-slide fm-slide-track" role="tablist" onKeyDown={navigateTabs} aria-label="侧栏">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {isStructured && <button type="button" role="tab" aria-selected={leftTab === 'stages'} tabIndex={leftTab === 'stages' ? 0 : -1} data-on={leftTab === 'stages' ? '' : undefined} onClick={() => setLeftTab('stages')}>阶段</button>}
           <button type="button" role="tab" aria-selected={leftTab === 'nodes'} tabIndex={leftTab === 'nodes' ? 0 : -1} data-on={leftTab === 'nodes' ? '' : undefined} onClick={() => setLeftTab('nodes')}>
             节点库

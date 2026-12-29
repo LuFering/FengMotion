@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { navigateTabs } from '../tabNavigation'
 import { useState } from 'react'
 import type * as React from 'react'
@@ -39,6 +40,7 @@ export interface EditorInspectorPanelProps {
 /** 工作流编辑器右侧检查器：选中节点时显示其设置、输入与输出并可单独运行，选中连线时显示连线设置；都没选中时隐藏。 */
 export function EditorInspectorPanel({ activeStage, doRunNode, edges, isStructured, lastRun, latestRenderInfo, markDirty, nodes, projectId, runMatches, running, selectedEdge, selectedNode, setActiveStage, setEdges, setNodes, snapshot, updateParams }: EditorInspectorPanelProps) {
   const [inspectorTab, setInspectorTab] = useState<'params' | 'inputs' | 'outputs'>('params')
+  const tabsRef = useSlidingIndicator({ activeKey: inspectorTab })
   return (
     <aside className="wfe-inspector" aria-label="检查器" hidden={!selectedNode && !selectedEdge}>
       {selectedNode ? (<>
@@ -48,7 +50,12 @@ export function EditorInspectorPanel({ activeStage, doRunNode, edges, isStructur
           /* 一行小字：圆点 + 执行方式 + 说明，不再是一整块色块 */
           return <p className="wfe-insp-exec" data-x={cap.execution} title={cap.detail}><i aria-hidden="true" /><span>{cap.label}</span>{cap.detail}</p>
         })()}
-        <div className="wfe-inspector-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="节点详情">{([['params', '设置'], ['inputs', '输入'], ['outputs', '输出']] as const).map(([id, label]) => <button type="button" key={id} role="tab" aria-selected={inspectorTab === id} tabIndex={inspectorTab === id ? 0 : -1} onClick={() => setInspectorTab(id)}>{label}</button>)}</div>
+        <div ref={tabsRef} className="wfe-inspector-tabs fm-slide fm-slide-track" role="tablist" onKeyDown={navigateTabs} aria-label="节点详情">
+          <span className="fm-slide-thumb" aria-hidden="true" />
+          {([['params', '设置'], ['inputs', '输入'], ['outputs', '输出']] as const).map(([id, label]) => (
+            <button type="button" key={id} role="tab" aria-selected={inspectorTab === id} tabIndex={inspectorTab === id ? 0 : -1} onClick={() => setInspectorTab(id)}>{label}</button>
+          ))}
+        </div>
         <Inspector
           tab={inspectorTab}
           node={{ ...selectedNode, data: { ...selectedNode.data, status: running ? selectedNode.data.status : runMatches ? lastRun?.nodeStatus[selectedNode.id] ?? 'idle' : 'idle' } }}

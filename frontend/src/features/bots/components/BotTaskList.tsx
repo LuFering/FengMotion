@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useRef, type KeyboardEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
@@ -59,6 +60,9 @@ export function BotTaskList({ onPresets, global, bindings, items, selectedId, on
   const groups = ['制作班底', '架构专员', '自定义成员'].map(title => ({ title, rows: items.filter(item => section(item) === title) }))
   const ordered = groups.flatMap(group => group.rows)
   const listRef = useRef<HTMLDivElement>(null)
+  const tasksRef = useSlidingIndicator({
+    containerRef: listRef, selector: '.bt-task[data-selected]', activeKey: selectedId, deps: [items],
+  })
   const tabStop = items.some((i) => i.bot.id === selectedId) ? selectedId : items[0]?.bot.id
 
   const focusRow = (id: string) => requestAnimationFrame(() => {
@@ -92,7 +96,8 @@ export function BotTaskList({ onPresets, global, bindings, items, selectedId, on
           </Button>
         } />
       </header>
-      <div ref={listRef} className="bt-task-scroll">
+      <div ref={tasksRef} className="bt-task-scroll fm-slide">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {groups.map(({ title, rows }) => <section key={title}>
           <h3>{title}</h3>
           {!rows.length && <p>可从空白或已有成员创建</p>}

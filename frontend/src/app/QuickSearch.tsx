@@ -7,6 +7,7 @@ import { NavGlyph } from '@/shared/icons/NavGlyph'
 import { Dialog, DialogContent, DialogTitle, DialogClose } from '@/shared/ui/dialog'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { ToggleGroup, ToggleGroupItem } from '@/shared/ui/toggle-group'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { Button } from '@/shared/ui/button'
 import { ProjectThumb } from './ProjectThumb'
 import type { ProjectSummary } from '@/features/project/model/projects'
@@ -98,6 +99,7 @@ function QuickSearchPanel({ commands, projects, projectStatus = 'ready', onRetry
   const uid = useId()
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<QuickScope>('all')
+  const scopeRef = useSlidingIndicator({ activeKey: scope, selector: ':scope > [data-state="on"]' })
   const [active, setActive] = useState(0)
   const keyboardNav = useRef(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -239,11 +241,12 @@ function QuickSearchPanel({ commands, projects, projectStatus = 'ready', onRetry
         </DialogClose>
       </div>
       {!mention && <div className="hm-kcmd-options">
-        <ToggleGroup type="single" size="sm" value={scope} aria-label="搜索范围" className="hm-kcmd-scope"
+        <ToggleGroup ref={scopeRef} type="single" size="sm" value={scope} aria-label="搜索范围" className="hm-kcmd-scope fm-slide fm-slide-track"
           onValueChange={(value) => {
             const next = SCOPES.find((option) => option.id === value)
             if (next) chooseScope(next.id)
           }}>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {SCOPES.map(({ id, label }) => <ToggleGroupItem key={id} value={id}>{label}</ToggleGroupItem>)}
         </ToggleGroup>
         {truncated && <Button type="button" size="xs" variant="ghost" className="hm-kcmd-more" onClick={() => chooseScope('projects')}>

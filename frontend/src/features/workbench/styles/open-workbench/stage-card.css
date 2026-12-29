@@ -601,7 +601,8 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
   box-shadow: var(--fm-shadow-card);
   font-variant-numeric: tabular-nums;
 }
-.wb-framing-formats { flex: none; gap: 2px; }
+.wb-framing-formats { flex: none; gap: 2px; border-radius: 999px; --fm-slide-radius: 999px; }
+.wb-framing-formats button { background: transparent; transition: color 150ms ease-out; }
 .wb-framing .wb-spec-trigger, .wb-framing-formats button {
   height: 32px;
   padding-inline: 12px;
@@ -621,14 +622,11 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
   background: var(--line2);
 }
 .wb-framing .wb-spec-trigger { order: 2; }
-.wb-framing .wb-spec-trigger:is(:hover:not(:disabled), [aria-expanded='true']),
-.wb-framing-formats button:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+.wb-framing .wb-spec-trigger:is(:hover:not(:disabled), [aria-expanded='true']) { background: var(--hover); color: var(--tx); }
+.wb-framing-formats button:hover { color: var(--tx); }
 .wb-framing-formats i { flex: none; height: 14px; border: 1.5px solid currentColor; border-radius: 2px; }
-.wb-framing-formats button:first-child i { height: 10px; }
-.wb-framing-formats button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--tx) 10%, var(--raised));
-  color: var(--tx);
-}
+.wb-framing-formats button:first-of-type i { height: 10px; }
+.wb-framing-formats button[aria-pressed='true'] { color: var(--fm-slide-fg); }
 .wb-framing-formats button[aria-pressed='true'] i { color: var(--acc-tx); background: var(--sel); }
 @container (width < 570px) {
   .wb-framing-formats button span { display: none; }
@@ -708,10 +706,4 @@ html[data-theme='tactile'] .wb-framing .wb-write-brief {
 html[data-theme='tactile'] .wb-picture-spec[data-slot=popover-content] {
   border: 1.5px solid var(--line2);
   box-shadow: var(--fm-shadow-float);
-}
-html[data-theme='tactile'] .wb-framing-formats button[aria-pressed='true'] {
-  background: var(--acc);
-  color: var(--on-accent);
-  border: 1px solid var(--line2);
-  box-shadow: none;
 }

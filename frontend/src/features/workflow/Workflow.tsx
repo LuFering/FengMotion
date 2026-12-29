@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { reportWorkflow } from './services/workflowSignals'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -85,6 +86,7 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
   const [skillsTick, setSkillsTick] = useState(0)
   const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState<'library' | 'skills'>('library')
+  const tabsRef = useSlidingIndicator({ activeKey: tab })
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const library = useMemo(() => ({
     ready: docState.ready,
@@ -156,9 +158,10 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
     <section className="production-library" aria-label="制片线工作室">
       <header className="production-library-header">
         <h1>工作流</h1>
-        <div className="production-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="制片线工作室">
+        <div ref={tabsRef} className="production-tabs fm-slide fm-slide-track" role="tablist" onKeyDown={navigateTabs} aria-label="制片线工作室">
           <Button variant="ghost" type="button" role="tab" id="production-tab-library" aria-controls="production-library-panel" aria-selected={tab === 'library'} tabIndex={tab === 'library' ? 0 : -1}
             onClick={() => setTab('library')}>我的工作流 <small>{library.workflows.filter(w => w.path !== 'structured').length}</small></Button>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           <Button variant="ghost" type="button" role="tab" id="production-tab-skills" aria-controls="production-skills-panel" aria-selected={tab === 'skills'} tabIndex={tab === 'skills' ? 0 : -1}
             onClick={() => setTab('skills')}><UiIcon icon={SemIcons.github} size="sm" />技能与导入</Button>
         </div>
@@ -331,6 +334,8 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
   const w = starterId && !filtered ? undefined : visible.find(row => row.id === picked) ?? visible[0]
   const preset = starters.find(p => p.id === starterId) ?? starters[0]
   const project = projects.list.find(p => p.id === w?.projectId)
+  const choicesRef = useSlidingIndicator({ activeKey: w?.id, deps: [query, filter, sort, workflows] })
+  const startersRef = useSlidingIndicator({ activeKey: w ? undefined : preset.id })
   const pick = (id: string) => { setStarterId(undefined); onPick(id) }
   const reset = () => { setFilter('all'); setQuery(''); setStarterId(undefined) }
   const duplicate = (item: WorkflowDef, enter: boolean) => {
@@ -360,7 +365,8 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
             options={[{ value: 'recent', label: '最近更新' }, { value: 'name', label: '按名称' }]} />
         </div>
       </div>
-      <div className="flow-choices" aria-label="工作流列表">
+      <div ref={choicesRef} className="flow-choices fm-slide" aria-label="工作流列表">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {visible.map(row => <Button variant="ghost" key={row.id} className="flow-choice" data-kind={category(row)} aria-pressed={w?.id === row.id}
           onClick={() => pick(row.id)} onDoubleClick={() => onOpen(row.id)} onKeyDown={e => {
             if (e.key === 'Enter' && w?.id === row.id) { e.preventDefault(); onOpen(row.id) }
@@ -375,7 +381,8 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
         </Button>)}
         {!visible.length && <p className="flow-no-items">{filtered ? '没有匹配项' : '工作流库还空着'}</p>}
       </div>
-      {!filtered && <section className="flow-starters"><h2>从模板开始</h2>
+      {!filtered && <section ref={startersRef} className="flow-starters fm-slide"><h2>从模板开始</h2>
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {starters.map(p => <Button key={p.id} variant="ghost" aria-pressed={!w && preset.id === p.id} onClick={() => setStarterId(p.id)}>
           <UiIcon icon={p.id === 'general' ? SemIcons.creations : SemIcons.waveform} size="md" />{p.name}<UiIcon icon={SemIcons.chevronRight} size="sm" />
         </Button>)}

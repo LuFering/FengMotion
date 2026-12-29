@@ -17,6 +17,7 @@ import type { ProjectSummary } from '@/features/project/model/projects'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { QuickSearch } from '@/app/QuickSearch'
 import { ProjectThumb } from '@/app/ProjectThumb'
 import { formatRecentTime, type QuickPage } from '@/app/quickSearchModel'
@@ -208,6 +209,12 @@ export function AppShell({
     () => sortProjectsByActivity(projects, liveActivities).slice(0, 12),
     [projects, liveActivities],
   )
+  const currentProject = view === 'production' || view === 'render' ? openProject : null
+  const recentRef = useSlidingIndicator({
+    activeKey: currentProject,
+    selector: '.hm-rail-recent-item[aria-current="page"]',
+    deps: [navCollapsed, recentProjects],
+  })
 
   const quickPages = useMemo<QuickPage[]>(() => {
     const owner = navOwnerOf(view)
@@ -412,7 +419,8 @@ export function AppShell({
                   </span>
                 </div>
 
-                <ul className="hm-rail-recent-list" aria-label="最近创作项目">
+                <ul ref={recentRef} className="hm-rail-recent-list fm-slide" aria-label="最近创作项目">
+                  <li className="fm-slide-thumb" aria-hidden="true" />
                   {recentProjects.length === 0 ? (
                     <li className="hm-rail-recent-empty">
                       <span role="status">{projectStatus === 'loading' ? '正在读取项目…' : projectStatus === 'failed' ? '暂时读不到项目' : '还没有创作项目'}</span>
@@ -424,7 +432,7 @@ export function AppShell({
                     </li>
                   ) : (
                     recentProjects.map((project) => {
-                      const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
+                      const isSelected = project.id === currentProject
                       const status = resolveProjectStatus(project, liveActivities)
                       return (
                         <li key={project.id}>

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import type { KeyboardEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { formatEffortLabel } from '../model/harnesses'
@@ -32,6 +33,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 /** 引擎声明的 default 保留为协议值，未声明时“默认”代表不传强度。 */
 export function HarnessEffort({ efforts, value, label = '思考强度', onChange }: Props) {
   const invalid = value && !efforts.includes(value)
+  const effortsRef = useSlidingIndicator({ activeKey: value, deps: [efforts] })
   if (!efforts.length && !invalid) return null
   const declaredDefault = efforts.find(item => item.toLowerCase() === 'default')
   const options = declaredDefault ? efforts : ['', ...efforts]
@@ -47,8 +49,9 @@ export function HarnessEffort({ efforts, value, label = '思考强度', onChange
         </div>
       )}
       {efforts.length > 0 && (
-        <div className="fm-efforts" role="radiogroup" aria-label={label} onKeyDown={moveFocus}
+        <div ref={effortsRef} className="fm-efforts fm-slide fm-slide-track" role="radiogroup" aria-label={label} onKeyDown={moveFocus}
              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {options.map(option => (
             <Button key={option} type="button" variant="ghost" size="xs" role="radio"
                     tabIndex={tabStop === option ? 0 : -1} aria-checked={current === option}

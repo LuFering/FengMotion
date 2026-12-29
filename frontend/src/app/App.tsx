@@ -3,6 +3,7 @@ import { onProjectRendered } from '@/features/project/services/projectRenderEven
 import '@/styles/card-details.css'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LibraryTabHistory, type LibraryTab } from '@/features/library/libraryTabHistory'
 import { useChat } from '@/features/chat/hooks/useChat'
 import { launchTheme } from './launch/state'
 import { newIdempotencyKey } from '@/api/config'
@@ -47,17 +48,15 @@ import { HOME_KEY, moveSkillChoice } from '@/features/skills/model/skillChoice'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 
 /**
- * 应用外壳 —— 结构对应 paba.tv 的 #app：
+ * 应用外壳
  *
  *   #app
- *   ├── <aside id="hm-sidebar">     56px 图标轨与可调宽导航
+ *   ├── <aside id="hm-sidebar">     48px 图标轨与可调宽导航
  *   ├── <div id="pane-home">        首页
  *   ├── <div id="pane-flow">        工作台
  *   └── <main id="pane-*">          其余视图
  *
- * 侧栏壳在 shell/AppShell.tsx；本文件只做状态与视图分发。
- * 顶部标签栏（paba 的 .tabbar）已删除：它与侧栏是同一份导航，且运行时不可见。
- * 导航内容来自 shell/views.ts，不在这里硬编码。
+ * AppShell 承载侧栏，导航声明见 shared/navigation/views.ts。
  */
 
 type View = ViewId
@@ -80,6 +79,11 @@ type AppProps = { onReady?: () => void }
 
 export default function App({ onReady }: AppProps) {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent onReady={onReady} /></NavigationGuardProvider></LocalDocumentsBoundary>
+}
+
+function LibraryPages({ children }: { children: React.ReactNode }) {
+  const [previous, remember] = useState<LibraryTab>()
+  return <LibraryTabHistory value={{ previous, remember }}>{children}</LibraryTabHistory>
 }
 
 function AppContent({ onReady }: AppProps) {
@@ -108,7 +112,7 @@ function AppContent({ onReady }: AppProps) {
     if (start.unknown) console.warn(`[FengMotion] 地址里的 view=${start.unknown} 不认识，已打开${start.view === 'production' ? '工作台' : '默认页面'}`)
     return (start.view === 'conversation' && hasProject ? 'production' : start.view) as View
   })
-  const [lastLibraryView, setLastLibraryView] = useState<'assets' | 'reference' | 'knowledge'>(() => {
+  const [lastLibraryView, setLastLibraryView] = useState<LibraryTab>(() => {
     const raw = initialQuery.get('view')
     return raw === 'reference' || raw === 'knowledge' ? raw : 'assets'
   })
@@ -470,13 +474,7 @@ function AppContent({ onReady }: AppProps) {
     return () => mq.removeEventListener('change', sync)
   }, [settings.followSystemTheme])
 
-  /**
-   * paba 的真实做法（源码 HM["select"]）：
-   *   body.classList.toggle('studio-shell', ['home','video','image','audio','objects'].includes(view))
-   *
-   * ⚠️ 侧栏与主区的大量尺寸规则挂在 `body.studio-shell` 下；
-   *    首页纸片样式挂在 `body.homeon` 下。不加这两个类，布局会塌。
-   */
+  // studio-shell 控制侧栏与主区尺寸，homeon 控制首页纸片样式。
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme)
     document.body.classList.add('studio-shell')   // 本产品所有视图都在 shell 内
@@ -909,35 +907,39 @@ function AppContent({ onReady }: AppProps) {
                             action={{ label: '去我的创作', onClick: openList }}
                             secondary={{ label: '回首页新建', onClick: () => go('home') }} />
               )}
-              {/* 创作资产是例外：既可作为项目内的上下文视图，
-                  也可作为不带项目过滤的全局入口 */}
-              {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
-              {isSub && view === 'assets' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载素材库" />}>
-                  <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
-                          projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
-                          onSwitchLibrary={(id) => go(id)}
-                          onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                          backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
-                </Suspense>
-              )}
               {isSub && current && view === 'render' && (
                 <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
-              {view === 'knowledge' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
-                  <FxLibrary projects={projects}
-                             onSwitchLibrary={(id) => go(id)}
-                             onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                             backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
-                </Suspense>
-              )}
-              {view === 'reference' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
-                  <RefLibrary onSwitchLibrary={(id) => go(id)}
+              {(view === 'assets' || view === 'knowledge' || view === 'reference') && (
+                <LibraryPages>
+                  {/* 创作资产是例外：既可作为项目内的上下文视图，
+                      也可作为不带项目过滤的全局入口 */}
+                  {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
+                  {isSub && view === 'assets' && (
+                    <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载素材库" />}>
+                      <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
+                              projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
+                              onSwitchLibrary={(id) => go(id)}
                               onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
                               backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
-                </Suspense>
+                    </Suspense>
+                  )}
+                  {view === 'knowledge' && (
+                    <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
+                      <FxLibrary projects={projects}
+                                 onSwitchLibrary={(id) => go(id)}
+                                 onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                                 backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                    </Suspense>
+                  )}
+                  {view === 'reference' && (
+                    <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
+                      <RefLibrary onSwitchLibrary={(id) => go(id)}
+                                  onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                                  backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                    </Suspense>
+                  )}
+                </LibraryPages>
               )}
               {view === 'methods' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作流" />}>

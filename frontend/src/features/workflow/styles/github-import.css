@@ -133,7 +133,7 @@ html[data-theme='tactile'] .gi-dialog {
 .gi-rail-pkg,
 .gi-rail-preset {
   border-radius: var(--r-ctl);
-  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
+  transition: color 150ms ease-out;
 }
 
 .gi-rail-new {
@@ -153,7 +153,7 @@ html[data-theme='tactile'] .gi-dialog {
 
 .gi-rail-new[aria-current],
 .gi-rail-pkg[aria-current],
-.gi-rail-preset[aria-current] { background: var(--sel); color: var(--tx); }
+.gi-rail-preset[aria-current] { background: transparent; color: var(--fm-slide-fg); }
 
 .gi-rail-label {
   display: flex;

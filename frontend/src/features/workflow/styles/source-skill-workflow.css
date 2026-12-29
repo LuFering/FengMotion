@@ -507,8 +507,9 @@
   flex-direction: column;
   gap: 12px;
 }
-.ssw-tablist { display: flex; width: 100%; flex: none; background: var(--panel2); }
-.ssw-tablist button { flex: 1; font-size: 12px; }
+.ssw-tablist { display: flex; width: 100%; flex: none; }
+.ssw-tablist button { flex: 1; font-size: 12px; transition: color 150ms ease-out; }
+.ssw-tablist button[aria-selected='true'] { background: transparent; color: var(--fm-slide-fg); box-shadow: none; }
 .ssw-tabcontent { margin: 0; overflow-y: auto; scrollbar-width: thin; min-height: 0; flex: 1; padding-bottom: 16px; }
 
 /* 紧凑空成果态：不再占满半屏 */

@@ -2,6 +2,7 @@ import { AnnotationItemsContext } from '../../hooks/modify-target/useAnnotationI
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { createImeTracker } from '@/features/chat/model/imeEnter'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -42,6 +43,7 @@ export function AnnotationBar({ target, actions, ...props }: Omit<EditorProps, '
 /** 共用回车、输入法、替换确认和定位。轨道先显示工具，主动展开后才接管焦点。 */
 export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, add, timeline, hidden, compact, time, disabled, tools, children, close, collapse, expanded }: EditorProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const toolsRef = useSlidingIndicator({ selector: ':scope > .lve-btn[aria-pressed="true"]' })
   const input = useRef<HTMLTextAreaElement>(null)
   const [ime] = useState(() => createImeTracker())
   const items = useContext(AnnotationItemsContext)
@@ -114,7 +116,8 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
         else close()
       }}>
       <div className="wb-annotation-card">
-        <div className="lve-bar" role="toolbar" aria-label={label + ' 的编辑工具'}>
+        <div ref={toolsRef} className="lve-bar fm-slide" role="toolbar" aria-label={label + ' 的编辑工具'}>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {tools}
           <span className="wb-annotation-time num">{time}</span>
           <HintTooltip label={cancelLabel} side="top" kbd={timeline ? undefined : 'Esc'}>

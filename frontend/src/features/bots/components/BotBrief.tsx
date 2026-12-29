@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -68,6 +69,7 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
     : bot.greeting || bot.description || identity(bot).specialty
   const prompt = prompts[bot.templateId ?? '']
   const offer = prompt && (bot.templateId === 'script' ? script : rest.some((i) => i.key === prompt.field)) ? prompt : null
+  const choicesRef = useSlidingIndicator({ activeKey: script ? draft.intent : offer && draft.values[offer.field] })
   const optimizing = draft.intent === direction['优化脚本']
   const missing = rest.filter((i) => i.required && !draft.values[i.key]?.trim())
   const [expanded, setExpanded] = useState(() => missing.some((i) => !script || i.key !== 'duration'))
@@ -150,7 +152,8 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
       {!delegated && intro && <p className="bt-invite">{intro}</p>}
       {recent}
       {offer && (!delegated || draft.assigning) && (script || !draft.values[offer.field] || offer.choices.includes(draft.values[offer.field])) && (
-        <div className="bt-choices" role="group" aria-label={offer.question}>
+        <div ref={choicesRef} className="bt-choices fm-slide" role="group" aria-label={offer.question}>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {offer.choices.map((choice, index) => {
             const active = script ? draft.intent === direction[choice] : draft.values[offer.field] === choice
             const icon = [SemIcons.fileText, SemIcons.creations, SemIcons.edit][index]

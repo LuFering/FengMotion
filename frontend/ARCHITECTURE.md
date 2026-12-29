@@ -93,7 +93,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 | `app/` | 入口组装（`App.tsx`）与应用壳：侧栏导航、资源库浮层、返回创作位置、跨库资源整批投递（`pendingDelivery.ts`）、全站统一悬浮注释桥接（`GlobalTooltipBridge.tsx` / `globalTooltipModel.ts`）与全局通知（`AppToast.tsx`）；Ctrl K 检索的界面与纯逻辑在 `QuickSearch.tsx`、`quickSearchModel.ts`，项目封面与回退在 `ProjectThumb.tsx` |
 | `features/<模块>/` | 业务模块：`chat` 对话、`workbench` 工作台、`scene-editor` 场景编辑器、`workflow` 工作流、`bots` 项目委托、成员和本机创作配方、`assets` 素材、`fx` 特效库、`reference` 参考片库、`project` 项目、`creation` 创作任务、`home` 首页、`settings` 设置、`harness` 引擎。模块根目录放页面组件，内部按 `components/`、`hooks/`、`model/`（纯逻辑与类型）、`services/`、`styles/` 分。子目录按职责命名，不按「从哪个页面拆出来」命名（例如工作台 hooks 分 `session/`、`submit/`、`stage/`、`modify-target/`、`review/`）；不是 hook 的普通函数放 `services/` 或 `model/`，样式统一放 `styles/` |
 | `api/` | 后端接口客户端，一个文件对应后端一个模块；`contracts.ts` 是契约类型的统一入口，内容按领域拆在 `api/types/` |
-| `shared/` | 跨模块复用：`ui/`（shadcn）、`icons/`、`components/`、`navigation/`、`local-documents/`、`pick-mode/`、`lib/`、`vendor/` |
+| `shared/` | 跨模块复用：`ui/`（shadcn）、`hooks/`、`icons/`、`components/`、`navigation/`、`local-documents/`、`pick-mode/`、`lib/`、`vendor/` |
 | `demo/` | 占位演示数据，见 `CLAUDE.md`「动手前必读」第 1 条 |
 | `styles/` | 全局样式：token、品牌、图标、页面骨架 |
 | `remotion/shims/`、`fx-original/` | Remotion 依赖替身；特效库原片快照（不参与类型检查） |
@@ -101,6 +101,12 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 **依赖方向**：`features/` 可以引用 `api/`、`shared/` 和其他模块；`api/`、`shared/` 不引用 `features/`。只被一个模块用到的代码放进那个模块。
 
 **样式引入顺序**：`index.css` 里各模块样式的引入顺序决定层叠，移动文件时只改路径、不调顺序。
+
+### 分段控件与导航高亮
+
+- 普通分段选择复用 `shared/ui/segmented-control.tsx`，通过 `orientation` 与 `fit` 控制方向和尺寸。自定义导航保留业务侧的选中语义、键盘和焦点管理，容器挂载 `shared/hooks/useSlidingIndicator.ts` 返回的 ref，直接子层放置 `aria-hidden` 的 `.fm-slide-thumb`。
+- Hook 依据 ARIA、`data-active`、显式键或自定义选择器定位，在滚动内容坐标内测量。筛选、排序与折叠等可能只改变位置的输入传入 `deps`。容器及激活项的尺寸变化由 `ResizeObserver` 处理。`styles/sliding-indicator.css` 统一维护动效、减弱动效和三主题颜色，由 `index.css` 引入。
+- `app/App.tsx` 在三个资源库分区间保留 `features/library/libraryTabHistory.ts` 上下文。`LibraryHeaderTabs` 可从上一页签衔接动画，离开资源库即清空记录。
 
 ## 核心链路与边界
 

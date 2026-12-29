@@ -1,3 +1,6 @@
+import { useContext, useLayoutEffect, useState } from 'react'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
+import { LibraryTabHistory } from './libraryTabHistory'
 import type { ViewId } from '@/shared/navigation/views'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
@@ -21,14 +24,23 @@ export function LibraryHeaderTabs({
   onBack?: () => void
   backLabel?: string
 }) {
+  const history = useContext(LibraryTabHistory)
+  const [from] = useState(history?.previous)
+  const tabsRef = useSlidingIndicator({
+    activeKey: active,
+    initialSelector: from && from !== active ? `[data-library-tab="${from}"]` : undefined,
+  })
+  const remember = history?.remember
+  useLayoutEffect(() => { remember?.(active) }, [active, remember])
   const openPending = usePendingDrawer()
   const { items: pendingItems } = usePendingAssets()
   return (
     <header className="lib-top">
       <h1>资源库</h1>
-      <nav className="lib-tabs" aria-label="资源库分区">
+      <nav ref={tabsRef} className="lib-tabs fm-slide fm-slide-track" aria-label="资源库分区">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {TABS.map((tab) => (
-          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab"
+          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab" data-library-tab={tab.id}
             aria-current={active === tab.id ? 'page' : undefined}
             onClick={() => { if (tab.id !== active) onSwitch?.(tab.id) }}>
             <UiIcon icon={tab.icon} size="sm" />

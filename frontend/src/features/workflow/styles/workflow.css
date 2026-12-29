@@ -162,14 +162,14 @@ html[data-theme='tactile'] .wfl {
   border-right: 1px solid var(--line); background: var(--panel);
   padding: 12px; display: flex; flex-direction: column; gap: 10px;
 }
-.wfe-tabs { display: flex; gap: 4px; }
+.wfe-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 9px; }
 .wfe-tabs button {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--tx3);
 }
 .wfe-tabs button em { font-style: normal; font-size: 10.5px; background: var(--sel); color: var(--acc-tx); border-radius: 999px; padding: 0 6px; }
-.wfe-tabs button:hover { background: var(--hover); color: var(--tx); }
-.wfe-tabs button[data-on] { background: var(--sel); color: var(--acc-tx); }
+.wfe-tabs button:hover { color: var(--tx); }
+.wfe-tabs button[data-on] { background: transparent; color: var(--fm-slide-fg); }
 .wfe-tabs.sm button { padding: 4px 9px; font-size: 11.5px; }
 .wfe-nodelist { display: flex; flex-direction: column; gap: 8px; }
 .wfe-nodeitem {
@@ -226,9 +226,9 @@ html[data-theme='tactile'] .wfl {
 .wfe-check input { accent-color: var(--acc); }
 .wfe-check span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wfe-check em { font-style: normal; font-size: 11px; color: var(--tx3); }
-.wfe-seg { display: flex; gap: 4px; }
-.wfe-seg button { padding: 5px 12px; border: 1px solid var(--line2); border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--tx2); }
-.wfe-seg button[data-on] { color: var(--acc-tx); border-color: var(--acc); background: var(--sel); }
+.wfe-seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; width: fit-content; }
+.wfe-seg button { padding: 5px 12px; border: 0; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--tx2); }
+.wfe-seg button[data-on] { color: var(--fm-slide-fg); background: transparent; }
 .wfe-reflist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .wfe-reflist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--tx2); font-weight: 400; }
 

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '@/shared/lib/errorMessage'
@@ -131,6 +132,7 @@ export function ResourcePicker({
 }) {
   const [request, setRequest] = useState(() => firstPage('asset'))
   const { kind, cursors, search } = request
+  const tabsRef = useSlidingIndicator({ activeKey: kind })
   const assetRows = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const [activeVideo, setActiveVideo] = useState('')
@@ -139,6 +141,7 @@ export function ResourcePicker({
   const loading = page?.request !== request
   const assets = page?.assets ?? []
   const videos = page?.videos
+  const videosRef = useSlidingIndicator({ activeKey: activeVideo, deps: [videos] })
   const techniques = page?.techniques ?? []
   const selected = segmentPage?.videoId === activeVideo && segmentPage.request === request ? segmentPage : null
   const segments = selected?.items ?? []
@@ -152,6 +155,7 @@ export function ResourcePicker({
 
   /* 素材用途与说明 */
   const [purpose, setPurpose] = useState<'visual' | 'reference' | 'audio' | 'information'>('visual')
+  const purposeRef = useSlidingIndicator({ activeKey: purpose })
   const [note, setNote] = useState('')
   /* 参考片：借鉴什么 / 避开什么 */
   const [wants, setWants] = useState('')
@@ -160,6 +164,7 @@ export function ResourcePicker({
   const [avoid, setAvoid] = useState('')
   /* 特效：照着做还是只作参考 */
   const [fxIntent, setFxIntent] = useState<'apply' | 'reference'>('reference')
+  const intentRef = useSlidingIndicator({ activeKey: fxIntent })
 
   // 视频切换后仅使用当前请求的片段，避免短暂出现另一条视频的可点击片段。
   useEffect(() => {
@@ -224,7 +229,8 @@ export function ResourcePicker({
           action={{ label: '重试', icon: 'refresh', onClick: retry }} />}
 
         <Tabs value={kind} onValueChange={(v) => { setRequest(firstPage(v as PickerKind)); setActiveVideo('') }} className="min-h-0 flex-1 flex flex-col">
-          <TabsList className="shrink-0">
+          <TabsList ref={tabsRef} className="shrink-0 fm-slide fm-slide-track">
+            <span className="fm-slide-thumb" aria-hidden="true" />
             <TabsTrigger value="asset"><UiIcon icon={SemIcons.image} size="sm" /> 素材</TabsTrigger>
             <TabsTrigger value="reference"><UiIcon icon={SemIcons.film} size="sm" /> 参考片</TabsTrigger>
             <TabsTrigger value="technique"><UiIcon icon={SemIcons.star} size="sm" /> 特效</TabsTrigger>
@@ -237,7 +243,8 @@ export function ResourcePicker({
                 <span className="wb-resource-label">引用用途</span>
                 <span className="wb-resource-hint">{ASSET_PURPOSES.find(item => item.value === purpose)?.hint}</span>
               </div>
-              <ToggleGroup aria-label="用途" className="wb-resource-uses" type="single" value={purpose} onValueChange={(v) => v && setPurpose(v as typeof purpose)}>
+              <ToggleGroup ref={purposeRef} aria-label="用途" className="wb-resource-uses fm-slide fm-slide-track" type="single" value={purpose} onValueChange={(v) => v && setPurpose(v as typeof purpose)}>
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 {ASSET_PURPOSES.map((p) => (
                   <ToggleGroupItem key={p.value} value={p.value} title={p.hint}>
                     <UiIcon icon={SemIcons.check} size="xs" />{p.label}
@@ -303,7 +310,8 @@ export function ResourcePicker({
               </div>
             </div>
             <ScrollArea className="min-h-0 flex-1 max-h-40">
-              <div className="flex flex-col gap-1 p-1.5">
+              <div ref={videosRef} className="wb-resource-videos fm-slide flex flex-col gap-1 p-1.5">
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 {loading && !videos?.length && <PickerRowsSkeleton rows={3} lines={1} label="正在读取参考片" />}
                 {!loading && !error && !videos?.length && (
                   <div className="wb-resource-empty">
@@ -313,7 +321,7 @@ export function ResourcePicker({
                   </div>
                 )}
                 {videos?.map((v) => (
-                  <Button key={v.id} aria-pressed={activeVideo === v.id} disabled={loading} variant={activeVideo === v.id ? 'secondary' : 'ghost'}
+                  <Button key={v.id} aria-pressed={activeVideo === v.id} disabled={loading} variant="ghost"
                     className="h-auto justify-between px-2 py-2" onClick={() => setActiveVideo(v.id)}>
                     <span className="t-body max-w-full truncate">{v.title}</span>
                     <Badge variant="outline">{v.segmentCount ?? 0} 段</Badge>
@@ -375,7 +383,8 @@ export function ResourcePicker({
           <TabsContent value="technique" className="flex flex-col gap-3 min-h-0 flex-1 overflow-y-auto">
             <div className="flex flex-col gap-1.5 shrink-0">
               <span className="t-meta">用法</span>
-              <ToggleGroup type="single" value={fxIntent} onValueChange={(v) => v && setFxIntent(v as typeof fxIntent)}>
+              <ToggleGroup ref={intentRef} className="fm-slide fm-slide-track" type="single" value={fxIntent} onValueChange={(v) => v && setFxIntent(v as typeof fxIntent)}>
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 <ToggleGroupItem value="reference" className="h-auto flex-col items-start gap-0 px-3 py-1.5">
                   <span className="t-body">只作技法参考</span>
                   <span className="t-dim text-muted-foreground">不要求完全照做</span>

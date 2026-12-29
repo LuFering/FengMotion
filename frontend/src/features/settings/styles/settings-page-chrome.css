@@ -21,8 +21,6 @@
   --set-divider: rgba(0, 0, 0, .06);
   --set-active-bg: #18181b;
   --set-active-fg: #fafafa;
-  --set-seg-bg: #ebebee;
-  --set-seg-active: #ffffff;
 
   position: fixed;
   inset: 0;
@@ -47,8 +45,6 @@ html[data-theme='dark'] .set-backdrop {
   --set-divider: rgba(255, 255, 255, .07);
   --set-active-bg: #e5e5e5;
   --set-active-fg: #171717;
-  --set-seg-bg: #131316;
-  --set-seg-active: #2b2b31;
 }
 
 html[data-theme='tactile'] .set-backdrop {
@@ -62,8 +58,6 @@ html[data-theme='tactile'] .set-backdrop {
   --set-divider: rgba(34, 35, 31, .16);
   --set-active-bg: #f7c948;
   --set-active-fg: #22231f;
-  --set-seg-bg: #e7e1d2;
-  --set-seg-active: #faf8f1;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -116,6 +110,7 @@ html[data-theme='tactile'] .set-dlg.set-modal.set-refined {
 
 /* ── 左栏：设置导航侧栏（13.5rem = 216px）────────────────────────── */
 .set-modal .set-sidebar {
+  --fm-slide-radius: 8px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -249,7 +244,16 @@ html[data-theme='tactile'] .set-modal .set-nav-search {
   gap: 2px;
 }
 
-/* h-8.5 (34px) 紧凑圆角导航项 + 高对比实心反白选中胶囊 */
+/* 普通窗口与滚动模式共享同一套反白选中样式 */
+.set-modal :is(.set-sidebar, .set-nav) > .fm-slide-thumb {
+  background: var(--set-active-bg);
+  box-shadow: none;
+}
+
+html[data-theme='tactile'] .set-modal :is(.set-sidebar, .set-nav) > .fm-slide-thumb {
+  box-shadow: inset 0 0 0 1.5px var(--set-active-fg);
+}
+
 .set-modal .set-nav-item {
   display: flex;
   align-items: center;
@@ -267,7 +271,7 @@ html[data-theme='tactile'] .set-modal .set-nav-search {
   font-weight: 450;
   text-align: left;
   cursor: pointer;
-  transition: background-color .13s ease, color .13s ease;
+  transition: color 150ms ease-out;
 }
 
 .set-modal .set-nav-item :is(.ico, .ui-icon) {
@@ -275,7 +279,7 @@ html[data-theme='tactile'] .set-modal .set-nav-search {
   height: 16px;
   flex: 0 0 16px;
   color: color-mix(in srgb, var(--fg) 70%, transparent);
-  transition: color .13s ease;
+  transition: color 150ms ease-out;
 }
 
 .set-modal .set-nav-item .set-nav-txt {
@@ -318,28 +322,19 @@ html[data-theme='tactile'] .set-modal .set-nav-item[data-pending]:not([data-on])
   opacity: .82;
 }
 
-.set-modal .set-nav-item[data-on],
-html[data-theme='dark'] .set-modal .set-nav-item[data-on] {
-  background: var(--set-active-bg);
+.set-modal .set-nav-item[data-on] {
+  background: transparent;
   color: var(--set-active-fg);
   font-weight: 560;
   box-shadow: none;
 }
 
-.set-modal .set-nav-item[data-on] :is(.ico, .ui-icon),
-html[data-theme='dark'] .set-modal .set-nav-item[data-on] :is(.ico, .ui-icon) {
+.set-modal .set-nav-item[data-on] :is(.ico, .ui-icon) {
   color: var(--set-active-fg);
 }
 
 html[data-theme='tactile'] .set-modal .set-nav-item[data-on] {
-  background: #f7c948;
-  color: #22231f;
   font-weight: 600;
-  box-shadow: inset 0 0 0 1.5px #22231f;
-}
-
-html[data-theme='tactile'] .set-modal .set-nav-item[data-on] :is(.ico, .ui-icon) {
-  color: #22231f;
 }
 
 /* ── 左栏底部：品牌版本卡（点击直达「关于与反馈」）────────────── */
@@ -364,7 +359,7 @@ html[data-theme='tactile'] .set-modal .set-nav-item[data-on] :is(.ico, .ui-icon)
   color: var(--fg);
   text-align: left;
   cursor: pointer;
-  transition: background-color .14s ease, color .14s ease;
+  transition: color 150ms ease-out;
 }
 
 .set-modal .set-about-trigger:hover:not([data-on]) {
@@ -643,18 +638,18 @@ html[data-theme='tactile'] .set-modal .set-group {
 /* ── SettingsSegmentedControl（紧凑圆角分段器）────────────────── */
 .set-modal .set-row-control .ch-tabs {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
   height: auto;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
   border: 0;
   border-radius: 8px;
-  background: var(--set-seg-bg);
 }
 
 html[data-theme='tactile'] .set-modal .set-row-control .ch-tabs {
   border: 1.5px solid #22231f;
-  padding: 2px;
 }
 
 .set-modal .ch-tabs [role='radio'] {
@@ -664,6 +659,8 @@ html[data-theme='tactile'] .set-modal .set-row-control .ch-tabs {
   font-size: 12px;
   font-weight: 500;
   color: var(--dim);
+  background: transparent;
+  transition: color 150ms ease-out;
 }
 
 .set-modal .ch-tabs [role='radio']:hover {
@@ -671,16 +668,9 @@ html[data-theme='tactile'] .set-modal .set-row-control .ch-tabs {
 }
 
 .set-modal .ch-tabs [aria-checked='true'] {
-  background: var(--set-seg-active);
-  color: var(--fg);
+  color: var(--fm-slide-fg);
   font-weight: 560;
   box-shadow: none;
-}
-
-html[data-theme='tactile'] .set-modal .ch-tabs [aria-checked='true'] {
-  background: #f7c948;
-  color: #22231f;
-  box-shadow: inset 0 0 0 1.5px #22231f;
 }
 
 .set-modal .set-row-control [data-slot='button'] {

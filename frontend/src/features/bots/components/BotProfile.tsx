@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { TrialPanel } from './StudioTools'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
@@ -77,6 +78,7 @@ export function BotProfile({ connections, onBack, onClose, focus, bot, issues, s
 }) {
   const [advanced, setAdvanced] = useState(focus === 'advanced')
   const [preview, setPreview] = useState(false)
+  const modesRef = useSlidingIndicator({ activeKey: bot.outputMode, selector: '.bt-mode[data-on]' })
   const instructionRef = useRef<HTMLTextAreaElement>(null)
   const skills = useEnabledSkills()
   const skillsError = useSkillsLoadError()
@@ -272,8 +274,9 @@ export function BotProfile({ connections, onBack, onClose, focus, bot, issues, s
                 onChange={role => onPatch({ trackRole: role as CrewRole })} />
             </ProfileField>}
             {bot.templateId === 'environment' ? <p>只读勘景 · 仅整理环境索引与实拍资产</p> : <>
-            <RadioGroup className="bt-modes" aria-label="输出方式" value={bot.outputMode}
+            <RadioGroup ref={modesRef} className="bt-modes fm-slide" aria-label="输出方式" value={bot.outputMode}
                         onValueChange={(v) => onPatch({ outputMode: v as Bot['outputMode'] })}>
+              <span className="fm-slide-thumb" aria-hidden="true" />
               <label className="bt-mode" data-on={bot.outputMode === 'ask' || undefined} data-disabled={!engine.readOnlyPlan || undefined}>
                 <RadioGroupItem value="ask" disabled={!engine.readOnlyPlan && bot.outputMode !== 'ask'} />
                 <span>

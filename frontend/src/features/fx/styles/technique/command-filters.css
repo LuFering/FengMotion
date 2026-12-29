@@ -170,6 +170,6 @@
   white-space: nowrap;
 }
 .fx-meta-scope button em { font-style: normal; font-size: 10.5px; }
-.fx-meta-scope button:hover { background: var(--hover); color: var(--tx); }
-.fx-meta-scope button[data-on] { color: var(--acc-tx); background: var(--sel); }
+.fx-meta-scope button:hover { color: var(--tx); }
+.fx-meta-scope button[data-on] { color: var(--fm-slide-fg); }
 

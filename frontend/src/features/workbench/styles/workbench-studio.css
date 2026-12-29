@@ -35,9 +35,6 @@
 }
 
 #pane-flow .wb-a2.wb-studio .fw-panel-seg { height: 30px; background: transparent; border: 0; box-shadow: none; }
-#pane-flow .wb-a2.wb-studio .fm-seg-thumb { border: 1px solid var(--line); box-shadow: none; background: var(--raised); border-radius: 6px; }
-#pane-flow .wb-a2.wb-studio .fm-seg button { font-size: 11px; }
-
 #pane-flow .wb-a2.wb-studio .fw-tag { clip-path: none; background: transparent; color: var(--tx3); padding: 0; font-size: 10.5px; letter-spacing: .03em; box-shadow: none; margin: 0; }
 #pane-flow .wb-a2.wb-studio .fw-scene-hd { margin: 2px 0 12px; padding: 0; }
 #pane-flow .wb-a2.wb-studio .fw-tag-n { color: var(--tx3); margin-left: auto; }

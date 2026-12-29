@@ -312,19 +312,13 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-head .fw-transport-play {
 }
 .wb-tl-density-seg {
   padding: 2px;
-  background: var(--panel2);
   border-radius: var(--fm-radius-ctl);
 }
-.wb-tl-density-seg .wb-tl-seg-btn { padding-inline: 12px; color: var(--tx2); }
-.wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'] {
-  color: var(--tx);
-  background: var(--raised);
-  box-shadow: var(--shadow-control);
+.wb-tl-density-seg .wb-tl-seg-btn {
+  padding-inline: 12px; background: transparent; color: var(--tx2); transition: color 150ms ease-out;
 }
-html[data-theme='tactile'] .wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'] {
-  background: var(--acc);
-  box-shadow: inset 0 0 0 1px var(--tx);
-}
+.wb-tl-density-seg .wb-tl-seg-btn:hover { color: var(--tx); }
+.wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'] { color: var(--fm-slide-fg); }
 .wb-tl-view-window {
   color: var(--tx2);
   font: 11px/16px var(--p-mono);

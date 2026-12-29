@@ -230,11 +230,11 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fx-secnav .fx-secnav-item {
   height: 26px; padding: 0 10px; gap: 5px;
   font-size: 12px; font-weight: 500; color: var(--tx2);
-  border-radius: 7px; transition: color .15s, background-color .15s;
+  border-radius: 7px; transition: color 150ms ease-out; background: transparent;
 }
 .fxlib .fx-secnav .fx-secnav-item em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
 .fxlib .fx-secnav .fx-secnav-item:hover { color: var(--tx); }
-.fxlib .fx-secnav .fx-secnav-item[aria-current='true'] { color: var(--tx); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.fxlib .fx-secnav .fx-secnav-item[aria-current='true'] { color: var(--fm-slide-fg); font-weight: 600; }
 
 /* 按类的网格密度（第四轮 §2）：运镜看镜头怎么走，给大卡 16:9；
    粒子看叠在画面上的氛围，用方卡、更密；其余类沿用 216px / 16:10。 */
@@ -255,11 +255,11 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-preview-label { opacity: 0; }
 
 /* 类型页签：组件特效 / 镜头 / 创作风格。比范围页签大一档，是墙面的第一层入口 */
-.fxlib .fx-kinds { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 16px 12px; padding: 3px; width: fit-content; border-radius: 9px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.fxlib .fx-kinds { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 16px 12px; padding: 3px; width: fit-content; border-radius: 9px; }
 .fxlib .fx-kind { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--tx2); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: color .15s, background-color .15s; }
 .fxlib .fx-kind em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
 .fxlib .fx-kind:hover { color: var(--tx); }
-.fxlib .fx-kind[data-on] { color: var(--tx); background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.fxlib .fx-kind[data-on] { color: var(--fm-slide-fg); }
 .fxlib .fx-kind:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
 /* 卡片首行的类型字样：只用字色区分，不加色块 */

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { studioHttpApi } from '@/api'
 import { approvedRender, type RenderEvidence } from '../services/workflow/renderEvidence'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
@@ -135,6 +136,7 @@ export function Inspector(props: {
   onRunNode: () => void
   onSelectNode: (id: string) => void
 }) {
+  const verdictRef = useSlidingIndicator()
   const [liveAssets,setLiveAssets]=useState<MyAsset[]>([])
   const [assetError,setAssetError]=useState('')
   useEffect(()=>{if(props.node.data.defType!=='refs')return;let alive=true;void listAssets().then(items=>{if(alive)setLiveAssets(items)}).catch(e=>{if(alive)setAssetError(e instanceof Error?e.message:'素材未能读取')});return()=>{alive=false}},[props.node.data.defType])
@@ -373,7 +375,8 @@ export function Inspector(props: {
               </div>
             )}
             <div className="wfe-field"><span>审片结论</span>
-              <div className="wfe-seg" role="group" aria-label="审片结论">
+              <div ref={verdictRef} className="wfe-seg fm-slide fm-slide-track" role="group" aria-label="审片结论">
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 <button
                   type="button"
                   data-on={verdict === 'pending' ? '' : undefined}

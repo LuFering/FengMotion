@@ -1,6 +1,7 @@
 import { DesktopSettings, ServicesSection, UpdatePreference } from './components/DesktopSettings'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useIsMobile } from '@/shared/hooks/use-mobile'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { isDesktopShell } from '@/shared/lib/desktopBridge'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
@@ -201,6 +202,17 @@ export function SettingsScreen({
 
   const [fade, setFade] = useState({ top: false, bottom: false })
   const navScrollRef = useRef<HTMLElement>(null)
+  const q = query.trim().toLocaleLowerCase()
+  const showBrand = !compact && !q
+  // 宽屏的分区与底部版本卡共用一条轨道。导航独立滚动时，分区滑块随内容滚动，
+  // 版本卡仍留在固定区，不需要监听滚动逐帧修正坐标。
+  const scrollTrack = compact || ((fade.top || fade.bottom) && !(showBrand && section === 'about'))
+  const indicator = useSlidingIndicator({
+    containerRef: scrollTrack ? navScrollRef : undefined,
+    activeKey: section,
+    selector: '.set-nav-item[data-on]',
+    deps: [open, q, compact],
+  })
 
   const updateNavFade = () => {
     const el = navScrollRef.current
@@ -223,15 +235,14 @@ export function SettingsScreen({
     revealCurrent()
     const observer = new ResizeObserver(revealCurrent)
     observer.observe(el)
-    for (const child of el.children) observer.observe(child)
+    const inner = el.querySelector('.set-nav-inner')
+    if (inner) observer.observe(inner)
     return () => observer.disconnect()
   }, [open, query, section, compact])
 
   if (!open) return null
 
-  const q = query.trim().toLocaleLowerCase()
   const filteredSections = SECTIONS.filter(s => s.id !== 'services' || window.fengmotion?.desktopSettings).filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
-  const showBrand = !compact && !q
   const navSections = filteredSections.filter((s) => !showBrand || s.id !== 'about')
   const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
   const activeSection = SECTIONS.find((s) => s.id === visibleSection)
@@ -258,6 +269,7 @@ export function SettingsScreen({
     })()
 
   const canDownloadUpdate = Boolean(updateStatus && /发现新版本/.test(updateStatus) && typeof window !== 'undefined' && window.fengmotion?.downloadUpdate)
+  const navThumb = <span className="fm-slide-thumb" aria-hidden="true" />
 
   return createPortal(
     <div
@@ -278,7 +290,7 @@ export function SettingsScreen({
     >
       <div ref={dialogRef} className="set-dlg set-modal set-refined" role="dialog" aria-modal="true" aria-label="设置">
         <div className="set-modal-grid">
-          <aside className="set-sidebar" onKeyDown={(event) => {
+          <aside ref={scrollTrack ? undefined : indicator} className={scrollTrack ? 'set-sidebar' : 'set-sidebar fm-slide'} onKeyDown={(event) => {
             if (!(event.target instanceof Element) || !event.target.closest('.set-nav-item')) return
             const keys = compact ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
             if (![...keys, 'Home', 'End'].includes(event.key)) return
@@ -290,6 +302,7 @@ export function SettingsScreen({
             items[next]?.focus()
             items[next]?.click()
           }}>
+            {!scrollTrack && navThumb}
             <div className="set-sidebar-head">
               <h1 className="set-dlg-title">设置</h1>
               <div className="set-nav-search">
@@ -319,12 +332,13 @@ export function SettingsScreen({
             </div>
 
             <nav
-              ref={navScrollRef}
-              className="set-nav"
+              ref={scrollTrack ? indicator : navScrollRef}
+              className={scrollTrack ? 'set-nav fm-slide' : 'set-nav'}
               aria-label="设置分区"
               onScroll={updateNavFade}
               style={navFadeStyle}
             >
+              {scrollTrack && navThumb}
               <div className="set-nav-inner">
                 <div className="set-nav-group-items">
                   {navSections.map((s) => {

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { ArchitectSettings } from '@/features/bots/components/ArchitectSettings'
 import { ScoutPanel } from '@/features/bots/components/ScoutPanel'
 import { useCrew } from '@/features/bots/components/crewContext'
@@ -104,6 +105,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
   const version = scoutChange(crew.items)
   const [sourcePath, setSourcePath] = useState('')
   const [kind, setKind] = useState<EnvironmentKindInput>('auto')
+  const kindRef = useSlidingIndicator({ activeKey: kind })
   const [name, setName] = useState('')
   const [liveUrl, setLiveUrl] = useState('')
   const [includeRaw, setIncludeRaw] = useState('')
@@ -427,12 +429,13 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
 
               <div className="wb-env-field">
                 <span className="wb-env-label">环境类型</span>
-                <div className="wb-env-kind-group" role="radiogroup" aria-label="环境类型">
+                <div ref={kindRef} className="wb-env-kind-group fm-slide fm-slide-track" role="radiogroup" aria-label="环境类型">
+                  <span className="fm-slide-thumb" aria-hidden="true" />
                   {ENVIRONMENT_KIND_OPTIONS.map((opt) => (
                     <Button
                       key={opt.value}
                       type="button"
-                      variant={kind === opt.value ? 'default' : 'outline'}
+                      variant="ghost"
                       size="sm"
                       aria-pressed={kind === opt.value}
                       onClick={() => setKind(opt.value)}

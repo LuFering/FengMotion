@@ -38,13 +38,12 @@
 .wb-history-loading .fm-skeleton-line + span { width: 35%; height: 10px; }
 
 /* 版本：封面和说明一起回看，右上角的勾选与菜单独立操作。 */
-.wb-version-history .wb-version-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }
+.wb-version-history .wb-version-list { --fm-slide-radius: 11px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }
 .wb-version-row {
   border: 1px solid transparent; border-radius: 11px; padding: 10px;
   transition: background-color var(--fm-dur-micro) var(--fm-ease), border-color var(--fm-dur-micro) var(--fm-ease);
 }
-.wb-version-row[data-viewing] { background: var(--raised); border-color: var(--line); }
-.wb-version-row:hover { background: var(--hover); border-color: var(--line); }
+.wb-version-row:not([data-viewing]):hover { background: var(--hover); border-color: var(--line); }
 .wb-version-row[data-selected] { background: color-mix(in srgb, var(--acc) 7%, transparent); border-color: var(--acc-fg, var(--acc)); }
 .wb-version-row[data-flash] { border-color: var(--acc); animation: wb-row-flash 1.6s var(--fm-ease) 1; }
 @keyframes wb-row-flash {
@@ -644,6 +643,8 @@ html[data-theme='tactile'] :is(#pane-flow .wb-a2, .bt-flow) .wb-thread-col .cm-u
   gap: 7px;
 }
 .wb-source-recovery-item {
+  background: transparent;
+  transition: color 150ms ease-out;
   height: auto;
   min-height: 56px;
   display: flex;
@@ -662,6 +663,8 @@ html[data-theme='tactile'] :is(#pane-flow .wb-a2, .bt-flow) .wb-thread-col .cm-u
   gap: 3px;
 }
 .wb-source-recovery-item-copy strong { font-size: 12px; color: var(--fg); }
+.wb-source-recovery-list > .fm-slide-thumb { border: 1px solid var(--acc-fg, var(--acc)); }
+.wb-source-recovery-item[aria-pressed=true] strong { color: var(--fm-slide-fg); }
 .wb-source-recovery-item-copy small,
 .wb-source-recovery-item-state { font-size: 11px; color: var(--dim); }
 .wb-source-recovery-item-state { flex: none; }
@@ -713,9 +716,16 @@ html[data-theme='tactile'] .wb-source-recovery-item {
 .wb-thread-col .ai-actions .cm-actions { gap: 4px; font-variant-numeric: tabular-nums; }
 
 /* 文件与执行日志共用筛选行。 */
-.wb-filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.wb-filter-row button { flex: 0 1 auto; border-radius: 99px; padding: 3px 9px; color: var(--tx2); font-size: 12px; }
-.wb-filter-row button[aria-pressed=true] { background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); }
+.wb-filter-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  width: fit-content; padding: 3px; border-radius: 12px; --fm-slide-radius: 9px;
+}
+.wb-filter-row button {
+  flex: 0 1 auto; border-radius: 9px; padding: 3px 9px; font-size: 12px;
+  background: transparent; color: var(--tx2); transition: color 150ms ease-out;
+}
+.wb-filter-row button:hover { color: var(--tx); }
+.wb-filter-row button[aria-pressed=true] { color: var(--fm-slide-fg); }
 .wb-files-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px var(--wb-inset); border-bottom: 1px solid var(--line); }
 .wb-files-head:has(h2) { position: sticky; top: 0; z-index: 1; background: var(--bg); }
 @media (max-width: 960px) {
@@ -751,7 +761,7 @@ html[data-theme='tactile'] .wb-source-recovery-item {
 .wb-current-draft p, .wb-current-draft small { margin: 5px 0 0; color: var(--tx2); font-size: 12px; }
 .wb-version-compare { padding: 9px var(--wb-inset) 0; font-size: 11px; color: var(--tx2); text-align: right; }
 .wb-version-row .wb-version-round { display: flex; margin: 5px 0 0 auto; color: var(--tx2); font-size: 11px; }
-.wb-rec > .wb-filter-row { margin: 12px var(--wb-inset) 0; }
+.wb-rec > .wb-filter-row { max-width: calc(100% - 2 * var(--wb-inset)); margin: 12px var(--wb-inset) 0; }
 .wb-rec-item .wb-rec-target { max-width: 100%; height: auto; padding: 0; color: var(--tx); font-size: 13px; text-align: left; white-space: normal; }
 .wb-rec-item .wb-rec-target span { min-width: 0; }
 .wb-rec-item .wb-rec-target:hover { color: var(--acc-fg, var(--acc)); }

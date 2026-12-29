@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useConsoleRecords } from '../hooks/rightpanel/useConsoleRecords'
 import { useExtractProduction } from '@/features/workflow/hooks/useExtractProduction'
 import type { WorkbenchConsoleProps } from './console/WorkbenchConsole'
@@ -190,6 +191,7 @@ export function SceneVersionPanel({
   useEffect(() => () => { if (revealTimer.current) window.clearTimeout(revealTimer.current) }, [])
   const lastRestored = versions.lastRestored
   const currentVersion = scene?.initialized ? scene.version : (items[0]?.version ?? 0)
+  const versionsRef = useSlidingIndicator({ activeKey: viewedVersion ?? currentVersion, selector: ':scope > [data-viewing]', deps: [items] })
 
   const handleDownloadVersion = async (item: SceneVersionsHook['versions'][number]) => {
     if (downloadingRef.current || !item.artifactPath) return
@@ -277,7 +279,8 @@ export function SceneVersionPanel({
         <EmptyState icon="layers" title="暂无历史版本" body="生成第一版后，可在这里回看成片、对比改动。" />
       )}
 
-      <div className="wb-version-list">
+      <div ref={versionsRef} className="wb-version-list fm-slide">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {items.map((item) => {
           const original = records.items.find(record => record.version === item.version && record.userMessageId)
           const isCurrent = item.version === currentVersion

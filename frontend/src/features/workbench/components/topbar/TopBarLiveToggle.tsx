@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { Button } from '@/shared/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 
@@ -21,10 +22,11 @@ export function TopBarLiveToggle({ live, available, status, message, onChange, s
       ? `实时预览不可用：${message || '启动失败'}`
       : live ? '正在实时运行工程源码' : '切到实时：运行工程源码，可以点选画面元素'
   const liveOn = live && available && status !== 'unavailable'
+  const sourceRef = useSlidingIndicator({ activeKey: liveOn })
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div className="wb-topbar-source" role="radiogroup" aria-label="画面来源" data-disabled={!available || undefined}
+        <div ref={sourceRef} className="wb-topbar-source fm-slide fm-slide-track" role="radiogroup" aria-label="画面来源" data-disabled={!available || undefined}
           onKeyDown={(event) => {
             if (!available || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
@@ -33,6 +35,7 @@ export function TopBarLiveToggle({ live, available, status, message, onChange, s
             event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next ? 0 : 1]?.focus()
             onChange(next)
           }}>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           <Button variant="ghost" size="sm" type="button" role="radio" tabIndex={liveOn ? 0 : -1} aria-checked={liveOn} disabled={!available}
                   data-state={liveOn ? status : undefined} onClick={() => onChange(true)}>
             <i className="wb-topbar-source-dot" aria-hidden="true" />实时

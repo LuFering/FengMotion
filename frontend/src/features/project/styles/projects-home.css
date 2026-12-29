@@ -587,10 +587,10 @@ html[data-theme='tactile'] .pj-board {
 }
 .pj-seg {
   display: inline-flex;
-  padding: 2.5px;
+  padding: 3px;
   gap: 2px;
   border-radius: 9px;
-  background: var(--hole);
+  --fm-slide-radius: 7px;
 }
 html[data-theme='tactile'] .pj-seg {
   border: 1px solid var(--line2);
@@ -604,24 +604,10 @@ html[data-theme='tactile'] .pj-seg {
   padding: 6px 11px;
   border-radius: 7px;
   cursor: pointer;
-  transition: background var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
+  transition: color 150ms ease-out;
 }
-.pj-seg-btn:hover {
-  color: var(--fg);
-}
-.pj-seg-btn[aria-pressed='true'] {
-  background: var(--surf);
-  color: var(--fg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 10%, transparent);
-}
-html[data-theme='dark'] .pj-seg-btn[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--fg) 12%, var(--surf));
-}
-html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
-  background: var(--line2);
-  color: var(--ht-tag);
-  box-shadow: none;
-}
+.pj-seg-btn:hover { color: var(--fg); }
+.pj-seg-btn[aria-pressed='true'] { color: var(--fm-slide-fg); }
 
 /* 四项轻盈指标带 */
 .pj-metrics {
@@ -1303,6 +1289,7 @@ html[data-theme='tactile'] .pj-frame-still {
   flex-wrap: wrap;
 }
 .pj-chips {
+  --fm-slide-radius: var(--fm-radius-pill);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1320,20 +1307,11 @@ html[data-theme='tactile'] .pj-frame-still {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: background var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease), border-color var(--fm-dur-micro) var(--fm-ease);
+  transition: color 150ms ease-out;
 }
-.pj-chip:hover {
-  color: var(--fg);
-  background: var(--hm-hover);
-}
+.pj-chip:hover { color: var(--fg); }
 .pj-chip[aria-pressed='true'] {
-  background: var(--hole);
-  color: var(--fg);
-  border-color: var(--line2);
-}
-html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
-  background: var(--acc);
-  color: var(--on-accent);
+  color: var(--fm-slide-fg);
   border-color: var(--line2);
 }
 .pj-chip-dot {
@@ -1603,14 +1581,13 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
 }
 .pj-view {
   gap: 2px;
-  padding: 2px;
+  padding: 3px;
   border-radius: 9px;
-  background: var(--hole);
 }
+.pj-view button { transition: color 150ms ease-out; }
 .pj-view button[aria-pressed='true'] {
-  box-shadow: 0 1px 3px var(--line), inset 0 0 0 1px var(--line);
-  background: var(--surf);
-  color: var(--fg);
+  background: transparent;
+  color: var(--fm-slide-fg);
 }
 
 .pj-rows {

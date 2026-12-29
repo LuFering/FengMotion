@@ -1,10 +1,11 @@
 @import "tailwindcss";
-@import "./styles/paba/app-slim.css";
+@import "./styles/app-slim.css";
 @import "./app/styles/nav-tree.css";
 @import "./app/styles/title-bar.css";
 @import "./features/settings/styles/settings.css";
 @import "./styles/brand.css";
 @import "./styles/tokens.css";
+@import "./styles/sliding-indicator.css";
 @import "./styles/theme-v3.css";
 @import "./styles/icons.css";
 @import "./styles/fm-components.css";
@@ -50,8 +51,6 @@ html[data-font-scale='large'] .wb-msg-user {
 /* ═══════════════════════════════════════════════════════════════
    FengMotion · 设计系统
 
-   直接取自 paba.tv 的真实样式表（已抓到源码，非猜测）。
-
    ── 两套 token ──────────────────────────────────────────────
    ① 基础层：--bg / --surf / --hole / --line / --fg / --dim
       用于工作台这类「工具面板」界面。
@@ -69,9 +68,6 @@ html[data-font-scale='large'] .wb-msg-user {
          按钮必须是胶囊，主按钮的字必须是深色（--on-accent）。
    ═══════════════════════════════════════════════════════════════ */
 
-/* 变量全部来自 paba 的 app.css（:root 浅色 / html[data-theme=dark] 深色）。
-   本文件不再自造变量 —— 上一版自造的那套与 paba 冲突，已删除。 */
-
 @theme inline {
   /* 工具界面唯一字体栈（第三轮统一）：西文与数字用随包的 Geist，中文交给系统字体。
      Inter 不随包，只在装了它的机器上生效，其他机器会静默回退，故不再使用。 */
@@ -79,7 +75,7 @@ html[data-font-scale='large'] .wb-msg-user {
   --font-mono: ui-monospace, Consolas, monospace;
   --font-serif: "Songti SC", SimSun, serif;
 
-  /* 全部指向 paba app.css 的变量 */
+  /* 与全局基础色板保持同步 */
   --color-bg:     var(--bg);
   --color-surf:   var(--surf);
   --color-hole:   var(--hole);

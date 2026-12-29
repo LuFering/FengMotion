@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useState } from 'react'
 import { readSourceRecovery, recoverSource, type SourceRecoveryStatus } from '@/api/sourceRender'
 import { errorMessage } from '@/shared/lib/errorMessage'
@@ -40,6 +41,7 @@ export function SourceRecoveryDialog({ projectId, open, onClose, onRecovered }: 
   const loading = open && !settled
   const status = settled ? loadState.status : null
   const selectedId = selectedState?.key === loadKey ? selectedState.id : null
+  const recoveryRef = useSlidingIndicator({ activeKey: selectedId })
   const setSelectedId = (id: string | null) => setSelectedState({ key: loadKey, id })
   const submitError = submitErrorState?.key === loadKey ? submitErrorState.text : ''
   const error = submitError || (settled ? loadState.error : '')
@@ -92,9 +94,10 @@ export function SourceRecoveryDialog({ projectId, open, onClose, onRecovered }: 
             <div className="wb-source-recovery-row"><span>当前工作稿</span><code>{status.sourceHash}</code></div>
             <div className="wb-source-recovery-row"><span>写入锁</span><span>{status.lock ? (status.lock.alive ? '仍在占用' : '进程已退出，等待恢复') : '当前无锁'}</span></div>
             {candidates.length ? (
-              <div className="wb-source-recovery-list" aria-label="可恢复的备份">
+              <div ref={recoveryRef} className="wb-source-recovery-list fm-slide" aria-label="可恢复的备份">
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 {candidates.map((item) => (
-                  <Button key={item.id} type="button" variant={selectedId === item.id ? 'secondary' : 'outline'} size="sm"
+                  <Button key={item.id} type="button" variant="ghost" size="sm"
                     className="wb-source-recovery-item" aria-pressed={selectedId === item.id} onClick={() => setSelectedId(item.id)}>
                     <span className="wb-source-recovery-item-copy"><strong>{item.state === 'applied' ? '写入中断记录' : '待完成记录'}</strong><code>{item.id}</code><small>变更前 {item.beforeHash} · 变更后 {item.afterHash}</small></span>
                     <span className="wb-source-recovery-item-state">{item.ownerAlive ? '进程仍在线' : '进程已退出'}</span>
