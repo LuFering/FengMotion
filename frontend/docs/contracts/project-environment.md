@@ -5,6 +5,8 @@
 
 ## 1. 数据模型
 
+工作台「编排」通过 `listProjectEnvironments` 读取当前项目，展示名称、环境类型、`fileCount` 和 `liveCaptures`。每张抓拍的 `imageStaticPath` 相对于项目的 `public/` 目录，缩略图与文件预览使用项目产物内容地址。引用写入项目相对路径，管理操作沿用环境注入弹窗。切换项目或卸载时取消请求。
+
 ### `ProjectEnvironmentItem`
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |

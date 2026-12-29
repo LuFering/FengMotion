@@ -18,10 +18,10 @@ const html = (text) => renderToString(createElement(md.MarkdownText, { text }))
 
 test('带目录的文件路径：目录与文件名分开，悬停看完整路径', () => {
   const out = html('成片在 `renders/coffee-caffeine.mp4`。')
-  assert.match(out, /class="md-file"/)
+  assert.match(out, /<button[^>]*class="[^"]*\bmd-file\b[^"]*"/)
   assert.match(out, /class="md-file-dir">renders\/</)
   assert.match(out, /class="md-file-name">coffee-caffeine\.mp4</)
-  assert.match(out, /title="renders\/coffee-caffeine\.mp4/)
+  assert.match(out, /aria-label="复制路径 renders\/coffee-caffeine\.mp4"/)
   assert.match(out, /class="md-file-icon md-file-logo" src="\.\/assets\/brand\/fengmotion-mark\.png"/)
 })
 

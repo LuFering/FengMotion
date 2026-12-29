@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { readFileSync, existsSync } from 'node:fs'
 import { startViteForModules } from './support/fake-studio.mjs'
 
-/* R5-F1 工作台左栏：记录页签的数据整理、工具记录路径剥前缀、页签与组件结构。 */
+/* R5-F1 工作台右栏：执行日志的数据整理、工具记录路径剥前缀、页签与组件结构。 */
 let server, rec, td
 before(async () => {
   server = await startViteForModules()
@@ -92,16 +92,16 @@ test('记录：创作任务 + 出片任务合并、按时间倒序，只陈述�
 })
 
 test('工具记录：剥掉工作稿临时目录前缀，只留工程内相对路径', () => {
-  const args = JSON.stringify({ file_path: '/tmp/fengmotion-scene-edit-1795673685457/src/Scene.tsx' })
+  const args = JSON.stringify({ file_path: 'sandbox/fengmotion-scene-edit-1795673685457/src/Scene.tsx' })
   assert.equal(td.shortArgs(args), 'src/Scene.tsx')
   assert.equal(td.toolChips(args)[0].title, 'src/Scene.tsx')
-  assert.equal(td.shortArgs(JSON.stringify({ command: 'cat /tmp/fengmotion-scene-edit-42/src/index.tsx | head' })), 'cat src/index.tsx | head')
+  assert.equal(td.shortArgs(JSON.stringify({ command: 'cat sandbox/fengmotion-scene-edit-42/src/index.tsx | head' })), 'cat src/index.tsx | head')
   assert.equal(td.shortArgs(JSON.stringify({ file_path: 'src/a.tsx' })), 'src/a.tsx')
 })
 
-test('控制台页签为 对话 / 创作单 / 版本 / 记录；要求是抽屉，旧面板已删除', () => {
+test('控制台页签为 对话 / 编排 / 文件 / 版本；项目菜单保留要求抽屉，旧面板已删除', () => {
   const chrome = src('features/workbench/components/ConsoleChrome.tsx')
-  assert.match(chrome, /'对话'[\s\S]*'创作单'[\s\S]*'版本'[\s\S]*'记录'/)
+  assert.match(chrome, /'对话'[\s\S]*'编排'[\s\S]*'文件'[\s\S]*'版本'/)
   assert.doesNotMatch(chrome, /控制台<|当前对话|'审阅'|'执行'|'要求'/)
   for (const f of ['TaskRecordPanel', 'BriefPanel', 'WorkbenchReviewDesk', 'BriefDetailWorkspace']) {
     assert.equal(existsSync(new URL(`../src/features/workbench/components/${f}.tsx`, import.meta.url)), false, f)

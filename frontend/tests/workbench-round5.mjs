@@ -1,12 +1,15 @@
 // 工作台回归：普通制作与技能项目都不发起审看请求，保留版本、记录和回到原对话。
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdir, readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import { resolve, sep } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const origin = process.env.UI_URL || 'http://127.0.0.1:5173'
-const output = process.env.UI_SHOTS || '/tmp/fm-wb-round5'
+const output = process.env.UI_SHOTS || await mkdtemp(resolve(tmpdir(), 'fm-wb-round5-'))
+const dist = resolve(process.env.UI_DIST || fileURLToPath(new URL('../dist', import.meta.url)))
 await mkdir(output, { recursive: true })
 
 const videoV1 = await readFile(resolve('public/fx-style-previews/swiss-motion.mp4'))
@@ -14,7 +17,7 @@ const now = new Date().toISOString()
 const makeProject = (id, name) => ({
   id, name, tagline: '', stage: 'editing', genomeId: null,
   counts: { scenes: 1, doneScenes: 0, storyboardSegments: 0, compositions: 1, timelineClips: 1 },
-  coverUrl: null, rootPath: `/tmp/${id}`, createdAt: now, updatedAt: now, durationMs: 6000,
+  coverUrl: null, rootPath: `projects/${id}`, createdAt: now, updatedAt: now, durationMs: 6000,
   targetDurationMs: 6000, etag: `etag-${id}`,
   settings: { width: 1280, height: 720, fps: 30, targetDurationMs: 6000, genomeId: null },
 })
@@ -28,6 +31,12 @@ async function openContext() {
     localStorage.setItem('fengmotion:settings', JSON.stringify({ theme: 'light' }))
   })
   const page = await ctx.newPage()
+  if (!process.env.UI_URL) await page.route('**/*', async route => {
+    const url = new URL(route.request().url())
+    const file = resolve(dist, decodeURIComponent(url.pathname.slice(1)) || 'index.html')
+    if (url.origin !== origin || !file.startsWith(dist + sep)) return route.abort()
+    try { await route.fulfill({ path: file }) } catch { await route.abort() }
+  })
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(15000)
   return { ctx, page }
@@ -119,13 +128,13 @@ try {
     assert.equal(await page.getByText(/步骤审看|分步审看/).count(), 0)
     await page.keyboard.press('Escape')
 
-    // 工程版本来自当前项目。创作单沿用版本面板的定位，不发起回退。
-    await page.getByRole('tab', { name: '创作单' }).click()
-    await page.getByRole('tabpanel', { name: '创作单' }).getByText('做一支 6 秒几何动效开场').waitFor()
+    // 工程版本来自当前项目。编排沿用版本面板的定位，不发起回退。
+    await page.getByRole('tab', { name: '编排' }).click()
+    await page.getByRole('tabpanel', { name: '编排' }).getByText('做一支 6 秒几何动效开场').waitFor()
     await page.getByRole('button', { name: '工程 v1', exact: true }).click()
-    await page.getByRole('tab', { name: '版本', selected: true }).waitFor()
-    // 3. 切到「记录」页签：查看失败记录卡片 + 一键「回原对话」
-    await page.getByRole('tab', { name: '记录' }).click()
+    await page.getByRole('tab', { name: '版本', exact: true, selected: true }).waitFor()
+    // 3. 切到「执行日志」：查看失败记录卡片 + 一键「回原对话」
+    await page.getByRole('tab', { name: '执行日志' }).click()
     const failed = page.locator('.wb-rec-item[data-tone="failed"]').filter({ hasText: '把片尾字幕放大一点并加上淡入节奏' })
     await failed.getByText('这一轮做了太久还没完成，已自动停下').waitFor()
     await failed.getByRole('button', { name: '回原对话' }).waitFor()
@@ -176,7 +185,7 @@ try {
     const removed = /步骤审看|分步审看|待你拍板|提意见重做|满意，进入下一步/
     assert.equal(await page.getByText(removed).count(), 0)
     await page.screenshot({ path: resolve(output, 'workbench.png') })
-    await page.getByRole('button', { name: '第五轮多步技能项目' }).click()
+    await page.getByRole('button', { name: '第五轮多步技能项目', exact: true }).click()
     await page.getByRole('menuitem', { name: '项目要求' }).waitFor()
     assert.equal(await page.getByText(removed).count(), 0)
     await page.screenshot({ path: resolve(output, 'workbench-menu.png') })

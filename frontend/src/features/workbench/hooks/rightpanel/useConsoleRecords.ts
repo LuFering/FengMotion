@@ -65,7 +65,7 @@ export async function stopConsoleRecord(
 interface SideData { key: string; renders: RenderJobRow[]; corrections: CorrectionEntry[]; error: string | null }
 
 /**
- * 控制台「记录」：创作任务复用对话页同一份共享轮询（creationTurnsStore），
+ * 版本页的执行日志与版本归属共用制作记录。创作任务复用对话页同一份共享轮询（creationTurnsStore），
  * 出片任务与 corrections.md 在创作任务有变化时重读一次。
  */
 export function useConsoleRecords(
@@ -76,7 +76,7 @@ export function useConsoleRecords(
   renderBusy = false,
 ) {
   const subscribe = useCallback((cb: () => void) => watchCreation(projectId, null, cb), [projectId])
-  const snap = useSyncExternalStore(subscribe, () => creationSnapshot(projectId))
+  const snap = useSyncExternalStore(subscribe, () => creationSnapshot(projectId), () => creationSnapshot(null))
   const [side, setSide] = useState<SideData | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [stoppingIds, setStoppingIds] = useState<Record<string, true>>({})

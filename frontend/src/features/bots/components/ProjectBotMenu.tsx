@@ -3,34 +3,24 @@ import { useCrewAction, useCrew } from './crewContext'
 import { CrewCard, CrewFace } from './CrewCards'
 import { TrackCrew } from './TrackCrew'
 import { projectTaskActive, projectTaskState, roleFor } from '../model/projectTasks'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
-import { taskKey, useBotDrafts } from '../model/botDrafts'
-import { useBotStore } from '../model/botStore'
+import { taskStatus, useProjectBots } from './useProjectBots'
 import { identity } from '../model/team'
 import type { BotAdoption, BotLaunch } from '../model/types'
 import { adoptedReference, projectBotTasks } from '../model/workbench'
 import { rereadBotRun, resumeBotRuns, useStoppingRunIds } from '../services/botRunner'
-import { fmtStamp, isActiveRun, plainFirstLine, runStateView, TASK_STATE_VIEW } from './botFormat'
+import { fmtStamp, isActiveRun, plainFirstLine } from './botFormat'
 import { MemberFace } from './BotParts'
 import '../styles/project-bot-menu.css'
 
 type Task = ReturnType<typeof projectBotTasks>[number]
 type Reference = NonNullable<ReturnType<typeof adoptedReference>>
-
-function taskStatus(task: Task, stopping: boolean) {
-  if (stopping) return { s: 'running', label: '正在停止' }
-  if (task.state === 'adopted') return TASK_STATE_VIEW.adopted
-  if (task.state === 'pending') return { s: 'waiting', label: '待确认' }
-  if (task.state === 'completed' && task.run?.reply?.trim()) return TASK_STATE_VIEW.review
-  if (task.state === 'awaiting_info') return { s: 'waiting', label: '待补充' }
-  return runStateView(task.state)
-}
 
 function TaskRow({ task, stopping, open, projectId }: {
   task: Task; stopping: boolean; projectId: string; open: (target: BotLaunch) => void
@@ -89,15 +79,39 @@ function AdoptedRow({ item, source, onPreview }: { item: BotAdoption; source?: R
     : <div className="bt-project-row" aria-disabled="true">{body}</div>
 }
 
+export function ParallelCrewCheck() {
+  const crew = useCrew()
+  const { run, pending, error } = useCrewAction()
+  if (!crew?.roster) return null
+  return <>
+    <Button type="button" variant="outline" size="xs" disabled={pending || !!crew.error || crew.items.some(projectTaskActive)}
+      onClick={() => void run(async () => {
+        const results = await Promise.allSettled(['review', 'subtitle', 'visual'].map(botId => crew.dispatch({ botId })))
+        const failed = results.filter(r => r.status === 'rejected')
+        if (failed.length) throw new Error(failed.length + ' 项未派出，请核对任务记录')
+      })}>三人并行检查</Button>
+    {error && <p role="alert">{error}</p>}
+  </>
+}
+
+export function CrewPreflight() {
+  const crew = useCrew()
+  if (!crew?.roster || !crew.setPreflight) return null
+  return <label className="bt-crew-preflight">
+    本次工作台出片前请白白审片
+    <Switch checked={crew.preflight} onCheckedChange={crew.setPreflight} />
+  </label>
+}
+
 /** 服务端活跃任务优先，保留本项目的本机记录。跳回 Bot 或引用到草稿均不触发创作作业。 */
-export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: {
+export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, onSheet }: {
   projectId: string
   projectName: string
   onOpen: (target: BotLaunch) => void
+  onSheet?: () => void
   onReference: (text: string, recordId?: string, mode?: 'full' | 'voice') => void
 }) {
-  const { bots, runs, adoptions, saveError } = useBotStore()
-  const { drafts, sending, sendErrors } = useBotDrafts()
+  const { bots, runs, adoptions, saveError, tasks, adopted } = useProjectBots(projectId)
   const stopping = useStoppingRunIds()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'tasks' | 'adopted'>('tasks')
@@ -105,16 +119,9 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
   const [voice, setVoice] = useState(false)
   const skipRestore = useRef(false)
   useEffect(() => { resumeBotRuns(runs.filter((r) => r.projectId === projectId)) }, [runs, projectId])
-  const tasks = useMemo(() => projectBotTasks(projectId, bots, runs, adoptions, (id) => {
-    const key = taskKey(projectId, id)
-    return { assigning: drafts[key]?.assigning, sending: sending[key], error: sendErrors[key], text: drafts[key]?.text }
-  }), [projectId, bots, runs, adoptions, drafts, sending, sendErrors])
-  const adopted = useMemo(() => adoptions.filter((a) => a.projectId === projectId)
-    .sort((a, b) => Date.parse(b.adoptedAt) - Date.parse(a.adoptedAt)), [projectId, adoptions])
   const chosen = adopted.find((a) => a.id === preview)
   const source = chosen && adoptedReference(projectId, chosen, bots, runs, adoptions)
   const crew = useCrew()
-  const { run, pending: dispatching, error: dispatchError } = useCrewAction()
   const server = crew?.items ?? []
   const faces = [...new Map([...server.filter(projectTaskActive), ...server.filter(t => projectTaskState(t).s === 'waiting')]
     .map(task => [task.botId, task])).values()]
@@ -186,18 +193,9 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
               {crew.error && <p role="alert">连接中断，正在重试 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></p>}
               {crew.roster && <div className="bt-crew-actions">
                 <TrackCrew role="review" name="出片前检查" label="审片与委托" />
-                <Button type="button" variant="outline" size="xs" disabled={dispatching || !!crew.error || !!server.filter(projectTaskActive).length}
-                  onClick={() => void run(async () => {
-                    const results = await Promise.allSettled(['review', 'subtitle', 'visual'].map(botId => crew.dispatch({ botId })))
-                    const failed = results.filter(r => r.status === 'rejected')
-                    if (failed.length) throw new Error(failed.length + ' 项未派出，请核对任务记录')
-                  })}>三人并行检查</Button>
+                <ParallelCrewCheck />
               </div>}
-              {dispatchError && <p role="alert">{dispatchError}</p>}
-              {crew.roster && crew.setPreflight && <label className="bt-crew-preflight">
-                本次工作台出片前请白白审片
-                <Switch checked={crew.preflight} onCheckedChange={crew.setPreflight} />
-              </label>}
+              <CrewPreflight />
               {crew.workflowActions && <div className="bt-crew-actions">{crew.workflowActions}</div>}
               {server.map(task => <CrewCard key={task.taskId} task={task} crew={crew} />)}
               <Button size="xs" variant="ghost" onClick={() => launch({ projectId, view: 'members' })}>管理 Bot 成员</Button>
@@ -211,7 +209,11 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
               )) : !saveError && <EmptyState icon="file-text" title="还没有采用稿" body="在 Bot 对话中采用稿件后，可以在这里预览和引用。" />}
           </div>
           <footer>
-            <small>{tab === 'tasks' ? '工程委托与本机稿件' : '本机记录 · 采用时的原文'}</small>
+            {onSheet && <Button type="button" variant="ghost" size="xs" onClick={() => {
+              skipRestore.current = true
+              setOpen(false)
+              onSheet()
+            }}>在右侧编排中查看全部</Button>}
             <Button type="button" variant="ghost" size="sm" onClick={() => launch({ projectId, view: 'members', assign: true })}>
               <UiIcon icon={SemIcons.plus} size="xs" />分配任务
             </Button>

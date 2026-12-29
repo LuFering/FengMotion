@@ -43,7 +43,9 @@ export function ProcessToggle({ summary, open, onToggle, state = 'done', elapsed
       {!open && state === 'running' && activeAction && !summary.botTask && (
         <span key={activeAction} className="cv3-process-meta cv3-process-active">{activeAction}</span>
       )}
-      {summary.failed > 0 ? <span className="cv3-process-failed">{summary.failed} 个失败</span> : null}
+      {summary.failed > 0 && (state === 'failed'
+        ? <span className="cv3-process-failed">{summary.failed} 个失败</span>
+        : <span className="cv3-process-meta">{state === 'done' ? `含 ${summary.failed} 次重试` : `${summary.failed} 个动作未完成`}</span>)}
       {summary.botTask && <span className="cv3-process-meta">{summary.botTask}</span>}
       {skillName ? <span className="cv3-process-skill" title={`本轮按「${skillName}」技能制作`}>{skillName}</span> : null}
     </Button>
