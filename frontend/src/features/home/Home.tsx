@@ -131,24 +131,12 @@ export function Home(props: {
   const videoRef = useRef<HTMLInputElement>(null)
   const [reduced, setReduced] = useState(() =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce')
-  const [hidden, setHidden] = useState(() => document.documentElement.dataset.windowInactive === 'true')
-  const [idle, setIdle] = useState(false)
+  const [pageHidden, setPageHidden] = useState(() => document.visibilityState === 'hidden')
   useEffect(() => {
-    let timer: number
-    const wake = () => {
-      window.clearTimeout(timer)
-      const inactive = document.documentElement.dataset.windowInactive === 'true'
-      setHidden(inactive)
-      setIdle(false)
-      if (!inactive) timer = window.setTimeout(() => setIdle(true), 12_000)
-    }
-    wake()
-    const events = ['fm-window-activity', 'pointermove', 'pointerdown', 'keydown']
-    events.forEach(name => window.addEventListener(name, wake))
-    return () => {
-      window.clearTimeout(timer)
-      events.forEach(name => window.removeEventListener(name, wake))
-    }
+    const sync = () => setPageHidden(document.visibilityState === 'hidden')
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => document.removeEventListener('visibilitychange', sync)
   }, [])
 
   useEffect(() => {
@@ -173,14 +161,14 @@ export function Home(props: {
     return () => { mq.removeEventListener('change', sync); observer.disconnect() }
   }, [])
 
-  /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
+  /* 减弱动效或页面真正隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
-    if (draft || attachments.length || reduced || hidden || idle) return
+    if (draft || attachments.length || reduced || pageHidden) return
     const id = window.setInterval(() => {
       setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
     }, 4800)
     return () => window.clearInterval(id)
-  }, [draft, attachments.length, reduced, hidden, idle])
+  }, [draft, attachments.length, reduced, pageHidden])
 
   useEffect(() => {
     const el = taRef.current
@@ -414,7 +402,7 @@ export function Home(props: {
         </div>
 
         <div className="hf-copy">
-          <HeroStage skipEntrance={props.skipEntrance} reduced={reduced} hidden={hidden} idle={idle}
+          <HeroStage skipEntrance={props.skipEntrance} reduced={reduced} hidden={pageHidden}
                      onReady={() => setReady(true)} />
         </div>
       </section>

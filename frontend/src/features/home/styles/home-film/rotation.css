@@ -29,6 +29,13 @@
   animation: hf-reel-zoom cubic-bezier(.32,.08,.58,1) both;
 }
 .hf-stage[data-paused] .hf-reel { animation-play-state: paused; }
+/* 首页保持可见时持续轮播，不被全局窗口失焦冻结；真正隐藏或减弱动效时会带 data-paused 停止。 */
+html[data-window-inactive] .hf-stage:not([data-paused]),
+html[data-window-inactive] .hf-stage:not([data-paused]) *,
+html[data-window-inactive] .hf-stage:not([data-paused]) *::before,
+html[data-window-inactive] .hf-stage:not([data-paused]) *::after {
+  animation-play-state: running !important;
+}
 
 @keyframes hf-stage-in {
   from { opacity: 0; transform: perspective(1600px) rotateY(88deg) scale(.72); }

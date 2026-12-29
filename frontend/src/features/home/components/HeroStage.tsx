@@ -91,24 +91,24 @@ function HeroTitle({ timeline }: { timeline: Timeline }) {
 type StageProps = {
   skipEntrance?: boolean
   hidden: boolean
-  idle: boolean
   reduced: boolean
   onReady: () => void
 }
 
-export function HeroStage({ skipEntrance, hidden, idle, reduced, onReady }: StageProps) {
+export function HeroStage({ skipEntrance, hidden, reduced, onReady }: StageProps) {
   // 片头交接后上层会立即清除标志，首轮仍保留已落定的文案。
   const [arrived, setArrived] = useState(!!skipEntrance)
   const [cycle, setCycle] = useState(0)
   const [phase, setPhase] = useState<Phase>('text')
   const { timeline, accent, reel, durationSec } = CYCLES[cycle]
   const video = useRef<HTMLVideoElement>(null)
-  const paused = hidden || idle || reduced
+  // 停留在首页时持续循环，仅在页面真正不可见或开启减弱动效时暂停。
+  const paused = hidden || reduced
 
   // 立即回到本轮完整文案，关闭减弱动效时不会恢复已取消的退场。
   if (reduced && phase !== 'text') setPhase('text')
 
-  // 展示只计前台活跃时间。失焦时全局样式冻结动画，空闲时允许已开始的短转场落定。
+  // 展示只计页面可见时间；停留在首页时无论是否操作鼠标都会持续轮播循环。
   const elapsed = useRef(0)
   useEffect(() => {
     elapsed.current = 0
