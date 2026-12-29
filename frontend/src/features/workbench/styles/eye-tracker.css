@@ -27,6 +27,13 @@
 
 .eyt-eye { fill: var(--fill-on, #0b0b0d); }
 
+.eyt-expr {
+  fill: none;
+  stroke: var(--fill-on, #0b0b0d);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* a press on the toy opens a chat bubble off its lower right: the
    pet's bubble, its square corner pointing back at the face */
 .eyt { position: relative; }

@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-30 · 顶栏机器人闲时微表情与微动作（`feat/robot-animations`）
+
+- **源码已改**　新增 `robotIdle.ts` 纯逻辑状态机与编排表、`useRobotIdle.ts` 节拍调度 Hook、`RobotIdleStage.tsx` 矢量微道具层与 `robot-idle.css` 三主题样式；向后兼容扩展 `EyeTracker` 的 `expression` 与 `gazeTarget` 可选接口。包含弹琴（`piano`）、哼曲（`hum`）、戴耳机打节拍（`groove`）、轻打盹含惊醒反应（`doze`）与好奇张望（`curious`）五套演出。
+- **已查验**　道具层渲染在 `.fm-island` 之外（`pointer-events: none; aria-hidden="true"`），6 种状态几何框严格保持 `30×30 @y=5 centerΔ=0.00px`；任务运行、展开、悬停、聚焦、页面隐藏及两种减弱动效模式下均不播放。支持 `?robotIdle=<act>` 与 `window.__fmRobotIdle` 预览接口。
+- **已通过**　`npx tsc -b`、`npx oxlint --max-warnings 0`、`npm run build`、全量前端单测 1,298 项（1,286 通过 / 0 失败 / 12 跳过，含新增 `tests/robot-idle.test.mjs` 6 项）及 Chromium 三主题（`light`、`dark`、`tactile`）微距画廊实拍复核（详见[前端开发进度](frontend/docs/dev/开发进度.md)）。
+- **未执行**　按分支策略仅提交在 `feat/robot-animations`，未合并回 `release/v0.2.2`、未推送远端、未连接桌面运行实例或发布安装包。
+
 ## 2026-12-29 · 工作台时间线轨道名称栏调宽
 
 - **源码已改**　`useTimelineGutter` 区分自动宽度、拖动预览和跨项目偏好。分隔线从工具行延伸到轨道区底部，标尺、片带、混音、轨道、选区、悬停预览和平移条共用有效宽度。轨头计数和工具栏分别依据各自的可用空间调整。

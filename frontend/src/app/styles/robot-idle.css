@@ -1,0 +1,395 @@
+/* ═══════════════════════════════════════════════════════════════
+   顶栏机器人闲时微表情与微动作样式
+   ─────────────────────────────────────────────────────────────
+   · 只对 `.fm-island[data-idle-act] .eyt-ball` 施加头部律动，
+     绝不改变 `.fm-island` / `.fm-island-core` 30×30px 几何盒；
+   · 全部颜色均复用项目主题 token，自动适配 light / dark / tactile。
+   ═══════════════════════════════════════════════════════════════ */
+
+.fm-robot-stage {
+  --robot-prop-ink: var(--fm-caption-ink);
+  --robot-prop-accent: var(--acc-fg, var(--brand-sky));
+  --robot-prop-note: var(--acc-fg, var(--brand-sky));
+  --robot-key-body: var(--fm-monitor);
+  --robot-key-bg: var(--fm-caption-ink);
+  --robot-key-dark: var(--fm-monitor);
+  --robot-key-active: var(--brand-sky);
+  --robot-paw-fill: var(--fm-caption-ink);
+  --robot-paw-stroke: var(--fm-monitor);
+  --robot-cup-fill: var(--fm-monitor);
+  --robot-cup-stroke: var(--fm-caption-ink);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 120px;
+  height: 56px;
+  transform: translate(-50%, -28px);
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+html[data-theme="dark"] .fm-robot-stage {
+  --robot-prop-ink: var(--fm-caption-ink);
+  --robot-key-body: var(--surf-hi, var(--fm-monitor));
+  --robot-key-bg: var(--fm-caption-ink);
+  --robot-key-dark: var(--fm-monitor);
+  --robot-paw-fill: var(--fm-caption-ink);
+  --robot-paw-stroke: var(--fm-monitor);
+}
+
+html[data-theme="light"] .fm-robot-stage {
+  --robot-prop-ink: var(--fg);
+  --robot-prop-accent: var(--fg);
+  --robot-prop-note: var(--fg);
+  --robot-key-body: var(--fm-monitor);
+  --robot-key-bg: var(--fm-caption-ink);
+  --robot-key-dark: var(--fm-monitor);
+  --robot-paw-fill: var(--fm-caption-ink);
+  --robot-paw-stroke: var(--fm-monitor);
+  --robot-cup-fill: var(--fm-caption-ink);
+  --robot-cup-stroke: var(--fm-monitor);
+}
+
+html[data-theme="tactile"] .fm-robot-stage {
+  --robot-prop-ink: var(--fm-nav-active-fg);
+  --robot-prop-accent: var(--acc-fg, var(--brand-sky));
+  --robot-prop-note: var(--fm-nav-active-fg);
+  --robot-key-body: var(--fm-nav-active-fg);
+  --robot-key-bg: var(--fm-nav-active-bg);
+  --robot-key-dark: var(--fm-nav-active-fg);
+  --robot-paw-fill: var(--fm-nav-active-bg);
+  --robot-paw-stroke: var(--fm-nav-active-fg);
+  --robot-cup-fill: var(--fm-nav-active-fg);
+  --robot-cup-stroke: var(--fm-nav-active-bg);
+}
+
+.fm-robot-stage-svg {
+  display: block;
+  width: 120px;
+  height: 56px;
+  overflow: visible;
+}
+
+/* ── 头部律动（仅作用在 .eyt-ball，不影响外层几何盒）── */
+.fm-island .eyt-ball {
+  transform-origin: center;
+}
+
+.fm-island[data-reduced="false"][data-idle-act="piano"] .eyt-ball {
+  animation: fm-robot-piano-bob 1.55s ease-in-out infinite;
+}
+
+.fm-island[data-reduced="false"][data-idle-act="hum"] .eyt-ball {
+  animation: fm-robot-hum-sway 1.9s ease-in-out infinite;
+}
+
+.fm-island[data-reduced="false"][data-idle-act="groove"] .eyt-ball {
+  animation: fm-robot-groove-bounce 0.88s cubic-bezier(0.36, 0.08, 0.25, 1) infinite;
+}
+
+.fm-island[data-reduced="false"][data-idle-act="doze"] .eyt-ball {
+  animation: fm-robot-doze-breathe 3.8s ease-in-out infinite;
+}
+
+.fm-island[data-reduced="false"][data-idle-act="curious"] .eyt-ball {
+  animation: fm-robot-curious-tilt 3.2s ease-in-out infinite;
+}
+
+.fm-island[data-reduced="false"][data-idle-wake="true"] .eyt-ball {
+  animation: fm-robot-wake-pop 0.42s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+@keyframes fm-robot-piano-bob {
+  0%, 100% { transform: translateY(-2.4px) rotate(-3.5deg); }
+  25% { transform: translateY(-1.2px) rotate(1deg); }
+  50% { transform: translateY(-2.4px) rotate(3.5deg); }
+  75% { transform: translateY(-1.2px) rotate(-1deg); }
+}
+
+@keyframes fm-robot-hum-sway {
+  0%, 100% { transform: rotate(-6.5deg) translateY(0); }
+  25% { transform: rotate(-1.5deg) translateY(-1.4px); }
+  50% { transform: rotate(6.5deg) translateY(0); }
+  75% { transform: rotate(1.5deg) translateY(-1.4px); }
+}
+
+@keyframes fm-robot-groove-bounce {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  36% { transform: translateY(-1.8px) scale(0.985, 1.025); }
+  62% { transform: translateY(0.9px) scale(1.03, 0.965); }
+}
+
+@keyframes fm-robot-doze-breathe {
+  0%, 100% { transform: translateY(0.4px) rotate(3deg) scale(1); }
+  45% { transform: translateY(1.7px) rotate(5.2deg) scale(0.985, 0.965); }
+  75% { transform: translateY(0.8px) rotate(3.6deg) scale(1.01, 1.01); }
+}
+
+@keyframes fm-robot-curious-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  22%, 44% { transform: rotate(-9.5deg) translateY(-0.5px); }
+  58%, 82% { transform: rotate(8.5deg) translateY(-0.8px); }
+}
+
+@keyframes fm-robot-wake-pop {
+  0% { transform: translateY(1.5px) scale(0.95); }
+  42% { transform: translateY(-2.4px) scale(1.06, 1.09); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+/* ── 1. 弹琴道具：琴盘、黑键、按下高亮、小圆爪与音符 ── */
+.fm-rp-piano {
+  animation: fm-rp-pop-in 0.34s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+  transform-origin: 60px 38px;
+}
+
+.fm-rp-piano-body {
+  fill: var(--robot-key-body);
+  stroke: var(--robot-prop-accent);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+}
+
+.fm-rp-white-key {
+  fill: var(--robot-key-bg);
+  transition: fill 0.12s ease;
+}
+
+.fm-rp-black-key {
+  fill: var(--robot-key-dark);
+}
+
+.fm-rp-key-press-1 {
+  animation: fm-rp-key-flash 1.55s ease-in-out infinite;
+}
+
+.fm-rp-key-press-3 {
+  animation: fm-rp-key-flash 1.55s ease-in-out -0.52s infinite;
+}
+
+.fm-rp-key-press-5 {
+  animation: fm-rp-key-flash 1.55s ease-in-out -1.04s infinite;
+}
+
+.fm-rp-paw {
+  fill: var(--robot-paw-fill);
+  stroke: var(--robot-paw-stroke);
+  stroke-width: 1.25;
+}
+
+.fm-rp-paw-left {
+  animation: fm-rp-paw-tap-l 1.1s ease-in-out infinite;
+}
+
+.fm-rp-paw-right {
+  animation: fm-rp-paw-tap-r 1.1s ease-in-out infinite;
+}
+
+@keyframes fm-rp-key-flash {
+  0%, 72%, 100% { fill: var(--robot-key-bg); }
+  22%, 44% { fill: var(--robot-key-active); }
+}
+
+@keyframes fm-rp-paw-tap-l {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(4px, 3.2px); }
+  50% { transform: translate(2px, -0.6px); }
+  75% { transform: translate(-2.5px, 3px); }
+}
+
+@keyframes fm-rp-paw-tap-r {
+  0%, 100% { transform: translate(0, 3px); }
+  25% { transform: translate(-3px, -0.7px); }
+  50% { transform: translate(-4.5px, 3.2px); }
+  75% { transform: translate(1.5px, -0.4px); }
+}
+
+/* ── 2. 音符与哼曲波纹 ── */
+.fm-rp-note-fill {
+  fill: var(--robot-prop-note);
+}
+
+.fm-rp-note-a {
+  animation: fm-rp-float-up-r 2.6s ease-in-out infinite;
+}
+
+.fm-rp-note-b {
+  animation: fm-rp-float-up-l 2.9s ease-in-out -1.1s infinite;
+}
+
+.fm-rp-hum-a {
+  animation: fm-rp-float-up-r 2.4s ease-in-out infinite;
+}
+
+.fm-rp-hum-b {
+  animation: fm-rp-float-up-r 2.8s ease-in-out -0.9s infinite;
+}
+
+.fm-rp-hum-c {
+  animation: fm-rp-float-up-l 2.6s ease-in-out -1.5s infinite;
+}
+
+.fm-rp-wave {
+  fill: none;
+  stroke: var(--robot-prop-accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: fm-rp-wave-pulse 1.9s ease-out infinite;
+}
+
+.fm-rp-wave-r {
+  animation-delay: -0.95s;
+}
+
+@keyframes fm-rp-float-up-r {
+  0% { opacity: 0; transform: translate(0, 4px) rotate(-8deg) scale(0.82); }
+  20% { opacity: 0.96; }
+  76% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(5px, -6px) rotate(10deg) scale(1.06); }
+}
+
+@keyframes fm-rp-float-up-l {
+  0% { opacity: 0; transform: translate(0, 4px) rotate(8deg) scale(0.82); }
+  20% { opacity: 0.96; }
+  76% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(-5px, -6px) rotate(-10deg) scale(1.05); }
+}
+
+@keyframes fm-rp-wave-pulse {
+  0% { opacity: 0; transform: scale(0.88); }
+  35% { opacity: 0.7; }
+  100% { opacity: 0; transform: scale(1.14); }
+}
+
+/* ── 3. 戴耳机打节拍 ── */
+.fm-rp-phones {
+  transform-origin: 60px 28px;
+  animation: fm-robot-groove-bounce 0.88s cubic-bezier(0.36, 0.08, 0.25, 1) infinite;
+}
+
+.fm-rp-headband {
+  fill: none;
+  stroke: var(--robot-cup-stroke);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+
+.fm-rp-cup {
+  fill: var(--robot-cup-fill);
+  stroke: var(--robot-cup-stroke);
+  stroke-width: 1.5;
+}
+
+.fm-rp-cup-accent {
+  fill: var(--robot-prop-accent);
+}
+
+.fm-rp-bar {
+  fill: var(--robot-prop-accent);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.fm-rp-bar-1 {
+  animation: fm-rp-bar-beat 0.62s ease-in-out infinite alternate;
+}
+
+.fm-rp-bar-2 {
+  animation: fm-rp-bar-beat 0.48s ease-in-out -0.2s infinite alternate;
+}
+
+.fm-rp-bar-3 {
+  animation: fm-rp-bar-beat 0.56s ease-in-out -0.35s infinite alternate;
+}
+
+@keyframes fm-rp-bar-beat {
+  from { transform: scaleY(0.35); opacity: 0.45; }
+  to { transform: scaleY(1); opacity: 0.95; }
+}
+
+/* ── 4. 轻打盹：斜飘 Zzz ── */
+.fm-rp-z {
+  fill: none;
+  stroke: var(--robot-prop-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+
+.fm-rp-z-1 {
+  animation: fm-rp-z-drift 3.4s ease-in-out infinite;
+}
+
+.fm-rp-z-2 {
+  animation: fm-rp-z-drift 3.4s ease-in-out 0.9s infinite;
+}
+
+.fm-rp-z-3 {
+  animation: fm-rp-z-drift 3.4s ease-in-out 1.8s infinite;
+}
+
+@keyframes fm-rp-z-drift {
+  0% { opacity: 0; transform: translate(-2px, 5px) scale(0.75); }
+  25% { opacity: 0.85; }
+  75% { opacity: 0.7; }
+  100% { opacity: 0; transform: translate(5px, -7px) scale(1.08); }
+}
+
+/* ── 5. 好奇张望：四角星芒 ── */
+.fm-rp-spark {
+  fill: var(--robot-prop-accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fm-rp-spark-twinkle 1.75s ease-in-out infinite;
+}
+
+.fm-rp-spark-dot {
+  fill: var(--robot-prop-ink);
+  opacity: 0.75;
+  animation: fm-rp-spark-twinkle 1.4s ease-in-out -0.5s infinite;
+}
+
+.fm-rp-spark-dot-b {
+  animation-delay: -0.95s;
+}
+
+@keyframes fm-rp-spark-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.62) rotate(0deg); }
+  50% { opacity: 0.98; transform: scale(1.08) rotate(22deg); }
+}
+
+/* ── 6. 惊醒瞬闪短线 ── */
+.fm-rp-wake-ray {
+  stroke: var(--robot-prop-accent);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  animation: fm-rp-wake-flash 0.42s ease-out both;
+}
+
+@keyframes fm-rp-wake-flash {
+  0% { opacity: 0; transform: scale(0.5); }
+  30% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes fm-rp-pop-in {
+  from { opacity: 0; transform: scale(0.84) translateY(3px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* ── 减弱动效兜底 ── */
+@media (prefers-reduced-motion: reduce) {
+  .fm-robot-stage { display: none; }
+  .fm-island[data-idle-act] .eyt-ball,
+  .fm-island[data-idle-wake="true"] .eyt-ball { animation: none !important; }
+}
+
+html[data-motion="reduce"] .fm-robot-stage,
+.fm-island[data-reduced="true"] + .fm-robot-stage {
+  display: none;
+}

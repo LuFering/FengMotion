@@ -1,6 +1,7 @@
 /* Eye tracker component — third-party license details in THIRD_PARTY_NOTICES.md */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { GazePoint, RobotExpression } from "@/app/robotIdle";
 import "@/features/workbench/styles/eye-tracker.css";
 
 /* ══ Eye tracker ═══════════════════════════════════════════
@@ -212,6 +213,8 @@ export function EyeTracker({
   /* Disable click-to-talk bubble when hosted inside a clickable shell like Dynamic Island. */
   interactive = true,
   smile = false,
+  expression = "neutral",
+  gazeTarget = null,
   className,
 }: {
   follow?: number;
@@ -228,6 +231,8 @@ export function EyeTracker({
   extendToViewportOrigin?: boolean;
   interactive?: boolean;
   smile?: boolean;
+  expression?: RobotExpression;
+  gazeTarget?: GazePoint | null;
   className?: string;
 } = {}) {
   const still = useSyncExternalStore(watchMotion, stillness, () => true);
@@ -260,7 +265,15 @@ export function EyeTracker({
   };
   const eyes = useRef<(SVGGElement | null)[]>([]);
   const knobs = useRef({ follow, bounce, eyeScale });
+  const exprRef = useRef<RobotExpression>(expression);
+  const gazeRef = useRef<GazePoint | null>(gazeTarget);
+  const resumeRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => { knobs.current = { follow, bounce, eyeScale }; }, [follow, bounce, eyeScale]);
+  useLayoutEffect(() => {
+    exprRef.current = expression;
+    gazeRef.current = gazeTarget;
+    resumeRef.current?.();
+  }, [expression, gazeTarget]);
   const base = STYLES[look] ?? STYLES.Slant;
   const eye = {
     w: base.w * eyeScale * eyeWidth,
@@ -291,6 +304,13 @@ export function EyeTracker({
       }
       const since = now - blink;
       if (blink && since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
+
+      const overrideGaze = still ? null : gazeRef.current;
+      if (overrideGaze) {
+        t.tx = clamp(overrideGaze.x, -0.85, 0.85);
+        t.ty = clamp(overrideGaze.y, -0.85, 0.85);
+      }
+      const expr: RobotExpression = still ? "neutral" : exprRef.current;
 
       /* the turn that brings the front of the ball to the face's
          spot: yaw about the vertical, pitch about the horizontal */
@@ -328,15 +348,46 @@ export function EyeTracker({
            width and height directly keeps every corner the same
            radius, clamped so it never exceeds half a side. */
         const e0 = eyeNow.current;
-        const w = e0.w * sx;
-        const h = Math.max(0.6, e0.h * k * lid);
-        const rect = g.firstElementChild as SVGRectElement | null;
+        let wScale = 1;
+        let hScale = 1;
+        let exprArc: { d: string; width: number } | null = null;
+        if (expr === "happy") {
+          exprArc = { d: "M-9.5 3.5 Q0 -9.5 9.5 3.5", width: 6.2 };
+        } else if (expr === "sleepy") {
+          exprArc = { d: "M-9.5 -1.5 Q0 7.5 9.5 -1.5", width: 5.4 };
+        } else if (expr === "wink" && i === 1) {
+          exprArc = { d: "M-9 3 Q0 -8.5 9 3", width: 6.2 };
+        } else if (expr === "curious") {
+          wScale = i === 0 ? 1.06 : 1.08;
+          hScale = i === 0 ? 1.14 : 0.7;
+        } else if (expr === "focused") {
+          wScale = 1.06;
+          hScale = 0.76;
+        } else if (expr === "wake") {
+          wScale = 1.12;
+          hScale = 1.16;
+        }
+        const w = e0.w * sx * wScale;
+        const h = Math.max(0.6, e0.h * k * lid * hScale);
+        const rect = g.querySelector<SVGRectElement>(".eyt-eye");
+        const arc = g.querySelector<SVGPathElement>(".eyt-expr");
         if (rect) {
           rect.setAttribute("x", (-w / 2).toFixed(2));
           rect.setAttribute("y", (-h / 2).toFixed(2));
           rect.setAttribute("width", w.toFixed(2));
           rect.setAttribute("height", h.toFixed(2));
           rect.setAttribute("rx", Math.min(e0.r, w / 2, h / 2).toFixed(2));
+          rect.style.display = exprArc ? "none" : "";
+        }
+        if (arc) {
+          if (exprArc) {
+            arc.setAttribute("d", exprArc.d);
+            arc.setAttribute("stroke-width", String(exprArc.width));
+            arc.setAttribute("transform", `scale(${sx.toFixed(3)} ${k.toFixed(3)})`);
+            arc.style.display = "";
+          } else {
+            arc.style.display = "none";
+          }
         }
         g.setAttribute(
           "transform",
@@ -385,10 +436,16 @@ export function EyeTracker({
       window.clearTimeout(wakeTimer);
       if (!raf && seen && !document.hidden) raf = requestAnimationFrame(tick);
     };
+    resumeRef.current = resume;
     const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; resume(); });
     io.observe(el);
     document.addEventListener("visibilitychange", resume);
-    const unwatch = () => { window.clearTimeout(wakeTimer); io.disconnect(); document.removeEventListener("visibilitychange", resume); };
+    const unwatch = () => {
+      if (resumeRef.current === resume) resumeRef.current = null;
+      window.clearTimeout(wakeTimer);
+      io.disconnect();
+      document.removeEventListener("visibilitychange", resume);
+    };
 
     /* ── the face goes where you are ──────────────────────────
        A spot out along the pointer's direction, further the
@@ -404,6 +461,7 @@ export function EyeTracker({
        as you arrive at its edge. */
     const frame = el.closest<HTMLElement>(within ?? ".bench-card, .dtl-block, .board, .sf-thumb") ?? el;
     const aim = (e: PointerEvent) => {
+      if (gazeRef.current) return;
       resume();
       const f = frame.getBoundingClientRect();
       /* The workbench also watches its navigation and header, but
@@ -424,7 +482,10 @@ export function EyeTracker({
       t.tx = (dx / d) * far;
       t.ty = (dy / d) * far;
     };
-    const rest = () => { t.tx = 0; t.ty = 0; resume(); };
+    const rest = () => {
+      if (gazeRef.current) return;
+      t.tx = 0; t.ty = 0; resume();
+    };
 
     /* ── idle: straight ahead, and now and then a glance ──────
        Every 5 seconds it looks off in a random direction,
@@ -533,6 +594,7 @@ export function EyeTracker({
               height={eye.h}
               rx={eye.r}
             />
+            <path className="eyt-expr" d="M-9.5 3.5 Q0 -9.5 9.5 3.5" style={{ display: "none" }} />
             {smile && <path className="eyt-smile" d="M-7 2 Q0 -9 7 2" fill="none" stroke="var(--fill-on)" strokeWidth="7" strokeLinecap="round" />}
           </g>
         ))}
