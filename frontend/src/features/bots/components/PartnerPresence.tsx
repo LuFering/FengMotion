@@ -5,6 +5,7 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { PartnerContext, useAgents } from '../agents/context'
 import { DOMAINS } from '../agents/catalog'
 import type { PartnerLive } from '../model/partnerActivity'
+import { useTaskPreview } from './taskPreviewContext'
 import { MemberFace } from './BotParts'
 
 const glyphs = {
@@ -31,19 +32,22 @@ export function PartnerPortrait({ item }: { item: PartnerLive }) {
 }
 
 export function PartnerPresence({ live }: { live: PartnerLive[] }) {
+  return live.slice(0, 3).map(item => <PartnerButton key={item.owner} item={item} />)
+}
+
+function PartnerButton({ item }: { item: PartnerLive }) {
   const { inspect } = useContext(PartnerContext)
   const { active, review } = useAgents()
-  return live.slice(0, 3).map(item => {
-    const locked = !!active && !(item.local && item.mark === 'approval')
-    const action = locked ? '当前操作结束后可查看' : item.local ? '定位审批卡' : '在灵动岛查看'
-    return <HintTooltip key={item.owner} label={item.name + ' · ' + item.label} meta={action} side="bottom">
-      <Button variant="ghost" size="icon-sm" className="agent-live-bot" data-owner={item.owner} data-mark={item.mark}
-        aria-label={[item.name, item.label, action].join('，')} aria-disabled={locked}
-        onClick={locked ? undefined : item.local ? review : () => inspect(item.id)}>
-        <PartnerPortrait item={item} />
-      </Button>
-    </HintTooltip>
-  })
+  const preview = useTaskPreview(item.projectId, item.taskId)
+  const locked = !!active && !(item.local && item.mark === 'approval')
+  const action = locked ? '当前操作结束后可查看' : item.local ? '定位审批卡' : '在灵动岛查看'
+  return <HintTooltip label={item.name + ' · ' + item.label} meta={action} side="bottom">
+    <Button {...preview} variant="ghost" size="icon-sm" className="agent-live-bot" data-owner={item.owner} data-mark={item.mark}
+      aria-label={[item.name, item.label, action].join('，')} aria-disabled={locked}
+      onClick={locked ? undefined : item.local ? review : () => inspect(item.id)}>
+      <PartnerPortrait item={item} />
+    </Button>
+  </HintTooltip>
 }
 
 export function PartnerSummary({ live }: { live: PartnerLive[] }) {

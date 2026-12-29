@@ -29,7 +29,7 @@ export function workflowReview(graph: WfGraph, revision?: number) {
   const problems = revision ? skillProblems(graph, revision) : workflowGraphProblems(graph.nodes, graph.edges)
   const checks = graph.nodes.filter(n => n.type === 'review' && !n.hidden).map(node => {
     const { allQuestions, doneCount } = reviewProgress(node.params)
-    return { nodeId: node.id, message: '审片清单已勾选 ' + doneCount + ' / ' + allQuestions.length + ' 项' }
+    return { nodeId: node.id, doneCount, total: allQuestions.length, message: '审片清单已勾选 ' + doneCount + ' / ' + allQuestions.length + ' 项' }
   })
   return { problems, checks }
 }

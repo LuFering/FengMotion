@@ -3,15 +3,16 @@ import { CrewPolicy } from './CrewPolicy'
 import { harnessBlocked } from '../model/crewDelegation'
 import { statusOf } from '@/shared/lib/status'
 import { Switch } from '@/shared/ui/switch'
-import { useCrewAction, useCrew } from './crewContext'
-import { CrewCard } from './CrewCards'
+import { useCrewAction, useCrew, type Crew } from './crewContext'
+import { CrewCard, CrewFace } from './CrewCards'
 import { TrackCrew } from './TrackCrew'
-import { projectTaskActive, projectTaskState } from '../model/projectTasks'
+import { useTaskPreview } from './taskPreviewContext'
+import { canApplyTask, projectTaskActive, projectTaskState, projectTaskTitle, roleFor, type ProjectBotTask } from '../model/projectTasks'
 import { useEffect, useRef, useState } from 'react'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { taskStatus, useProjectBots } from './useProjectBots'
@@ -25,6 +26,30 @@ import '../styles/project-bot-menu.css'
 
 type Task = ReturnType<typeof projectBotTasks>[number]
 type Reference = NonNullable<ReturnType<typeof adoptedReference>>
+
+/** 收起时只留下一行对象、一行进展。展开仍走原任务卡的追问、审批和回执。 */
+function DeliveryRow({ task, crew, single }: { task: ProjectBotTask; crew: Crew; single: boolean }) {
+  const preview = useTaskPreview(task.projectId, task.taskId)
+  const status = projectTaskState(task)
+  const [expanded, expand] = useState(single && status.s === 'waiting')
+  const title = task.botName || projectTaskTitle(task)
+  const label = task.state === 'delivered' ? canApplyTask(task) ? '待采用' : '已交付' : status.label
+  const detail = task.question && !task.answered && task.state === 'awaiting_info' ? task.question
+    : status.s === 'running' && task.phase ? task.phase : task.summary
+  const subject = task.mode === 'auto' ? '自动合入' : task.track
+  return <div className="bt-delivery-row" {...preview}>
+    <Button type="button" variant="ghost" className="bt-project-row bt-crew-card" aria-expanded={expanded}
+      onClick={() => expand(!expanded)}>
+      <CrewFace role={roleFor(task)} botId={task.botId} />
+      <span className="bt-project-copy"><span><b>{title}</b>{subject && <span>{subject}</span>}</span>
+        <small>{detail}</small>
+      </span>
+      <span className="bt-project-status"><i className="fm-dot" data-s={status.s} />{label}</span>
+      <UiIcon icon={expanded ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" />
+    </Button>
+    {expanded && <CrewCard task={task} crew={crew} inline />}
+  </div>
+}
 
 function TaskRow({ task, stopping, open, projectId }: {
   task: Task; stopping: boolean; projectId: string; open: (target: BotLaunch) => void
@@ -113,8 +138,14 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'tasks' | 'adopted'>('tasks')
   const [preview, setPreview] = useState<string>()
+  const [options, showOptions] = useState(false)
   const [voice, setVoice] = useState(false)
   const skipRestore = useRef(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  // 总览靠编辑区的外沿展开，给中央画面、播放键和右侧导演留出空间。
+  const anchor = useRef({
+    getBoundingClientRect: () => (trigger.current?.closest('.wb-topbar') ?? trigger.current)?.getBoundingClientRect() ?? new DOMRect(),
+  })
   useEffect(() => {
     if (focusDomain !== 'studio' || scope.view !== 'production' || scope.projectId !== projectId) return
     const frame = requestAnimationFrame(() => {
@@ -151,10 +182,12 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
     <Popover open={open} onOpenChange={(next) => {
       if (next) { setTab('tasks'); setPreview(undefined); skipRestore.current = false }
       setOpen(next)
+      if (!next) showOptions(false)
     }}>
+      <PopoverAnchor virtualRef={anchor} />
       <HintTooltip label="轨道编排" meta={running || pending ? summary : '项目委托与已采用稿件'} side="bottom">
         <PopoverTrigger asChild>
-          <Button type="button" size="sm" variant="ghost" className="bt-project-trigger" data-specialist="studio"
+          <Button ref={trigger} type="button" size="sm" variant="ghost" className="bt-project-trigger" data-specialist="studio"
             aria-label={'本项目的 Bot 任务' + (running || pending ? '，' + summary : '')}>
             <UiIcon icon={SemIcons.scissors} size="md" />
             {!!(running || pending) && <i className="fm-dot" data-s={statusOf(running ? 'running' : 'waiting').s} />}
@@ -162,7 +195,7 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
           </Button>
         </PopoverTrigger>
       </HintTooltip>
-      <PopoverContent align="end" sideOffset={10} collisionPadding={12} className="bt-project-menu" aria-label="本项目的 Bot 任务"
+      <PopoverContent align="end" alignOffset={8} sideOffset={4} collisionPadding={12} className="bt-project-menu" aria-label="本项目的 Bot 任务"
         onCloseAutoFocus={(event) => { if (skipRestore.current) event.preventDefault() }}>
         <header>
           {source && <HintTooltip label="返回已采用" side="bottom">
@@ -195,12 +228,16 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
                 <div className="bt-crew-actions">
                   <TrackCrew role="review" name="当前工作稿" label="审片与委托" />
                   <ParallelCrewCheck />
+                  <HintTooltip label="出片、工作流与 Harness" side="bottom">
+                    <Button size="icon-xs" variant="ghost" className="bt-project-options" aria-label="编排选项"
+                      aria-expanded={options} onClick={() => showOptions(!options)}><UiIcon icon={SemIcons.sliders} size="sm" /></Button>
+                  </HintTooltip>
                 </div>
-                <CrewPreflight />
-                <small>Harness · {blocked || '可在当前会话输入 @ 委托专员'}</small>
+                {(options || crew.preflight) && <CrewPreflight />}
+                {options && <small>Harness · {blocked || '可在当前会话输入 @ 委托专员'}</small>}
               </div>}
-              {crew.workflowActions && <div className="bt-crew-actions">{crew.workflowActions}</div>}
-              {server.map(task => <CrewCard key={task.taskId} task={task} crew={crew} />)}
+              {crew.workflowActions && (options || !crew.roster) && <div className="bt-crew-actions">{crew.workflowActions}</div>}
+              {server.map(task => <DeliveryRow key={task.taskId} task={task} crew={crew} single={server.length === 1} />)}
             </>}
             {tab === 'tasks' ? tasks.length ? tasks.map((task) => (
               <TaskRow key={task.bot.id} task={task} projectId={projectId} open={launch} stopping={!!task.run && stopping.has(task.run.id)} />
@@ -212,17 +249,17 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
               )) : !saveError && <EmptyState icon="file-text" title="还没有采用稿" body="已采用的项目稿件可在这里预览和引用。" />}
           </div>
           <footer>
-            {onSheet && <Button type="button" variant="ghost" size="xs" onClick={() => {
+            {onSheet && <Button type="button" variant="ghost" size="xs" aria-label="在右侧编排中查看全部" onClick={() => {
               skipRestore.current = true
               setOpen(false)
               onSheet()
-            }}>在右侧编排中查看全部</Button>}
-            <Button type="button" variant="ghost" size="sm" onClick={() => {
+            }}>查看全部<UiIcon icon={SemIcons.forward} size="xs" /></Button>}
+            <Button type="button" variant="ghost" size="sm" aria-label="管理专员权限" onClick={() => {
               skipRestore.current = true
               setOpen(false)
               openBotSettings({ domain: 'studio' })
             }}>
-              <UiIcon icon={SemIcons.shield} size="xs" />管理专员权限
+              <UiIcon icon={SemIcons.shield} size="xs" />专员权限
             </Button>
           </footer>
         </>}

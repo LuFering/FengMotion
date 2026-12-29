@@ -169,8 +169,8 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
     const detail = capture ? ['抓拍授权环境', input.scout?.url && captureOrigin(input.scout.url),
       input.scout?.steps && input.scout.steps.length + ' 步'].filter(Boolean).join(' · ')
       : input.answer ? '继续原任务 · ' + input.answer : input.scout ? input.text
-      : selection && 'reviewTaskId' in selection ? '整条字幕按每行最多 16 字试排。写入工作稿需另行确认。'
-      : binding ? bindingLabel(binding.mode) : '仅委托本次任务'
+      : selection && 'reviewTaskId' in selection ? '每行最多 16 字 · 采用前再次确认'
+      : binding ? bindingLabel(binding.mode) : '仅本次'
     return approve('委托' + delegationTitle(roster, input), target || input.scout?.envId || trackId || (file && '整轨 · ' + file) || node || '当前工作稿',
       detail || '仅限已授权环境', () => submit(input, key), { domain, registryId: input.botId,
         ceiling: limits(input.botId, trackId) ?? (confirmEnvironment ? 'ask' : undefined) })

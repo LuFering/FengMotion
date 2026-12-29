@@ -99,6 +99,12 @@ export function withApprovals(items: Activity[], waiting: import('@/api/workflow
     && (item.sessionId == null || target.sessionId === item.sessionId)))]
 }
 
+// 岛上只读文件名，完整对象仍保留在可访问名称、任务明细与审批里。
+export const islandTrack = (task?: ProjectBotTask) => task?.track?.split('/').at(-1) || task?.track
+export const islandDelivery = (task?: ProjectBotTask) => task?.state === 'delivered'
+  ? canApplyTask(task) ? '待应用' : '已交付'
+  : undefined
+
 /** 旁路读取完整实况。主岛内与父回合合并的委托仍有独立身份，父回执不重复计入。 */
 export function partnerSignals(all: Activity[]): PartnerSignal[] {
   const signals: PartnerSignal[] = []
@@ -110,9 +116,8 @@ export function partnerSignals(all: Activity[]): PartnerSignal[] {
     if ((!registryId && !memberId) || (!projectId && item.source !== 'skill')) continue
     const mark = item.approvalId ? 'approval' : task?.state === 'delivered' ? 'review'
       : status === 'waiting' ? 'question' : status === 'running' ? item.executing ? 'working' : 'queued' : status
-    const label = task?.state === 'delivered' ? canApplyTask(task) ? '待应用' : '已交付'
-      : task ? projectTaskState(task).label : item.stage
-    signals.push({ id, projectId, registryId, memberId, mark, label })
+    const label = islandDelivery(task) ?? (task ? projectTaskState(task).label : item.stage)
+    signals.push({ id, projectId, registryId, memberId, mark, label, taskId: task?.taskId })
   }
   return signals
 }

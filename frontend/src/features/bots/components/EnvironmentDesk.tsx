@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { listProjectEnvironments, type ProjectEnvironmentItem } from '@/api/projectEnvironments'
 import { EnvironmentInjectDialog } from '@/features/workbench/components/EnvironmentInjectDialog'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -26,6 +27,8 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
   const [failure, setFailure] = useState('')
   const [dialog, setDialog] = useState(false)
   const [selected, setSelected] = useState('')
+  const [quote, setQuote] = useState<{ env: string; prior: string; next: string }>()
+  const field = useRef<HTMLTextAreaElement>(null)
   const [retry, setRetry] = useState(0)
   const version = scoutChange(crew.items)
   const targetTask = crew.items.find(t => t.projectId === project && t.taskId === target && t.botId === 'environment')
@@ -43,6 +46,18 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
       return { ...old, [draftKey]: updateScoutDraft(current, item.id, firstId, value) }
     })
   }
+  const quoted = item && quote?.env === item.id && quote.next === text ? quote : undefined
+  const placeQuote = (next: string) => {
+    if (!item) return
+    setQuote({ env: item.id, prior: text, next })
+    change(next)
+  }
+  useEffect(() => {
+    if (!quoted || !field.current) return
+    field.current.focus({ preventScroll: true })
+    field.current.setSelectionRange(text.length, text.length)
+    field.current.scrollTop = field.current.scrollHeight
+  }, [quoted, text])
   const { send, busy, error } = useScoutOrder(crew, item?.id ?? '', item?.name)
   const { specialists } = useAgents()
   const blocked = busy || !!crew.error || !!failure || specialists.environment.policy === 'deny' || !crew.roster?.environment
@@ -67,7 +82,7 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
     <div className="bt-scout-desk">
       <div className="bt-scout-content">
         <div className="bt-scout-row">
-          {!!items?.length && <MenuSelect field ariaLabel="当前授权环境" label="" value={item?.id ?? ''} placeholder="选择授权环境" onChange={setSelected}
+          {!!items?.length && <MenuSelect field ariaLabel="当前授权环境" label="" value={item?.id ?? ''} placeholder="选择授权环境" hint={item?.displaySource} onChange={id => { setQuote(undefined); setSelected(id) }}
             options={items.map(e => ({ value: e.id, label: e.name }))} />}
           {!item && <BotModelButton member={member} disabled={busy} />}
           <Button size="sm" variant="outline" onClick={() => setDialog(true)}>{items?.length ? '管理环境' : '注入环境'}</Button>
@@ -76,12 +91,10 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
           : !items ? <p>正在读取授权环境…</p> : !items.length ? <p>先注入产品目录或设计资料。析境会列出事实和来源，建议单独保留在对话中。</p>
           : !item ? <p>{crew.roster ? '未找到原任务的授权环境，请重新选择。' : '正在核对原任务…'}</p>
           : <div className="bt-scout-source">
-            <small>{item.displaySource} · {item.fileCount} 个文件 · {item.liveCaptures?.length ?? 0} 张实拍</small>
-            <ScoutPanel key={item.id} item={item} project={project} crew={crew} draft={blocked ? undefined : { text, change }} />
+            <ScoutPanel key={item.id} item={item} project={project} crew={crew} draft={blocked ? undefined : { text, change: placeQuote }} />
           </div>}
-        <h3>勘景记录</h3>
+        {!!history.length && <h3>勘景记录</h3>}
         {crew.error && <p role="alert">连接中断 <Button variant="ghost" size="xs" onClick={crew.reload}>重新连接</Button></p>}
-        {!history.length && <p>整理事实、连拍或提问后，可以在这里查看来源与交付记录。</p>}
         {history.map(task => <div key={task.taskId} data-task={task.taskId} ref={task.taskId === target ? focus : undefined}>
           {task.upstreamInput?.requirement && <p className="bt-scout-question">{task.upstreamInput.requirement}</p>}
           <CrewCard task={task} crew={crew} studio details={() => details(task)} />
@@ -89,10 +102,18 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
       </div>
     </div>
     {item && <div className="bt-scout-composer">
-      <Textarea aria-label="向析境提问" rows={2} maxLength={8000} disabled={blocked} value={text} onChange={e => change(e.target.value)}
-        placeholder="请核对首页入口，或描述要补采的界面状态…" />
+      <Textarea ref={field} aria-label="向析境提问" rows={2} maxLength={8000} disabled={blocked} value={text}
+        onChange={e => { setQuote(undefined); change(e.target.value) }}
+        placeholder="引用实拍，或描述想看的页面…" />
       <div className="bt-scout-row">
-        <small>{error || '建议只留在对话中'}</small>
+        {error ? <small role="alert">{error}</small> : quoted && <div className="bt-scout-undo">
+          <small role="status"><UiIcon icon={SemIcons.check} size="xs" />已引用</small>
+          <Button size="xs" variant="ghost" disabled={blocked} onClick={() => {
+            change(quoted.prior, quoted.next)
+            setQuote(undefined)
+            field.current?.focus({ preventScroll: true })
+          }}>撤销引用</Button>
+        </div>}
         <BotModelButton member={member} disabled={busy} />
         <Button size="sm" variant="outline" disabled={blocked || !text.trim() || !item.liveUrl} onClick={() => submit('capture')}>按描述补采</Button>
         <Button size="sm" disabled={blocked || !text.trim()} onClick={() => submit('advisory')}>询问析境</Button>

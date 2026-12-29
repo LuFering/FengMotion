@@ -87,3 +87,10 @@ export function pickedControl(items: ReturnType<typeof visibleControls>, x: numb
   })
   return best
 }
+
+/** 预览和选中分离。没有已选元素时向前从末项开始，向后从首项开始。 */
+export function nextControl(index: number, count: number, reverse: boolean) {
+  if (!count) return -1
+  if (index < 0 || index >= count) return reverse ? count - 1 : 0
+  return (index + (reverse ? -1 : 1) + count) % count
+}

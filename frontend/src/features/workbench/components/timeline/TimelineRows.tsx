@@ -19,6 +19,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
 import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 
 export interface TimelineRowsProps {
+  previewTrack?: string
   review?: TimelineReview
   onSeek?: (seconds: number) => void
   groups: TrackGroup[]
@@ -383,7 +384,9 @@ export function TimelineRows(props: TimelineRowsProps) {
               data-expanded={!collapsed && !single || undefined}
               data-active={active || undefined}
             >
-              <div className="wb-tl-group-head-row" data-live={(!collapsed || single) && trackLive(firstTrack) || undefined}
+              <div className="wb-tl-group-head-row"
+                data-partner-preview={!!props.previewTrack && (collapsed ? group.tracks.some(t => t.id === props.previewTrack) : firstTrack.id === props.previewTrack) || undefined}
+                data-live={(!collapsed || single) && trackLive(firstTrack) || undefined}
                 data-off={(!collapsed || single) && firstTrack.hidden || undefined}
                 data-solo-dimmed={(!collapsed || single) && Boolean(soloTrackId && soloTrackId !== firstTrack.id && group.category !== 'audio') || undefined}
                 data-locked={(!collapsed || single) && Boolean(firstTrack.locked || lockedTrackIds?.has(firstTrack.id)) || undefined}>
@@ -439,7 +442,7 @@ export function TimelineRows(props: TimelineRowsProps) {
                 </div>
               </div>
               {!single && !collapsed && group.tracks.slice(1).map((track, subIdx) => (
-                <div className="wb-tl-lane-row" key={track.id} data-last={subIdx === group.tracks.length - 2 || undefined}
+                <div className="wb-tl-lane-row" key={track.id} data-partner-preview={props.previewTrack === track.id || undefined} data-last={subIdx === group.tracks.length - 2 || undefined}
                   data-live={trackLive(track) || undefined} data-off={track.hidden || undefined}
                   data-solo-dimmed={Boolean(soloTrackId && soloTrackId !== track.id && group.category !== 'audio') || undefined}
                   data-locked={Boolean(track.locked || lockedTrackIds?.has(track.id)) || undefined}>

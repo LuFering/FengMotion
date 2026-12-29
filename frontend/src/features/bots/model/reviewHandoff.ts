@@ -35,6 +35,8 @@ export function subtitleBindings(roster: Roster | undefined, track: string) {
   return roster?.bindings.filter(binding => binding.track?.replace(/^public\//, '') === track.replace(/^public\//, '')) ?? []
 }
 
+export const linkedSubtitleHint = '从已连接的轨道委托，沿用字数和采用规则。'
+
 /** 审片转交以文件为目标，不能借此绕开已指定该文件的轨道限制。 */
 export function subtitleRestriction(roster: Roster | undefined, track: string, locked: (id: string) => boolean) {
   if (!roster?.members.some(m => m.botId === 'subtitle' && m.role === 'subtitle')) return '小字不在当前项目名册中'
@@ -45,7 +47,7 @@ export function subtitleRestriction(roster: Roster | undefined, track: string, l
     if (binding.botId !== 'subtitle') return '请从已连接的轨道委托对应搭档'
   }
   // 只有携带 trackId 的委托能在采用后让连接跟随新字幕文件，标记接口禁止同时传入 trackId。
-  if (bindings.length) return '从已连接的轨道委托，沿用字数和采用规则。'
+  if (bindings.length) return linkedSubtitleHint
 }
 
 

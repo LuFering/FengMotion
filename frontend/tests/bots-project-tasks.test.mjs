@@ -380,3 +380,34 @@ test('从标记委托仍受同一字幕文件所有连接的限制', async () =>
   assert.match(subtitleRestriction({ ...roster, bindings: [binding, { ...binding, mode: 'advisory' }] }, 'main.srt', () => false), /仅允许建议/)
   assert.match(subtitleRestriction({ ...roster, bindings: [{ ...binding, botId: 'member-x' }] }, 'main.srt', () => false), /对应搭档/)
 })
+
+const loadPreview = () => server.ssrLoadModule('/src/features/workbench/model/reviewPreview.ts')
+
+test('断行对照按两份文字的真实换行对齐，正文不一致或空行时保持原文', async () => {
+  const { captionParts } = await loadPreview()
+  assert.deepEqual(captionParts('清晨🌊\n潮水涌来', '清晨🌊潮水\n涌来'), [
+    { text: '清晨🌊', before: true, after: false },
+    { text: '潮水', before: false, after: true },
+    { text: '涌来', before: false, after: false },
+  ])
+  assert.equal(captionParts('水面', '水岸'), undefined)
+  assert.equal(captionParts('潮水\n\n涌来', '潮水涌来'), undefined)
+})
+
+test('播放头只跟随同文件且有实际样例的标记，离开区间不猜测', async () => {
+  const { matchingSample } = await loadPreview()
+  const samples = [{ time: 1 }, { time: 3 }]
+  assert.equal(matchingSample(report.pins, samples, 'main.srt', 1.3), 0)
+  for (const time of [0, 1.5, 2, 3]) assert.equal(matchingSample(report.pins, samples, 'main.srt', time), -1)
+  assert.equal(matchingSample(report.pins, samples, 'alt.srt', 3), 1)
+})
+
+test('顶栏委托只投影到当前稿件的原轨道或原审片序号', async () => {
+  const { previewTarget } = await loadPreview()
+  const linked = { ...task, trackId: 'item0', baseVersion: 3 }
+  assert.deepEqual(previewTarget(linked, task.sourceHash, 3), { trackId: 'item0' })
+  assert.equal(previewTarget(linked, 'new', 3), undefined)
+  assert.equal(previewTarget(linked, task.sourceHash, 4), undefined)
+  assert.equal(previewTarget(linked), undefined)
+  assert.deepEqual(previewTarget({ ...task, selection: { reviewTaskId: 'x', pinIndex: 0 } }, task.sourceHash, 3), { report: 'x', index: 0 })
+})

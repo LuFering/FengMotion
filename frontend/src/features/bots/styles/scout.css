@@ -11,11 +11,11 @@
 .bt-scout-content h3 { margin: 22px 0 8px; font-size: 13px; font-weight: 600; }
 .bt-scout-content > p, .bt-scout-question { color: var(--dim); margin: 10px 0; white-space: pre-wrap; }
 .bt-scout-question { padding-top: 8px; }
-.bt-scout-source { margin-top: 12px; padding: 14px; background: var(--surf); border: 1px solid var(--line); border-radius: var(--fm-radius-card); }
+.bt-scout-source { margin-top: 12px; padding: 12px; background: var(--surf); border: 1px solid var(--line); border-radius: var(--fm-radius-card); }
 .bt-scout-panel, .bt-scout-plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .bt-scout-ask { display: flex; align-items: flex-end; gap: 8px; }
 .bt-scout-ask textarea { min-height: 32px; max-height: 100px; padding-block: 6px; font-size: var(--fm-text-body); }
-.bt-scout-source > .bt-scout-panel { margin-top: 10px; }
+.bt-scout-panel .bt-scout-count { margin-inline: auto 4px; }
 .bt-scout-row, .bt-scout-row .gi-review-heading, .wb-env-dialog .gi-review-heading {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
 }
@@ -42,14 +42,34 @@
 .bt-scout-strip img { width: 100%; aspect-ratio: 16/10; object-fit: contain; border-radius: var(--fm-radius-mark); }
 .bt-scout-strip span { overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .bt-scout-focus { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.bt-scout-monitor { display: grid; place-items: center; min-height: 96px; background: var(--hole); border: 1px solid var(--line); border-radius: var(--fm-radius-ctl); overflow: hidden; }
+.bt-scout-monitor { position: relative; display: grid; place-items: center; min-height: 96px; background: var(--hole); border: 1px solid var(--line); border-radius: var(--fm-radius-ctl); overflow: hidden; }
 .bt-scout-picture[data-slot] { display: block; position: relative; width: 100%; padding: 0; height: auto; border: none; cursor: crosshair; overflow: hidden; border-radius: 0; }
 .bt-scout-picture[data-slot]:disabled { opacity: 1; }
 .bt-scout-picture img { display: block; width: 100%; height: auto; }
 .bt-scout-marker { pointer-events: none; position: absolute; border: 2px solid var(--fm-playhead); outline: 1px solid var(--fm-caption-ink); border-radius: var(--fm-radius-mark); }
 .bt-scout-locate .fm-menubtn { min-width: 0; max-width: 100%; }
 .bt-scout-locate .fm-menubtn-value { min-width: 0; }
-.bt-scout-path, .bt-scout-origin { overflow-wrap: anywhere; min-width: 0; }
+.bt-scout-strip button[data-preview] { background: var(--soft); }
+.bt-scout-peek { pointer-events: none; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--surf); }
+.bt-scout-marker[data-preview] { border-style: dashed; }
+.bt-scout-picture .bt-scout-tag {
+  position: absolute; display: block; max-width: 60%; padding: 2px 6px; transform: translateY(4px); pointer-events: none;
+  color: var(--fg); background: var(--surf); border: 1px solid var(--line); box-shadow: var(--fm-shadow-card);
+  border-radius: var(--fm-radius-mark); overflow: hidden; text-overflow: ellipsis; text-align: left;
+  font-size: 11px; line-height: 16px;
+}
+.bt-scout-picture .bt-scout-tag[data-above] { transform: translateY(calc(-100% - 4px)); }
+.bt-scout-picture .bt-scout-tag svg { display: inline-block; margin-right: 4px; vertical-align: middle; }
+.bt-scout-source-info { padding: 4px; color: var(--dim); cursor: help; }
+.bt-scout-picks { display: flex; gap: 4px; min-width: 0; flex: 1 1 192px; align-items: center; }
+.bt-scout-picks > button[data-slot] { flex: 0 1 auto; overflow: hidden; }
+.bt-scout-picks button[data-active] { color: var(--acc-fg, var(--acc)); background: var(--soft); }
+.bt-scout-picks button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-scout-picks .fm-menubtn { min-width: 44px; }
+.bt-scout-quote { margin-left: auto; }
+.bt-scout-undo { display: flex; align-items: center; gap: 4px; margin-right: auto; }
+.bt-scout-undo small { display: inline-flex; align-items: center; gap: 4px; }
+.bt-scout-undo small svg { color: var(--acc-fg, var(--acc)); }
 @container (max-width: 480px) {
   .bt-scout-viewer { flex-direction: column; align-items: stretch; gap: 8px; }
   .bt-scout-strip { flex: none; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: 108px; }

@@ -44,8 +44,8 @@ export function CopyOutput({ text }: { text: string }) {
     .then(() => toast('已复制全文'), () => toast('复制失败，请选择文字复制'))}>复制全文</Button>
 }
 
-export function CrewCard({ task, crew, studio, handoff, locate, details, locked }: {
-  task: ProjectBotTask; crew: Crew; studio?: boolean; locked?: boolean; handoff?: (text: string) => void; locate?: () => void; details?: () => void
+export function CrewCard({ task, crew, inline, studio, handoff, locate, details, locked }: {
+  task: ProjectBotTask; crew: Crew; inline?: boolean; studio?: boolean; locked?: boolean; handoff?: (text: string) => void; locate?: () => void; details?: () => void
 }) {
   const [images, setImages] = useState<{ frame: number; jpeg: string }[]>([])
   const status = projectTaskState(task)
@@ -55,14 +55,14 @@ export function CrewCard({ task, crew, studio, handoff, locate, details, locked 
   const waiting = task.state === 'awaiting_info' && !task.answered && !task.targetFile && !task.targetFiles
   const disabled = pending || !!crew.error || denied || locked
   return <section className="bt-crew-card" aria-label={projectTaskTitle(task)}>
-    <div className="bt-crew-line">
+    {!inline && <div className="bt-crew-line">
       <CrewFace role={roleFor(task)} botId={task.botId} />
       {details ? <Button className="bt-delivery-info" variant="ghost" size="xs" onClick={details}>
         {task.botName || projectTaskTitle(task)} · {projectTaskSource(task)}
         <span>任务详情</span>
       </Button> : <strong>{task.botName ?? projectTaskTitle(task)}</strong>}
       <span className="bt-crew-state" role="status"><i className="fm-dot" data-s={status.s} />{status.label}</span>
-    </div>
+    </div>}
     <p>{task.phase && status.s === 'running' ? task.phase : task.summary}</p>
     {task.partial && status.s === 'running' && <div className="bt-preview-text">{task.partial}</div>}
     {task.helper && <small>辅助技能 · {task.helper.name} · v{task.helper.revision}</small>}
@@ -105,7 +105,7 @@ export function CrewCard({ task, crew, studio, handoff, locate, details, locked 
         onClick={() => void run(() => crew.dispatch({ botId: task.botId, previousTaskId: task.taskId, answer: choice }))}>
         {task.field === 'maxChars' ? '每行 ' + choice + ' 字' : choice}</Button>)}
       {canCancelTask(task) && <Button type="button" size="xs" variant="outline" disabled={pending || !!crew.error} onClick={() => void run(() => crew.change(task, 'cancel'))}>停止</Button>}
-      {canApplyTask(task) && !task.advisory && <Button type="button" size="xs" disabled={disabled} onClick={() => void run(() => crew.change(task, 'apply'))}>采用到工作稿</Button>}
+      {canApplyTask(task) && <Button type="button" size="xs" disabled={disabled} onClick={() => void run(() => crew.change(task, 'apply'))}>采用到工作稿</Button>}
       {denied && (waiting || canApplyTask(task)) && <small>已禁用专员，保留任务记录。</small>}
       {task.copy && <CopyOutput text={task.copy} />}
       {task.copy && crew.append && <Button size="xs" variant="outline" onClick={() => crew.append?.(task.copy!)}>{studio ? '放入工作台草稿' : '放入草稿'}</Button>}

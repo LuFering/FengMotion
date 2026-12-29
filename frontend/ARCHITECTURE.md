@@ -2,9 +2,11 @@
 
 ## 子 Bot 与创作对象（2026-12-30）
 
+- `features/bots/components/TaskPreview` 在应用壳提供临时预览上下文。`taskPreviewContext` 只传项目与任务标识，区分指针和键盘来源，离开或卸载即释放。`PartnerPresence`、`IslandRail` 和 `ProjectBotMenu` 使用已有任务流，工作台核对当前项目、版本及已知源码摘要后再标出原对象。
+- `features/workbench/model/reviewPreview` 匹配回执样例与审片时间范围，按两份原文的换行点对齐短句。`TimelineRuler`、`ReviewHandoff` 与 `TimelineRows` 共用临时预览，播放头与已选标记独立保存。
 - `features/workbench/model/crewReview` 给时间线标记附上原审片任务和序号。`WorkbenchTimeline` 管理展开、回到轨头和定位，`components/timeline/ReviewHandoff` 只呈现原标记及对应回执。文件范围、幂等和续答匹配在 `features/bots/model/reviewHandoff`，与 `CrewCards` 共用。委托和采用都经过 `useProjectTasks` 与既有审批网关。
 - `features/bots/components/TrackCrew` 负责所在轨道的派单与连接。`ScoutPanel` 和 `bots/model/scout` 负责实拍来源与引用，`EnvironmentDesk` 按项目和环境保存提问。
-- `features/bots/components/LibraryAgent` 复用检查结果、对象行与动作鉴权。素材、参考片、工作流域各自提供检查逻辑、范围快照和定位方法，界面检查不写入工程。
+- `features/bots/components/LibraryAgent` 在域内工具栏展开检查条，画布和放映模式沿用浮层。检查结果只在本视图监听对象指向和焦点，预览与执行分开，提交前重新比对范围。素材、参考片、工作流域各自提供检查逻辑、范围快照和定位方法，界面检查不写入工程。
 
 ## Bot 设置与项目协作（2026-12-30）
 

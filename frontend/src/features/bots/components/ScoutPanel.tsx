@@ -1,7 +1,7 @@
 import { CrewDisclosure } from './CrewDisclosure'
 import { useAgents } from '../agents/context'
 import { Textarea } from '@/shared/ui/textarea'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { studioHttpApi } from '@/api'
 import { environmentImageUrl, readEnvironmentFacts, type CaptureStep, type EnvironmentFacts, type EnvironmentLiveCapture,
   type ProjectEnvironmentItem } from '@/api/projectEnvironments'
@@ -9,10 +9,11 @@ import { MenuSelect } from '@/shared/components/MenuSelect'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Input } from '@/shared/ui/input'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { toast } from '@/shared/lib/toast'
-import { actions, captureEvidence, pickedControl, planError, stepFor, themes, visibleControls } from '../model/scout'
+import { actions, captureEvidence, nextControl, pickedControl, planError, stepFor, themes, visibleControls } from '../model/scout'
 import { useScoutOrder } from './useScoutOrder'
 import type { Crew } from './crewContext'
 import { CrewCard } from './CrewCards'
@@ -57,47 +58,97 @@ const controlRoles: Record<string, string> = {
   tab: '页签', switch: '开关', menuitem: '菜单项', h1: '标题', h2: '标题', h3: '标题',
 }
 
-function CapturePreview({ source, shot, state, onQuote }: {
+function CapturePreview({ source, shot, state, onQuote, peek }: {
   source: string; shot: EnvironmentLiveCapture; state: ReturnType<typeof captureEvidence>['state']; onQuote?: Quote
+  peek?: { source: string; label: string }
 }) {
   const [image, setImage] = useState<'pending' | 'ready' | 'mismatch' | 'missing'>('pending')
   const [marked, mark] = useState(-1)
-  const controls = image === 'ready' ? visibleControls(shot, state?.controls ?? []) : []
+  const [hovered, preview] = useState(-1)
+  const controls = useMemo(() => image === 'ready' ? visibleControls(shot, state?.controls ?? []) : [], [image, shot, state])
   const selected = controls[marked]
+  const active = hovered < 0 ? marked : hovered
+  const focus = controls[active]
+  const locate = (event: MouseEvent<HTMLButtonElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return pickedControl(controls, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
+  }
+  const choose = (i: number) => {
+    preview(-1)
+    mark(i)
+  }
   const theme = themes.find(t => t.value === shot.theme)?.label || shot.theme
   const quote = ['实拍「' + shot.label + '」', shot.id, selected && (controlRoles[selected.role] || '元素') + '「' + selected.name + '」',
     selected && 'x ' + selected.rect.x + ' · y ' + selected.rect.y].filter(Boolean).join(' · ')
+  const frame = [theme, shot.width + ' × ' + shot.height, shot.nodeCount + ' 个节点'].filter(Boolean).join(' · ')
+  const position = selected && `x ${selected.rect.x} · y ${selected.rect.y} · ${selected.rect.w} × ${selected.rect.h}`
+  const sourceInfo = [state?.url, shot.domPath, position].filter(Boolean).join(' · ')
+  const controlLabel = ({ name, role }: typeof controls[number]) => name + ' · ' + (controlRoles[role] || role)
   return <>
     <div className="bt-scout-monitor">
-      {image === 'missing' ? <small role="alert">这张实拍暂时无法读取，请检查授权环境。</small>
+      {image === 'missing' ? <small role="alert">实拍暂时不可用</small>
         : <Button type="button" className="bt-scout-picture" variant="ghost" disabled={!controls.length}
-          aria-label="在实拍中定位元素" style={{ maxWidth: shot.height > 0 ? 280 * shot.width / shot.height : undefined }}
-          onClick={event => {
-            if (!event.detail) return mark((marked + 1) % controls.length)
-            const box = event.currentTarget.getBoundingClientRect()
-            mark(pickedControl(controls, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height))
-          }}>
-          <img src={source} alt={shot.label} onError={() => setImage('missing')}
+          aria-label="在实拍中定位元素" aria-description="方向键预览，回车选中，Esc 取消"
+          style={{ maxWidth: shot.height > 0 ? 304 * shot.width / shot.height : undefined }}
+          onPointerMove={e => { if (e.pointerType !== 'touch') preview(locate(e)) }}
+          onPointerLeave={() => preview(-1)} onBlur={() => preview(-1)}
+          onKeyDown={e => {
+            if (e.key === 'Escape' && active >= 0) {
+              e.stopPropagation()
+              if (hovered >= 0) preview(-1)
+              else mark(-1)
+              return
+            }
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+            e.preventDefault()
+            e.stopPropagation()
+            const reverse = e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+            preview(nextControl(active, controls.length, reverse))
+          }}
+          onClick={e => choose(e.detail ? locate(e) : hovered >= 0 ? hovered : (marked + 1) % controls.length)}>
+          <img src={source} alt={shot.label} draggable={false} onError={() => setImage('missing')}
             onLoad={({ currentTarget: img }) => setImage(img.naturalWidth === shot.width && img.naturalHeight === shot.height ? 'ready' : 'mismatch')} />
-          {selected && <i className="bt-scout-marker" aria-hidden="true" style={{
-            left: selected.left * 100 + '%', top: selected.top * 100 + '%',
-            width: (selected.right - selected.left) * 100 + '%', height: (selected.bottom - selected.top) * 100 + '%',
-          }} />}
+          {focus && !peek && <>
+            <i className="bt-scout-marker" data-preview={active !== marked || undefined} aria-hidden="true" style={{
+              left: focus.left * 100 + '%', top: focus.top * 100 + '%',
+              width: (focus.right - focus.left) * 100 + '%', height: (focus.bottom - focus.top) * 100 + '%',
+            }} />
+            {active !== marked && <span aria-hidden="true" className="bt-scout-tag" data-above={focus.bottom > .72 || undefined} style={{
+              left: Math.min(40, focus.left * 100) + '%',
+              top: (focus.bottom > .72 ? Math.max(.28, focus.top) : focus.bottom) * 100 + '%',
+            }}><UiIcon icon={SemIcons.target} size="xs" />{focus.name || controlRoles[focus.role]}</span>}
+          </>}
         </Button>}
+      {peek && <img className="bt-scout-peek" alt={peek.label} src={peek.source} />}
     </div>
     <div className="bt-scout-row bt-scout-locate">
-      {controls.length > 0 && <MenuSelect quiet icon={<UiIcon icon={SemIcons.target} size="sm" />} label="" ariaLabel="实拍元素定位"
-        value={String(marked)} onChange={value => mark(Number(value))}
-        options={[{ value: '-1', label: '点选画面元素 · ' + controls.length },
-          ...controls.map(({ name, role }, i) => ({ value: String(i), label: name + ' · ' + (controlRoles[role] || role) }))]} />}
-      <small aria-live="polite">{image === 'mismatch' ? '尺寸与记录不符，已停用定位' : selected
-        ? `x ${selected.rect.x} · y ${selected.rect.y} · ${selected.rect.w} × ${selected.rect.h}`
-        : [theme, shot.width + ' × ' + shot.height, shot.nodeCount + ' 个节点'].filter(Boolean).join(' · ')}</small>
-      {onQuote && image === 'ready' && <Button variant="outline" size="xs" onClick={() => onQuote(quote)}>
+      <HintTooltip label={frame} meta={sourceInfo} side="bottom">
+        <span tabIndex={0} aria-label={'实拍来源 · ' + frame + ' · ' + sourceInfo} className="bt-scout-source-info">
+          <UiIcon icon={SemIcons.info} size="sm" />
+        </span>
+      </HintTooltip>
+      {image === 'mismatch' && <small role="status">尺寸不符，无法定位</small>}
+      {controls.length > 0 && <div role="group" aria-label="实拍元素定位" className="bt-scout-picks">
+        {controls.slice(0, 3).map((control, i) =>
+          <HintTooltip key={i} label={controlLabel(control)} side="bottom" enabled={control.name.length > 8}>
+            <Button size="xs" variant="ghost" type="button" aria-pressed={marked === i} aria-label={controlLabel(control)}
+              data-active={active === i || undefined}
+              onPointerEnter={e => { if (e.pointerType !== 'touch') preview(i) }} onPointerLeave={() => preview(-1)}
+              onFocus={e => { if (e.currentTarget.matches(':focus-visible')) preview(i) }} onBlur={() => preview(-1)}
+              onClick={() => choose(marked === i ? -1 : i)}>
+              <UiIcon icon={marked === i ? SemIcons.pin : SemIcons.target} size="xs" />
+              <span>{control.name || controlRoles[control.role] || control.role}</span>
+            </Button>
+          </HintTooltip>)}
+        {controls.length > 3 && <MenuSelect quiet label="" ariaLabel="更多实拍元素" value={active >= 3 ? String(active) : ""} onChange={value => choose(Number(value))}
+          placeholder={'+' + (controls.length - 3)} options={[{ value: '-1', label: '整张画面' },
+            ...controls.slice(3).map((control, i) => ({ value: String(i + 3), label: controlLabel(control) }))]} />}
+      </div>}
+      <span className="sr-only" aria-live="polite">{focus && controlLabel(focus)}</span>
+      {onQuote && image === 'ready' && <Button variant="outline" className="bt-scout-quote" size="xs" onClick={() => onQuote(quote)}>
         <UiIcon icon={SemIcons.frameRef} size="xs" />{selected ? '引用元素' : '引用画面'}
       </Button>}
     </div>
-    {state && <small className="bt-scout-origin">来源 · {[state.url, shot.domPath].filter(Boolean).join(' · ')}</small>}
   </>
 }
 
@@ -108,6 +159,7 @@ function Evidence({ project, item, compact, onQuote }: {
   const [failure, setFailure] = useState('')
   const [selected, setSelected] = useState('')
   const [before, setBefore] = useState(false)
+  const [peekId, setPeek] = useState('')
   const { http } = studioHttpApi()
   const indexed = item.capabilities?.factIndex === true
   useEffect(() => {
@@ -124,29 +176,34 @@ function Evidence({ project, item, compact, onQuote }: {
   const captures = item.liveCaptures ?? []
   const { shot, state, from, prior, steps } = captureEvidence(item.id, captures, selected, facts)
   const current = before && from ? from : shot
+  const preview = captures.find(capture => capture.id === peekId && capture.id !== current?.id)
+  const title = [from?.label, ...steps, shot?.label].filter(Boolean).join(' → ')
   return <>
     {failure && <p role="alert">{failure}</p>}
     {shot && current && <section className="bt-scout-evidence" aria-label="实拍证据">
       <div className="bt-scout-row">
         <UiIcon icon={SemIcons.camera} size="sm" />
-        <strong>{current.label}</strong>
+        <HintTooltip label={title} side="bottom" enabled={!!from || steps.length > 0}>
+          <strong tabIndex={from || steps.length ? 0 : undefined}>{preview?.label || current.label}</strong>
+        </HintTooltip>
         {from && <SegmentedControl ariaLabel="对照实拍" value={before ? 'before' : 'after'}
           options={[{ value: 'before', label: '上一步' }, { value: 'after', label: '当前' }]}
           onChange={value => setBefore(value === 'before')} />}
       </div>
-      {(from || steps.length > 0) && <small className="bt-scout-path">
-        {[from?.label, ...steps, shot.label].filter(Boolean).join(' → ')}
-      </small>}
       <div className="bt-scout-viewer">
         {captures.length > 1 && <div className="bt-scout-strip" aria-label="实拍序列">
           {captures.map((cap, i) => <Button size="sm" variant="ghost" key={cap.id} aria-pressed={cap.id === current.id}
-            onClick={() => { setSelected(cap.id); setBefore(false) }}>
+            data-preview={preview === cap || undefined}
+            onPointerEnter={e => { if (e.pointerType !== 'touch') setPeek(cap.id) }} onPointerLeave={() => setPeek('')}
+            onFocus={e => { if (e.currentTarget.matches(':focus-visible')) setPeek(cap.id) }} onBlur={() => setPeek('')}
+            onClick={() => { setPeek(''); setSelected(cap.id); setBefore(false) }}>
             <img alt="" src={environmentImageUrl(http, project, item.id, cap.id)} />
             <span>{i + 1} · {cap.label}</span>
           </Button>)}
         </div>}
         <div className="bt-scout-focus">
           <CapturePreview key={current.id} shot={current} state={current === shot ? state : prior}
+            peek={preview && { label: preview.label, source: environmentImageUrl(http, project, item.id, preview.id) }}
             onQuote={onQuote} source={environmentImageUrl(http, project, item.id, current.id)} />
         </div>
       </div>
@@ -183,8 +240,8 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
     if (text.split('\n').includes(line)) return toast('这条实拍依据已在草稿中')
     const next = text ? text + '\n' + line : line
     if (next.length > 8000) return toast('草稿空间不足，请缩短提问后再引用')
-    if (draft) draft.change(next)
-    else setQuestion(next)
+    if (draft) return draft.change(next)
+    setQuestion(next)
     toast('已放入析境提问草稿')
   }
   return <section className="bt-scout-panel" aria-label={'勘景 · ' + item.name}>
@@ -197,10 +254,12 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
     {denied ? <small>已禁用勘景，可查看此前的核验记录。</small>
       : !crew.roster?.environment ? <small>{crew.roster ? '当前服务未提供环境勘景。' : '正在读取勘景权限…'}</small>
       : <div className="bt-scout-row">
-        <Button size="sm" variant="outline" disabled={blocked} onClick={() => void send('整理当前环境的事实索引', { mode: 'index' })}>
-          {item.capabilities?.factIndex ? '刷新事实索引' : '整理事实索引'}
+        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void send('整理当前环境的事实索引', { mode: 'index' })}>
+          <UiIcon icon={SemIcons.refresh} size="sm" />{item.capabilities?.factIndex ? '刷新索引' : '整理索引'}
         </Button>
-        <Button size="sm" variant="ghost" aria-expanded={show} onClick={toggle ?? (() => setOpen(!open))}>多状态抓拍</Button>
+        <Button size="sm" variant="ghost" aria-expanded={show} onClick={toggle ?? (() => setOpen(!open))}>
+          <UiIcon icon={SemIcons.camera} size="sm" />多状态抓拍</Button>
+        {!compact && <small className="bt-scout-count">{item.fileCount} 个文件 · {item.liveCaptures?.length ?? 0} 张实拍</small>}
       </div>}
     {show && !denied && crew.roster?.environment && <PlanEditor url={item.liveUrl || ''} busy={blocked}
       submit={(url, steps) => void send('按声明步骤抓拍界面', { mode: 'capture', url, steps })} />}

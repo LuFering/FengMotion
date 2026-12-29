@@ -1,6 +1,12 @@
+import type { SemIcons } from '@/shared/icons/UiIcon'
 import { type Node } from '@xyflow/react'
 import { QUALITY_QUESTIONS, type GateEval, type WorkflowRun, type WfNodeStatus } from '@/features/workflow/services/workflowService'
 import type { NodeCapability } from '@/features/workflow/services/workflowCapabilities'
+
+export const NODE_ICONS: Record<string, keyof typeof SemIcons> = {
+  prompt: 'fileText', refs: 'image', capability: 'layers', create: 'creations', review: 'scan',
+  delivery: 'fileVerified', 'skill-step': 'puzzle', station: 'bot', manual: 'checkSquare',
+}
 
 export type FmNodeData = {
   defType: string

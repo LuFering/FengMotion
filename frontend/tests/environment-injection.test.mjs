@@ -114,3 +114,13 @@ test('析境的实拍引用按环境保留，原有项目草稿留在默认环�
   assert.equal(scoutText(draft, 'a', 'b'), '原始提问')
   assert.deepEqual(updateScoutDraft(draft, 'b', 'a', ''), { values: { a: '原始提问' }, text: '' })
 })
+
+test('实拍键盘预览沿可见元素前后循环，空画面不伪造定位', async () => {
+  const { nextControl } = await server.ssrLoadModule('/src/features/bots/model/scout.ts')
+  assert.equal(nextControl(-1, 0, true), -1)
+  assert.equal(nextControl(-1, 3, true), 2)
+  assert.equal(nextControl(-1, 3, false), 0)
+  assert.equal(nextControl(0, 3, true), 2)
+  assert.equal(nextControl(2, 3, false), 0)
+  assert.equal(nextControl(1, 3, false), 2)
+})

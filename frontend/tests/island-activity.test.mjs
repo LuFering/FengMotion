@@ -272,3 +272,15 @@ test('审批沿项目、会话、请求找回本机成员，不改审批导航�
   }
   assert.deepEqual(partnerSignals([{ ...running, mock: true }, { ...running, status: 'cancelled' }]), [])
 })
+
+test('岛内用文件名与真实交付状态，保留原始对象给详情与审批', async () => {
+  const { islandTrack, islandDelivery } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const task = { track: 'public/captions/main.srt', state: 'delivered', sourceHash: 'draft' }
+  assert.equal(islandTrack(task), 'main.srt')
+  assert.equal(task.track, 'public/captions/main.srt')
+  assert.equal(islandTrack({ track: '主画面' }), '主画面')
+  assert.equal(islandDelivery(task), '待应用')
+  assert.equal(islandDelivery({ ...task, advisory: true }), '已交付')
+  assert.equal(islandDelivery({ ...task, sourceHash: '' }), '已交付')
+  assert.equal(islandDelivery({ ...task, state: 'running' }), undefined)
+})

@@ -4,6 +4,7 @@ import { cancelWorktreeRender } from '@/api/sourceRender'
 import { cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
 import { MemberPortrait } from '@/features/bots/components/BotParts'
 import { useAgents } from '@/features/bots/agents/context'
+import { useTaskPreview } from '@/features/bots/components/taskPreviewContext'
 import { useTaskConnection } from '@/features/bots/components/useProjectTasks'
 import { useCrewAction } from '@/features/bots/components/crewContext'
 import { canApplyTask, canCancelTask, type ProjectBotTask } from '@/features/bots/model/projectTasks'
@@ -11,6 +12,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { Activity, IslandTarget } from './islandActivity'
+import { islandDelivery, islandTrack } from './islandFeed'
 import type { IslandFeed } from './useIslandActivities'
 import { IslandPlayback } from './IslandPlayback'
 import { formatRecentTime } from './quickSearchModel'
@@ -67,8 +69,9 @@ function LiveRow({ item, project, open, dismiss, at }: {
   const owner = item.delegate?.name ?? item.botName
   const face = item.delegate?.face ?? item.face
   const detail = task?.state === 'awaiting_info' && !task.answered ? task.question || task.summary : task?.summary
+  const preview = useTaskPreview(projectId, task?.taskId)
   const localTask = !!task && projectId === scope.projectId
-  const delivered = task?.state === 'delivered'
+  const delivered = islandDelivery(task)
   const download = !at && item.source === 'system' && item.status === 'waiting' && window.fengmotion?.downloadUpdate
   const label = item.approvalId ? '去审批' : item.registryId ? '查看委托' : item.botId ? '看对话' : item.workflowId ? '看工作流'
     : item.destination === 'methods' ? '查看导入' : item.destination === 'assets' || item.destination === 'reference' ? '打开资源库' : '回工作台'
@@ -76,8 +79,8 @@ function LiveRow({ item, project, open, dismiss, at }: {
   const stage = (item.mock ? '演示 · ' : '') + (item.delegation ?? item.stage)
   const info = [title, stage, detail].filter(Boolean).join('，')
   const subject = localTask ? owner : task ? project?.name || '项目不可用' : title
-  const message = delivered ? (task.track || '候选改动') + ' · 待应用' : detail || stage
-  return <div className="fm-live-row" data-state={item.status} data-local-task={localTask} aria-label={info} role="group">
+  const message = delivered ? [islandTrack(task), delivered].filter(Boolean).join(' · ') : detail || stage
+  return <div {...preview} className="fm-live-row" data-state={item.status} data-local-task={localTask} aria-label={info} role="group">
     <span className="sr-only" role="status">{info}</span>
     {face && <MemberPortrait {...face} size={24} />}
     {frame && failedFrame !== frame && <img alt="最新自检帧" src={frame} onError={() => setFailedFrame(frame)} />}

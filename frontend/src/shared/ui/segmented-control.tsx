@@ -9,11 +9,12 @@ export interface SegmentedOption<T extends string> {
 }
 
 export function SegmentedControl<T extends string>({
-  value, options, onChange, ariaLabel, className, orientation = 'horizontal', fit = 'equal',
+  value, options, onChange, onPreview, ariaLabel, className, orientation = 'horizontal', fit = 'equal',
 }: {
   value: T | ''
   options: Array<SegmentedOption<T>>
   onChange: (value: T) => void
+  onPreview?: (value?: T) => void
   ariaLabel: string
   className?: string
   orientation?: 'horizontal' | 'vertical'
@@ -48,6 +49,9 @@ export function SegmentedControl<T extends string>({
         <button key={option.value} type="button" role="tab"
                 className="fm-seg-item" aria-selected={index === selectedIndex}
                 tabIndex={index === Math.max(0, selectedIndex) ? 0 : -1}
+                onPointerEnter={onPreview && (() => onPreview(option.value))}
+                onPointerLeave={onPreview && (() => onPreview())}
+                onPointerCancel={onPreview && (() => onPreview())}
                 onKeyDown={event => navigate(event, index)} onClick={() => onChange(option.value)}>
           {option.icon}{option.label}
         </button>

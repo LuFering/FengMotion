@@ -17,6 +17,7 @@ export interface PartnerSignal {
   projectId?: string | null
   memberId?: string
   registryId?: string
+  taskId?: string
   label: string
   mark: PartnerMark
 }

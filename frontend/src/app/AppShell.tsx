@@ -1,3 +1,4 @@
+import { TaskPreviewProvider } from '@/features/bots/components/TaskPreview'
 import { BotTitleSlot, PartnerContext } from '@/features/bots/agents/context'
 import { BotContacts } from '@/features/bots/components/BotContacts'
 import type { MemberTarget } from '@/features/bots/model/members'
@@ -334,7 +335,7 @@ export function AppShell({
 
   return (
     <PendingDrawerContext.Provider value={openPendingDrawer}>
-      <PartnerContext value={partnerView}>
+      <TaskPreviewProvider><PartnerContext value={partnerView}>
       <div id="app" className="fm-shell-root">
         <AppTitleBar
           navCollapsed={navCollapsed}
@@ -560,7 +561,7 @@ export function AppShell({
 
         <AppToast settingsOpen={settingsOpen} />
       </div>
-      </PartnerContext>
+      </PartnerContext></TaskPreviewProvider>
     </PendingDrawerContext.Provider>
   )
 }

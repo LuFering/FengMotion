@@ -183,7 +183,7 @@ export function Assets({
   }
 
   return (
-    <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
+    <div data-agent-view="" className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
       <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
         specialist={<AssetSpecialist label={activeLabel} page={page?.page} busy={busy} loadError={loadError}
           visible={visible} thumbs={thumbs} selected={selected} onSelect={setSelected} onDetail={openDetail} />}
@@ -273,6 +273,7 @@ export function Assets({
             />
           )}
 
+          <div data-agent-strip="" />
           <AssetCanvas
             addToPending={addToPending}
             page={page}

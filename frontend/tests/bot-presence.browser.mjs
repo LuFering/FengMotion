@@ -50,8 +50,8 @@ async function check(theme, width) {
   const visible = bar.locator('.agent-live-bot:visible')
   const badge = (owner, mark) => bar.locator(`.agent-live-bot[data-owner="${owner}"][data-mark="${mark}"]:visible`)
   const rail = bar.locator('.fm-island-rail')
-  const shot = async name => {
-    await page.mouse.move(2, 2)
+  const shot = async (name, keepHover = false) => {
+    if (!keepHover) await page.mouse.move(2, 2)
     await page.waitForTimeout(450)
     await page.screenshot({ path: join(output, key + name + '.png') })
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
@@ -61,7 +61,7 @@ async function check(theme, width) {
   const copy = { ...base, taskId: 'voice', requestId: 'r1', botId: 'polish', botName: '阿墨', capability: 'copy.polish.v1',
     state: 'running', track: '口播', phase: '正在润色旁白', summary: '精简开场旁白' }
   const ask = { ...base, taskId: 'captions', requestId: 'r2', botId: 'subtitle', botName: '小字', capability: 'subtitle.reflow.v1',
-    state: 'awaiting_info', trackId: 'item0', track: '主字幕', field: 'maxChars', choices: ['12', '16'],
+    state: 'awaiting_info', track: '主字幕', field: 'maxChars', choices: ['12', '16'],
     question: '每行最多几个字？', summary: '请确认主字幕的每行字数' }
   const patch = { ...base, taskId: 'image', requestId: 'r3', botId: 'visual', botName: '小帧', capability: 'asset.repair.v1',
     state: 'delivered', sourceHash: 'draft', track: '主画面', summary: '已找到替代素材' }
@@ -85,12 +85,41 @@ async function check(theme, width) {
     assert.equal(await visible.count(), 1, '忽略其他项目和已断开任务')
     await emitTasks([copy, queue])
     await badge('review', 'queued').waitFor()
+    const group = page.locator('.wb-tl-group[data-cat="text"]').first()
+    const expand = group.getByRole('button', { name: '展开文字', exact: true })
+    if (await expand.isVisible()) await expand.click()
+    ask.trackId = await group.locator('.wb-tl-group-label [data-crew-track]').getAttribute('data-crew-track')
+    const linked = group.locator('[data-partner-preview=true]')
     const tasks = [other, queue, copy, ask, patch]
     await emitTasks(tasks)
     await emitTasks(tasks)
     await badge('subtitle', 'question').waitFor()
     await badge('visual', 'review').waitFor()
     await shot('parallel')
+    await badge('subtitle', 'question').hover()
+    await linked.waitFor()
+    assert.equal(await linked.locator('[data-crew-track]').getAttribute('data-crew-track'), ask.trackId)
+    await page.mouse.move(2, 2)
+    await linked.waitFor({ state: 'hidden' })
+    await page.locator('.bt-project-trigger').click()
+    const panel = page.locator('.bt-project-menu')
+    const summary = panel.locator('.bt-delivery-row > button').filter({ hasText: ask.question })
+    await summary.hover()
+    await linked.waitFor()
+    assert.equal(await panel.locator('.bt-delivery-row > section').count(), 0)
+    await shot('list', true)
+    const box = await panel.boundingBox()
+    const play = await page.locator('.fw-transport-play').boundingBox()
+    assert.ok(box.x > play.x + play.width && box.x + box.width <= width, '项目任务应避开画面中轴与播放键')
+    await summary.click()
+    await panel.getByRole('button', { name: '每行 12 字', exact: true }).waitFor()
+    assert.equal(await panel.locator('.bt-delivery-row > section').count(), 1)
+    await summary.click()
+    await panel.getByRole('button', { name: '编排选项' }).click()
+    await panel.getByText(/Harness ·/).waitFor()
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    await linked.waitFor({ state: 'hidden' })
     const owners = await visible.evaluateAll(nodes => nodes.map(n => n.dataset.owner))
     assert.equal(owners.length, new Set(owners).size, '同一成员的并行任务只占一个头像')
     assert.equal(owners.length, width === 1440 ? 3 : 2)
@@ -115,7 +144,9 @@ async function check(theme, width) {
     await badge('subtitle', 'question').click()
     await rail.getByRole('button', { name: '每行 12 字' }).waitFor()
     assert.equal(page.url(), before)
-    await shot('message')
+    await rail.locator('.fm-live-info').hover()
+    await linked.waitFor()
+    await shot('message', true)
     assert.ok(await rail.locator('.fm-live-track').evaluate(el => el.scrollWidth <= el.clientWidth + 1), '不能挤掉右侧选项')
     const message = rail.locator('.fm-live-info span')
     assert.ok(await message.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '短问题应完整显示')

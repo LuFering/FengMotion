@@ -17,6 +17,7 @@ import type { ProjectSummary } from '@/features/project/model/projects'
 import { activityPriority, isStageExecuting, type Activity, type IslandTarget } from './islandActivity'
 import { IslandSatellite } from './IslandSatellite'
 import { useIslandSwipe } from './useIslandSwipe'
+import { islandDelivery, islandTrack } from './islandFeed'
 import type { IslandFeed } from './useIslandActivities'
 import { IslandPlayback } from './IslandPlayback'
 import { useIslandPlayback } from '@/shared/hooks/usePreviewPlayback'
@@ -69,7 +70,7 @@ function projectName(projects: ProjectSummary[], item: Activity) {
 }
 
 function stageLabel(item: Activity) {
-  return (item.mock ? '演示 · ' : '') + (item.task?.state === 'delivered' ? '待应用' : item.delegation ?? item.stage)
+  return (item.mock ? '演示 · ' : '') + (islandDelivery(item.task) ?? item.delegation ?? item.stage)
 }
 
 function actionFor(item: Activity) {
@@ -177,7 +178,7 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
   const name = current && (projectName(projects, current) ?? ({
     system: '软件更新', skill: '技能导入', media: '资源库', health: '引擎状态',
   } as Partial<Record<Activity['source'], string>>)[current.source])
-  const subject = inRoster(current) ? current.task?.track : whisper ?? name ?? '创作任务'
+  const subject = inRoster(current) ? islandTrack(current.task) : whisper ?? name ?? '创作任务'
   const summary = crew ? '项目成员，' + crew.name : current ? [name ?? '创作任务', person(current), current.task?.track, stageLabel(current), items.length > 1 && (shown + 1) + '/' + items.length].filter(Boolean).join('，') : '创作助手'
   const crewAction = moreMembers ? '下一组成员' : '退出成员选择'
   // 主岛内容的自然宽度独立于弹簧，收拢时不会压缩文字或换行。

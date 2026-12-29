@@ -161,10 +161,16 @@ export function TimelineNotes({ review, laneWidth, pct, onSeek }: {
         return (
           <div key={cue.messageId + cue.time} className="wb-tl-cue" data-range={cue.end != null || undefined}
             style={{ left: cue.left, width: cue.width }}>
-            <Tooltip>
+            <Tooltip disableHoverableContent={!!cue.reviewPin}>
               <TooltipTrigger asChild>
                 <Button type="button" size="xs" variant="ghost" data-reply={cue.reply || undefined}
                   data-review-pin={cue.reviewPin?.index}
+                  data-preview={review.previewId === cue.messageId || undefined}
+                  onPointerEnter={() => { if (cue.reviewPin) review.onPreview?.(cue.messageId) }}
+                  onPointerLeave={() => review.onPreview?.()}
+                  onPointerCancel={() => review.onPreview?.()}
+                  onFocus={e => { if (cue.reviewPin && e.target.matches(':focus-visible')) review.onPreview?.(cue.messageId) }}
+                  onBlur={() => review.onPreview?.()}
                   aria-expanded={cue.reviewPin ? review.openedPin === cue.messageId : undefined}
                   aria-label={cue.reviewPin ? `查看 ${stamp} 的审片标记，${cue.text}`
                     : cue.round ? `定位到 ${stamp} 并查看第 ${cue.round} 轮对话` : `定位到 ${stamp}，将审片问题放入草稿`}
@@ -173,7 +179,10 @@ export function TimelineNotes({ review, laneWidth, pct, onSeek }: {
                     : <><i className="wb-tl-cue-dot" aria-hidden="true" /><span>{cue.round || '!'}</span></>}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{cue.reviewPin ? '查看审片标记' : cue.round ? '第 ' + cue.round + ' 轮' : '审片 · 点按放入草稿'} · {range}<br />{cue.text}</TooltipContent>
+              {(!cue.reviewPin || review.openedPin !== cue.messageId) &&
+                <TooltipContent side={cue.reviewPin && review.openedPin ? 'bottom' : 'top'}>
+                  {cue.reviewPin ? '审片标记' : cue.round ? '第 ' + cue.round + ' 轮' : '审片 · 点按放入草稿'} · {range}<br />{cue.text}
+                </TooltipContent>}
             </Tooltip>
           </div>
         )

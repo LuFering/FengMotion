@@ -1,5 +1,7 @@
 import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { rememberTracks } from '@/features/bots/services/crewTracks'
+import { usePreviewTaskId } from '@/features/bots/components/taskPreviewContext'
+import { previewTarget } from '../model/reviewPreview'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { quietSpans } from '../model/crewReview'
 import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
@@ -388,23 +390,35 @@ export function WorkbenchTimeline({
     return () => setCrewPick(undefined)
   }, [setCrewPick, sourceHash, version, origin, tracksVerified, picked, pickedTrack, filmMainSeq, trackClipCapability?.allowed])
   const [openedPin, setOpenedPin] = useState<string>()
+  const [hoveredPin, setHoveredPin] = useState<string>()
+  const previewTaskId = usePreviewTaskId(crewProject)
+  const sourceTask = previewTaskId && crew?.items.find(t => t.taskId === previewTaskId && t.projectId === crewProject)
+  const target = tracksVerified && sourceTask ? previewTarget(sourceTask, sourceHash, version) : undefined
+  const partnerPin = target?.report && originalReview?.cues.find(cue =>
+    cue.reviewPin?.taskId === target.report && cue.reviewPin?.index === target.index)
+  const previewId = partnerPin ? partnerPin.messageId : hoveredPin
   const reviewCues = useMemo(() => {
     if (!originalReview) return undefined
     const cues = [...originalReview.cues, ...(originalReview.auditAudio ? quietSpans(audioPeaks) : [])]
-    return { cues, openedPin, onReveal: (id: string) => {
+    return { cues, openedPin, previewId, onPreview: setHoveredPin, onReveal: (id: string) => {
       const issue = cues.find(cue => cue.messageId === id)
       if (issue?.reviewPin && crew) {
+        setHoveredPin(undefined)
         setOpenedPin(id)
       } else if (issue && id.startsWith('crew:') && crew?.append) {
         crew.append('请复核 ' + formatTenths(issue.time) + ' 的审片提示「' + issue.text + '」，修复后请 @白白 复验。')
       } else originalReview.onReveal(id)
     } }
-  }, [originalReview, audioPeaks, crew, openedPin])
+  }, [originalReview, audioPeaks, crew, openedPin, previewId])
   const pin = reviewCues?.cues.find(cue => cue.messageId === openedPin)?.reviewPin
   const report = pin && crew?.items.find(task => task.taskId === pin.taskId && task.projectId === crewProject)
+  const previewCue = previewId ? reviewCues?.cues.find(cue => cue.messageId === previewId) : undefined
+  if (hoveredPin && !reviewCues?.cues.some(cue => cue.messageId === hoveredPin)) setHoveredPin(undefined)
+  const pinId = (index: number) => reviewCues?.cues.find(cue => cue.reviewPin?.taskId === report?.taskId && cue.reviewPin?.index === index)?.messageId
   if (openedPin && !report) setOpenedPin(undefined)
   const closeReview = () => {
     workspace.current?.querySelector<HTMLElement>('[data-review-pin][aria-expanded="true"]')?.focus({ preventScroll: true })
+    setHoveredPin(undefined)
     setOpenedPin(undefined)
   }
   /* 搜索：命中的片段按时间排；有命中的抽屉自动展开 */
@@ -659,6 +673,10 @@ export function WorkbenchTimeline({
   const playhead = playheadVisible ? <span className="wb-tl-playhead" style={{ left: `${pct(currentTime)}%` }} aria-hidden="true" /> : null
   const reply = !span && !unavailable && reviewCues?.cues.find(cue => cue.reply)
   const hoverGuide = <>
+    {!unavailable && previewCue?.end != null && previewCue.time < viewEnd && previewCue.end > viewStart && (
+      <span className="wb-tl-review-guide" aria-hidden="true"
+        style={{ left: Math.max(0, pct(previewCue.time)) + '%', right: Math.max(0, 100 - pct(previewCue.end)) + '%' }} />
+    )}
     {reply && reply.end != null && reply.time < viewEnd && reply.end > viewStart && (
       <span className="wb-tl-reply-guide" aria-hidden="true"
         style={{ left: `${Math.max(0, pct(reply.time))}%`, right: `${Math.max(0, 100 - pct(reply.end))}%` }} />
@@ -867,7 +885,9 @@ export function WorkbenchTimeline({
       {/* ── 3. 主工作区：通栏标尺、缩略帧带与轨道，纵向滚动时标尺和缩略帧带固定在顶部 ── */}
       <div className="wb-tl-workspace" ref={workspace} data-disabled={unavailable || undefined}>
         {pin && report && crew && !unavailable && <ReviewHandoff key={report.taskId}
-          crew={crew} report={report} index={pin.index} disabled={editsDisabled}
+          crew={crew} report={report} index={pin.index} disabled={editsDisabled} currentTime={currentTime}
+          previewIndex={previewCue?.reviewPin?.taskId === report.taskId ? previewCue.reviewPin.index : undefined}
+          preview={index => setHoveredPin(index == null ? undefined : pinId(index))}
           seek={time => { reveal(time); onSeek(time) }} close={closeReview}
           trackName={id => tracksVerified ? tracks.find(row => row.id === id)?.name : undefined}
           openTrack={id => {
@@ -883,10 +903,11 @@ export function WorkbenchTimeline({
             })
           }}
           selectPin={index => {
-            const match = reviewCues?.cues.find(cue => cue.reviewPin?.taskId === report.taskId && cue.reviewPin.index === index)
-            if (match) setOpenedPin(match.messageId)
+            setHoveredPin(undefined)
+            setOpenedPin(pinId(index))
           }} />}
         <TimelineRows
+          previewTrack={target?.trackId}
           header={(
             <>
               <TimelineRuler

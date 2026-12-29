@@ -407,7 +407,7 @@ function WorkflowLibrary({ active, workflows, projects, onOpen, onChanged, onImp
     </div>
     <div className="flow-detail">
       {children}
-      {w && graph ? <article key={w.id}>
+      {w && graph ? <article key={w.id} data-agent-view="">
         <div className="flow-heading">
           <span className="flow-kind" data-kind={category(w)}>{CATEGORY_NAME[category(w)]}</span>
           <div className="flow-actions">
@@ -420,6 +420,7 @@ function WorkflowLibrary({ active, workflows, projects, onOpen, onChanged, onImp
         </div>
         <h2>{title}</h2>
         <p className="flow-brief">{workflowBrief(w) || (w.sourceSkillId ? '使用技能提供的制作步骤。' : '打开画布，编辑创作需求和制作节点。')}</p>
+        <div data-agent-strip="" />
         <WorkflowOverview graph={graph} plan={w.production} onLocate={nodeId => onOpen(w.id, nodeId)} />
         <div className="flow-attributes">
           <div><small>关联项目</small><b>{projectLabel(w)}</b></div>
@@ -435,7 +436,7 @@ function WorkflowLibrary({ active, workflows, projects, onOpen, onChanged, onImp
         {active && <LibraryAgent domain="workflow" scope={[filter, query]} target="当前筛选 · 0 项"
           unavailable="清除筛选，选择一份工作流或模板再检查。" />}
         <Button size="sm" variant="outline" onClick={reset}>清除筛选</Button>
-      </div> : <article key={preset.id}>
+      </div> : <article key={preset.id} data-agent-view="">
         <div className="flow-heading"><span className="flow-kind">内置模板</span>
           <div className="flow-actions">
             {active && <WorkflowSpecialist name={preset.name} scope={preset.id} read={() => promptFirstGraph(preset.id)} />}
@@ -446,6 +447,7 @@ function WorkflowLibrary({ active, workflows, projects, onOpen, onChanged, onImp
           </div>
         </div>
         <h2>{preset.name}</h2><p className="flow-brief">{starterText(preset.id)}</p>
+        <div data-agent-strip="" />
         <WorkflowOverview graph={promptFirstGraph(preset.id)} />
       </article>}
     </div>

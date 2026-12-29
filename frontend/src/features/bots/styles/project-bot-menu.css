@@ -10,8 +10,8 @@
 .wb-topbar[data-compact] .bt-project-trigger .fm-dot { position: absolute; top: 3px; right: 3px; }
 
 .bt-project-menu[data-slot="popover-content"] {
-  display: flex; flex-direction: column; gap: 12px; width: min(344px, calc(100vw - 24px));
-  max-height: min(550px, var(--radix-popover-content-available-height)); padding: 16px 8px 8px;
+  display: flex; flex-direction: column; gap: 8px; width: min(304px, calc(100vw - 24px));
+  max-height: min(456px, 48vh, var(--radix-popover-content-available-height)); padding: 12px 8px 8px;
   overflow: hidden; color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums;
   background: var(--fm-island); border: 1px solid var(--line); border-radius: var(--fm-radius-panel); box-shadow: var(--fm-shadow-float);
 }
@@ -58,8 +58,33 @@
 }
 html[data-theme="tactile"] .bt-project-menu[data-slot="popover-content"] { border-color: var(--line2); }
 
-.bt-project-actions { padding: 4px 8px 12px; border-bottom: 1px solid var(--line); }
+.bt-project-actions { padding: 0 8px 8px; border-bottom: 1px solid var(--line); }
 .bt-project-actions .bt-crew-preflight { margin: 12px 0 4px; }
 .bt-project-actions .bt-crew-actions { gap: 8px; }
 .bt-project-actions .bt-crew-actions > button { flex: 1; }
 .bt-project-menu .bt-project-empty { margin: 16px 8px; color: var(--dim); font-size: var(--fm-text-sub); }
+
+.bt-project-actions .bt-crew-actions > button.bt-project-options { flex: none; }
+.bt-project-options[aria-expanded="true"] { color: var(--acc-fg, var(--acc)); background: var(--soft); }
+.bt-delivery-row > button.bt-project-row.bt-crew-card {
+  flex-wrap: nowrap;
+  min-height: 48px;
+  gap: 8px;
+  padding-block: 4px;
+  margin: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.bt-delivery-row > button.bt-project-row:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--soft); }
+.bt-delivery-row .bt-project-copy { gap: 0; }
+.bt-delivery-row .bt-project-copy > span { gap: 8px; }
+.bt-delivery-row > section.bt-crew-card {
+  margin: 0 8px 4px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+}
+.bt-delivery-row > button[aria-expanded="true"] .bt-project-copy small { display: none; }
+@media (max-width: 760px) {
+  .bt-project-menu[data-slot="popover-content"] { width: min(284px, calc(100vw - 24px)); }
+}

@@ -103,7 +103,7 @@ export const projectTaskState = (task: ProjectBotTask): StatusStyle => task.answ
   ? { s: 'done', label: '已回答' } : task.state === 'reviewed' && task.authority === 'fact' ? { s: 'done', label: '已核验事实' } : states[task.state] ?? { s: 'waiting', label: '状态未知' }
 export const projectTaskActive = (task: ProjectBotTask) => projectTaskState(task).s === 'running'
 export const canCancelTask = (task: ProjectBotTask) => task.state === 'queued' || task.state === 'running'
-export const canApplyTask = (task: ProjectBotTask) => task.state === 'delivered' && !!task.sourceHash?.trim()
+export const canApplyTask = (task: ProjectBotTask) => task.state === 'delivered' && !task.advisory && !!task.sourceHash?.trim()
 const capabilities = {
   environment: { id: 'env.scout.v1', title: '环境勘景', description: '整理授权环境事实和交互状态。' },
   architect: { id: 'skill.inspect.v1', title: '技能核验', description: '核对技能来源与接入条件。' },

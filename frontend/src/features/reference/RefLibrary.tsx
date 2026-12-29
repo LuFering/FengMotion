@@ -166,7 +166,8 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
 
   const { browseList } = useBrowseList({ collId, filters, query, segmentByIdMap, segments, sortKey, stored, tab, videoOrder, videos })
 
-  const specialist = <ReferenceSpecialist videos={videos} segments={segments} current={viewMode === 'cinema' ? film : undefined}
+  const specialist = (films = videos, hits = segments, filtered = false) => <ReferenceSpecialist
+    videos={films} segments={hits} filtered={filtered} current={viewMode === 'cinema' ? film : undefined}
     unavailable={catalogLoading ? '正在读取片单…' : catalogError ? '片单读取失败，请先重试。' : undefined}
     onLocate={(id, segment) => {
       if (segment) selectSegment(segment)
@@ -180,7 +181,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
      会让用户以为库丢了。 */
   const renderListShell = (node: React.ReactNode) => (
     <div className="rf-page">
-      <LibraryHeaderTabs active="reference" specialist={specialist} onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
+      <LibraryHeaderTabs active="reference" specialist={specialist()} onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
       <div className="rf-state-shell">{node}</div>
     </div>
   )
@@ -219,10 +220,11 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
   if (viewMode === 'list') {
     // 与加载态使用同一层级的页头，让切换动画跨越目录数据返回。
     return (
-      <div className="rf-page rf-listpage">
-        <LibraryHeaderTabs active="reference" specialist={specialist} onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-          importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
+      <div className="rf-page rf-listpage" data-agent-view="">
         <RefFilmListView
+          renderHeader={(films, hits, filtered) => <LibraryHeaderTabs active="reference" specialist={specialist(films, hits, filtered)}
+            onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+            importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />}
           analysisGate={analyzeGate}
           videos={videos}
           segments={segments}
@@ -328,7 +330,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
         <RefFilmHeader film={film} filmSegments={filmSegments} />
 
         <RefActions
-          specialist={specialist}
+          specialist={specialist()}
           fileInputRef={fileInputRef}
           panelOpen={panelOpen}
           setBrowseOpen={setBrowseOpen}

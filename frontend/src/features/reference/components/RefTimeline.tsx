@@ -147,7 +147,7 @@ export function RefTimeline({ total, pos, segments, currentId, onSeek, onSelect,
             <button
               key={s.id}
               type="button"
-              className="rfc-tl-seg"
+              className="rfc-tl-seg" data-agent-object={s.id}
               data-on={on || undefined}
               style={{ left: `${pct(r.start)}%`, width: `${pct(r.end) - pct(r.start)}%` }}
               onPointerDown={(e) => e.stopPropagation()}

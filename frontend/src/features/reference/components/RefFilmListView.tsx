@@ -126,7 +126,7 @@ function ReferenceStrip({ video: v, segments: filmSegs, hits, favorites, onOpenF
             <button
               key={seg.id}
               type="button"
-              className={`rf-seg${off ? ' off' : ''}`}
+              data-agent-object={seg.id} className={`rf-seg${off ? ' off' : ''}`}
               style={{
                 left: `${(seg.start / duration) * 100}%`,
                 width: `${((seg.end - seg.start) / duration) * 100}%`,
@@ -183,6 +183,7 @@ function hideMissingFrame(event: React.SyntheticEvent<HTMLImageElement>) {
 }
 
 export interface RefFilmListViewProps {
+  renderHeader: (films: ServerVideo[], hits: LocalSegment[], filtered: boolean) => React.ReactNode
   analysisGate: AnalysisGate
   videos: ServerVideo[]
   segments: LocalSegment[]
@@ -204,6 +205,7 @@ export interface RefFilmListViewProps {
  * 工具栏：参考片计数 · 搜索 · 范围分段（全部 / 收藏 / 最近浏览）· 分析状态与运镜筛选 · 能力说明 · 导入参考片。
  */
 export function RefFilmListView({
+  renderHeader,
   analysisGate,
   videos,
   segments,
@@ -284,6 +286,7 @@ export function RefFilmListView({
 
   return (
     <>
+      {plain ? renderHeader(videos, segments, false) : renderHeader(films.map(f => f.v), films.flatMap(f => f.hits), true)}
       <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
 
       <div className="rf-tools">
@@ -363,6 +366,7 @@ export function RefFilmListView({
         </div>
       </div>
 
+      <div data-agent-strip="" />
       <main className="rf-scroll">
         {films.length === 0 ? (
           <EmptyState icon="search" title="没有符合条件的参考片"
@@ -376,7 +380,7 @@ export function RefFilmListView({
               const hitSet = plain ? null : new Set(hits.map((s) => s.id))
               const seconds = v.durationMs / 1000
               return (
-                <article key={v.id} className="rf-film" data-vid={v.id}>
+                <article key={v.id} className="rf-film" data-vid={v.id} data-agent-object={'film:' + v.id}>
                   <button
                     type="button"
                     className="rf-poster"
