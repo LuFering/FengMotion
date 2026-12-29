@@ -41,7 +41,7 @@ function matches(a: Props, b?: Props) {
 /** 检查只读。需要调整选择或定位时再单独授权，复核页面仍在且对象没有变化。 */
 export function LibraryAgent(props: Props) {
   const { domain, target, inspect } = props
-  const { specialists, perform, focusDomain, consumeDomain, scope } = useAgents()
+  const { specialists, perform, focusDomain, consumeDomain, scope, openBotSettings } = useAgents()
   const { policy, instruction, projects } = specialists[domain]
   const assigned = scope.projects.find(p => p.id === scope.projectId && projects.includes(p.id))
   const { name, icon } = DOMAINS[domain]
@@ -60,7 +60,7 @@ export function LibraryAgent(props: Props) {
   }, [domain, focusDomain, consumeDomain])
 
   const deny = policy === 'deny'
-  const unavailable = deny ? '已禁用。可在 Bot 空间调整这位专员的权限。' : props.unavailable
+  const unavailable = deny ? '已禁用这位专员。' : props.unavailable
   const report = !unavailable && checked && matches(checked.source, props) ? checked.report : undefined
   const submit = async (action?: Finding['action']) => {
     if (pending || unavailable || !inspect) return
@@ -107,6 +107,10 @@ export function LibraryAgent(props: Props) {
             onClick={() => void submit(action)}>{action.label}<UiIcon icon={SemIcons.forward} size="xs" /></Button>}
         </div>)}
       </div>
+      {deny && <Button variant="outline" size="sm" onClick={() => {
+        setOpen(false)
+        openBotSettings({ domain })
+      }}>管理权限</Button>}
       {!unavailable && <footer>
         <small><UiIcon icon={SemIcons.scan} size="xs" />只读检查</small>
         <Button size="sm" variant={report ? 'ghost' : 'default'} disabled={pending} onClick={() => void submit()}>

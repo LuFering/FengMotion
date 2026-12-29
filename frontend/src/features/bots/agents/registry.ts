@@ -172,7 +172,7 @@ export class ActionRegistry {
       const mode = op.authorize()
       if (mode !== 'allow' && mode !== 'ask') {
         rejected = true
-        throw new Error('当前权限或项目范围不允许此操作，请在 Bot 空间核对。')
+        throw new Error('当前权限或项目范围不允许此操作，请核对项目指派或检查「设置 → Bot 与权限」。')
       }
       if (mode === 'ask') {
         const revision = this.revision
@@ -263,6 +263,9 @@ export class ActionRegistry {
           this.adapter.theme(before, scope.followSystemTheme)
         }, () => this.adapter.scope.theme === cmd.theme && !this.adapter.scope.followSystemTheme)
       }
+      case 'botSettings':
+        return global('browse', { title: '打开 Bot 设置', target: cmd.domain === 'global' ? 'Bot 与权限' : DOMAINS[cmd.domain].name },
+          () => { this.adapter.openBotSettings({ domain: cmd.domain }); return '已打开' })
       case 'settings':
         return global('browse', { title: cmd.updates ? '打开更新入口' : '打开设置', target: cmd.updates ? '设置 · 关于' : '应用设置' },
           () => { this.adapter.settings(cmd.updates); return '已打开' })

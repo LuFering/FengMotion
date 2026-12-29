@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { newPreviews } from '../model/members'
 import { AgentContext } from './context'
 import { ActionRegistry } from './registry'
 import type { Adapter, Domain } from './catalog'
@@ -8,6 +9,8 @@ function storage() {
 }
 
 export function AgentProvider({ adapter, children }: { adapter: Adapter; children: ReactNode }) {
+  // 设置中第一次指定模型时仍使用协作页的成员 ID，保留该成员尚未发送的草稿。
+  const [previews] = useState(newPreviews)
   const [focusDomain, setFocus] = useState<Domain>()
   const consumeDomain = useCallback(() => setFocus(undefined), [])
   const [requested, setRequested] = useState<{ draft: string }>()
@@ -68,6 +71,6 @@ export function AgentProvider({ adapter, children }: { adapter: Adapter; childre
       window.removeEventListener('pointerdown', outside, true)
     }
   }, [toggle, open])
-  return <AgentContext value={{ ...state, scope: adapter.scope, registry, perform: registry.perform,
+  return <AgentContext value={{ ...state, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
     folded, fold, review, open, toggle, summon, requested, focusDomain, consumeDomain }}>{children}</AgentContext>
 }

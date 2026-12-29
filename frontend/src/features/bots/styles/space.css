@@ -21,11 +21,11 @@
 .agent-space :is(h1,h2,p) { margin: 0; }
 .agent-space h1 { font-size: var(--fm-text-page); line-height: var(--fm-leading-page); font-weight: var(--fm-weight-page); letter-spacing: -.025em; }
 .agent-space h2 { font-size: var(--fm-text-view); line-height: var(--fm-leading-view); font-weight: 600; }
-.agent-space small, .agent-permissions p { color: var(--dim); font: 400 var(--fm-text-meta)/var(--fm-leading-meta) var(--font-sans); }
+.agent-space small { color: var(--dim); font: 400 var(--fm-text-meta)/var(--fm-leading-meta) var(--font-sans); }
 .agent-space button[data-slot] { font-size: var(--fm-text-sub); }
 .agent-space [role="alert"] { color: var(--bad); margin-block: 8px; }
-.agent-greeting, .agent-tools, .agent-suggestions, .agent-policy, .agent-section, .agent-assigned, .agent-assigned span, .agent-focus header,
-.agent-receipt, .agent-empty, .agent-setting, .agent-note-foot, .agent-project > div,
+.agent-greeting, .agent-tools, .agent-suggestions, .agent-section, .agent-assigned, .agent-assigned span, .agent-focus header,
+.agent-receipt, .agent-empty, .agent-project > div,
 .agent-manuscript > div { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .agent-greeting { justify-content: center; margin-bottom: 24px; }
 .agent-mark .eyt { --fill-slab: var(--fm-monitor); --fill-on: var(--fm-caption-ink); }
@@ -56,12 +56,6 @@ html[data-theme=tactile] .agent-mark .eyt { --fill-slab: var(--fg); --fill-on: v
 .agent-suggestions { margin-top: 12px; gap: 8px; justify-content: center; flex-wrap: wrap; color: var(--dim); }
 .agent-suggestions button { gap: 6px; padding-inline: 12px; border-radius: var(--fm-radius-pill); background: color-mix(in srgb,var(--hole) 72%,var(--surf)); }
 .agent-suggestions button:hover { color: var(--fg); background: var(--hm-hover); }
-.agent-permissions[data-slot] { width: 340px; font-size: var(--fm-text-body); color: var(--fg); }
-.agent-permissions strong { display: block; margin-bottom: 12px; }
-.agent-permissions p { margin-top: 12px; }
-.agent-policy { min-height: 36px; gap: 8px; }
-:is(.agent-permissions, .agent-config) .fm-seg { margin-left: auto; width: 188px; height: 28px; padding: 2px; }
-:is(.agent-permissions, .agent-config) .fm-seg-item { font-size: var(--fm-text-meta); }
 .agent-section { margin: 44px 0 12px; justify-content: space-between; }
 .agent-section button { color: var(--dim); }
 .agent-team { display: grid; gap: 12px; grid-template-columns: repeat(5, minmax(0,1fr)); }
@@ -99,17 +93,7 @@ html[data-theme=tactile] .agent-mark .eyt { --fill-slab: var(--fg); --fill-on: v
 .agent-receipt time:last-child { margin-right: 68px; }
 .agent-receipt button { width: 56px; color: var(--dim); }
 .agent-receipt button:hover { color: var(--acc-fg, var(--acc)); }
-.agent-config {
-  padding: 20px 8px 12px;
-  display: grid;
-  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
-  gap: 32px;
-
-}
-.agent-config label { font-size: var(--fm-text-sub); font-weight: 550; }
-.agent-config textarea[data-slot], .agent-project textarea[data-slot] { field-sizing: fixed; font-size: var(--fm-text-body); resize: vertical; margin-top: 8px; min-height: 72px; }
-.agent-setting, .agent-note-foot { justify-content: space-between; gap: 8px; min-height: 36px; font-size: var(--fm-text-sub); }
-.agent-setting span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-project textarea[data-slot] { field-sizing: fixed; font-size: var(--fm-text-body); resize: vertical; margin-top: 8px; min-height: 72px; }
 .agent-assigned { padding: 0 8px 12px; overflow-wrap: anywhere; color: var(--dim); }
 .agent-project { padding: 0 8px 24px; }
 .agent-project > div, .agent-manuscript > div { flex-wrap: wrap; }
@@ -118,23 +102,15 @@ html[data-theme=tactile] .agent-mark .eyt { --fill-slab: var(--fg); --fill-on: v
 .agent-manuscript { margin-top: 16px; padding: 16px; background: var(--hole); border-radius: var(--fm-radius-card); }
 .agent-manuscript p { white-space: pre-wrap; margin-top: 8px; overflow-wrap: anywhere; }
 .agent-manuscript p:first-of-type { color: var(--dim); }
-.bt-presets fieldset { min-width: 0; display: grid; gap: 10px; }
-.bt-presets fieldset > :is(label,div):not(.fm-seg) { justify-content: space-between; font-size: 13px; }
-.bt-presets fieldset :is(input,.fm-menubtn) { width: 60%; }
-.bt-presets footer { justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
-.bt-presets p { font-size: 12px; }
-.bt-presets footer, .bt-presets fieldset > :is(label,div):not(.fm-seg) { display: flex; align-items: center; gap: 8px; }
 html[data-theme="dark"] .agent-composer { background: color-mix(in srgb, var(--fg) 4%, var(--surf)); }
 html[data-theme="tactile"] .agent-composer { box-shadow: var(--fm-shadow-float); }
 @container (max-width: 840px) {
   .agent-page { width: calc(100% - 56px); padding-top: 48px; }
-  .agent-config { gap: 16px; }
   .agent-team { gap: 8px; }
   .agent-section { margin-top: 32px; }
 }
 @container (max-width: 660px) {
   .agent-page { width: calc(100% - 32px); }
-  .agent-config { grid-template-columns: 1fr; }
   .agent-team { grid-template-columns: repeat(auto-fit, minmax(96px,1fr)); }
   .agent-suggestions { gap: 4px; }
   .agent-suggestions button { padding-inline: 8px; }

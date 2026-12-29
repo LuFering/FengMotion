@@ -8,27 +8,25 @@ import { taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDraf
 import { canFollowUp } from '../model/botModel'
 import { identity } from '../model/team'
 import { adoptRun, cancelBotRun, sendToBot } from '../services/botRunner'
-import { useCrewTracks } from '../services/crewTracks'
 import { registryId } from '../services/memberProfiles'
 import { trackRoleOf } from '../model/projectTasks'
 import type { Bot, BotLaunch, BotsPageProps } from '../model/types'
 import { useProjectTasks } from './useProjectTasks'
 import { fmtStamp, isActiveRun, runStateView } from './botFormat'
-import { CrewPresets } from './StudioTools'
+import { CrewPresets } from './TrackPresets'
 import { CrewCard } from './CrewCards'
 import { EnvironmentDesk } from './EnvironmentDesk'
 import { useCrewAction } from './crewContext'
 import '../styles/scout.css'
 import '../styles/crew.css'
 
-export function ProjectDesk({ domain, projectId, props, member, members, target, picker, engine, save }: {
+export function ProjectDesk({ domain, projectId, props, member, members, target, picker, save }: {
   domain: string; projectId: string; props: BotsPageProps; member: Bot; members: Bot[]; target?: BotLaunch
-  picker: ReactNode; engine: ReactNode; save: () => void
+  picker: ReactNode; save: () => void
 }) {
   const { registry, perform, specialists } = useAgents()
   const { runs, adoptions } = useBotStore()
   const crew = useProjectTasks(projectId)
-  const tracks = useCrewTracks(projectId)
   const [presets, showPresets] = useState(target?.view === 'presets')
   const [question, change] = useState('')
   const [past, setPast] = useState<string>()
@@ -64,11 +62,11 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     } catch (e) { finish(e instanceof Error ? e.message : '未能发送。') }
   }
   return <div className="agent-project">
-    {presets && <CrewPresets project={project?.name} crew={crew} tracks={tracks} close={() => showPresets(false)}
+    {presets && <CrewPresets project={project?.name} crew={crew} close={() => showPresets(false)}
       members={members.filter(trackRoleOf).map(m => ({ value: registryId(m, members), label: identity(m).name }))} />}
     {task ? <CrewCard task={task} crew={actions} studio locate={locate} /> : requested?.taskId &&
       <p>{crew.error || (crew.roster ? '未找到这条任务。' : '正在读取任务…')}</p>}
-    <div>{picker}{engine}
+    <div>{picker}
       {requested?.trackId && <Button variant="outline" size="sm" onClick={locate}>回到指定轨道</Button>}
       <Button variant="ghost" size="sm" onClick={() => showPresets(true)}>轨道方案</Button>
     </div>

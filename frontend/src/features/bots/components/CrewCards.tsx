@@ -133,7 +133,7 @@ export function CrewMention({ draft, change, mentionedBotId, onChoose, target }:
   mentionedBotId?: string; onChoose: (id?: string) => void; target?: string
 }) {
   const crew = useCrew()
-  const { specialists } = useAgents()
+  const { specialists, openBotSettings } = useAgents()
   const match = draft.match(/@([^@\s]{0,40})$/u)
   const members = [...crew?.roster?.members ?? [], ...crew?.roster?.environment ? [crew.roster.environment] : []]
   const selected = members.find(m => m.botId === mentionedBotId)
@@ -154,8 +154,10 @@ export function CrewMention({ draft, change, mentionedBotId, onChoose, target }:
     {match && choices?.filter((m, i) => blocked(m.botId) && choices.findIndex(c => domain(c.botId) === domain(m.botId)) === i)
       .map(m => <div key={m.botId} className="bt-crew-actions">
         <small>{DOMAINS[domain(m.botId)].name} · {blocked(m.botId)}</small>
-        {crew?.openMember && <Button size="xs" type="button" variant="ghost"
-          onClick={() => crew.openMember?.(m.botId)}>管理权限</Button>}
+        {specialists[domain(m.botId)].policy !== 'deny' && !specialists[domain(m.botId)].projects.includes(crew?.projectId ?? '') && crew?.openMember
+          ? <Button size="xs" type="button" variant="ghost" onClick={() => crew.openMember?.(m.botId)}>前往指派</Button>
+          : <Button size="xs" type="button" variant="ghost"
+              onClick={() => openBotSettings({ domain: domain(m.botId), memberId: m.botId })}>管理权限</Button>}
       </div>)}
   </div>
 }

@@ -8,6 +8,7 @@ export const DOMAINS = {
   workflow: { name: '流程检查', home: '工作流', view: 'methods', icon: 'workflow', job: '核对节点连接与检查点' },
 } as const
 export type Domain = keyof typeof DOMAINS
+export type BotSettingsTarget = { domain: 'global' | Domain; memberId?: string }
 export const domains = Object.keys(DOMAINS) as Domain[]
 export const THEME = { light: '浅色', dark: '深色', tactile: '纸感' }
 export type Theme = keyof typeof THEME
@@ -33,6 +34,7 @@ export type Command =
   | { kind: 'theme'; theme: Theme }
   | { kind: 'navigate'; view: Page }
   | { kind: 'settings'; updates: boolean }
+  | { kind: 'botSettings'; domain: BotSettingsTarget['domain'] }
   | { kind: 'open'; projectId: string }
   | { kind: 'create'; name: string }
   | { kind: 'draft' | 'start'; projectId: string; text: string }
@@ -46,6 +48,7 @@ export interface Adapter {
   theme: (theme: Theme, follow: boolean) => void
   navigate: (view: Page, projectId?: string, focus?: Domain) => void
   settings: (updates: boolean) => void
+  openBotSettings: (target: BotSettingsTarget) => void
   create: (name: string, step: (text: string) => void) => Promise<string>
   compose: (projectId: string, text: string, send: boolean, step: (text: string) => void) => Promise<string>
 }

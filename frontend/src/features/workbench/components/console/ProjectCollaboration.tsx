@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { environmentKindLabel, listProjectEnvironments, type ProjectEnvironmentItem } from '@/api/projectEnvironments'
+import { useAgents } from '@/features/bots/agents/context'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { taskStatus, useProjectBots } from '@/features/bots/components/useProjectBots'
 import { TrackCrew } from '@/features/bots/components/TrackCrew'
@@ -22,6 +23,7 @@ import type { WorkbenchConsoleProps } from './WorkbenchConsole'
 
 export function ProjectBots({ projectId, onOpenBots, onReferenceAdoption }: Pick<WorkbenchConsoleProps,
   'projectId' | 'onOpenBots' | 'onReferenceAdoption'>) {
+  const { openBotSettings } = useAgents()
   const { tasks, bots, adopted, runs, adoptions, saveError } = useProjectBots(projectId)
   const crew = useCrew()
   const stopping = useStoppingRunIds()
@@ -31,7 +33,7 @@ export function ProjectBots({ projectId, onOpenBots, onReferenceAdoption }: Pick
   return <section data-section="bots" tabIndex={-1}>
     <div className="wb-sheet-row">
       <h3><CrewPolicy domain="studio" projectId={projectId} /></h3>
-      {onOpenBots && <Button variant="ghost" size="xs" onClick={() => onOpenBots({ projectId, view: 'members' })}>管理专员权限</Button>}
+      <Button variant="ghost" size="xs" onClick={() => openBotSettings({ domain: 'studio' })}>管理专员权限</Button>
     </div>
     {crew?.error && <p role="alert">连接中断，正在重试 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></p>}
     {crew?.roster && <div className="bt-crew-actions">

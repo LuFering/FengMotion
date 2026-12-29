@@ -55,7 +55,7 @@
 
 - 单击顶栏机器人或 Ctrl / ⌘ + J 唤起岛内输入。应用指令在前端解析为封闭的 `Command` 联合类型。未知输入给出可执行示例，不会自动转发给导演或主机。
 - Bot 页的全局操作、导演草稿和制作请求共享同一动作总线。草稿按项目及会话追加并显示导演区。制作先核实引擎、模型和实时审批模式，准备独立服务端会话后交给工作台。交接成功只表示工作台接手。
-- 专员入口按轨道、环境、素材、参考片和工作流划分。用户选择项目后可管理指派、职责、绿灯和适用的 Harness 调用权。前两者可按项目点名，后三者由当前工具提供数据，按本页对象执行检查或选择、定位。检查备注不会改变规则。
+- 专员入口按轨道、环境、素材、参考片和工作流划分。用户在 Bot 页指派到项目或收回项目绿灯。在「设置 → Bot 与权限」管理默认策略、职责、检查备注、模型和适用的 Harness 调用权。前两者可按项目点名，后三者由当前工具提供数据，按本页对象执行检查或选择、定位。检查备注不会改变规则。
 - 项目委托保留已有角色、引擎、旧字段、会话和稿件记录。历史模板通过原模型读取，新输入使用正文。专员调教只展示自然语言与真实授权。应用内操作不提供宿主机任意命令、路径或系统设置入口。
 
 ## 2.4 前端审批与恢复
@@ -175,7 +175,7 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 ### 6.3 成员、联结与明确点名（2026-12-28）
 
 - `POST /api/bot-members/sync` 接收 `{members, removed, revision?, recipes?}`，返回 `{saved:true, revision}`。成员执行字段为 `{id, name, role, instruction, harness?, model?, reasoningEffort?}`。`recipes` 按成员标识保存可编辑的头像、输入项、指令、偏好等定义，排除 `threads` 和任务内容。写入带服务端修订号，旧客户端可省略。
-- 析木单列在 `roster.architect`，不进入五种工程执行器的派单清单。Bot 页和 GitHub 导入共用模型、思考强度和解读偏好，未设置时跟随全局。
+- 析木单列在 `roster.architect`，不进入五种工程执行器的派单清单。GitHub 导入直达「设置 → Bot 与权限 → 轨道编排」中的析木，模型与思考强度沿用普通成员的跟随规则。解读偏好保留原配方的占位符，编辑和发送解读反馈时仅使用可见文字。
 - 时间范围与折叠组始终使用分类图标，汇总数字按已联结轨道去重。具体轨道只有持久绑定、执行中、未答追问、待采用交付或待看建议才展示联结。任务依据精确 `trackId` 匹配。已采用、停止、失败、已答复、无改动和已关闭的单次任务不保留头像。
 - 断开会撤销该轨绑定，将本次关闭的任务 ID 放入项目的 `detached` 列表，保留最近 100 个。顶栏仍能核对任务和候选，停止运行另用取消接口。已断开或规则已变的任务不再沿用旧规则自动合入。
 - 显式点名的派单要求 `mentionedBotId === botId`，`sessionId` 和 `userMessageId` 匹配本项目的用户消息。正文 `text` 最多 8000 字符。选区含 `selection.sourceHash`，可含 `clipId` 和毫秒 `timeRange`，片段必须携带顶层 `trackId`。点名与续答互斥，续答沿用原会话及选区。未经持久授权的点名默认人工采用。
@@ -183,7 +183,7 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 ### 6.4 角色首页与成员服务（2026-12-28）
 
 - `GET /api/bot-members` 返回 `{revision,members}`，成员可含 `recipe`。服务启动或首次读取补齐五位制作成员及析木、析境，缺少详细配方时用内置表单补齐显示字段。首屏不要求先打开 Bot 页。全局配置独立于项目轨道和挂载关系。
-- `GET /api/bot-members/presets` 读取 `{revision,items}`。同路径 POST 提交完整的三套 `{name,maxChars,mode,roles}`，按分类配置成员，空字符串表示跳过。`POST /api/projects/{projectId}/bot-tasks/bindings/free` 接收绑定数组，返回名册和 `assigned`。服务端跳过已有绑定和占用中的轨道。`POST .../bot-tasks/helpers` 可传 `{botId,skillId,revision,remove:true}` 卸载。
+- `GET /api/bot-members/presets` 读取 `{revision,items}`。设置中的默认方案编辑器通过同路径 POST 提交完整的三套 `{name,maxChars,mode,roles}`，按分类配置成员，空字符串表示跳过。`POST /api/projects/{projectId}/bot-tasks/bindings/free` 接收绑定数组，返回名册和 `assigned`。服务端跳过已有绑定和占用中的轨道。`POST .../bot-tasks/helpers` 可传 `{botId,skillId,revision,remove:true}` 卸载。
 - `POST /api/bot-members/trial` 接收 `{name,instruction,text,harness,model?,reasoningEffort?}`，返回 `{engine,model,elapsedMs,text}`。样本限 1200 字符。使用独立只读模型调用，不创建项目任务。参数错误为 400 `invalid_arguments`，并发超限为 429 `trial_busy`，没有有效输出为 422 `trial_failed`。
 - 文稿派单采用 `script.outline.v1` 和 `copy.polish.v1`，兼容 `polish.copy.v1`。受控上下文含项目名、规格、创作约束、工作稿摘要、素材总数和至多 64 项上传清单。支持时附带当前帧和 PNG 或 JPEG 文件，图像总数上限 4。原始上下文不进入公开任务快照。
 - `bot_task.snapshot` 仍是完整快照。任务附带 `engine`、`model`、`startedAt`（Unix 毫秒）、`elapsedMs` 和 `phase`。`bot_task.preview` 的 `{taskId,text}` 只替换运行中任务的临时尾段，允许丢弃，终态以快照为准。取消和重连不改变原工程采用契约。

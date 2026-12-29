@@ -27,6 +27,7 @@ function define(actionId: string, riskTier: Tier, inputSchema: Record<string, Ch
 export const actions = {
   theme: define('app.theme.set', 'L1_UI_REVERSIBLE', { theme: keyOf(THEME) }, true),
   navigate: define('app.page.navigate', 'L1_UI_REVERSIBLE', { view: v => pages.some(page => page === v) }, true, pageScope),
+  botSettings: define('app.settings.bots', 'L0_READ', { domain: value => value === 'global' || domain(value) }),
   settings: define('app.settings.open', 'L0_READ', { updates: flag }),
   open: define('project.workspace.open', 'L1_UI_REVERSIBLE', { projectId }, true, knownProject),
   create: define('project.workspace.create', 'L2_WORKSPACE_WRITE', { name: v => text(80)(v) && projectId(v) }),

@@ -38,6 +38,7 @@ export function IslandCommand() {
       group: '切换主题', label: THEME[t as Theme], command: { kind: 'theme' as const, theme: t as Theme },
     })),
     { group: '应用', label: '设置', command: { kind: 'settings', updates: false } },
+    { group: '应用', label: 'Bot 与权限', command: { kind: 'botSettings', domain: 'global' } },
     { group: '应用', label: '检查更新入口', command: { kind: 'settings', updates: true } },
     ...pages.map(view => ({ group: '页面', label: VIEW_META[view].title, command: { kind: 'navigate' as const, view } })),
     ...domains.map(domain => ({ group: '专员', label: DOMAINS[domain].name, command: { kind: 'visit' as const, domain } })),

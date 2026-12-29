@@ -545,7 +545,7 @@ export function AppShell({
           }}
         />
 
-        <AppToast />
+        <AppToast settingsOpen={settingsOpen} />
       </div>
     </PendingDrawerContext.Provider>
   )

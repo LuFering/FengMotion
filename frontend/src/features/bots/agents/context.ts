@@ -1,19 +1,21 @@
 import { createContext, useContext } from 'react'
 import { type Adapter, type Domain, type Scope } from './catalog'
+import type { Bot } from '../model/types'
 import { ActionRegistry } from './registry'
 
 const unavailable = (): never => { throw new Error('当前窗口没有应用操作权限。') }
 const scope: Scope = { view: 'home', theme: 'light', followSystemTheme: false, projects: [] }
-const adapter: Adapter = { scope, theme: unavailable, settings: unavailable, navigate: unavailable, create: unavailable, compose: unavailable }
+const adapter: Adapter = { scope, theme: unavailable, settings: unavailable, openBotSettings: unavailable, navigate: unavailable, create: unavailable, compose: unavailable }
 const registry = new ActionRegistry(adapter)
 export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
   scope: Scope; registry: ActionRegistry; perform: ActionRegistry['perform']
+  previews: Bot[]; openBotSettings: Adapter['openBotSettings']
   focusDomain?: Domain; consumeDomain: () => void
   folded: boolean; fold: () => void; review: () => void
   open: boolean; toggle: () => void; summon: (draft?: string) => void; requested?: { draft: string }
 }
 export const AgentContext = createContext<AgentContextValue>({
-  ...registry.read(), registry, scope, folded: false, fold: unavailable, review: unavailable, open: false, toggle: unavailable, summon: unavailable,
+  ...registry.read(), registry, scope, previews: [], openBotSettings: unavailable, folded: false, fold: unavailable, review: unavailable, open: false, toggle: unavailable, summon: unavailable,
   consumeDomain: unavailable, perform: async () => unavailable(),
 })
 export const useAgents = () => useContext(AgentContext)

@@ -36,6 +36,7 @@ function setup(scope = studio, storage = {}, overrides = {}, calls = []) {
       attach({ theme, followSystemTheme })
     },
     settings(updates) { calls.push(['settings', updates]) },
+    openBotSettings(target) { calls.push(['botSettings', target]) },
     async create(name) { calls.push(['create', name]); return name },
     async compose(id, text, send) { calls.push(['compose', id, text, send]); return '已交给工作台' },
     ...overrides,
@@ -566,4 +567,42 @@ test('专员状态只读查询服从浏览策略，不授予项目权限', async
   gate.setPolicy('browse', 'deny')
   await assert.rejects(gate.dispatch(command))
   assert.deepEqual(calls, [])
+})
+
+test('Bot 设置入口只读且遵循导航策略，指向专员不会改变项目、授权或指派', async () => {
+  const { gate, calls } = setup()
+  const general = parseCommand('打开 Bot 与权限', studio)
+  assert.deepEqual(general, { kind: 'botSettings', domain: 'global' })
+  assert.equal(validate(general).riskTier, 'L0_READ')
+  await gate.dispatch(general)
+  assert.deepEqual(calls.pop(), ['botSettings', { domain: 'global' }])
+  const direct = parseCommand('打开环境勘景设置', studio)
+  assert.deepEqual(direct, { kind: 'botSettings', domain: 'environment' })
+  gate.setPolicy('browse', 'ask')
+  const pending = gate.dispatch(direct)
+  assert.equal(calls.length, 0)
+  decide(gate)
+  await pending
+  assert.deepEqual(calls.pop(), ['botSettings', { domain: 'environment' }])
+  assert.deepEqual(gate.read().specialists, preferences().specialists)
+  gate.setPolicy('browse', 'deny')
+  await assert.rejects(gate.dispatch(direct), /权限/)
+  assert.throws(() => gate.dispatch({ ...direct, domain: 'constructor' }))
+  assert.throws(() => gate.dispatch({ ...direct, policy: 'allow' }))
+  assert.equal(calls.length, 0)
+})
+
+test('原有本机授权可直接在设置中读取，修改备注与调用范围不抹掉项目绿灯', () => {
+  const initial = preferences()
+  initial.specialists.studio = { policy: 'ask', instruction: '先审片', projects: ['a'], greenProjects: ['a'], harness: false }
+  initial.global.theme = 'allow'
+  const { gate, reload } = setup(studio, { 'fengmotion:agent-access:v1': JSON.stringify(initial) })
+  assert.deepEqual(gate.read().specialists.studio, initial.specialists.studio)
+  gate.configure('studio', { instruction: '保留原声' })
+  gate.configure('studio', { harness: true })
+  const restored = reload().read()
+  assert.deepEqual(restored.specialists.studio, { ...initial.specialists.studio, instruction: '保留原声', harness: true })
+  assert.equal(restored.global.theme, 'allow')
+  assert.equal(restored.history.length, 2)
+  assert.equal(JSON.stringify(restored.history).includes('保留原声'), false)
 })

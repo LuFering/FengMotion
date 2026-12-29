@@ -1,3 +1,4 @@
+import type { BotSettingsTarget } from '@/features/bots/agents/catalog'
 import { AgentProvider } from '@/features/bots/agents/AgentProvider'
 import type { Adapter } from '@/features/bots/agents/catalog'
 import { notifyRender } from '@/features/settings/model/notifications'
@@ -340,14 +341,20 @@ function AppContent({ onReady }: AppProps) {
   const [settingsMounted, setSettingsMounted] = useState(false)
   /* 设置弹窗不是由 DialogTrigger 打开的，关闭后焦点会掉到 body：记下打开前的焦点，关闭时还回去 */
   const settingsReturnFocus = useRef<HTMLElement | null>(null)
+  const [botSettings, setBotSettings] = useState<BotSettingsTarget>()
   const [showUpdates, setShowUpdates] = useState(false)
   const openSettings = () => {
     settingsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSettingsMounted(true)
     setSettingsOpen(true)
   }
+  const openBotSettings = (target: BotSettingsTarget) => {
+    setBotSettings(target)
+    openSettings()
+  }
   const closeSettings = useCallback(() => {
     setSettingsOpen(false)
+    setBotSettings(undefined)
     setShowUpdates(false)
     const el = settingsReturnFocus.current
     settingsReturnFocus.current = null
@@ -749,6 +756,7 @@ function AppContent({ onReady }: AppProps) {
       if (focus === 'environment' && id) setBotLaunch({ view: 'crew', projectId: id, registryId: 'environment' })
       go(next)
     },
+    openBotSettings,
     settings: updates => {
       setShowUpdates(updates)
       openSettings()
@@ -944,11 +952,18 @@ function AppContent({ onReady }: AppProps) {
                        sessionPinned={pinnedBotReturn !== null}
                        onSelectSession={isFlow ? handleSelectWorkbenchSession : undefined}
                        crewDestination={crewDestination} onCrewLocated={() => setCrewDestination(undefined)}
-                       onOpenBots={(target) => navigation.request(() => {
+                       onOpenBots={(target) => {
                          if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
-                         setBotLaunch(target)
-                         setView('bots')
-                       })}
+                         if (target.view === 'crew' && target.configure) {
+                           openBotSettings({ domain: target.registryId === 'environment' ? 'environment' : 'studio', memberId: target.registryId })
+                           return
+                         }
+                         navigation.request(() => {
+                           if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
+                           setBotLaunch(target)
+                           setView('bots')
+                         })
+                       }}
                        onOpenWorkflow={(target) => {
                          setWorkflowLaunch(target)
                          setView('methods')
@@ -1075,7 +1090,6 @@ function AppContent({ onReady }: AppProps) {
                         workbench={returnLocation?.view === 'production' && returnLocation.project && returnToCreation
                           ? { projectId: returnLocation.project, onReturn: returnToCreation.onReturn } : undefined}
                         onRetryProjects={() => void projects.refresh()} onHome={() => go('home')}
-                        onOpenSettings={openSettings}
                         onSessionCreated={(projectId) => { void refreshSessionsForProjects([projectId], { force: true }) }}
                         onOpenRun={(projectId, sessionId) => {
                           /* 打开某个 Bot 运行记录对应的工作台会话：以它为准，不再沿用此前「返回工作台」钉住的会话 */
@@ -1098,7 +1112,7 @@ function AppContent({ onReady }: AppProps) {
         {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），首次打开时按需加载 */}
         {settingsMounted && (
           <Suspense fallback={null}>
-            <SettingsScreen updates={showUpdates} open={settingsOpen} onClose={closeSettings}
+            <SettingsScreen botSettings={botSettings} updates={showUpdates} open={settingsOpen} onClose={closeSettings}
                             playback={<IslandPlayback onReturn={id => { closeSettings(); if (!isFlow) openCreation(id) }} />}
                             settings={settings} onChange={setSettings}
                             persistenceError={!settingsPersisted}

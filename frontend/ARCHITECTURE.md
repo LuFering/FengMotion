@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## Bot 设置与项目协作（2026-12-30）
+
+`features/settings/components/SettingsBotSection` 使用现有设置窗口分区和 `features/bots/agents` 的授权状态。应用入口通过 `BotSettingsTarget` 定位专员和成员，权限管理与原项目导航分开。成员预览由 `AgentProvider` 共享。`BotModelSettings` 与 `bots/model/memberPreferences` 负责模型和析木偏好，`bots/components/TrackPresets` 分离跨项目默认方案与本项目空闲轨道应用。
+
 ## 环境勘景与透明回执（2026-12-29）
 
 `features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
@@ -22,7 +26,7 @@ settings-model 提供默认权限，useDraftStore 迁移旧意图，harness/mode
 
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 
-- **角色空间**　BotWorkspace 维护单人和并肩模式。BotBrief 保留居中首屏。BotThread 按时间合并派单与直接对话，CrewCards 复用交付操作。StudioTools 管理班底方案、连接、试跑和析木的技能包。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
+- **项目专员**　ProjectDesk 提供文本委托、历史稿件和方案应用，CrewCards 复用交付操作。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
@@ -66,7 +70,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 - 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 协作空间 `Bots`、资源库入口、社区占位。
 - **全局 Bot**　`features/bots/agents` 下的 `catalog` 定义类型与可用边界，`commands` 解析应用指令，`actions` 声明参数、风险与范围，`registry` 管理策略、待审请求、记录和撤销。`App` 注入真实应用适配器，`AgentProvider` 跨视图保留状态。`DynamicIsland` 主行复用 `IslandCommand`，`AppToast` 的右下槽承载 `AgentNotice`。跨页预填和发起制作由 `workbench/services/agentHandoff` 与工作台处理。
-- **项目协作**　`features/bots/Bots` 组合 `ActionComposer`、`StudioGlyph`、`ProjectDesk` 和 `Journal`。模型选择、历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
+- **项目协作**　`features/bots/Bots` 组合 `ActionComposer`、`StudioGlyph`、`ProjectDesk` 和 `Journal`。历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
 - 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 
   我的素材中 useAssetNavigation 管理会话位置，useAssetLoad 读取一页并保留勾选和详情，useAssetCollections 按需读取分类，model/assetPaging 为旧服务提供等价的本地筛选，model/pendingDelivery 维护清单投递规则。

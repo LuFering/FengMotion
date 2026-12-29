@@ -78,11 +78,21 @@ async function setup(page, base) {
 export async function openStudio(theme, base) {
   const projects = [project]
   const writes = []
+  const roles = { scene: 'review', media: 'visual', text: 'subtitle', shape: 'visual', background: 'visual', audio: 'polish' }
+  let presets = { revision: 0, items: ['产品宣传', '知识口播', '双语短剧'].map((name, i) =>
+    ({ name, maxChars: [14, 16, 12][i], mode: 'review', roles })) }
   let release
   const pending = new Promise(resolve => { release = resolve })
   const page = await fixture(theme, true, async ({ path, request, reply, route }) => {
     if (request.method() === 'POST') writes.push(path)
-    if (path === '/projects' && request.method() === 'POST') {
+    if (path === '/bot-members/presets') {
+      if (request.method() === 'POST') {
+        const next = request.postDataJSON()
+        if (presets.revision !== next.revision) throw new Error('轨道方案版本冲突')
+        presets = { ...next, revision: next.revision + 1 }
+      }
+      await reply(presets)
+    } else if (path === '/projects' && request.method() === 'POST') {
       await pending
       const created = { ...project, name: request.postDataJSON().name, id: 'spring', rootPath: 'projects/spring' }
       projects.push(created)

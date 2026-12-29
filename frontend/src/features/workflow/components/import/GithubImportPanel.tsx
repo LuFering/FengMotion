@@ -156,7 +156,8 @@ export function GithubImportPanel(props: {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
+      // 设置通过 Portal 置于导入面板上方时，焦点和退出键完全交给设置。
+      if (e.defaultPrevented || dialog.current?.closest('[inert]')) return
       if (e.key === 'Tab' && !document.querySelector('[data-radix-popper-content-wrapper]')) {
         const focusable = Array.from(dialog.current?.querySelectorAll<HTMLElement>('input:enabled, button:enabled, textarea:enabled, a[href], [tabindex="0"]') ?? [])
           .filter(node => node.getClientRects().length && node.tabIndex >= 0)

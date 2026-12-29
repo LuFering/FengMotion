@@ -107,7 +107,7 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
   onReference: (text: string, recordId?: string, mode?: 'full' | 'voice') => void
 }) {
   const { bots, runs, adoptions, saveError, tasks, adopted } = useProjectBots(projectId)
-  const { specialists, focusDomain, consumeDomain, scope } = useAgents()
+  const { specialists, focusDomain, consumeDomain, scope, openBotSettings } = useAgents()
   const blocked = harnessBlocked(specialists.studio, projectId)
   const stopping = useStoppingRunIds()
   const [open, setOpen] = useState(false)
@@ -217,7 +217,11 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference, on
               setOpen(false)
               onSheet()
             }}>在右侧编排中查看全部</Button>}
-            <Button type="button" variant="ghost" size="sm" onClick={() => launch({ projectId, view: 'members' })}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => {
+              skipRestore.current = true
+              setOpen(false)
+              openBotSettings({ domain: 'studio' })
+            }}>
               <UiIcon icon={SemIcons.shield} size="xs" />管理专员权限
             </Button>
           </footer>

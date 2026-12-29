@@ -8,13 +8,14 @@ import { dismissToast, toast } from '@/shared/lib/toast'
 import { useAgents } from './context'
 import '../styles/agent-notice.css'
 
-export function AgentNotice() {
+export function AgentNotice({ suspended }: { suspended: boolean }) {
   const { active, registry, history, scope, folded, fold, open } = useAgents()
   const latest = history[0]
   const notice = useRef<number | undefined>(undefined)
   const seen = useRef(latest?.id)
   const card = useRef<HTMLElement>(null)
-  const waiting = active?.phase === 'approval' && !folded
+  // 设置占用键盘焦点时保留请求，避免用 Esc 关闭设置却拒绝了后面的审批。
+  const waiting = active?.phase === 'approval' && !folded && !suspended
   useEffect(() => {
     if (notice.current != null) dismissToast(notice.current)
     notice.current = undefined

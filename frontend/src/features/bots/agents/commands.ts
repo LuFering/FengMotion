@@ -20,6 +20,7 @@ export function parseCommand(raw: string, scope: Scope): Command | string {
   }
   const text = input.replace(/[。！]$/, '')
   const target = text.replace(/^(?:跳转到|切换到|切到|换到|打开|进入|前往|去|查看|回到|到)\s*/i, '').toLowerCase()
+  if (/^(?:bot\s*(?:设置|与权限|权限)|全局\s*bot\s*(?:设置|权限)|专员设置)$/.test(target)) return { kind: 'botSettings', domain: 'global' }
   if (/^(?:设置|偏好设置)$/.test(target)) return { kind: 'settings', updates: false }
   if (/^(?:检查更新|检查软件更新|软件更新|更新设置|关于)$/.test(target)) return { kind: 'settings', updates: true }
   const tone = target.replace(/^(?:(?:把|将)?主题\s*)?(?:切换|换|改|设置?)?\s*(?:主题\s*)?(?:成|为|至|到)?\s*/, '').replace(/(?:主题|模式)$/, '').trim()
@@ -44,6 +45,7 @@ export function parseCommand(raw: string, scope: Scope): Command | string {
   }
   for (const domain of domains) {
     const { name } = DOMAINS[domain]
+    if (target === name + '设置' || target === name + '专员设置') return { kind: 'botSettings', domain }
     if ([name + '状态', name + '权限', name + '的权限'].includes(target)) return { kind: 'inspect', domain }
     if (target === name || target === name + '专员') return { kind: 'visit', domain }
     const assign = text.match(new RegExp('^(指派|移除)\\s*' + name + '(?:专员)?(?:\\s*(?:到|给)\\s*(?:项目)?(.*))?$'))

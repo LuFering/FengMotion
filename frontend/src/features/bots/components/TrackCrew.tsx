@@ -97,7 +97,8 @@ export function TrackCrew({ fallback, ...target }: Target & { fallback?: React.R
 }
 
 function TrackForm({ target, object, crew, binding }: { target: Target; object: string; crew: Crew; binding?: TrackBinding }) {
-  const { policy, instruction } = useAgents().specialists.studio
+  const { specialists, openBotSettings } = useAgents()
+  const { policy, instruction } = specialists.studio
   const [botId, setBot] = useState<string>(binding?.botId ?? target.preferredId ?? target.role)
   const [mode, setMode] = useState<TrackBinding['mode']>(binding?.mode ?? 'review')
   const [maxChars, setWidth] = useState(binding?.maxChars ?? 16)
@@ -107,7 +108,10 @@ function TrackForm({ target, object, crew, binding }: { target: Target; object: 
   const [notice, setNotice] = useState('')
   const { pending, run, error } = useCrewAction()
   const member = crew.roster!.members.find(m => m.botId === botId)
-  if (policy === 'deny') return <p role="status">已禁用轨道编排，可在 Bot 空间调整权限。</p>
+  if (policy === 'deny') return <div className="bt-crew-actions">
+    <small role="status">已禁用轨道编排</small>
+    <Button variant="outline" size="xs" onClick={() => openBotSettings({ domain: 'studio', memberId: botId })}>管理权限</Button>
+  </div>
   const helpers = crew.roster?.helpers?.filter(m => m.botId === botId) ?? []
   const helper = helpers.find(m => m.skillId === helperId)
   const copy = member?.role === 'script' || member?.role === 'polish'

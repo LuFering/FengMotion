@@ -2,15 +2,12 @@ import { useRef, useState, type ReactNode } from 'react'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { HintTooltip } from '@/shared/ui/tooltip'
-import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
-import { classes, policyOptions as options, type Category, type Command, type Project } from '../agents/catalog'
+import type { Command, Project } from '../agents/catalog'
 import { parseCommand } from '../agents/commands'
 import { useAgents } from '../agents/context'
-
 
 const modes = [
   { value: 'command', label: '全局 Bot' },
@@ -18,24 +15,6 @@ const modes = [
   { value: 'start', label: '交给导演制作' },
 ] as const
 type Mode = typeof modes[number]['value']
-
-function Permissions() {
-  const { global, registry } = useAgents()
-  return <Popover>
-    <PopoverTrigger asChild><Button size="sm" variant="ghost">
-      <UiIcon icon={SemIcons.shield} size="sm" />操作权限
-    </Button></PopoverTrigger>
-    <PopoverContent className="agent-permissions" align="end" collisionPadding={16} aria-label="全局 Bot 操作权限">
-      <strong>全局 Bot · 仅限 FengMotion 内</strong>
-      {(Object.keys(classes) as Category[]).map(key => <div className="agent-policy" key={key}>
-        {classes[key]}
-        <SegmentedControl ariaLabel={classes[key] + '权限'} options={options} value={global[key]}
-          onChange={value => registry.setPolicy(key, value)} />
-      </div>)}
-      <p>扩大专员授权时，仍会单独向你确认。</p>
-    </PopoverContent>
-  </Popover>
-}
 
 export function ActionComposer({ project, picker }: { project?: Project; picker: ReactNode }) {
   const { registry, active, scope, issue } = useAgents()
@@ -82,7 +61,6 @@ export function ActionComposer({ project, picker }: { project?: Project; picker:
           onChange={value => draft(value as Mode)} />
         {picker}
         <div className="agent-spacer" />
-        <Permissions />
         <HintTooltip label="发送" kbd="Enter"><Button size="icon" aria-label="发送协作要求" className="agent-go"
           disabled={!text.trim() || !!active} onClick={() => void submit()}><UiIcon icon={SemIcons.arrowUp} size="md" /></Button></HintTooltip>
       </div>

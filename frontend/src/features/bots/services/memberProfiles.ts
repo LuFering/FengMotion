@@ -8,6 +8,7 @@ import { identity } from '../model/team'
 import { trackRoleOf } from '../model/projectTasks'
 import { BOT_TEMPLATES } from '../model/templates'
 import { newBotFromTemplate } from '../model/botModel'
+import { architectPreference } from '../model/memberPreferences'
 import type { Bot } from '../model/types'
 
 export const architectTemplate = BOT_TEMPLATES.find(t => t.id === 'architect')!
@@ -38,8 +39,8 @@ export function memberProfiles(bots: Bot[]) {
 
 export function architectOptions() {
   const bot = primaryProfile(getBotStoreSnapshot().bots, 'architect')
-  const feedback = bot?.instruction !== architectTemplate.instruction
-    ? bot?.instruction.replaceAll('{{guide}}', '').trim() : ''
+  const feedback = bot && bot.instruction !== architectTemplate.instruction
+    ? architectPreference(bot.instruction).trim() : ''
   return { engine: bot?.engine ?? readHarnessSelection(), ...(feedback && { feedback }) }
 }
 

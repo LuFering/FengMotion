@@ -4,90 +4,15 @@ import { listSkills } from '@/api/skills'
 import { getSkillIntegration, type SkillIntegration } from '@/api/skillIntegrations'
 import type { SkillPackage } from '@/api/skillPresets'
 import { Button } from '@/shared/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
-import { Input } from '@/shared/ui/input'
 import { Textarea } from '@/shared/ui/textarea'
-import { SegmentedControl } from '@/shared/ui/segmented-control'
-import { MenuSelect } from '@/shared/components/MenuSelect'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { CATEGORY_LABEL, CATEGORY_ORDER } from '@/features/workbench/model/timelineGroups'
-import { isTrackLocked } from '@/features/workbench/model/lockedTracks'
-import { useAgents } from '../agents/context'
 import type { Bot, BotsPageProps } from '../model/types'
 import { identity } from '../model/team'
 import { useCrewAction, type Crew } from './crewContext'
 import type { CrewTrack } from '../services/crewTracks'
 import { ProfileGroup } from './BotParts'
 import { fmtStamp } from './botFormat'
-
-type Preset = { name: string; maxChars: number; mode: 'review' | 'advisory'; roles: Record<string, string> }
-type Presets = { revision: number; items: Preset[] }
-const presetsPath = '/bot-members/presets'
-
-export function CrewPresets({ project, crew, tracks, members, close }: {
-  project?: string; crew: Crew; tracks: CrewTrack[]; members: { value: string; label: string }[]; close: () => void
-}) {
-  const [data, setData] = useState<Presets>()
-  const { specialists } = useAgents()
-  const [index, setIndex] = useState(0)
-  const [notice, setNotice] = useState('')
-  const { run, pending, error } = useCrewAction()
-  useEffect(() => {
-    let alive = true
-    void studioHttpApi().http.get<Presets>(presetsPath).then(result => {
-      if (!result.items?.length) throw new Error()
-      if (alive) setData(result)
-    }).catch(() => { if (alive) setNotice('读取轨道方案失败，请重新打开。') })
-    return () => { alive = false }
-  }, [])
-  const preset = data?.items[index]
-  const change = (patch: Partial<Preset>) => {
-    if (data) setData({ ...data, items: data.items.map((p, i) => i === index ? { ...p, ...patch } : p) })
-    setNotice('')
-  }
-  const assignments = !preset ? [] : tracks.flatMap(track => {
-    const botId = preset.roles[track.category]
-    if (!botId || crew.links.has(track.id) || track.locked || (crew.projectId && isTrackLocked(crew.projectId, track.id))) return []
-    return [{ trackId: track.id, botId, mode: preset.mode, maxChars: preset.maxChars }]
-  })
-  const invalid = !preset || !Number.isInteger(preset.maxChars) || preset.maxChars < 2 || preset.maxChars > 80
-    || Object.values(preset.roles).some(id => id && !members.some(m => m.value === id))
-  const save = () => run(async () => {
-    setNotice('')
-    setData(await studioHttpApi().http.post<Presets>(presetsPath, data))
-    setNotice('已保存全局方案')
-  })
-  const apply = () => run(async () => {
-    setNotice('')
-    const result = await crew.bindFree(assignments)
-    setNotice('已连接 ' + result.assigned + ' 条轨道，原有连接和任务保持不变。')
-  })
-  return <Dialog open onOpenChange={open => { if (!open) close() }}><DialogContent className="bt-presets">
-    <DialogHeader><DialogTitle>轨道委托方案</DialogTitle>
-      <DialogDescription>{project ? project + ' · 只分配未锁定的空闲轨道。应用到项目不会覆盖全局方案。' : '全局方案可跨项目复用。选择项目后即可应用。'}</DialogDescription>
-    </DialogHeader>
-    {preset && data && <fieldset disabled={pending}>
-      <SegmentedControl ariaLabel="选择方案" value={String(index)} onChange={value => { setIndex(Number(value)); setNotice('') }}
-        options={data.items.map((item, i) => ({ value: String(i), label: item.name }))} />
-      {CATEGORY_ORDER.map(category => <div key={category}><span>{CATEGORY_LABEL[category]}</span>
-        <MenuSelect field label="" ariaLabel={CATEGORY_LABEL[category] + '执行成员'} value={preset.roles[category]}
-          options={[{ value: '', label: '不分配' }, ...members]}
-          onChange={id => change({ roles: { ...preset.roles, [category]: id } })} />
-      </div>)}
-      <label>字幕每行字数<Input type="number" min={2} max={80} value={preset.maxChars} onChange={e => change({ maxChars: Number(e.target.value) })} /></label>
-      <div>采用方式<MenuSelect field label="" ariaLabel="采用方式" value={preset.mode}
-        options={[{ value: 'review', label: '人工采用' }, { value: 'advisory', label: '只提建议' }]}
-        onChange={mode => change({ mode: mode as Preset['mode'] })} /></div>
-      {invalid && <p role="alert">请检查成员是否可用，字数应为 2 至 80 的整数。</p>}
-      {project && !tracks.length && <p>暂无可核验的轨道，请先在工作台打开当前工作稿。</p>}
-      <footer><Button variant="outline" disabled={invalid} onClick={() => void save()}>保存全局方案</Button>
-        <Button disabled={invalid || !assignments.length || !crew.roster || !!crew.error || specialists.studio.policy === 'deny'}
-          onClick={() => void apply()}>应用到 {assignments.length} 条空闲轨道</Button></footer>
-    </fieldset>}
-    {(notice || error) && <p role="status">{error || notice}</p>}
-  </DialogContent></Dialog>
-}
 
 type Trial = { text: string; engine: string; model: string; elapsedMs: number }
 export function TrialPanel({ bot }: { bot: Bot }) {
