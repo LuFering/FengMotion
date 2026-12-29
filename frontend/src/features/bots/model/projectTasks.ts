@@ -34,7 +34,7 @@ export interface ProjectBotTask {
   mentionedBotId?: string
   scope?: { atMs?: number; startMs?: number }
   sampleMs?: number
-  selection?: { timeRange?: { startMs: number; endMs: number }; atSeconds?: number; clipId?: string; workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number }
+  selection?: { timeRange?: { startMs: number; endMs: number }; atSeconds?: number; clipId?: string; workflowId?: string; nodeId?: string; sourceHash?: string; helperId?: string; helperRevision?: number; reviewTaskId?: string; pinIndex?: number }
   helper?: HelperMount
   helperAdvice?: string
   taskId: string
@@ -60,6 +60,7 @@ export interface ProjectBotTask {
   field?: string
   copy?: string
   diff?: { time: number; before: string; after: string }[]
+  reflowed?: number
   pins?: { time: number; end: number; label: string; kind: string; track?: string }[]
   capability: string
   state: 'queued' | 'running' | 'cancelling' | 'cancelled' | 'failed' | 'interrupted' | 'awaiting_info' | 'delivered' | 'applied' | 'unchanged' | 'reviewed'

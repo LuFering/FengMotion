@@ -10,13 +10,16 @@ import { useAgents } from '../agents/context'
 import { bindingLabel, captureOrigin, checkBinding, delegationCeiling, delegationMember, delegationText, delegationTitle, verifyDelegation } from '../model/crewDelegation'
 import { trackLinks, projectTaskTitle, type CrewDispatch, type ProjectBotTask, type Roster, type TrackBinding } from '../model/projectTasks'
 import { changeProjectTask, projectPath, type TaskAction } from '../services/projectTasks'
+import { subtitleFollowup, subtitleOrder, subtitleRequestKey, subtitleRestriction } from '../model/reviewHandoff'
+
+type CurrentDraft = { readonly current?: { sourceHash: string; version: number } }
 
 /** 每个工作台共用一个连接，重连收到整份快照，不依赖浏览器轮询或本机任务缓存。 */
-export function useProjectTasks(projectId: string | null, name?: string, engine?: HarnessSelection) {
-  return useTaskConnection(projectId, name, engine)
+export function useProjectTasks(projectId: string | null, name?: string, engine?: HarnessSelection, draft?: CurrentDraft) {
+  return useTaskConnection(projectId, name, engine, draft)
 }
 
-export function useTaskConnection(projectId: string | null, name?: string, engine?: HarnessSelection) {
+export function useTaskConnection(projectId: string | null, name?: string, engine?: HarnessSelection, draft?: CurrentDraft) {
   const { perform, specialists, scope } = useAgents()
   const [snapshot, setSnapshot] = useState<TaskSnapshot>()
   const reload = useCallback(() => { if (projectId) refreshProjectTasks(projectId) }, [projectId])
@@ -53,6 +56,13 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
     checkBinding(links.get(id)?.binding, latest.current?.roster?.bindings.find(item => item.trackId === id))
     if (projectId && isTrackLocked(projectId, id)) throw new Error('这条轨道已锁定，请先在时间线解锁。')
   }
+  const checkSubtitle = (track: string, source?: string | null, version?: number) => {
+    if (draft && source && (!draft.current || draft.current.sourceHash !== source || draft.current.version !== version)) {
+      throw new Error('时间线已变化，请重新审片。')
+    }
+    const reason = subtitleRestriction(latest.current?.roster, track, id => isTrackLocked(projectId!, id))
+    if (reason) throw new Error(reason)
+  }
   const change = async (task: ProjectBotTask, action: TaskAction) => {
     if (!projectId || task.projectId !== projectId) throw new Error('这项任务不属于当前项目')
     if (submitting.current.has(task.taskId)) throw new Error('这项操作仍在处理中，请稍候。')
@@ -60,14 +70,19 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
     try {
       // 人工停止与断开连接始终可用，禁用专员后也能收回在途任务。
       if (action === 'cancel') await changeProjectTask(projectId, task, action)
-      else await approve('采用' + projectTaskTitle(task), task.trackId || '当前工作稿',
+      else await approve('采用' + projectTaskTitle(task), task.botId === 'subtitle' && task.track ? '整轨 · ' + task.track : task.trackId || '当前工作稿',
         '写入工作稿 · ' + (task.changedFiles?.join('、') || task.summary), async () => {
           const fresh = latest.current?.items.find(t => t.taskId === task.taskId)
           if (!fresh || fresh.state !== task.state || fresh.sourceHash !== task.sourceHash || fresh.botId !== task.botId ||
-            fresh.trackId !== task.trackId || fresh.sessionId !== task.sessionId || fresh.advisory) {
+            fresh.trackId !== task.trackId || fresh.sessionId !== task.sessionId || fresh.advisory ||
+            fresh.candidateHash !== task.candidateHash || fresh.baseVersion !== task.baseVersion ||
+            fresh.track !== task.track || fresh.requestId !== task.requestId) {
             throw new Error('候选稿已变化，请重新核对。')
           }
           checkTrack(task.trackId)
+          if (fresh.botId === 'subtitle' && !fresh.trackId && fresh.track && fresh.selection?.reviewTaskId) {
+            checkSubtitle(fresh.track, fresh.sourceHash, fresh.baseVersion)
+          }
           await changeProjectTask(projectId, task, action)
         }, { domain: task.botId === 'environment' ? 'environment' : 'studio',
           registryId: task.botId, ceiling: task.advisory ? 'deny' : limits(task.botId, task.trackId, true) })
@@ -101,13 +116,41 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
       }
     }
     const previous = input.previousTaskId ? latest.current?.items.find(t => t.taskId === input.previousTaskId) : undefined
-    if (input.previousTaskId && (!previous || previous.botId !== input.botId || previous.answered)) throw new Error('请重新核对原任务。')
+    if (input.previousTaskId) {
+      const initial = current?.items.find(t => t.taskId === input.previousTaskId)
+      if (!initial || !previous || previous.botId !== input.botId || previous.answered || previous.state !== 'awaiting_info'
+        || previous.sessionId !== initial.sessionId || previous.requestId !== initial.requestId || previous.track !== initial.track
+        || previous.sourceHash !== initial.sourceHash || previous.baseVersion !== initial.baseVersion || previous.trackId !== initial.trackId
+        || (previous.choices?.length && !previous.choices.includes(input.answer ?? ''))) throw new Error('请重新核对原任务。')
+      if (previous.botId === 'subtitle' && previous.track && !previous.trackId && previous.selection?.reviewTaskId) {
+        checkSubtitle(previous.track, previous.sourceHash, previous.baseVersion)
+      }
+    }
     checkTrack(input.trackId ?? previous?.trackId)
+    let requestKey = key
+    const pin = input.selection
+    if (pin && 'reviewTaskId' in pin) {
+      const report = latest.current?.items.find(t => t.taskId === pin.reviewTaskId)
+      const index = 'pinIndex' in pin && typeof pin.pinIndex === 'number' ? pin.pinIndex : -1
+      const original = current?.items.find(t => t.taskId === pin.reviewTaskId)
+      const order = report && subtitleOrder(report, index)
+      const track = report?.pins?.[index]?.track
+      if (!original || !report || !order || !track || input.trackId || input.botId !== order.botId || input.previousTaskId
+        || original.sessionId !== report.sessionId || original.botId !== report.botId || original.baseVersion !== report.baseVersion
+        || original.pins?.[index]?.track !== track || !('atSeconds' in pin) || pin.atSeconds !== order.selection.atSeconds
+        || !('sourceHash' in pin) || pin.sourceHash !== order.selection.sourceHash) throw new Error('审片标记已变化，请重新审片。')
+      checkSubtitle(track, pin.sourceHash, report.baseVersion)
+      const followup = subtitleFollowup(latest.current!.items, report, index)
+      if (followup && !['cancelled', 'failed', 'interrupted'].includes(followup.state)) {
+        throw new Error('同一字幕已有委托，请在原标记查看。')
+      }
+      requestKey = subtitleRequestKey(report, track, followup)
+    }
     const { harness, model, reasoningEffort } = input.harness ? input : selection ?? engine ?? readHarnessSelection()
     const role = delegationMember(latest.current?.roster, input.botId).role
     if (role !== delegationMember(roster, input.botId).role) throw new Error('专员职责已改变，请重新委托。')
     const text = delegationText(role, input, specialists[role === 'environment' ? 'environment' : 'studio'].instruction)
-    const task = await post<ProjectBotTask>('', { ...input, text, harness, model, reasoningEffort, key })
+    const task = await post<ProjectBotTask>('', { ...input, text, harness, model, reasoningEffort, key: requestKey })
     return verifyDelegation(task, projectId, input)
   }
   const dispatch = (input: CrewDispatch, key?: string, target?: string) => {
@@ -118,12 +161,17 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
     const capture = input.scout?.mode === 'capture'
     const confirmEnvironment = capture || (domain === 'environment' && !!input.previousTaskId)
     const selection = input.selection
+    const file = selection && 'reviewTaskId' in selection && 'pinIndex' in selection && typeof selection.pinIndex === 'number'
+      ? current?.items.find(item => item.taskId === selection.reviewTaskId)?.pins?.[selection.pinIndex]?.track
+      : prior?.selection?.reviewTaskId && !trackId ? prior.track : undefined
+    if (file) checkSubtitle(file)
     const node = selection && 'nodeId' in selection && typeof selection.nodeId === 'string' && '工作流节点 · ' + selection.nodeId
     const detail = capture ? ['抓拍授权环境', input.scout?.url && captureOrigin(input.scout.url),
       input.scout?.steps && input.scout.steps.length + ' 步'].filter(Boolean).join(' · ')
       : input.answer ? '继续原任务 · ' + input.answer : input.scout ? input.text
+      : selection && 'reviewTaskId' in selection ? '整条字幕按每行最多 16 字试排。写入工作稿需另行确认。'
       : binding ? bindingLabel(binding.mode) : '仅委托本次任务'
-    return approve('委托' + delegationTitle(roster, input), target || input.scout?.envId || trackId || node || '当前工作稿',
+    return approve('委托' + delegationTitle(roster, input), target || input.scout?.envId || trackId || (file && '整轨 · ' + file) || node || '当前工作稿',
       detail || '仅限已授权环境', () => submit(input, key), { domain, registryId: input.botId,
         ceiling: limits(input.botId, trackId) ?? (confirmEnvironment ? 'ask' : undefined) })
   }
@@ -152,7 +200,8 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
       return updateRoster('/bindings/free', items)
     }, { ceiling: 'ask' }),
     bind: (input: TrackBinding, target?: string) => approve('连接' + delegationMember(roster, input.botId).name,
-      target || input.trackId, bindingLabel(input.mode) + (input.track ? ' · ' + input.track : ''), () => {
+      target || input.trackId, [bindingLabel(input.mode), input.track,
+        delegationMember(roster, input.botId).role === 'subtitle' && '每行最多 ' + input.maxChars + ' 字'].filter(Boolean).join(' · '), () => {
         checkTrack(input.trackId)
         return updateRoster('/bindings', input)
       }, { ceiling: 'ask', registryId: input.botId }),

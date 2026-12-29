@@ -71,3 +71,46 @@ test('声明式连拍表单限制张数、步数、等待与选择器，查询�
     assert.equal((await mod.queryEnvironment(http, 'p/1', 'ui-1', key, {})).path, base + key)
   }
 })
+
+test('实拍关联只用本环境的事实与同源截图，不根据相邻次序推断上一步', async () => {
+  const { captureEvidence } = await server.ssrLoadModule('/src/features/bots/model/scout.ts')
+  const caps = ['a', 'b', 'c'].map(id => ({ id, domPath: id + '.json', imageStaticPath: id + '.png' }))
+  const states = caps.map(c => ({ ...c, actions: [], controls: [] }))
+  states[2].from = 'b'
+  states[2].actions.push({ action: 'click', name: '展开' }, { action: 'theme', theme: 'dark' })
+  const interactions = { envId: 'studio', authority: 'fact', states }
+  const read = (id, change) => captureEvidence('studio', caps, id, { interactions: { ...interactions, ...change } })
+  assert.equal(read('b').from, undefined)
+  assert.equal(read('c').from, caps[1])
+  assert.equal(read('').prior, states[1])
+  assert.deepEqual(read('').steps, ['点击 展开', '主题 深色'])
+  assert.equal(read('', { envId: 'other' }).state, undefined)
+  assert.equal(read('', { authority: 'advisory' }).state, undefined)
+  assert.equal(read('', { states: [{ ...states[2], domPath: 'changed' }] }).state, undefined)
+  assert.equal(read('', { states: [{ ...states[2], from: 'missing' }] }).from, undefined)
+  assert.equal(read('', { states: [states[2], { ...states[1], domPath: 'stale' }] }).from, undefined)
+})
+
+test('实拍元素在视口内精确命中，嵌套时优先小区域，画外和无效矩形不参与', async () => {
+  const { visibleControls, pickedControl } = await server.ssrLoadModule('/src/features/bots/model/scout.ts')
+  const controls = [[-50, 0, 200, 400], [20, 40, 30, 60], [110, 100, 20, 20], [5, 5, 0, 20], [5, NaN, 20, 20]]
+    .map(([x, y, w, h]) => ({ rect: { x, y, w, h } }))
+  const visible = visibleControls({ width: 100, height: 200 }, controls)
+  assert.equal(visible.length, 2)
+  assert.deepEqual(visible[0], { ...controls[0], left: 0, right: 1, top: 0, bottom: 1 })
+  assert.equal(pickedControl(visible, 0.25, 0.3), 1)
+  assert.equal(pickedControl(visible, 0.6, 0.3), 0)
+  assert.equal(pickedControl(visible, 1, 0.3), -1)
+  assert.deepEqual(visibleControls({ width: 0, height: 200 }, controls), [])
+})
+
+test('析境的实拍引用按环境保留，原有项目草稿留在默认环境，提交只清当前草稿', async () => {
+  const { scoutText, updateScoutDraft } = await server.ssrLoadModule('/src/features/bots/model/scout.ts')
+  const old = { values: {}, text: '原始提问' }
+  assert.equal(scoutText(old, 'a', 'a'), '原始提问')
+  assert.equal(scoutText(old, 'b', 'a'), '')
+  const draft = updateScoutDraft(old, 'b', 'a', '引用另一张实拍')
+  assert.equal(scoutText(draft, 'b', 'a'), '引用另一张实拍')
+  assert.equal(scoutText(draft, 'a', 'b'), '原始提问')
+  assert.deepEqual(updateScoutDraft(draft, 'b', 'a', ''), { values: { a: '原始提问' }, text: '' })
+})

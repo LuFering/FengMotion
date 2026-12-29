@@ -24,6 +24,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { TimelineRows, TrackControls } from '@/features/workbench/components/timeline/TimelineRows'
 import { TimelineRuler, TimelineNotes } from '@/features/workbench/components/timeline/TimelineRuler'
+import { ReviewHandoff } from './timeline/ReviewHandoff'
 import { HoverFrame } from '@/features/workbench/components/timeline/HoverFrame'
 import {
   adjacentCut, categoryOf, cutPoints, defaultCollapsed, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
@@ -386,16 +387,26 @@ export function WorkbenchTimeline({
       clip: { origin, trackId: pickedTrack.id, trackName: pickedTrack.name, clipId: picked.id, clipName: picked.name } })
     return () => setCrewPick(undefined)
   }, [setCrewPick, sourceHash, version, origin, tracksVerified, picked, pickedTrack, filmMainSeq, trackClipCapability?.allowed])
+  const [openedPin, setOpenedPin] = useState<string>()
   const reviewCues = useMemo(() => {
     if (!originalReview) return undefined
     const cues = [...originalReview.cues, ...(originalReview.auditAudio ? quietSpans(audioPeaks) : [])]
-    return { cues, onReveal: (id: string) => {
+    return { cues, openedPin, onReveal: (id: string) => {
       const issue = cues.find(cue => cue.messageId === id)
-      if (issue && id.startsWith('crew:') && crew?.append) {
+      if (issue?.reviewPin && crew) {
+        setOpenedPin(id)
+      } else if (issue && id.startsWith('crew:') && crew?.append) {
         crew.append('请复核 ' + formatTenths(issue.time) + ' 的审片提示「' + issue.text + '」，修复后请 @白白 复验。')
       } else originalReview.onReveal(id)
     } }
-  }, [originalReview, audioPeaks, crew])
+  }, [originalReview, audioPeaks, crew, openedPin])
+  const pin = reviewCues?.cues.find(cue => cue.messageId === openedPin)?.reviewPin
+  const report = pin && crew?.items.find(task => task.taskId === pin.taskId && task.projectId === crewProject)
+  if (openedPin && !report) setOpenedPin(undefined)
+  const closeReview = () => {
+    workspace.current?.querySelector<HTMLElement>('[data-review-pin][aria-expanded="true"]')?.focus({ preventScroll: true })
+    setOpenedPin(undefined)
+  }
   /* 搜索：命中的片段按时间排；有命中的抽屉自动展开 */
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
@@ -722,6 +733,7 @@ export function WorkbenchTimeline({
         if (e.key !== 'Escape') return
         e.preventDefault()
         if (cancelDrag()) return
+        if (openedPin) { closeReview(); return }
         if (pickedId) { clearPick(); return }
         if (span) onClear()
       }}
@@ -854,6 +866,26 @@ export function WorkbenchTimeline({
 
       {/* ── 3. 主工作区：通栏标尺、缩略帧带与轨道，纵向滚动时标尺和缩略帧带固定在顶部 ── */}
       <div className="wb-tl-workspace" ref={workspace} data-disabled={unavailable || undefined}>
+        {pin && report && crew && !unavailable && <ReviewHandoff key={report.taskId}
+          crew={crew} report={report} index={pin.index} disabled={editsDisabled}
+          seek={time => { reveal(time); onSeek(time) }} close={closeReview}
+          trackName={id => tracksVerified ? tracks.find(row => row.id === id)?.name : undefined}
+          openTrack={id => {
+            const group = rowGroups.find(item => item.tracks.some(track => track.id === id))
+            if (!group || !tracksVerified) return
+            if (isCollapsed(group)) setCollapsedFor(group.category, false)
+            requestAnimationFrame(() => {
+              const trigger = workspace.current?.querySelector<HTMLButtonElement>('[data-crew-track="' + CSS.escape(id) + '"]')
+              if (!trigger) return
+              trigger.scrollIntoView({ block: 'nearest' })
+              trigger.focus({ preventScroll: true })
+              trigger.click()
+            })
+          }}
+          selectPin={index => {
+            const match = reviewCues?.cues.find(cue => cue.reviewPin?.taskId === report.taskId && cue.reviewPin.index === index)
+            if (match) setOpenedPin(match.messageId)
+          }} />}
         <TimelineRows
           header={(
             <>

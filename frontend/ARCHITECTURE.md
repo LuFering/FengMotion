@@ -1,5 +1,11 @@
 # ARCHITECTURE.md — 代码地图
 
+## 子 Bot 与创作对象（2026-12-30）
+
+- `features/workbench/model/crewReview` 给时间线标记附上原审片任务和序号。`WorkbenchTimeline` 管理展开、回到轨头和定位，`components/timeline/ReviewHandoff` 只呈现原标记及对应回执。文件范围、幂等和续答匹配在 `features/bots/model/reviewHandoff`，与 `CrewCards` 共用。委托和采用都经过 `useProjectTasks` 与既有审批网关。
+- `features/bots/components/TrackCrew` 负责所在轨道的派单与连接。`ScoutPanel` 和 `bots/model/scout` 负责实拍来源与引用，`EnvironmentDesk` 按项目和环境保存提问。
+- `features/bots/components/LibraryAgent` 复用检查结果、对象行与动作鉴权。素材、参考片、工作流域各自提供检查逻辑、范围快照和定位方法，界面检查不写入工程。
+
 ## Bot 设置与项目协作（2026-12-30）
 
 `features/settings/components/SettingsBotSection` 使用现有设置窗口分区和 `features/bots/agents` 的授权状态。应用入口通过 `BotSettingsTarget` 定位专员和成员，权限管理与原项目导航分开。成员预览由 `AgentProvider` 共享。`BotModelSettings` 与 `bots/model/memberPreferences` 负责模型和析木偏好，`bots/components/TrackPresets` 分离跨项目默认方案与本项目空闲轨道应用。

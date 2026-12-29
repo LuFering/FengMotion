@@ -6,13 +6,22 @@ export function referenceReview(films: ServerVideo[], segments: LocalSegment[]) 
   const sorted = segments.filter(s => order.has(s.videoId))
     .sort((a, b) => order.get(a.videoId)! - order.get(b.videoId)! || a.start - b.start || a.index - b.index)
   const counts = new Map<string, number>()
-  for (const item of sorted) counts.set(item.videoId, (counts.get(item.videoId) ?? 0) + 1)
+  const gaps = new Map<string, { segment: LocalSegment; missing: string[] }[]>()
+  for (const item of sorted) {
+    counts.set(item.videoId, (counts.get(item.videoId) ?? 0) + 1)
+    const missing = [item.observation.trim() ? '' : '观察', item.suggestion.trim() ? '' : '借鉴建议'].filter(Boolean)
+    if (!missing.length) continue
+    const group = gaps.get(item.videoId) ?? []
+    group.push({ segment: item, missing })
+    gaps.set(item.videoId, group)
+  }
   const known = films.filter(film => Number.isFinite(film.durationMs) && film.durationMs > 0)
   return {
     seconds: known.reduce((total, film) => total + film.durationMs, 0) / 1000,
     unknown: films.length - known.length,
     count: sorted.length,
     incomplete: films.filter(film => film.segmentCount > (counts.get(film.id) ?? 0)).length,
+    gaps,
     unmarked: films.filter(film => !counts.has(film.id) && !film.segmentCount),
     observations: sorted.filter(s => !s.observation.trim()),
     suggestions: sorted.filter(s => !s.suggestion.trim()),

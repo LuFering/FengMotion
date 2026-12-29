@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { HintTooltip } from '@/shared/ui/tooltip'
@@ -9,10 +9,20 @@ import { DOMAINS } from '../agents/catalog'
 import { useAgents } from '../agents/context'
 import '../styles/library-agent.css'
 
+interface Action {
+  label: string
+  title: string
+  target?: string
+  detail: string
+  run: () => void
+  undo?: () => void
+}
+
 interface Finding {
   label: string
   note?: string
-  action?: { label: string; title: string; target?: string; detail: string; run: () => void; undo?: () => void }
+  action?: Action
+  objects?: { id: string; label: string; note: string; visual?: ReactNode; action: Action }[]
 }
 
 interface Report {
@@ -36,6 +46,29 @@ const tasks = {
 function matches(a: Props, b?: Props) {
   return b && a.domain === b.domain && a.target === b.target && !b.unavailable &&
     a.scope.length === b.scope.length && a.scope.every((value, i) => value === b.scope[i])
+}
+
+/** 每项都保留自己的对象和动作。较长的分组按需展开，避免淹没下一组。 */
+function FindingGroup({ finding, pending, submit }: { finding: Finding; pending: boolean; submit: (action: Action) => void }) {
+  const { label, note, action, objects = [] } = finding
+  const [expanded, expand] = useState(false)
+  const limit = 3
+  return <section className="library-agent-finding" aria-label={label}>
+    <div className="library-agent-caption">
+      <div><strong>{label}</strong>{note && <small>{note}</small>}</div>
+      {action && <Button variant="secondary" size="xs" disabled={pending} aria-label={action.title}
+        onClick={() => submit(action)}>{action.label}<UiIcon icon={SemIcons.forward} size="xs" /></Button>}
+    </div>
+    {(expanded ? objects : objects.slice(0, limit)).map(item =>
+      <Button key={item.id} variant="ghost" className="library-agent-object" disabled={pending}
+        aria-label={item.action.title} aria-description={item.note} onClick={() => submit(item.action)}>
+        {item.visual}
+        <span>{item.label}<small>{item.note}</small></span>
+        <small>{item.action.label}<UiIcon icon={SemIcons.chevronRight} size="xs" /></small>
+      </Button>)}
+    {objects.length > limit && <Button variant="ghost" size="xs" aria-expanded={expanded}
+      onClick={() => expand(!expanded)}>{expanded ? '收起' : '再看 ' + (objects.length - limit) + ' 项'}</Button>}
+  </section>
 }
 
 /** 检查只读。需要调整选择或定位时再单独授权，复核页面仍在且对象没有变化。 */
@@ -62,7 +95,7 @@ export function LibraryAgent(props: Props) {
   const deny = policy === 'deny'
   const unavailable = deny ? '已禁用这位专员。' : props.unavailable
   const report = !unavailable && checked && matches(checked.source, props) ? checked.report : undefined
-  const submit = async (action?: Finding['action']) => {
+  const submit = async (action?: Action) => {
     if (pending || unavailable || !inspect) return
     setPending(true)
     if (action) setOpen(false)
@@ -90,7 +123,7 @@ export function LibraryAgent(props: Props) {
         </Button>
       </PopoverTrigger>
     </HintTooltip>
-    <PopoverContent className="library-agent-panel" align="end" sideOffset={8} collisionPadding={12} aria-label={name}>
+    <PopoverContent className="library-agent-panel" data-domain={domain} align="end" sideOffset={8} collisionPadding={12} aria-label={name}>
       <header>
         <UiIcon icon={SemIcons[icon]} size="md" /><strong>{name}</strong>
         <small><i className="fm-dot" data-s={statusOf(deny ? 'idle' : policy === 'ask' ? 'waiting' : 'done').s} />
@@ -99,14 +132,11 @@ export function LibraryAgent(props: Props) {
       <div className="library-agent-target">{target}</div>
       {assigned && <small>协作项目 · {assigned.name}</small>}
       {instruction && !deny && <p className="library-agent-note">你的要求 · {instruction}</p>}
-      <div aria-live="polite">
-        <p>{unavailable || report?.summary || task.hint}</p>
-        {report?.findings.map(({ label, note, action }, index) => <div className="library-agent-finding" key={index}>
-          <div>{label}{note && <small>{note}</small>}</div>
-          {action && <Button variant="secondary" size="xs" disabled={pending} aria-label={action.title}
-            onClick={() => void submit(action)}>{action.label}<UiIcon icon={SemIcons.forward} size="xs" /></Button>}
-        </div>)}
-      </div>
+      <p aria-live="polite">{unavailable || report?.summary || task.hint}</p>
+      {!!report?.findings.length && <div className="library-agent-results">
+        {report.findings.map((finding, i) => <FindingGroup key={i + finding.label} finding={finding}
+          pending={pending} submit={submit} />)}
+      </div>}
       {deny && <Button variant="outline" size="sm" onClick={() => {
         setOpen(false)
         openBotSettings({ domain })

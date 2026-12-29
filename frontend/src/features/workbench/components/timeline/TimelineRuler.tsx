@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { CrewFace } from '@/features/bots/components/CrewCards'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { visibleCues, type TimelineReview } from '../../model/reviewCues'
@@ -163,13 +164,16 @@ export function TimelineNotes({ review, laneWidth, pct, onSeek }: {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button type="button" size="xs" variant="ghost" data-reply={cue.reply || undefined}
-                  aria-label={cue.round ? `定位到 ${stamp} 并查看第 ${cue.round} 轮对话` : `定位到 ${stamp}，将审片问题放入草稿`}
+                  data-review-pin={cue.reviewPin?.index}
+                  aria-expanded={cue.reviewPin ? review.openedPin === cue.messageId : undefined}
+                  aria-label={cue.reviewPin ? `查看 ${stamp} 的审片标记，${cue.text}`
+                    : cue.round ? `定位到 ${stamp} 并查看第 ${cue.round} 轮对话` : `定位到 ${stamp}，将审片问题放入草稿`}
                   onClick={() => { onSeek(cue.time); review.onReveal(cue.messageId) }}>
-                  <i className="wb-tl-cue-dot" aria-hidden="true" />
-                  <span>{cue.round || '!'}</span>
+                  {cue.reviewPin ? <CrewFace role="review" botId={cue.reviewPin.botId} />
+                    : <><i className="wb-tl-cue-dot" aria-hidden="true" /><span>{cue.round || '!'}</span></>}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{cue.round ? '第 ' + cue.round + ' 轮' : '审片 · 点按放入草稿'} · {range}<br />{cue.text}</TooltipContent>
+              <TooltipContent>{cue.reviewPin ? '查看审片标记' : cue.round ? '第 ' + cue.round + ' 轮' : '审片 · 点按放入草稿'} · {range}<br />{cue.text}</TooltipContent>
             </Tooltip>
           </div>
         )

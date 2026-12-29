@@ -328,3 +328,55 @@ test('析境单列在架构成员，事实、建议和候选回执明确显示�
   assert.match(detail, /App.tsx#L8/)
   assert.equal(render(h(TaskReceipt, { task })), '')
 })
+
+const report = { ...task, botId: 'review', capability: 'render.repair.v1', taskId: 'review', state: 'reviewed',
+  baseVersion: 3, afterHash: 'reviewed-draft', pins: [1, 2, 3].map(time =>
+    ({ time, end: time + .5, kind: 'subtitle', track: time === 3 ? 'alt.srt' : 'main.srt' })) }
+const loadHandoff = () => server.ssrLoadModule('/src/features/bots/model/reviewHandoff.ts')
+
+test('审片转交只带有效的标记与审片后摘要，保留服务端整轨语义', async () => {
+  const { subtitleOrder } = await loadHandoff()
+  assert.deepEqual(subtitleOrder(report, 0), { botId: 'subtitle', selection:
+    { reviewTaskId: 'review', pinIndex: 0, atSeconds: 1, sourceHash: 'reviewed-draft' } })
+  for (const change of [{ advisory: true }, { state: 'running' }, { state: 'delivered' }, { capability: task.capability },
+    { pins: [{ kind: 'audio', track: 'main.srt', time: 1 }] }, { pins: [{ kind: 'subtitle', track: '', time: 1 }] },
+    { pins: [{ kind: 'subtitle', track: 'main.srt', time: NaN }] }, { baseVersion: undefined }]) {
+    assert.equal(subtitleOrder({ ...report, ...change }, 0), undefined)
+  }
+  assert.equal(subtitleOrder(report, -1), undefined)
+})
+
+test('同一审片同一文件的标记共享候选，补充答案只跟原项目、会话和稿件', async () => {
+  const { subtitleOrder, subtitleFollowup } = await loadHandoff()
+  const first = { ...task, baseVersion: 3, state: 'awaiting_info', track: 'main.srt', sourceHash: report.afterHash,
+    selection: subtitleOrder(report, 0).selection, choices: ['12', '16'] }
+  const child = { ...first, state: 'delivered', previousTaskId: first.taskId, taskId: 'answer' }
+  const other = { ...child, sessionId: 'other', taskId: 'other' }
+  const legacy = { ...first, selection: { ...first.selection, sourceHash: undefined } }
+  assert.equal(subtitleFollowup([legacy], report, 0), legacy)
+  const { subtitleRequestKey } = await loadHandoff()
+  assert.equal(subtitleRequestKey(report, 'main.srt'), 'subtitle-review-0')
+  assert.equal(subtitleRequestKey(report, 'alt.srt'), 'subtitle-review-2')
+  assert.notEqual(subtitleRequestKey(report, 'main.srt', { ...first, state: 'failed' }), subtitleRequestKey(report, 'main.srt'))
+  assert.equal(subtitleFollowup([other, first], report, 1), first)
+  assert.equal(subtitleFollowup([other, child, first], report, 1), child)
+  assert.equal(subtitleFollowup([child, first], report, 2), undefined)
+  for (const change of [{ projectId: 'another' }, { sourceHash: 'new' }, { baseVersion: 4 }, { track: 'alt.srt' },
+    { selection: { ...first.selection, reviewTaskId: 'other' } }, { selection: { ...first.selection, pinIndex: 99 } }]) {
+    assert.equal(subtitleFollowup([{ ...first, ...change }], report, 0), undefined)
+  }
+})
+
+test('从标记委托仍受同一字幕文件所有连接的限制', async () => {
+  const { subtitleRestriction, subtitleBindings } = await loadHandoff()
+  const binding = { trackId: 'captions', mode: 'review', track: 'public/main.srt', botId: 'subtitle' }
+  const roster = { members: [{ botId: 'subtitle', role: 'subtitle' }], bindings: [binding] }
+  assert.deepEqual(subtitleBindings(roster, 'main.srt'), [binding])
+  assert.match(subtitleRestriction(roster, 'main.srt', () => false), /已连接的轨道/)
+  assert.equal(subtitleRestriction({ ...roster, bindings: [] }, 'main.srt', () => false), undefined)
+  assert.equal(subtitleRestriction(roster, 'alt.srt', () => true), undefined)
+  assert.match(subtitleRestriction(undefined, 'main.srt', () => false), /名册/)
+  assert.match(subtitleRestriction(roster, 'main.srt', id => id === 'captions'), /锁定/)
+  assert.match(subtitleRestriction({ ...roster, bindings: [binding, { ...binding, mode: 'advisory' }] }, 'main.srt', () => false), /仅允许建议/)
+  assert.match(subtitleRestriction({ ...roster, bindings: [{ ...binding, botId: 'member-x' }] }, 'main.srt', () => false), /对应搭档/)
+})

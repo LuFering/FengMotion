@@ -45,6 +45,16 @@ test('素材整理以已有指纹查重，缺失指纹与同名不足以认定�
   assert.deepEqual(assets.assetReview(items), [{ reason: '内容指纹重复', matches: items.slice(4, 6) }])
 })
 
+test('相同指纹单独成组，选出第二组时不混入第一组，不影响页外选择', () => {
+  const items = ['aa', 'bb', 'cc', 'bb', 'aa'].map((contentHash, i) => ({
+    id: String(i), contentHash, tags: ['海岸'], licenseStatus: 'allowed', reviewStatus: 'none',
+  }))
+  const groups = assets.assetReview(items)
+  assert.deepEqual(groups.map(({ matches }) => matches.map(m => m.id)), [['0', '4'], ['1', '3']])
+  assert.notEqual(groups[0].reason, groups[1].reason)
+  assert.deepEqual(assets.selectReviewed(items, new Set(['0', 'outside']), groups[1].matches), new Set(['1', '3', 'outside']))
+})
+
 test('参考拉片限制在当前片单，按片序与时间找缺口，未知片长和模型推断不冒充观测', () => {
   const films = [{ id: 'first', durationMs: 3200 }, { id: 'second', durationMs: 0 }, { id: 'empty', durationMs: 1300 }]
   const segment = (id, videoId, start) => ({ id, videoId, start, observation: ' ', suggestion: '用空镜', inference: '跟拍' })
@@ -77,6 +87,16 @@ test('参考拉片定位到另一部还没有片段的影片，不能继承前�
   assert.equal(renderToStaticMarkup(createElement(CurrentTarget)), 'second/false/')
 })
 
+test('参考片按时间逐段定位，同一片段的观察与建议缺口只占一行', () => {
+  const segment = (id, start, observation, suggestion) => ({ videoId: 'film', id, start, observation, suggestion })
+  const later = segment('last', 8.55, '跟拍', ' ')
+  const first = segment('first', 2.75, '', '')
+  const { gaps } = referenceReview([{ id: 'film' }], [later, segment('both', 1, '慢推', '保留节奏'), first])
+  assert.deepEqual(gaps.get('film'), [
+    { segment: first, missing: ['观察', '借鉴建议'] }, { segment: later, missing: ['借鉴建议'] },
+  ])
+})
+
 test('普通工作流检查与执行前校验复用同一输入语义，只读检查保留节点和审片勾选', () => {
   const graph = promptFirstGraph('general')
   const prompt = graph.nodes.find(n => n.type === 'prompt')
@@ -102,4 +122,22 @@ test('技能步骤检查固定版本与顺序连接，不套用普通工作流�
   assert.ok(workflowReview(graph, 3).problems.some(p => p.message.includes('版本')))
   graph.edges = []
   assert.ok(workflowReview(graph, 2).problems.some(p => p.message.includes('顺序连接')))
+  assert.equal(workflowReview(graph, 2).problems[0].nodeId, graph.nodes[1].id)
+})
+
+test('工作流缺口仅关联同类型可见上游，排除已占用、回路和下游节点，不改图', async () => {
+  const { workflowNeighbors } = await server.ssrLoadModule('/src/features/workflow/model/workflowReview.ts')
+  const graph = promptFirstGraph('general')
+  const id = 'n-review'
+  assert.deepEqual(workflowNeighbors(graph, id).map(n => [n.relation, n.nodeId]), [['上游', 'n-create'], ['下游', 'n-delivery']])
+  assert.deepEqual(workflowNeighbors(graph, id).map(n => n.note), ['提供渲染记录', '接收看片记录'])
+  assert.deepEqual(workflowNeighbors(graph, id, 'render'), [])
+  graph.edges = graph.edges.filter(e => e.target !== id)
+  graph.nodes.push({ ...graph.nodes[1], id: 'hidden', hidden: true })
+  const before = structuredClone(graph)
+  const gap = workflowReview(graph).problems.find(item => item.nodeId === id)
+  assert.equal(gap.missingInput, 'render')
+  assert.deepEqual(workflowNeighbors(graph, id, gap.missingInput).map(n => n.nodeId), ['n-create'])
+  assert.equal(workflowNeighbors(graph, id, gap.missingInput)[0].note, '可提供渲染记录 · 未连接')
+  assert.deepEqual(graph, before)
 })

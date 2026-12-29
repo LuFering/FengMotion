@@ -5,6 +5,7 @@ import type { ProjectBotTask } from '@/features/bots/model/projectTasks'
 export function crewReviewCues(task: ProjectBotTask): ReviewCue[] {
   return (task.pins ?? []).map((pin, index) => ({
     time: pin.time, end: pin.end, round: 0, messageId: 'crew:' + task.taskId + ':' + index,
+    reviewPin: { taskId: task.taskId, index, botId: task.botId },
     text: [pin.label, pin.track, task.botName ?? '审片'].filter(Boolean).join(' · '),
   }))
 }

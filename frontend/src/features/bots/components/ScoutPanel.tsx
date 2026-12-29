@@ -3,13 +3,16 @@ import { useAgents } from '../agents/context'
 import { Textarea } from '@/shared/ui/textarea'
 import { useEffect, useState } from 'react'
 import { studioHttpApi } from '@/api'
-import { environmentImageUrl, readEnvironmentFacts, type CaptureStep, type EnvironmentFacts,
+import { environmentImageUrl, readEnvironmentFacts, type CaptureStep, type EnvironmentFacts, type EnvironmentLiveCapture,
   type ProjectEnvironmentItem } from '@/api/projectEnvironments'
 import { MenuSelect } from '@/shared/components/MenuSelect'
+import { SegmentedControl } from '@/shared/ui/segmented-control'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { actions, planError, stepFor, themes } from '../model/scout'
+import { toast } from '@/shared/lib/toast'
+import { actions, captureEvidence, pickedControl, planError, stepFor, themes, visibleControls } from '../model/scout'
 import { useScoutOrder } from './useScoutOrder'
 import type { Crew } from './crewContext'
 import { CrewCard } from './CrewCards'
@@ -47,10 +50,64 @@ function PlanEditor({ url, busy, submit }: {
   </div>
 }
 
-function Evidence({ project, item, compact }: { project: string; item: ProjectEnvironmentItem; compact: boolean }) {
+type Quote = (reference: string) => void
+
+const controlRoles: Record<string, string> = {
+  button: '按钮', a: '链接', link: '链接', input: '输入框', textarea: '文本框', select: '选择框',
+  tab: '页签', switch: '开关', menuitem: '菜单项', h1: '标题', h2: '标题', h3: '标题',
+}
+
+function CapturePreview({ source, shot, state, onQuote }: {
+  source: string; shot: EnvironmentLiveCapture; state: ReturnType<typeof captureEvidence>['state']; onQuote?: Quote
+}) {
+  const [image, setImage] = useState<'pending' | 'ready' | 'mismatch' | 'missing'>('pending')
+  const [marked, mark] = useState(-1)
+  const controls = image === 'ready' ? visibleControls(shot, state?.controls ?? []) : []
+  const selected = controls[marked]
+  const theme = themes.find(t => t.value === shot.theme)?.label || shot.theme
+  const quote = ['实拍「' + shot.label + '」', shot.id, selected && (controlRoles[selected.role] || '元素') + '「' + selected.name + '」',
+    selected && 'x ' + selected.rect.x + ' · y ' + selected.rect.y].filter(Boolean).join(' · ')
+  return <>
+    <div className="bt-scout-monitor">
+      {image === 'missing' ? <small role="alert">这张实拍暂时无法读取，请检查授权环境。</small>
+        : <Button type="button" className="bt-scout-picture" variant="ghost" disabled={!controls.length}
+          aria-label="在实拍中定位元素" style={{ maxWidth: shot.height > 0 ? 280 * shot.width / shot.height : undefined }}
+          onClick={event => {
+            if (!event.detail) return mark((marked + 1) % controls.length)
+            const box = event.currentTarget.getBoundingClientRect()
+            mark(pickedControl(controls, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height))
+          }}>
+          <img src={source} alt={shot.label} onError={() => setImage('missing')}
+            onLoad={({ currentTarget: img }) => setImage(img.naturalWidth === shot.width && img.naturalHeight === shot.height ? 'ready' : 'mismatch')} />
+          {selected && <i className="bt-scout-marker" aria-hidden="true" style={{
+            left: selected.left * 100 + '%', top: selected.top * 100 + '%',
+            width: (selected.right - selected.left) * 100 + '%', height: (selected.bottom - selected.top) * 100 + '%',
+          }} />}
+        </Button>}
+    </div>
+    <div className="bt-scout-row bt-scout-locate">
+      {controls.length > 0 && <MenuSelect quiet icon={<UiIcon icon={SemIcons.target} size="sm" />} label="" ariaLabel="实拍元素定位"
+        value={String(marked)} onChange={value => mark(Number(value))}
+        options={[{ value: '-1', label: '点选画面元素 · ' + controls.length },
+          ...controls.map(({ name, role }, i) => ({ value: String(i), label: name + ' · ' + (controlRoles[role] || role) }))]} />}
+      <small aria-live="polite">{image === 'mismatch' ? '尺寸与记录不符，已停用定位' : selected
+        ? `x ${selected.rect.x} · y ${selected.rect.y} · ${selected.rect.w} × ${selected.rect.h}`
+        : [theme, shot.width + ' × ' + shot.height, shot.nodeCount + ' 个节点'].filter(Boolean).join(' · ')}</small>
+      {onQuote && image === 'ready' && <Button variant="outline" size="xs" onClick={() => onQuote(quote)}>
+        <UiIcon icon={SemIcons.frameRef} size="xs" />{selected ? '引用元素' : '引用画面'}
+      </Button>}
+    </div>
+    {state && <small className="bt-scout-origin">来源 · {[state.url, shot.domPath].filter(Boolean).join(' · ')}</small>}
+  </>
+}
+
+function Evidence({ project, item, compact, onQuote }: {
+  project: string; item: ProjectEnvironmentItem; compact: boolean; onQuote?: Quote
+}) {
   const [facts, setFacts] = useState<EnvironmentFacts>()
   const [failure, setFailure] = useState('')
   const [selected, setSelected] = useState('')
+  const [before, setBefore] = useState(false)
   const { http } = studioHttpApi()
   const indexed = item.capabilities?.factIndex === true
   useEffect(() => {
@@ -63,14 +120,38 @@ function Evidence({ project, item, compact }: { project: string; item: ProjectEn
     })
     return () => controller.abort()
   }, [http, project, item.id, indexed])
-  const index = facts?.index
+  const index = facts?.index?.envId === item.id && facts.index.authority === 'fact' ? facts.index : undefined
   const captures = item.liveCaptures ?? []
-  const shot = captures.find(c => c.id === selected) ?? captures.at(-1)
-  const state = facts?.interactions?.states.find(s => s.id === shot?.id)
-  const from = captures.find(c => c.id === state?.from)
+  const { shot, state, from, prior, steps } = captureEvidence(item.id, captures, selected, facts)
+  const current = before && from ? from : shot
   return <>
     {failure && <p role="alert">{failure}</p>}
-    {index && <CrewDisclosure className="bt-scout-index" initial={!compact}
+    {shot && current && <section className="bt-scout-evidence" aria-label="实拍证据">
+      <div className="bt-scout-row">
+        <UiIcon icon={SemIcons.camera} size="sm" />
+        <strong>{current.label}</strong>
+        {from && <SegmentedControl ariaLabel="对照实拍" value={before ? 'before' : 'after'}
+          options={[{ value: 'before', label: '上一步' }, { value: 'after', label: '当前' }]}
+          onChange={value => setBefore(value === 'before')} />}
+      </div>
+      {(from || steps.length > 0) && <small className="bt-scout-path">
+        {[from?.label, ...steps, shot.label].filter(Boolean).join(' → ')}
+      </small>}
+      <div className="bt-scout-viewer">
+        {captures.length > 1 && <div className="bt-scout-strip" aria-label="实拍序列">
+          {captures.map((cap, i) => <Button size="sm" variant="ghost" key={cap.id} aria-pressed={cap.id === current.id}
+            onClick={() => { setSelected(cap.id); setBefore(false) }}>
+            <img alt="" src={environmentImageUrl(http, project, item.id, cap.id)} />
+            <span>{i + 1} · {cap.label}</span>
+          </Button>)}
+        </div>}
+        <div className="bt-scout-focus">
+          <CapturePreview key={current.id} shot={current} state={current === shot ? state : prior}
+            onQuote={onQuote} source={environmentImageUrl(http, project, item.id, current.id)} />
+        </div>
+      </div>
+    </section>}
+    {index && <CrewDisclosure className="bt-scout-index" initial={!compact && !shot}
       label={`事实索引 · ${index.sources.length} 个来源 · ${index.assets.length} 项资产`}>
       <div>
         {index.topology.map((node, i) => <p key={i}><b>{{ route: '路由', component: '组件', import: '引用' }[node.kind]}</b>
@@ -81,28 +162,12 @@ function Evidence({ project, item, compact }: { project: string; item: ProjectEn
           {src.unavailable ? ' · 不可读' : src.truncated ? ' · 节选' : ''}</div>)}</CrewDisclosure>
       </div>
     </CrewDisclosure>}
-    {shot && <>
-      <div className="bt-scout-strip" aria-label="实拍序列">
-        {captures.map((cap, i) => <Button size="sm" variant="ghost" key={cap.id} aria-pressed={cap.id === shot.id} onClick={() => setSelected(cap.id)}>
-          <img alt={cap.label} src={environmentImageUrl(http, project, item.id, cap.id)} />
-          <span>{i + 1} · {cap.label}</span>
-        </Button>)}
-      </div>
-      <small>{shot.theme} · {shot.width} × {shot.height} · {shot.nodeCount} 个节点</small>
-      {state && <CrewDisclosure className="bt-scout-index" initial={!compact} label={'交互记录 · ' + state.label}>
-        <div>
-          <div>{[from?.label, ...state.actions.map(a => [actions.find(s => s.value === a.action)?.label, a.name || a.theme || (a.ms != null ? a.ms + ' ms' : '')].join(' ')), state.label].filter(Boolean).join(' → ')}</div>
-          {state.controls.map(({ name, role, rect }, i) => <p key={i}><b>{role}</b><span>{name}</span>
-            <code>x {rect.x} · y {rect.y} · {rect.w} × {rect.h}</code></p>)}
-          <small>{state.url} · {shot.domPath}</small>
-        </div>
-      </CrewDisclosure>}
-    </>}
   </>
 }
 
-export function ScoutPanel({ project, item, crew, compact = false, expanded, toggle }: {
+export function ScoutPanel({ project, item, crew, compact = false, expanded, toggle, draft }: {
   project: string; item: ProjectEnvironmentItem; crew: Crew; compact?: boolean; expanded?: boolean; toggle?: () => void
+  draft?: { text: string; change: (text: string) => void }
 }) {
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
@@ -112,6 +177,16 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
   const blocked = denied || !!crew.error || busy || !crew.roster?.environment
   const show = expanded ?? open
   const latest = history[0]
+  const quote: Quote = reference => {
+    const text = draft?.text ?? question
+    const line = '参考「' + item.name + '」的' + reference
+    if (text.split('\n').includes(line)) return toast('这条实拍依据已在草稿中')
+    const next = text ? text + '\n' + line : line
+    if (next.length > 8000) return toast('草稿空间不足，请缩短提问后再引用')
+    if (draft) draft.change(next)
+    else setQuestion(next)
+    toast('已放入析境提问草稿')
+  }
   return <section className="bt-scout-panel" aria-label={'勘景 · ' + item.name}>
     {compact && !denied && <div className="bt-scout-ask">
       <Textarea aria-label={'向环境勘景专员提问 · ' + item.name} rows={1} disabled={blocked} value={question} maxLength={8000}
@@ -131,6 +206,7 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
       submit={(url, steps) => void send('按声明步骤抓拍界面', { mode: 'capture', url, steps })} />}
     {error && <p role="alert">{error}</p>}
     {compact && latest && <CrewCard task={latest} crew={crew} />}
-    <Evidence key={item.syncedAt + (latest?.taskId ?? '') + latest?.state} project={project} item={item} compact={compact} />
+    <Evidence key={[project, item.id, item.syncedAt, item.capabilities?.factIndex, latest?.taskId, latest?.state].join('/')}
+      project={project} item={item} compact={compact} onQuote={!blocked && (compact || draft) ? quote : undefined} />
   </section>
 }

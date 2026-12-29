@@ -610,7 +610,8 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   /* 技能工作流的步骤状态：只有项目确实绑定了可用的技能工作流（固定了接入说明版本）才读，
      普通项目不发这个请求。只读，不会触发步骤运行；随运行记录刷新与每轮制作结束重新读取。 */
   const projectBinding = useProjectWorkflowBinding(projectId)
-  const delegated = useProjectTasks(projectId, project.name, submissionEngine)
+  const timelineRef = useRef<Crew['timeline']>(undefined)
+  const delegated = useProjectTasks(projectId, project.name, submissionEngine, timelineRef)
   const appliedTaskId = delegated.items.find(task => task.state === 'applied')?.taskId
   const [selectedLine, setSelectedLine] = useState<{ project: string; id: string }>()
   const chosenLine = selectedLine?.project === projectId ? selectedLine.id : undefined
@@ -1005,6 +1006,10 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
     ? { origin: 'live', version: liveTimeline.version, sourceHash: liveTimeline.sourceHash }
     : !liveFrameReady && timelineManifest?.sourceHash && projectVersionNumber != null && !isHistoricalVersion
       ? { origin: 'film', version: projectVersionNumber, sourceHash: timelineManifest.sourceHash } : undefined
+  useLayoutEffect(() => {
+    timelineRef.current = timeline
+    return () => { timelineRef.current = undefined }
+  })
   const destination = crewDestination?.projectId === projectId ? crewDestination : undefined
   const appended = useRef<typeof destination>(undefined)
   useEffect(() => {

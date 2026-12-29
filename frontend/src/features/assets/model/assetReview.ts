@@ -2,12 +2,17 @@ import type { MyAsset } from './myAssets'
 
 /** 读取本页已有字段。授权、审核、标签互相独立，收藏标记不当作内容标签。 */
 export function assetReview(items: MyAsset[]) {
-  const hashes = new Map<string, number>()
-  for (const { contentHash } of items) {
-    if (contentHash?.trim()) hashes.set(contentHash, (hashes.get(contentHash) ?? 0) + 1)
+  const hashes = new Map<string, MyAsset[]>()
+  for (const item of items) {
+    const hash = item.contentHash
+    if (!hash?.trim()) continue
+    const matches = hashes.get(hash)
+    if (matches) matches.push(item)
+    else hashes.set(hash, [item])
   }
+  const duplicates = [...hashes.values()].filter(matches => matches.length > 1)
   return [
-    { reason: '内容指纹重复', matches: items.filter(item => item.contentHash && (hashes.get(item.contentHash) ?? 0) > 1) },
+    ...duplicates.map((matches, i) => ({ reason: duplicates.length > 1 ? '内容指纹重复 · 第 ' + (i + 1) + ' 组' : '内容指纹重复', matches })),
     { reason: '授权未知', matches: items.filter(item => item.licenseStatus === 'unknown') },
     { reason: '限制使用', matches: items.filter(item => item.licenseStatus === 'restricted') },
     { reason: '需署名', matches: items.filter(item => item.licenseStatus === 'attribution_required') },

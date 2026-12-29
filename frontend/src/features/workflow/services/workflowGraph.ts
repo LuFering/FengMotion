@@ -7,11 +7,17 @@ function normalizeLines(text: string): string {
   return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join('\n')
 }
 
+export interface WorkflowProblem {
+  nodeId?: string
+  missingInput?: string
+  message: string
+}
+
 /** Validate the same saved graph the editor will run; no writes or execution. */
-export function workflowGraphProblems(nodes: WfNodeInstance[], edges: WfEdgeInstance[], options = { validateInputs: true }): Array<{ nodeId?: string; message: string }> {
+export function workflowGraphProblems(nodes: WfNodeInstance[], edges: WfEdgeInstance[], options = { validateInputs: true }): WorkflowProblem[] {
   const items = nodes.filter((n) => n.type !== 'lane')
   if (!items.length) return [{ message: '画布上还没有节点，请先添加节点。' }]
-  const problems: Array<{ nodeId?: string; message: string }> = []
+  const problems: WorkflowProblem[] = []
   const ids = new Map(items.map((n) => [n.id, n]))
   if (ids.size !== items.length) return [{ message: '节点标识重复，请复制为新的节点后重试。' }]
   for (const node of items) {
@@ -26,7 +32,8 @@ export function workflowGraphProblems(nodes: WfNodeInstance[], edges: WfEdgeInst
       continue
     }
     for (const port of def.inputs.filter((p) => p.required && options.validateInputs)) {
-      if (!edges.some((e) => e.target === node.id && e.targetPort === port.id)) problems.push({ nodeId: node.id, message: `「${def.label}」缺少「${port.label}」输入，请连接上游节点。` })
+      if (!edges.some((e) => e.target === node.id && e.targetPort === port.id)) problems.push({ nodeId: node.id,
+        missingInput: port.id, message: `「${def.label}」缺少「${port.label}」输入，请连接上游节点。` })
     }
     if (node.type === 'prompt' && !String(node.params.text ?? '').trim()) problems.push({ nodeId: node.id, message: '请在「创作需求」节点写下需求。' })
     // 骨架原样不动就运行，没填的模板项会被当成用户原文写进 prompt.original.md

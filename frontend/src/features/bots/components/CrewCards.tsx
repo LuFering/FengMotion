@@ -1,6 +1,7 @@
 import { useAgents } from '../agents/context'
 import { DOMAINS } from '../agents/catalog'
 import { harnessBlocked } from '../model/crewDelegation'
+import { subtitleBindings, subtitleFollowup, subtitleOrder } from '../model/reviewHandoff'
 import { CrewDisclosure } from './CrewDisclosure'
 import { TaskReceipt } from './TaskReceipt'
 import { useEffect, useState } from 'react'
@@ -43,8 +44,8 @@ export function CopyOutput({ text }: { text: string }) {
     .then(() => toast('已复制全文'), () => toast('复制失败，请选择文字复制'))}>复制全文</Button>
 }
 
-export function CrewCard({ task, crew, studio, handoff, locate, details }: {
-  task: ProjectBotTask; crew: Crew; studio?: boolean; handoff?: (text: string) => void; locate?: () => void; details?: () => void
+export function CrewCard({ task, crew, studio, handoff, locate, details, locked }: {
+  task: ProjectBotTask; crew: Crew; studio?: boolean; locked?: boolean; handoff?: (text: string) => void; locate?: () => void; details?: () => void
 }) {
   const [images, setImages] = useState<{ frame: number; jpeg: string }[]>([])
   const status = projectTaskState(task)
@@ -52,7 +53,7 @@ export function CrewCard({ task, crew, studio, handoff, locate, details }: {
   const { specialists } = useAgents()
   const denied = specialists[task.botId === 'environment' ? 'environment' : 'studio'].policy === 'deny'
   const waiting = task.state === 'awaiting_info' && !task.answered && !task.targetFile && !task.targetFiles
-  const disabled = pending || !!crew.error || denied
+  const disabled = pending || !!crew.error || denied || locked
   return <section className="bt-crew-card" aria-label={projectTaskTitle(task)}>
     <div className="bt-crew-line">
       <CrewFace role={roleFor(task)} botId={task.botId} />
@@ -83,14 +84,23 @@ export function CrewCard({ task, crew, studio, handoff, locate, details }: {
       onClick={() => void run(async () => setImages(await studioHttpApi().http.get(projectPath(task.projectId) + '/' + encodeURIComponent(task.taskId) + '/previews')))}>查看试渲画面</Button>}
     {!!task.frames?.length && <small>试渲帧 {task.frames.join('、')}</small>}
     <div className="bt-crew-actions">
-      {task.pins?.map((pin, pinIndex) => <div key={pinIndex} className="bt-crew-actions">
+      {task.pins?.map((pin, pinIndex) => {
+        const order = subtitleOrder(task, pinIndex)
+        const linked = order && pin.track && subtitleBindings(crew.roster, pin.track).length
+        const next = order && subtitleFollowup(crew.items, task, pinIndex)
+        const active = next && !['failed', 'cancelled', 'interrupted'].includes(next.state) ? next : undefined
+        return <div key={pinIndex} className="bt-crew-actions">
         {crew.seek && <Button size="xs" variant="outline" onClick={() => crew.seek?.(pin.time)}>{formatTenths(pin.time)} · {pin.label}</Button>}
         {pin.track && <small>{pin.track}</small>}
-        {pin.kind === 'subtitle' && pin.track && !task.advisory && task.state !== 'delivered' && <Button size="xs" variant="outline" disabled={disabled}
-          onClick={() => void run(() => crew.dispatch({ botId: 'subtitle', selection: { reviewTaskId: task.taskId, pinIndex, atSeconds: pin.time } },
-            undefined, '审片标记 · ' + formatTenths(pin.time) + ' · ' + pin.label))}>派小字精排</Button>}
-        {crew.append && <Button size="xs" variant="ghost" onClick={() => crew.append?.('请复核并修复 ' + formatTenths(pin.time) + ' 至 ' + formatTenths(pin.end) + ' 的' + pin.label + '问题，修复后再请白白复验。')}>交给主创修复</Button>}
-      </div>)}
+        {active && (crew.openMember ? <Button size="xs" variant="outline" onClick={() => crew.openMember?.(active.botId, active.taskId)}>
+          断行 · {projectTaskState(active).label}</Button> : <small>断行 · {projectTaskState(active).label}</small>)}
+        {!!linked && !active && <small>请从已连接的轨道委托</small>}
+        {order && !active && !linked && <Button size="xs" variant="outline" disabled={disabled}
+          onClick={() => void run(() => crew.dispatch(order,
+            undefined, '审片标记 · ' + formatTenths(pin.time) + ' · 整轨 ' + pin.track))}>派小字精排</Button>}
+        {crew.append && <Button size="xs" variant="ghost" onClick={() => crew.append?.('请复核并修复 ' + formatTenths(pin.time) + ' 至 ' + formatTenths(pin.end) + ' 的' + pin.label + '问题，修复后再请白白复验。')}>写进导演草稿</Button>}
+        </div>
+      })}
       {waiting && task.choices?.map(choice => <Button key={choice} type="button" size="xs" variant="outline" disabled={disabled}
         onClick={() => void run(() => crew.dispatch({ botId: task.botId, previousTaskId: task.taskId, answer: choice }))}>
         {task.field === 'maxChars' ? '每行 ' + choice + ' 字' : choice}</Button>)}

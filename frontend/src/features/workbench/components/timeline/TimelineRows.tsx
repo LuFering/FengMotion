@@ -3,6 +3,7 @@ import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
 import { preferredClipForTrack } from './multitrackUpgrade'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type * as React from 'react'
@@ -342,13 +343,17 @@ export function TimelineRows(props: TimelineRowsProps) {
             <span><UiIcon icon={SemIcons.chat} size="sm" />对话定位</span>
             <div>
               {comments.map(cue => (
-                <Button key={cue.messageId + cue.time} className="wb-tl-comment" variant="ghost" size="sm" type="button"
-                  title={cue.text} aria-label={cue.round ? `查看第 ${cue.round} 轮对话，${cue.text}` : `定位并放入草稿，${cue.text}`}
-                  onClick={() => { onSeek(Math.max(cue.time, viewStart)); review.onReveal(cue.messageId) }}>
-                  <b>{cue.end != null ? formatTenthsRange(cue.time, cue.end) : formatTenths(cue.time)}</b>
-                  <span>{cue.text || `第 ${cue.round} 轮`}</span>
-                  <UiIcon icon={SemIcons.chevronRight} size="xs" />
-                </Button>
+                <HintTooltip key={cue.messageId + cue.time} label={cue.text || `第 ${cue.round} 轮`}>
+                  <Button className="wb-tl-comment" variant="ghost" size="sm" type="button"
+                    aria-expanded={cue.reviewPin ? review.openedPin === cue.messageId : undefined}
+                    aria-label={cue.reviewPin ? `查看审片标记，${cue.text}`
+                      : cue.round ? `查看第 ${cue.round} 轮对话，${cue.text}` : `定位并放入草稿，${cue.text}`}
+                    onClick={() => { onSeek(Math.max(cue.time, viewStart)); review.onReveal(cue.messageId) }}>
+                    <b>{cue.end != null ? formatTenthsRange(cue.time, cue.end) : formatTenths(cue.time)}</b>
+                    <span>{cue.text || `第 ${cue.round} 轮`}</span>
+                    <UiIcon icon={SemIcons.chevronRight} size="xs" />
+                  </Button>
+                </HintTooltip>
               ))}
             </div>
           </div>

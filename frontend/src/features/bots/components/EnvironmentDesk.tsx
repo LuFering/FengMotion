@@ -6,7 +6,8 @@ import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { scoutChange } from '../model/scout'
+import { scoutChange, scoutText, updateScoutDraft } from '../model/scout'
+import { scoutDraftKey, setDrafts, useBotDrafts } from '../model/botDrafts'
 import type { Bot } from '../model/types'
 import type { ProjectBotTask } from '../model/projectTasks'
 import { CrewContext, type Crew } from './crewContext'
@@ -16,9 +17,9 @@ import { CrewCard } from './CrewCards'
 import { useScoutOrder } from './useScoutOrder'
 import { ScoutPanel } from './ScoutPanel'
 
-export function EnvironmentDesk({ member, project, crew, target, text, change, details }: {
+export function EnvironmentDesk({ member, project, crew, target, details }: {
   member: Bot
-  project: string; crew: Crew; target?: string; text: string; change: (text: string) => void
+  project: string; crew: Crew; target?: string
   details: (task: ProjectBotTask) => void
 }) {
   const [items, setItems] = useState<ProjectEnvironmentItem[]>()
@@ -30,6 +31,18 @@ export function EnvironmentDesk({ member, project, crew, target, text, change, d
   const targetTask = crew.items.find(t => t.projectId === project && t.taskId === target && t.botId === 'environment')
   const preferred = selected || targetTask?.envId
   const item = preferred ? items?.find(e => e.id === preferred) : target && !targetTask ? undefined : items?.[0]
+  const { drafts } = useBotDrafts()
+  const draftKey = scoutDraftKey(project)
+  const firstId = items?.[0]?.id
+  const text = item ? scoutText(drafts[draftKey], item.id, firstId) : ''
+  const change = (value: string, submitted?: string) => {
+    if (!item) return
+    setDrafts(old => {
+      const current = old[draftKey]
+      if (submitted !== undefined && scoutText(current, item.id, firstId) !== submitted) return old
+      return { ...old, [draftKey]: updateScoutDraft(current, item.id, firstId, value) }
+    })
+  }
   const { send, busy, error } = useScoutOrder(crew, item?.id ?? '', item?.name)
   const { specialists } = useAgents()
   const blocked = busy || !!crew.error || !!failure || specialists.environment.policy === 'deny' || !crew.roster?.environment
@@ -49,7 +62,7 @@ export function EnvironmentDesk({ member, project, crew, target, text, change, d
     if (targetTask) focus.current?.scrollIntoView({ block: 'nearest' })
   }, [targetTask, item?.id])
   const history = crew.items.filter(t => t.projectId === project && t.botId === 'environment' && (!t.envId || t.envId === item?.id || t.taskId === target))
-  const submit = (mode: 'capture' | 'advisory') => void send(text.trim(), { mode }, () => change(''))
+  const submit = (mode: 'capture' | 'advisory') => void send(text.trim(), { mode }, () => change('', text))
   return <>
     <div className="bt-scout-desk">
       <div className="bt-scout-content">
@@ -64,7 +77,7 @@ export function EnvironmentDesk({ member, project, crew, target, text, change, d
           : !item ? <p>{crew.roster ? '未找到原任务的授权环境，请重新选择。' : '正在核对原任务…'}</p>
           : <div className="bt-scout-source">
             <small>{item.displaySource} · {item.fileCount} 个文件 · {item.liveCaptures?.length ?? 0} 张实拍</small>
-            <ScoutPanel key={item.id} item={item} project={project} crew={crew} />
+            <ScoutPanel key={item.id} item={item} project={project} crew={crew} draft={blocked ? undefined : { text, change }} />
           </div>}
         <h3>勘景记录</h3>
         {crew.error && <p role="alert">连接中断 <Button variant="ghost" size="xs" onClick={crew.reload}>重新连接</Button></p>}

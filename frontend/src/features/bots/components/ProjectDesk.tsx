@@ -8,7 +8,7 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { useBotStore } from '../model/botStore'
-import { scoutDraftKey, taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDrafts'
+import { taskKey, useBotDrafts, setDrafts, beginBotSend } from '../model/botDrafts'
 import { canFollowUp } from '../model/botModel'
 import { identity } from '../model/team'
 import { sendToBot } from '../services/botRunner'
@@ -38,7 +38,6 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
   const { drafts, sending, sendErrors } = useBotDrafts()
   const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
   const field = useRef<HTMLTextAreaElement>(null)
-  const scoutKey = scoutDraftKey(projectId)
   const key = taskKey(projectId, member.id)
   const draft = drafts[key]
   const text = draft?.text || Object.values(draft?.values ?? {}).filter(Boolean).join('\n')
@@ -52,8 +51,7 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
     append: (text: string) => void run(() => registry.dispatch({ kind: 'draft', projectId, text })) }
   if (domain === 'environment') return <div className="agent-project">
     {assignment}
-    <EnvironmentDesk member={member} project={projectId} crew={actions} text={drafts[scoutKey]?.text ?? ''}
-      change={value => setDrafts(old => ({ ...old, [scoutKey]: { values: {}, text: value } }))}
+    <EnvironmentDesk member={member} project={projectId} crew={actions}
       target={requested?.taskId} details={item => props.onOpenRun(projectId, item.sessionId)} />
     {error && <p role="alert">{error}</p>}
   </div>

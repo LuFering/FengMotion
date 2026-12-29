@@ -53,15 +53,15 @@ html[data-theme="dark"] .agent-contacts .fm-slide-thumb {
 .agent-contact-trigger[data-slot]:is(:hover, [aria-expanded="true"]) { background: var(--fm-island); }
 .agent-contact-trigger > svg { color: var(--dim); }
 .agent-faces { flex: none; }
-.agent-faces .bt-member-face { border: 1.5px solid var(--fm-canvas); }
-.agent-faces .bt-member-face + .bt-member-face { margin-left: -9px; }
+.agent-faces :is(.bt-member-face, .bt-avatar) { border: 1.5px solid var(--fm-canvas); }
+.agent-faces :is(.bt-member-face, .bt-avatar) + :is(.bt-member-face, .bt-avatar) { margin-left: -9px; }
 @media (max-width: 1023px) {
   .agent-contact-trigger .agent-contact-label { display: none; }
   .agent-contact-trigger[data-slot] { gap: 4px; padding-inline: 4px; }
-  .agent-faces .bt-member-face:nth-child(n+3) { display: none; }
+  .agent-faces :is(.bt-member-face, .bt-avatar):nth-child(n+3) { display: none; }
 }
 @media (max-width: 760px) {
-  .agent-faces .bt-member-face:nth-child(n+2) { display: none; }
+  .agent-faces :is(.bt-member-face, .bt-avatar):nth-child(n+2) { display: none; }
 }
 
 /* 同一个入口在有消息时留出完整头像，右下角的形状与名单的文字一一对应。 */

@@ -2,9 +2,12 @@ import type { AgentReference } from '@/api/studioApi'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import { firstPreviewRange } from '@/features/chat/model/timecodeTokens'
 
-export type ReviewCue = { time: number; end?: number; boundary?: boolean; reply?: boolean; round: number; messageId: string; text: string }
+export type ReviewCue = {
+  time: number; end?: number; boundary?: boolean; reply?: boolean; round: number; messageId: string; text: string
+  reviewPin?: { taskId: string; index: number; botId: string }
+}
 
-export type TimelineReview = { auditAudio?: boolean; cues: ReviewCue[]; onReveal: (messageId: string) => void }
+export type TimelineReview = { openedPin?: string; auditAudio?: boolean; cues: ReviewCue[]; onReveal: (messageId: string) => void }
 
 /** 已指定另一份预览的回合不能把文字区间解释为当前成片。 */
 export function appliesToFilm(message: ChatMessage | undefined, projectId: string, revision: number) {
