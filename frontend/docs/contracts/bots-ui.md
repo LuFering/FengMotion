@@ -200,6 +200,11 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 ### 6.5 透明回执与析境
 
+**已查验**　2026-12-30 环境域试点。全局 Bot 和析境的明确指令通过 `environment.attach`、`environment.refresh`、`environment.capture` 进入同一审批网关。按项目与具体动作保存绿灯，禁用优先。目标重名或找不到时不派单，审批后复核项目与来源版本。工作台提示可以直接发起刷新，完成后按任务编号进入对话。
+
+- 项目派单 `botId:"environment"` 新增 `scout:{mode:"attach",sourceId,name?,liveUrl?}` 或 `scout:{mode:"refresh",envId?}`。挂载只接受宿主库编号，刷新省略编号时需唯一环境。两个模式仅供应用显式派单，主回合工具不能自主调用。原有 `index/capture/advisory` 保留。
+- 两种新模式交付 `authority:"fact"`，挂载列出文件和索引概览，刷新含[结构化差异](project-environment.md)。无变化显示「已是最新，无新增改动」。补拍使用已登记的回环预览，引用变更经预填审批追加到草稿，不发起制作。
+
 **已查验**　2026-12-29。项目任务列表、直接派单响应、`bot_task.snapshot` 和主 Harness 的 `fm_bot_result` 复用同一只读投影。工作台只允许按本轮任务 ID 取回结果，`fm_bot_status` 和工具执行日志保留简略状态。旧记录读取时按可用字段补齐，无法追溯的正文为空字符串，无引用时返回空数组。
 
 | 字段 | 约束 |

@@ -1,13 +1,27 @@
 import { VIEW_META } from '@/shared/navigation/views'
-import { domains, DOMAINS, policies, THEME, type Command, type Page, type Policy, type Scope, type Theme } from './catalog'
+import { domains, DOMAINS, policies, THEME, type Command, type EnvironmentCommand, type Page, type Policy, type Scope, type Theme } from './catalog'
 
-export const pages: Page[] = ['home', 'conversation', 'production', 'assets', 'reference', 'methods', 'knowledge', 'render', 'bots']
+export const pages: Page[] = ['home', 'conversation', 'production', 'assets', 'reference', 'methods', 'knowledge', 'environments', 'render', 'bots']
 const aliases: Partial<Record<Page, string[]>> = {
   conversation: ['项目列表', '项目'], production: ['工作台'], assets: ['素材', '素材库'],
   reference: ['参考片', '参考库'], bots: ['bot 空间', 'bot空间', '专员管理'], render: ['交付'],
 }
 const themes: Record<Theme, string[]> = { light: ['浅色', '明亮'], dark: ['深色', '暗色'], tactile: ['纸感', '触感'] }
 const clean = (text: string) => text.trim().replace(/^[：:\s「“]+|[」”]+$/g, '').trim()
+
+export function parseEnvironment(raw: string, projectId?: string): EnvironmentCommand | string | undefined {
+  const text = raw.trim().replace(/^(?:[@＠]?析境[，,：:\s]*)?(?:请|麻烦)?(?:帮我)?\s*/, '').replace(/[。！]$/, '')
+  const attach = text.match(/^(?:把|将)?(.{0,120}?)环境(?:源)?\s*挂(?:载)?(?:到|进)(?:这个|当前|本)?项目(?:里|中)?$/)
+    ?? text.match(/^(?:挂载|接入)\s*(.*?)环境(?:源)?$/)
+  const refresh = text.match(/^(?:刷新|同步|更新)(?:一下)?\s*(.*?)环境(?:源)?(?:[，,\s]*(?:看看|看下|查看|并|了解|对比).*)?$/)
+  const capture = text.match(/^(?:让析境)?(?:补拍|抓拍|补采)\s*(.*?)(?:环境)?(?:的新界面|新界面|界面|页面|环境)$/)
+  const match = attach ?? refresh ?? capture
+  if (!match) return
+  if (!projectId) return '请先选择要委派析境的项目。'
+  const query = clean(match[1].replace(/^(?:这个|当前|本)$/, ''))
+  if (/[\\/]/.test(query)) return '只能使用已授权的来源名称，请先到资源库登记目录。'
+  return { kind: attach ? 'environment.attach' : refresh ? 'environment.refresh' : 'environment.capture', query, projectId }
+}
 
 export function parseCommand(raw: string, scope: Scope): Command | string {
   const input = raw.trim().replace(/^(?:请|麻烦)?(?:帮我)?\s*/, '')
@@ -18,6 +32,8 @@ export function parseCommand(raw: string, scope: Scope): Command | string {
     if (!compose[2]) return '请填写创作要求。'
     return { kind: /^(预填|交给导演)/.test(compose[1]) ? 'draft' : 'start', projectId: scope.projectId, text: compose[2] }
   }
+  const environment = parseEnvironment(raw, scope.projectId)
+  if (environment) return environment
   const text = input.replace(/[。！]$/, '')
   const target = text.replace(/^(?:跳转到|切换到|切到|换到|打开|进入|前往|去|查看|回到|到)\s*/i, '').toLowerCase()
   if (/^(?:bot\s*(?:设置|与权限|权限)|全局\s*bot\s*(?:设置|权限)|专员设置)$/.test(target)) return { kind: 'botSettings', domain: 'global' }

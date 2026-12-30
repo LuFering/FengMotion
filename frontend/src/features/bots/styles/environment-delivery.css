@@ -1,0 +1,13 @@
+.env-delivery {
+  display: grid; gap: 12px; margin: 8px 0; padding: 16px; max-width: 640px;
+  border: 1px solid var(--line); background: var(--panel); border-radius: var(--fm-radius-card);
+  font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.env-delivery :is(header, footer, dt) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.env-delivery header { justify-content: space-between; }
+.env-delivery header span, .env-delivery small { font-size: 11px; color: var(--tx2); }
+.env-delivery dl, .env-delivery dd { margin: 0; }
+.env-delivery dl > div { display: grid; align-items: baseline; gap: 16px; grid-template-columns: 92px 1fr; padding: 6px 0; border-top: 1px solid var(--line); }
+.env-delivery dt { justify-content: space-between; color: var(--tx2); }
+.env-delivery b { color: var(--tx); font-weight: 600; }
+.env-delivery dd { font-family: var(--font-mono); font-size: 12px; }

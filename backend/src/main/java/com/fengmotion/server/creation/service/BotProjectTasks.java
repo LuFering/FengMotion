@@ -67,7 +67,7 @@ public class BotProjectTasks {
     private record Ability(String bot, String name, String id, String action, String description, Set<String> fields) { }
     private static final List<Ability> ABILITIES = List.of(
             new Ability("environment", "析境", "env.scout.v1", "整理环境事实", "只读勘景。input.envId 指定授权来源，mode 为 index、capture 或显式询问时的 advisory。补采传 steps 或 text。",
-                    Set.of("envId", "mode", "steps", "text", "url", "theme", "label")),
+                    Set.of("envId", "mode", "sourceId", "name", "liveUrl", "steps", "text", "url", "theme", "label")),
             new Ability("architect", "析木", "skill.inspect.v1", "核对技能来源", "只读查看已导入技能的来源与接入核验。传 input.skillId。", Set.of("skillId")),
             new Ability("script", "小羽", "script.outline.v1", "编排分镜", "只读编排分镜。input.text 提供创作要求或原稿。", Set.of("text")),
             new Ability("polish", "阿墨", "copy.polish.v1", "润色文案", "只读润色文案。input.text 提供原稿。", Set.of("text")),
@@ -100,7 +100,7 @@ public class BotProjectTasks {
 
     static void describeInputs(ObjectNode properties) {
         properties.putObject("previousTaskId").put("type", "string");
-        ABILITIES.stream().flatMap(a -> a.fields.stream()).distinct().sorted().forEach(name ->
+        ABILITIES.stream().flatMap(a -> a.fields.stream()).filter(key -> !Set.of("sourceId", "liveUrl", "name").contains(key)).distinct().sorted().forEach(name ->
                 properties.putObject(name).put("type", name.equals("maxChars") ? "integer" : "string"));
         var step = properties.putObject("steps").put("type", "array").put("maxItems", 12)
                 .putObject("items").put("type", "object").put("additionalProperties", false);
@@ -395,7 +395,9 @@ public class BotProjectTasks {
         if (!architectureOnly && ability.fields.contains("text") && !input.has("text")) throw invalid();
         if ("architect".equals(ability.bot) && !input.has("skillId")) throw invalid();
         if ("environment".equals(ability.bot)) {
-            if (manual == null && input.has("url")) throw invalid();
+            // Harness 不拥有跨项目源库授权，不能借工具或续答发起挂载、刷新。
+            if (manual == null && (input.has("url") || input.has("sourceId") || input.has("liveUrl")
+                    || Set.of("attach", "refresh").contains(input.path("mode").asText()))) throw invalid();
             if (manual == null && !input.has("mode") && !input.has("steps") && !input.has("previousTaskId")) input.put("mode", "index");
             LocalPrivacy.scrub(input);
         }
@@ -492,7 +494,10 @@ public class BotProjectTasks {
                 if (prior.hasNonNull("mentionedBotId")) row.set("mentionedBotId", prior.get("mentionedBotId"));
             }
         }
-        if (architectureOnly) architecture.prepare(projectId, row, input);
+        if (architectureOnly) {
+            if (manual == null && Set.of("attach", "refresh").contains(input.path("mode").asText())) throw invalid();
+            architecture.prepare(projectId, row, input);
+        }
         // 只接受名册里显式选择的固定修订，续答沿用原选择并重新核验。
         if (manual != null) {
             var helper = registry.helper(projectId, member, row.path("selection"));

@@ -534,6 +534,38 @@ class BotCrewTest {
         assertEquals("subtitle", registry.binding("p", "b").botId());
     }
 
+    @Test void approvedEnvironmentTasksAreFactsAndCannotRegisterPaths(@TempDir Path source) throws Exception {
+        Files.writeString(source.resolve("App.tsx"), "export function Workspace() {}");
+        var saved = environments.library().register(new com.fengmotion.server.project.service.EnvironmentLibrary.Registration(
+                source.toString(), "Demo", "auto", null, null, null, null));
+        registry.sync(new BotRegistry.Profiles(List.of(new BotRegistry.Definition("environment", "析境", "environment",
+                "逐项引用", "codex", "small", "low")), List.of()));
+        var input = json.createObjectNode().put("mode", "attach").put("sourceId", saved.sourceId());
+        assertThrows(ApiException.class, () -> tasks.dispatch("p", environmentRequest("bad", input.deepCopy().put("sourcePath", source.toString()))));
+        var attach = waitFor(tasks.dispatch("p", environmentRequest("mount", input)).path("taskId").asText());
+        assertEquals("reviewed", attach.path("state").asText(), attach::toString);
+        assertEquals(1, attach.path("componentCount").asInt());
+        assertEquals(saved.sourceId(), attach.at("/upstreamInput/sourceId").asText());
+        Files.writeString(source.resolve("New.tsx"), "export const NewView = 1");
+        var refresh = waitFor(tasks.dispatch("p", environmentRequest("sync", json.createObjectNode().put("mode", "refresh"))).path("taskId").asText());
+        assertEquals("fact", refresh.path("authority").asText(), refresh::toString);
+        assertEquals("NewView", refresh.at("/refreshDiff/addedComponents/samples/0").asText());
+        assertFalse(refresh.toString().contains(source.toString()));
+        var manifest = json.createObjectNode().put("envId", refresh.path("envId").asText())
+                .put("relativePath", refresh.path("manifestPath").asText());
+        assertTrue(tasks.environmentTools("p").invoke("env_read", manifest).path("content").asText().contains("New.tsx"));
+        var turn = new BotTurn(root, "p", request, tasks, ResourceContextBuilder.ResourceContext.EMPTY);
+        var args = json.createObjectNode().put("key", "unsafe").put("botId", "environment").put("capability", "env.scout.v1");
+        args.set("input", input);
+        assertTrue(turn.invoke("fm_bot_dispatch", args).has("error"));
+        turn.close();
+    }
+
+    private BotProjectTasks.Dispatch environmentRequest(String key, com.fasterxml.jackson.databind.node.ObjectNode input) {
+        return new BotProjectTasks.Dispatch(key, "environment", null, null, "同步环境", null, null, null, null,
+                null, null, null, null, null, input);
+    }
+
     @Test void scoutSharesOriginalsWithParentAndKeepsAdviceOutOfFacts(@TempDir Path source) throws Exception {
         Files.writeString(source.resolve("App.tsx"), "export function Workspace() {}");
         var env = environments.inject("p", new ProjectEnvironmentService.InjectRequest(source.toString(), null,

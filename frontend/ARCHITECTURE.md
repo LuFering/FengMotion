@@ -1,5 +1,11 @@
 # ARCHITECTURE.md — 代码地图
 
+## 环境源库与析境（2026-12-30）
+
+- `features/library/EnvironmentLibrary` 与 `LibraryHeaderTabs` 承载来源登记和管理，工作台 `EnvironmentInjectDialog` 复用 `api/projectEnvironments` 挂载、刷新或单独注入。
+- `features/bots/agents/registry` 按项目和动作审批。`services/environmentActions` 对照来源、派单并订阅项目任务。`components/EnvironmentDelivery` 由全局对话与析境共用，引用只预填导演草稿。
+- `AgentProvider` 传递当前项目提示和任务定位，`app/DynamicIsland` 只负责短提示和入口。
+
 ## Bot 对话（2026-12-30）
 
 - `features/bots/model/dialogue` 按项目、本机成员和工程名册身份组装消息，区分运行与任务标识，校验引用和可预演的秒数。`components/Dialogue` 复用提问、回复、流式文字和审批落点，全局指令与项目委托各自保留执行入口。

@@ -13,6 +13,7 @@ import { CopyOutput } from './CrewCards'
 import { CrewDisclosure } from './CrewDisclosure'
 import { Activity, LiveText } from './Dialogue'
 import { Manuscript } from './Manuscript'
+import { EnvironmentDelivery } from './EnvironmentDelivery'
 import { TaskReceipt } from './TaskReceipt'
 import { fmtTimer } from './botFormat'
 import { useNow } from './botHooks'
@@ -92,14 +93,15 @@ function CaptionComparison({ task, samples, seek }: { task: ProjectBotTask; samp
   </div>
 }
 
-function TaskProcess({ task }: { task: ProjectBotTask }) {
+export function TaskProcess({ task }: { task: ProjectBotTask }) {
   const [open, toggle] = useState(false)
   const state = projectTaskState(task)
   const running = state.s === 'running'
   const now = useNow(running && !!task.startedAt)
   const elapsed = running && task.startedAt ? fmtTimer(now - task.startedAt)
     : task.elapsedMs != null && formatDuration(task.elapsedMs / 1000)
-  const source = [projectTaskSource(task), task.engine, task.model, task.helper && task.helper.name + ' v' + task.helper.revision]
+  const source = task.botId === 'environment' && task.authority === 'fact' ? ['析境', task.displaySource || task.envId]
+    : [projectTaskSource(task), task.engine, task.model, task.helper && task.helper.name + ' v' + task.helper.revision]
   return <div className="agent-process bt-dialogue-process">
     <Button variant="ghost" size="xs" aria-expanded={open} onClick={() => toggle(!open)}>
       {running ? <Activity>{task.phase || state.label}</Activity>
@@ -109,6 +111,7 @@ function TaskProcess({ task }: { task: ProjectBotTask }) {
     </Button>
     <ol aria-label="执行依据" hidden={!open}>
       <li><UiIcon icon={SemIcons.bot} size="xs" />{source.filter(Boolean).join(' · ')}</li>
+      {task.botId === 'environment' && task.downstreamArtifacts?.map(path => <li key={path}><i />{path}</li>)}
       {task.track && <li><i />{task.track}{!!task.maxChars && ' · 每行最多 ' + task.maxChars + ' 字'}</li>}
       {task.summary && (task.summary === task.phase || (task.question && task.question !== task.summary)) && <li><i />{task.summary}</li>}
       {!!task.frames?.length && <li><i />试渲帧 {task.frames.join('、')}</li>}
@@ -165,6 +168,7 @@ export function ConversationTask({ task, crew, locate }: { task: ProjectBotTask;
   return <section className="bt-crew-card bt-dialogue-task" aria-label={projectTaskTitle(task)}>
     <TaskProcess task={task} />
     {body && !(running && task.phase === body) && <p>{body}</p>}
+    {task.refreshDiff && <EnvironmentDelivery task={task} />}
     {running && task.partial && <LiveText id={task.taskId} text={task.partial} projectId={task.projectId} />}
     {answer && <div className="bt-dialogue-actions">
       {task.choices?.map(choice => <Button key={choice} size="sm" variant="outline" disabled={busy || denied}
@@ -189,7 +193,7 @@ export function ConversationTask({ task, crew, locate }: { task: ProjectBotTask;
         <UiIcon icon={SemIcons.image} size="xs" />查看试渲画面</Button>}
       {task.copy && <CopyOutput text={task.copy} />}
       {task.copy && crew.append && <Button size="sm" variant="outline" onClick={() => crew.append?.(task.copy!)}>放入工作台草稿</Button>}
-      <Button variant="ghost" size="sm" onClick={locate}>{waiting && !answer ? '去工作台回答' : '回到工作台'}<UiIcon icon={SemIcons.external} size="xs" /></Button>
+      {task.botId !== 'environment' && <Button variant="ghost" size="sm" onClick={locate}>{waiting && !answer ? '去工作台回答' : '回到工作台'}<UiIcon icon={SemIcons.external} size="xs" /></Button>}
     </div>
     {error && <p role="alert">{error}</p>}
     {task.helperAdvice && <CrewDisclosure label="技能建议"><p>{task.helperAdvice}</p>

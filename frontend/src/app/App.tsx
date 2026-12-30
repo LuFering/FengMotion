@@ -1,3 +1,4 @@
+import { environmentAdapter } from '@/features/bots/services/environmentActions'
 import type { BotSettingsTarget } from '@/features/bots/agents/catalog'
 import { AgentProvider } from '@/features/bots/agents/AgentProvider'
 import type { Adapter } from '@/features/bots/agents/catalog'
@@ -74,6 +75,7 @@ const Workbench = lazy(() => loadWorkbench().then(m => ({ default: m.Workbench }
 const ProjectsHome = lazy(() => import('@/features/project/ProjectsHome').then(m => ({ default: m.ProjectsHome })))
 const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
 const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ default: m.Assets })))
+const EnvironmentLibrary = lazy(() => import('@/features/library/EnvironmentLibrary'))
 const FxLibrary = lazy(() => import('@/features/fx/FxLibrary').then((m) => ({ default: m.FxLibrary })))
 const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m) => ({ default: m.RefLibrary })))
 const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
@@ -118,7 +120,7 @@ function AppContent({ onReady }: AppProps) {
   })
   const [lastLibraryView, setLastLibraryView] = useState<LibraryTab>(() => {
     const raw = initialQuery.get('view')
-    return raw === 'reference' || raw === 'knowledge' ? raw : 'assets'
+    return raw === 'reference' || raw === 'knowledge' || raw === 'environments' ? raw : 'assets'
   })
   /**
    * 制作工作台是**两级**的：
@@ -392,7 +394,7 @@ function AppContent({ onReady }: AppProps) {
   const go = (v: string) => {
     /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直遮挡内容 */
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-    if (v === 'assets' || v === 'reference' || v === 'knowledge') setLastLibraryView(v)
+    if (v === 'assets' || v === 'reference' || v === 'knowledge' || v === 'environments') setLastLibraryView(v)
     if (v !== view) navigation.request(() => {
       setView(v as View)
     })
@@ -522,7 +524,7 @@ function AppContent({ onReady }: AppProps) {
   }
   const returnLocation = creationReturn ?? (current
     ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
-  const resourceView = ['assets', 'knowledge', 'reference', 'methods', 'bots'].includes(view)
+  const resourceView = ['assets', 'knowledge', 'environments', 'reference', 'methods', 'bots'].includes(view)
   const returnToCreation = resourceView && returnLocation ? {
     label: returnLocation.view === 'home' ? '首页'
       : projects.list.find((project) => project.id === returnLocation.project)?.name ?? '我的创作',
@@ -746,6 +748,10 @@ function AppContent({ onReady }: AppProps) {
     if (navigation.hasUnsaved() || navigation.getSnapshot()) throw new Error('当前编辑还没有保存，请先保存或放弃更改。')
   }
   const adapter: Adapter = {
+    environment: { ...environmentAdapter, open: (projectId, taskId) => navigation.request(() => {
+      setBotLaunch({ view: "crew", registryId: "environment", projectId, taskId })
+      setView("bots")
+    }) },
     scope: { view, projectId: activeProject, sessionId: directorSession, projects: projects.list.map(({ id, name }) => ({ id, name })),
       theme: settings.theme, followSystemTheme: settings.followSystemTheme },
     theme: (theme, follow) => {
@@ -1029,7 +1035,7 @@ function AppContent({ onReady }: AppProps) {
               {isSub && current && view === 'render' && (
                 <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
-              {(view === 'assets' || view === 'knowledge' || view === 'reference') && (
+              {(view === 'assets' || view === 'knowledge' || view === 'environments' || view === 'reference') && (
                 <LibraryPages>
                   {/* 创作资产是例外：既可作为项目内的上下文视图，
                       也可作为不带项目过滤的全局入口 */}
@@ -1043,6 +1049,10 @@ function AppContent({ onReady }: AppProps) {
                               backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
                     </Suspense>
                   )}
+                  {view === 'environments' && <Suspense fallback={<LoadingState rows={3} variant="grid" label="正在加载环境源" />}>
+                    <EnvironmentLibrary project={current} projects={projects.list} onSwitch={go}
+                      onBack={() => returnToCreation ? returnToCreation.onReturn() : go('home')} />
+                  </Suspense>}
                   {view === 'knowledge' && (
                     <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
                       <FxLibrary projects={projects}

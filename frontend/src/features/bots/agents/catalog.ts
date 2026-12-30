@@ -23,7 +23,15 @@ export const classes = {
 } as const
 export type Category = keyof typeof classes
 export type Specialist = { policy: Policy; projects: string[]; greenProjects: string[]; harness: boolean; instruction: string }
-export type Preferences = { global: Record<Category, Policy>; specialists: Record<Domain, Specialist> }
+export const environmentActions = {
+  'environment.attach': '挂载环境', 'environment.refresh': '刷新环境', 'environment.capture': '补拍界面',
+} as const
+export type EnvironmentAction = keyof typeof environmentActions
+export type EnvironmentCommand = { kind: EnvironmentAction; projectId: string; query: string }
+export type EnvironmentTarget = { id: string; name: string; displaySource: string; revision: string }
+export type EnvironmentTask = import('../model/projectTasks').ProjectBotTask
+export type EnvironmentGrant = { projectId: string; action: EnvironmentAction }
+export type Preferences = { environmentGrants: EnvironmentGrant[]; global: Record<Category, Policy>; specialists: Record<Domain, Specialist> }
 export type LocalRequest = {
   actor: 'specialist' | 'harness'; domain: Domain; projectId?: string
   /** 本机成员与工程名册使用不同的身份，仅用来定位实况与审批，不参与授权。 */
@@ -33,6 +41,7 @@ export type LocalRequest = {
 }
 
 export type Command =
+  | EnvironmentCommand
   | { kind: 'theme'; theme: Theme }
   | { kind: 'navigate'; view: Page }
   | { kind: 'settings'; updates: boolean }
@@ -47,6 +56,11 @@ export type Command =
 // No endpoint, command line, URL or generic property setter is accepted by the command parser.
 export interface Adapter {
   scope: Scope
+  environment?: {
+    resolve: (cmd: EnvironmentCommand) => Promise<EnvironmentTarget>
+    execute: (cmd: EnvironmentCommand, target: EnvironmentTarget, prompt: string, progress: (task: EnvironmentTask) => void, stillValid: () => boolean) => Promise<EnvironmentTask>
+    open: (project: string, task: string) => void
+  }
   theme: (theme: Theme, follow: boolean) => void
   navigate: (view: Page, projectId?: string, focus?: Domain) => void
   settings: (updates: boolean) => void
@@ -103,5 +117,7 @@ export function preferences(input?: Partial<Preferences>): Preferences {
       instruction: typeof s?.instruction === 'string' ? s.instruction.slice(0, 2000) : '',
     }
   }
-  return { global, specialists }
+  const environmentGrants = Array.isArray(input?.environmentGrants) ? input.environmentGrants.filter(g =>
+    g && typeof g.projectId === 'string' && Object.hasOwn(environmentActions, g.action)) : []
+  return { global, specialists, environmentGrants }
 }

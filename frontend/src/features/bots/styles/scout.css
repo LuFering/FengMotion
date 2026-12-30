@@ -86,3 +86,5 @@
   .bt-scout-content { padding: 14px; }
   .bt-scout-source { padding: 10px; }
 }
+.bt-scout-desk.agent-dialogue { display: block; padding: 0; }
+.bt-scout-content > [data-task] { margin-block: 20px; }

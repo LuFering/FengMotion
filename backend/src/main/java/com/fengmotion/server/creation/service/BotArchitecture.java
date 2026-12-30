@@ -38,7 +38,15 @@ final class BotArchitecture {
         if (!"environment".equals(row.path("role").asText())) return;
         String text = input.path("text").asText("");
         String mode = input.path("mode").asText(input.has("steps") ? "capture" : modeForMention(text));
-        if (!Set.of("index", "capture", "advisory").contains(mode) || input.has("steps") && !mode.equals("capture")
+        if ("attach".equals(mode)) {
+            for (var field : input.properties())
+                if (!Set.of("mode", "sourceId", "name", "liveUrl", "text").contains(field.getKey())) throw invalid();
+            environments.requireSource(input.path("sourceId").textValue());
+            return;
+        }
+        if (input.has("sourceId") || input.has("liveUrl") || input.has("name")) throw invalid();
+        if ("refresh".equals(mode) && (input.has("url") || input.has("label") || input.has("theme"))) throw invalid();
+        if (!Set.of("index", "capture", "advisory", "refresh").contains(mode) || input.has("steps") && !mode.equals("capture")
                 || mode.equals("advisory") && text.isBlank()) throw invalid();
         input.put("mode", mode);
         row.put("advisory", mode.equals("advisory"));
@@ -67,6 +75,12 @@ final class BotArchitecture {
             result.set("checks", json.valueToTree(skill.checks()));
             return result.put("summary", "技能接入核验 · " + skill.status());
         }
+        if (input.path("mode").asText().equals("attach")) {
+            progress.accept(json.createObjectNode().put("summary", "正在挂载授权来源并建立事实索引"));
+            CreationCancellation.requireRunning();
+            var request = input.deepCopy().retain("sourceId", "name", "liveUrl");
+            return receipt(project, result, environments.attach(project, request), true);
+        }
         if (!input.has("envId")) {
             var choices = result.putArray("choices");
             environments.list(project).items().forEach(env -> choices.add(env.id()));
@@ -75,6 +89,11 @@ final class BotArchitecture {
         String id = input.path("envId").asText();
         var env = environments.authorized(project, id);
         var mode = input.path("mode").asText();
+        if ("refresh".equals(mode)) {
+            progress.accept(json.createObjectNode().put("summary", "正在同步快照并比对文件、路由和组件"));
+            CreationCancellation.requireRunning();
+            return receipt(project, result, environments.refresh(project, id), false);
+        }
         var tools = tools(project);
         String prefix = "environment/" + id + "/files/";
         if ("advisory".equals(mode)) {
@@ -138,6 +157,28 @@ final class BotArchitecture {
         for (var state : facts.at("/interactions/states")) evidence.add(state.path("domPath").asText());
         return result.put("summary", "已挂载事实索引 · " + facts.at("/index/sources").size() + " 个来源 · "
                 + facts.at("/interactions/states").size() + " 个实拍状态");
+    }
+
+    private ObjectNode receipt(String project, ObjectNode result, ProjectEnvironmentService.EnvironmentView env, boolean attach) {
+        var index = environments.facts(project, env.id()).path("index");
+        var routes = new java.util.TreeSet<String>();
+        var components = new java.util.TreeSet<String>();
+        for (var item : index.path("topology")) {
+            if (item.path("kind").asText().equals("route")) routes.add(item.path("name").asText());
+            if (item.path("kind").asText().equals("component")) components.add(item.path("name").asText());
+        }
+        result.put("envId", env.id()).put("environmentName", env.name()).put("displaySource", env.displaySource())
+                .put("manifestPath", env.manifestPath()).put("syncedAt", env.syncedAt()).put("fileCount", env.fileCount())
+                .put("routeCount", routes.size()).put("componentCount", components.size()).put("assetCount", env.assets().size());
+        if (env.sourceId() != null) result.put("sourceId", env.sourceId());
+        if (env.liveUrl() != null && !env.liveUrl().isBlank()) result.put("liveUrl", env.liveUrl().split("[?#]")[0]);
+        result.withArray("evidence").add(env.displaySource()).add(env.manifestPath());
+        String prefix = "environment/" + env.id() + "/files/";
+        result.withArray("downstreamArtifacts").add(env.manifestPath()).add(prefix + "env-fact-index.json").add(prefix + "interaction-map.json");
+        if (attach) return result.put("summary", "已挂载 " + env.name() + " · " + env.fileCount() + " 个文件 · "
+                + routes.size() + " 条路由 · " + components.size() + " 个组件 · " + env.assets().size() + " 项资产");
+        result.set("refreshDiff", json.valueToTree(env.refreshDiff()));
+        return result.put("summary", env.refreshDiff().hasChanges() ? "已同步 " + env.name() + " 的环境变更" : "已是最新，无新增改动");
     }
 
     private String context(ObjectNode input, BotRegistry.Definition member, ProjectEnvironmentService.EnvironmentView env, JsonNode facts) {

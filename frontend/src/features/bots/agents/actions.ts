@@ -24,7 +24,11 @@ const pageScope: ScopeCheck = (cmd, scope) => {
 function define(actionId: string, riskTier: Tier, inputSchema: Record<string, Check>, reversible = false, scopeCheck: ScopeCheck = () => true) {
   return { actionId, domain: actionId.split('.')[0], inputSchema, riskTier, reversible, scopeCheck }
 }
+const environment = { projectId, query: (v: unknown) => typeof v === 'string' && (v === '' || (text(120)(v) && projectId(v))) }
 export const actions = {
+  'environment.attach': define('environment.attach', 'L2_WORKSPACE_WRITE', environment, false, currentProject),
+  'environment.refresh': define('environment.refresh', 'L2_WORKSPACE_WRITE', environment, false, currentProject),
+  'environment.capture': define('environment.capture', 'L2_WORKSPACE_WRITE', environment, false, currentProject),
   theme: define('app.theme.set', 'L1_UI_REVERSIBLE', { theme: keyOf(THEME) }, true),
   navigate: define('app.page.navigate', 'L1_UI_REVERSIBLE', { view: v => pages.some(page => page === v) }, true, pageScope),
   botSettings: define('app.settings.bots', 'L0_READ', { domain: value => value === 'global' || domain(value) }),

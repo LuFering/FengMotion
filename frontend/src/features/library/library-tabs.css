@@ -8,7 +8,7 @@
   gap: 8px;
   padding: 18px var(--lib-inset) 16px;
 }
-:where(.mya-library, .rf-page, .fxlib) {
+:where(.mya-library, .rf-page, .fxlib, .env-library) {
   --lib-inset: clamp(14px, 2vw, 32px);
   --lib-well: color-mix(in srgb, var(--panel2) 85%, var(--panel));
   --lib-pressed: 0 0 0 1px var(--line), 0 1px 3px color-mix(in srgb, var(--tx) 10%, transparent);
@@ -70,15 +70,15 @@
 html[data-theme='tactile'] .lib-top .lib-import-btn {
   box-shadow: 0 0 0 1.5px var(--tx), 2px 2px var(--tx);
 }
-@container library-head (max-width: 800px) {
+@container library-head (max-width: 900px) {
   .lib-top button:is(.lib-pending-btn,.lib-back-btn) { padding-inline: 7px; }
   .lib-top :is(.lib-pending-btn,.lib-back-btn) span { display: none; }
 }
-@container library-head (max-width: 630px) {
+@container library-head (max-width: 740px) {
   .lib-top h1 { display: none; }
   .lib-top button.lib-tab { padding-inline: 9px; }
 }
-@container library-head (max-width: 480px) {
+@container library-head (max-width: 610px) {
   .lib-top button.lib-tab svg, .lib-top button.lib-import-btn span { display: none; }
   .lib-top button:is(.lib-tab,.lib-import-btn) { padding-inline: 7px; margin: 0; }
   .lib-tabs, .lib-top-right { gap: 0; }

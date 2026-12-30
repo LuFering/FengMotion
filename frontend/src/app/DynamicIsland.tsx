@@ -16,7 +16,8 @@ import { useAgents } from '@/features/bots/agents/context'
 import { Elapsed, IslandRail } from './IslandRail'
 import { useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { motion } from 'motion/react'
-import { MemberPortrait } from '@/features/bots/components/BotParts'
+import { toast } from '@/shared/lib/toast'
+import { MemberFace, MemberPortrait } from '@/features/bots/components/BotParts'
 import type { MemberTarget } from '@/features/bots/model/members'
 import { CrewButton, IslandCrew } from './IslandCrew'
 import { crewPageDelay, nextCrewPage, useIslandCrew } from './useIslandCrew'
@@ -145,7 +146,11 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
   })
   const flashOnly = items.length || player || crew || details || files || toolsOpen ? undefined : flash
   const command = !blocked && !files && !crew && (agent.open || !!agent.active)
-  const normal = !files && !details && !flashOnly && !command
+  const hint = agent.scope.view === 'production' && agent.environmentHint?.project === agent.scope.projectId &&
+    !command && !crew && !details && !files && !player && !toolsOpen && !items.some(item => item.approvalId)
+    ? agent.environmentHint : undefined
+  const scout = hint && agent.previews.find(bot => bot.templateId === 'environment')
+  const normal = !hint && !files && !details && !flashOnly && !command
   const expanded = !blocked && (!normal || !!crew || (key ? minimized !== key : toolsOpen))
   const multiple = normal && !player && !crew && (first ? !!next : !!project && recent.length > 1)
   // 当前项目的搭档已在左侧并排显示，同组委托只保留主岛翻页。
@@ -363,6 +368,19 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
             {!blocked && !command && <IslandDrop onActive={setFiles} onStart={() => setDetails(false)} root={root} project={memberProject} onOpenMember={onOpenMember} onOpenActivity={onOpenActivity} />}
             {files ? null : command ? <IslandCommand key={agent.requested?.draft} /> : details ? <IslandRail key={inspected?.id} feed={feed} projects={projects} current={inspected ?? items[index]} playback={!!playback}
               open={target => choose(() => onOpenActivity?.(target))} close={closeDetails} />
+              : hint ? <Button variant="ghost" className="fm-island-link" aria-label={hint.taskId ? '查看析境变更摘要' : hint.name + ' 环境有更新 · 刷新'}
+                onClick={() => {
+                  agent.announceEnvironment(undefined)
+                  if (hint.taskId) agent.registry.openEnvironment(hint.project, hint.taskId)
+                  else void agent.registry.environment({ kind: 'environment.refresh', projectId: hint.project, query: hint.envId },
+                    '刷新「' + hint.name + '」环境，看看这次改了什么', true).catch(e => toast(e.message))
+                }}>
+                {scout && <MemberFace bot={scout} size={24} />}
+                <span className="fm-island-project">{hint.taskId ? '析境' : hint.name}</span>
+                <span className="fm-island-stage" role="status">{hint.taskId
+                  ? hint.changes ? '已同步最新环境（+' + hint.changes + ' 项改动）' : '已是最新，无新增改动'
+                  : '环境有更新 · 刷新'}</span>
+              </Button>
               : flashOnly ? <Button variant="ghost" className="fm-island-link" onClick={showDetails}>
                 <Signal item={flashOnly} /><span className="fm-island-stage" role="status">{flashOnly.stage}</span>
               </Button> : crew ? <IslandCrew project={crew} excerpt={picker.crew?.excerpt}

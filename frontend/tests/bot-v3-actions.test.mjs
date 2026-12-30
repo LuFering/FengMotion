@@ -62,7 +62,7 @@ test('应用操作以唯一 ID 注册，重型后端动作和宿主机原语没�
   const ids = Object.values(actions).map(action => action.actionId)
   assert.equal(new Set(ids).size, ids.length)
   for (const action of Object.values(actions)) {
-    assert.match(action.actionId, /^(app|project|workbench|subbot)\.[a-z]+\.[a-z]+$/)
+    assert.match(action.actionId, /^(?:(app|project|workbench|subbot)\.[a-z]+\.[a-z]+|environment\.(attach|refresh|capture))$/)
     assert.equal(action.domain, action.actionId.split('.')[0])
     assert.ok(Object.hasOwn(risks, action.riskTier))
     assert.equal(typeof action.scopeCheck, 'function')
@@ -654,4 +654,55 @@ test('审批所在的成员对话不授予项目权限，也不会改变子 Bot 
   await assert.rejects(gate.perform(local, () => count++))
   assert.equal(count, 0)
   assert.ok(!JSON.stringify(storage).includes(local.memberId))
+})
+
+test('环境指令只接受当前项目、明确的动作和来源名称，歧义与路径不能派单', async () => {
+  const attach = parseCommand('把 FengMotion 环境挂到这个项目里', studio)
+  assert.deepEqual(attach, { kind: 'environment.attach', projectId: 'a', query: 'FengMotion' })
+  assert.deepEqual(parseCommand('帮我刷新一下 FengMotion 环境，看看这次改了什么', studio), { ...attach, kind: 'environment.refresh' })
+  assert.equal(parseCommand('让析境补拍新界面', studio).kind, 'environment.capture')
+  assert.equal(typeof parseCommand('把 /private/sample 环境挂到这个项目里', studio), 'string')
+  assert.throws(() => validate({ ...attach, sourcePath: 'folder' }))
+  assert.throws(() => validate({ ...attach, query: '../other' }))
+  const { matchEnvironment } = await vite.ssrLoadModule('/src/features/bots/services/environmentActions.ts')
+  const items = [{ name: 'Demo A', id: 'a' }, { name: 'Demo B', id: 'b' }]
+  assert.throws(() => matchEnvironment(items, 'Demo'))
+  assert.throws(() => matchEnvironment(items, 'Missing'))
+  assert.equal(matchEnvironment(items, 'demo a').id, 'a')
+})
+
+test('析境审批按项目与操作隔离，拒绝、策略变化和跨项目请求不会执行', async () => {
+  const calls = []
+  const environment = {
+    resolve: async () => ({ id: 'env', name: 'Demo', displaySource: 'Demo' }),
+    execute: async cmd => {
+      calls.push(cmd)
+      return { authority: 'fact', state: 'reviewed', summary: '已同步', taskId: 'real' }
+    },
+  }
+  const { gate, attach, reload } = setup(studio, {}, { environment })
+  const cmd = { kind: 'environment.refresh', projectId: 'a', query: 'Demo' }
+  const send = async (gate, command, decision) => {
+    const pending = gate.dispatch(command)
+    await Promise.resolve()
+    decide(gate, decision)
+    return pending
+  }
+  await assert.rejects(gate.dispatch({ ...cmd, projectId: 'b' }))
+  await assert.rejects(send(gate, cmd, 'reject'))
+  assert.equal(calls.length, 0)
+  await send(gate, cmd, 'once')
+  await send(gate, cmd, 'green')
+  await reload().dispatch(cmd)
+  assert.equal(calls.length, 3)
+  await assert.rejects(send(gate, { ...cmd, kind: 'environment.capture' }, 'reject'))
+  gate.revokeEnvironment('a')
+  const pending = gate.dispatch(cmd)
+  await Promise.resolve()
+  ticket(gate)
+  attach({ projectId: 'b' })
+  await assert.rejects(pending)
+  gate.configure('environment', { policy: 'deny' })
+  await assert.rejects(gate.dispatch({ ...cmd, projectId: 'b' }))
+  assert.equal(calls.length, 3)
 })

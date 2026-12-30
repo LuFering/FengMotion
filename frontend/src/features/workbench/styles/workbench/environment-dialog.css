@@ -353,3 +353,7 @@
   flex: 1 1 180px;
   min-width: 0;
 }
+
+.wb-env-origin { display: flex; align-items: center; gap: 12px; font-size: 13px; padding-block: 8px; }
+.wb-env-origin > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wb-env-origin small { color: var(--tx2); font-size: 11px; display: flex; align-items: center; gap: 6px; }

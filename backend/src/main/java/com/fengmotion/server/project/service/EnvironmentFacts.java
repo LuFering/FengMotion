@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.common.LocalPrivacy;
-import com.fengmotion.server.project.service.ProjectEnvironmentService.EnvironmentView;
+import com.fengmotion.server.project.service.ProjectEnvironmentService.AssetEntry;
+import com.fengmotion.server.project.service.ProjectEnvironmentService.LiveCaptureEntry;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,17 +19,21 @@ import java.util.regex.Pattern;
 /** 只从受控读取和真实 DOM 生成结构化事实，模型回复不参与序列化。 */
 final class EnvironmentFacts {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Pattern ROUTE = Pattern.compile("\\b(?:path|route|href)\\s*[:=]\\s*['\"](/[^'\"\\s]{0,160})['\"]");
-    private static final Pattern COMPONENT = Pattern.compile("\\b(?:function|class|const)\\s+([A-Z][\\w$]{0,80})\\b");
+    static final Pattern ROUTE = Pattern.compile("\\b(?:path|route|href)\\s*[:=]\\s*['\"](/[^'\"\\s]{0,160})['\"]");
+    static final Pattern COMPONENT = Pattern.compile("\\b(?:function|class|const)\\s+([A-Z][\\w$]{0,80})\\b");
     private static final Pattern IMPORT = Pattern.compile("\\bfrom\\s+['\"]([^'\"\\s]{1,180})['\"]");
     static final String INDEX = "env-fact-index.json", MAP = "interaction-map.json";
 
     private EnvironmentFacts() {}
 
-    static ObjectNode build(EnvironmentView env, Path files, EnvironmentSource source, List<String> names) throws IOException {
+    record Snapshot(String id, String displaySource, String syncedAt, List<AssetEntry> assets,
+                    List<LiveCaptureEntry> liveCaptures, EnvironmentChanges.Diff refreshDiff) {}
+
+    static ObjectNode build(Snapshot env, Path files, EnvironmentSource source, List<String> names) throws IOException {
         var facts = JSON.createObjectNode().put("authority", "fact").put("envId", env.id())
                 .put("source", env.displaySource()).put("syncedAt", env.syncedAt());
         facts.set("assets", JSON.valueToTree(env.assets()));
+        if (env.refreshDiff() != null) facts.set("refreshDiff", JSON.valueToTree(env.refreshDiff()));
         var sources = facts.putArray("sources");
         var topology = facts.putArray("topology");
         for (String path : names) {

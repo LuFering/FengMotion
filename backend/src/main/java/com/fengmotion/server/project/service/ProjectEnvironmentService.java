@@ -119,11 +119,17 @@ public class ProjectEnvironmentService {
     private String nodeBinary = "node";
 
     private final LocalStateStore grants;
-    private static final String GRANT = "environment-grant";
+    private static final String GRANT = EnvironmentLibrary.GRANT;
+
+    private final EnvironmentLibrary library;
+    public EnvironmentLibrary library() { return library; }
+    public void requireSource(String id) { library.resolve(library.require(id)); }
+    public synchronized void revokeSource(String id) { library.revoke(id); }
 
     @Autowired
     public ProjectEnvironmentService(ProjectRepository projects, LocalStateStore grants) {
         this.grants = grants;
+        this.library = new EnvironmentLibrary(grants, this);
         this.projects = projects;
     }
 
@@ -138,8 +144,14 @@ public class ProjectEnvironmentService {
             String note,
             List<String> includePaths,
             Integer maxFiles,
-            String liveUrl
-    ) {}
+            String liveUrl,
+            boolean saveToLibrary
+    ) {
+        public InjectRequest(String sourcePath, String name, String kind, String note, List<String> includePaths,
+                             Integer maxFiles, String liveUrl) {
+            this(sourcePath, name, kind, note, includePaths, maxFiles, liveUrl, false);
+        }
+    }
 
     /** 活体抓拍请求。 */
     public record CaptureRequest(String url, String label, String theme, Integer width, Integer height, JsonNode steps) {
@@ -202,7 +214,9 @@ public class ProjectEnvironmentService {
             Map<String, Object> capabilities,
             List<String> warnings,
             String createdAt,
-            String syncedAt
+            String syncedAt,
+            String sourceId, String syncStatus, String sourceFingerprint, String staleReason,
+            EnvironmentChanges.Diff refreshDiff
     ) {}
 
     /** 列表响应。 */
@@ -230,9 +244,11 @@ public class ProjectEnvironmentService {
             Map<String, Object> capabilities,
             List<String> warnings,
             String createdAt,
-            String syncedAt
+            String syncedAt,
+            String sourceFingerprint, EnvironmentChanges.Diff refreshDiff
     ) {
-        EnvironmentView toView() {
+        EnvironmentView toView() { return toView(null, "unlinked", null); }
+        EnvironmentView toView(String sourceId, String status, String reason) {
             return MAPPER.convertValue(LocalPrivacy.scrub(MAPPER.valueToTree(new EnvironmentView(
                     id, name, kind, detectedKind, displaySource, liveUrl, note,
                     includePaths == null ? List.of() : includePaths,
@@ -242,7 +258,7 @@ public class ProjectEnvironmentService {
                     liveCaptures == null ? List.of() : liveCaptures,
                     capabilities == null ? Map.of() : capabilities,
                     warnings == null ? List.of() : warnings,
-                    createdAt, syncedAt
+                    createdAt, syncedAt, sourceId, status, sourceFingerprint, reason, refreshDiff
             ))), EnvironmentView.class);
         }
     }
@@ -260,34 +276,82 @@ public class ProjectEnvironmentService {
             List<String[]> manifestEntries,
             String blenderSummaryBlock,
             Map<String, Object> capabilities,
-            List<String> warnings
+            List<String> warnings, EnvironmentChanges.Diff refreshDiff
     ) {}
 
     public ListResponse list(String projectId) {
         Path root = projectRoot(projectId);
-        return new ListResponse(readIndex(root).stream().map(StoredRecord::toView).toList());
+        var records = readIndex(root);
+        // 慢盘或离线卷不拖住整个列表。一次请求共享等待预算，不按环境叠加。
+        var checks = records.stream().map(record -> java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> status(projectId, record))).toList();
+        try {
+            java.util.concurrent.CompletableFuture.allOf(checks.toArray(java.util.concurrent.CompletableFuture[]::new))
+                    .get(40, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException ignored) { }
+        var views = new ArrayList<EnvironmentView>();
+        for (int i = 0; i < checks.size(); i++) {
+            var check = checks.get(i);
+            views.add(check.isDone() && !check.isCompletedExceptionally() ? check.join()
+                    : records.get(i).toView(null, "source_missing", "暂时无法核对来源，请重试"));
+        }
+        return new ListResponse(views);
     }
 
-    private Path authorizedSource(String project, String id) {
-        var grant = grants.find(GRANT, project + "/" + id)
-                .filter(doc -> !doc.deleted() && project.equals(doc.projectId())).orElseThrow(EnvironmentSource::denied);
-        Path source = validateSourcePath(grant.data().path("source").textValue());
-        if (!source.toString().equals(grant.data().path("source").asText())) throw EnvironmentSource.denied();
+    private EnvironmentView status(String project, StoredRecord record) {
+        var grant = binding(project, record.id());
+        if (grant == null) return record.toView(null, "unlinked", "仅保留项目快照，原件未授权");
+        String id = grant.path("sourceId").textValue();
+        try {
+            var path = resolveGrant(grant);
+            if (record.sourceFingerprint() == null) return record.toView(id, "stale", "旧快照，刷新后可检测变化");
+            boolean stale = !record.sourceFingerprint().equals(EnvironmentChanges.fingerprint(path));
+            return record.toView(id, stale ? "stale" : "fresh", stale ? "源目录有新修改" : null);
+        } catch (ApiException missing) { return record.toView(id, "source_missing", "来源不可用，请检查目录或授权"); }
+    }
+
+    private JsonNode binding(String project, String id) {
+        return grants.find(GRANT, project + "/" + id).filter(doc -> !doc.deleted() && project.equals(doc.projectId()))
+                .map(LocalStateStore.Document::data).orElse(null);
+    }
+
+    private Path resolveGrant(JsonNode grant) {
+        if (grant == null) throw EnvironmentSource.denied();
+        if (grant.hasNonNull("sourceId")) return library.resolve(library.require(grant.path("sourceId").textValue()));
+        Path source = validateSourcePath(grant.path("source").textValue());
+        if (!source.toString().equals(grant.path("source").asText())
+                || grant.has("directory") && grant.path("directory").asBoolean() != Files.isDirectory(source))
+            throw EnvironmentSource.denied();
         return source;
     }
+
+    private Path authorizedSource(String project, String id) { return resolveGrant(binding(project, id)); }
 
     public EnvironmentView authorized(String project, String id) {
         validateEnvId(id);
         var record = findRecordOrThrow(readIndex(projectRoot(project)), id);
-        authorizedSource(project, id);
-        return record.toView();
+        var grant = binding(project, id);
+        resolveGrant(grant);
+        return record.toView(grant.path("sourceId").textValue(), "fresh", null);
     }
 
     public ObjectNode query(String project, String id, String tool, JsonNode args) {
         validateEnvId(id);
         findRecordOrThrow(readIndex(projectRoot(project)), id);
         if (args != null && args.has("envId") && !id.equals(args.path("envId").textValue())) throw EnvironmentSource.denied();
-        return new EnvironmentSource(authorizedSource(project, id)).query(tool, args).put("envId", id);
+        var source = authorizedSource(project, id);
+        String manifest = ENV_DIR + "/" + id + "/ENV_MANIFEST.md";
+        if ("env_read".equals(tool) && args != null && manifest.equals(args.path("relativePath").textValue())) {
+            Path root = projectRoot(project);
+            Path file = safeEnvDir(root, id).resolve("ENV_MANIFEST.md");
+            EnvironmentSource.noLinks(root, file);
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw EnvironmentSource.denied();
+            ObjectNode request = args.deepCopy();
+            return new EnvironmentSource(file).query(tool, request.put("relativePath", "ENV_MANIFEST.md"))
+                    .put("relativePath", manifest).put("envId", id);
+        }
+        return (ObjectNode) LocalPrivacy.scrub(new EnvironmentSource(source).query(tool, args).put("envId", id));
     }
 
     public ProbeResult probe(String sourcePathRaw, String requestedKindRaw) {
@@ -340,7 +404,25 @@ public class ProjectEnvironmentService {
         );
     }
 
+    public synchronized EnvironmentView attach(String projectId, ObjectNode request) {
+        var injection = library.injection(request);
+        String sourceId = request.path("sourceId").textValue();
+        for (var existing : readIndex(projectRoot(projectId))) {
+            var grant = binding(projectId, existing.id());
+            if (grant != null && sourceId.equals(grant.path("sourceId").textValue())) return status(projectId, existing);
+        }
+        return inject(projectId, injection, sourceId);
+    }
+
     public synchronized EnvironmentView inject(String projectId, InjectRequest request) {
+        if (request == null || !request.saveToLibrary()) return inject(projectId, request, null);
+        var source = library.register(new EnvironmentLibrary.Registration(request.sourcePath(), request.name(), request.kind(),
+                request.liveUrl(), request.includePaths(), request.maxFiles(), request.note()));
+        try { return inject(projectId, request, source.sourceId()); }
+        catch (RuntimeException failure) { library.revoke(source.sourceId()); throw failure; }
+    }
+
+    private EnvironmentView inject(String projectId, InjectRequest request, String sourceId) {
         if (request == null || request.sourcePath() == null || request.sourcePath().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请填写要注入的外部环境路径");
         }
@@ -364,23 +446,34 @@ public class ProjectEnvironmentService {
 
         Path envDir = safeEnvDir(root, envId);
         Path publicAssetDir = safePublicAssetDir(root, envId);
+        String fingerprint = EnvironmentChanges.fingerprint(source);
         ExtractionOutput output = extractInto(envId, name, effectiveKind, displaySource, liveUrl, note, source, isDir,
-                includePaths, maxFiles, now, envDir, publicAssetDir, List.of());
+                includePaths, maxFiles, now, envDir, publicAssetDir, List.of(), null, sourceId != null);
 
         StoredRecord record = new StoredRecord(
                 envId, name, effectiveKind, detected, displaySource, liveUrl, note,
                 includePaths, maxFiles, output.fileCount(), output.totalBytes(),
                 ENV_DIR + "/" + envId + "/ENV_MANIFEST.md",
                 output.summary(), output.designTokens(), output.assets(), List.of(),
-                output.capabilities(), output.warnings(), now, now
+                output.capabilities(), output.warnings(), now, now, fingerprint, null
         );
 
         List<StoredRecord> records = new ArrayList<>(readIndex(root));
-        grants.put(GRANT, projectId + "/" + envId, projectId, 0,
-                MAPPER.createObjectNode().put("source", source.toString()), false);
+        var grant = MAPPER.createObjectNode().put("directory", isDir);
+        if (sourceId == null) grant.put("source", source.toString());
+        else grant.put("sourceId", sourceId);
+        var binding = grants.put(GRANT, projectId + "/" + envId, projectId, 0, grant, false);
         records.add(record);
-        writeIndex(root, records);
+        try { writeIndex(root, records); }
+        catch (RuntimeException failure) {
+            grants.put(GRANT, binding.id(), projectId, binding.revision(), MAPPER.createObjectNode(), true);
+            deleteRecursivelyQuietly(envDir);
+            deleteRecursivelyQuietly(publicAssetDir);
+            throw failure;
+        }
         syncBriefFile(root);
+
+        if (sourceId != null && !request.saveToLibrary()) return authorized(projectId, envId);
 
         // 若用户注入时已提供运行中本机地址，自动执行一次默认暗色抓拍（失败仅记 warning，不阻断静态注入）
         if (liveUrl != null && !liveUrl.isBlank()) {
@@ -390,13 +483,13 @@ public class ProjectEnvironmentService {
                 log.warn("注入后自动活体抓拍未成功（保留静态快照）");
                 List<String> nextWarnings = new ArrayList<>(record.warnings());
                 nextWarnings.add("初始活体抓拍未完成");
-                StoredRecord withWarn = withUpdatedWarnings(record, nextWarnings);
+                StoredRecord withWarn = withUpdatedWarnings(findRecordOrThrow(readIndex(root), envId), nextWarnings);
                 replaceRecord(root, withWarn);
                 syncBriefFile(root);
-                return withWarn.toView();
+                return authorized(projectId, envId);
             }
         }
-        return record.toView();
+        return authorized(projectId, envId);
     }
 
     public synchronized EnvironmentView refresh(String projectId, String envId) {
@@ -411,23 +504,20 @@ public class ProjectEnvironmentService {
         Path publicAssetDir = safePublicAssetDir(root, envId);
         List<LiveCaptureEntry> existingCaptures = old.liveCaptures() == null ? List.of() : old.liveCaptures();
 
+        String fingerprint = EnvironmentChanges.fingerprint(source);
         ExtractionOutput output = extractInto(envId, old.name(), old.kind(), old.displaySource(), old.liveUrl(),
-                old.note(), source, isDir, old.includePaths(), old.maxFiles(), now, envDir, publicAssetDir, existingCaptures);
+                old.note(), source, isDir, old.includePaths(), old.maxFiles(), now, envDir, publicAssetDir, existingCaptures, old, true);
 
         StoredRecord updated = new StoredRecord(
                 old.id(), old.name(), old.kind(), detected, old.displaySource(),
                 old.liveUrl(), old.note(), old.includePaths(), old.maxFiles(), output.fileCount(), output.totalBytes(),
                 ENV_DIR + "/" + envId + "/ENV_MANIFEST.md",
                 output.summary(), output.designTokens(), output.assets(), existingCaptures,
-                output.capabilities(), output.warnings(), old.createdAt(), now
+                output.capabilities(), output.warnings(), old.createdAt(), now, fingerprint, output.refreshDiff()
         );
         replaceRecord(root, updated);
         syncBriefFile(root);
-        if (Boolean.TRUE.equals(old.toView().capabilities().get("factIndex"))) {
-            scout(projectId, envId);
-            return authorized(projectId, envId);
-        }
-        return updated.toView();
+        return authorized(projectId, envId);
     }
 
     /** 二阶段：对本机运行中的环境地址执行实时高清截图与 DOM 几何布局树抓拍。 */
@@ -512,7 +602,7 @@ public class ProjectEnvironmentService {
                 old.id(), old.name(), old.kind(), old.detectedKind(), old.displaySource(),
                 url, old.note(), old.includePaths(), old.maxFiles(), old.fileCount(), old.totalBytes(),
                 old.manifestPath(), old.summary(), old.designTokens(), old.assets(), nextCaptures,
-                nextCaps, old.warnings(), old.createdAt(), now
+                nextCaps, old.warnings(), old.createdAt(), old.syncedAt(), old.sourceFingerprint(), old.refreshDiff()
         );
         replaceRecord(root, updated);
         for (var item : dropped) {
@@ -525,7 +615,7 @@ public class ProjectEnvironmentService {
         if (Boolean.TRUE.equals(nextCaps.get("factIndex"))) scout(projectId, envId);
         else rewriteManifestOnly(root, updated);
         syncBriefFile(root);
-        return updated.toView();
+        return status(projectId, updated);
     }
 
     public synchronized ObjectNode scout(String project, String id) {
@@ -538,14 +628,15 @@ public class ProjectEnvironmentService {
             List<String> names = Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)
                     ? scanCandidates(source, env.kind(), env.includePaths(), env.maxFiles()).stream().map(Candidate::relPath).toList()
                     : isTextCandidate(source) ? List.of(source.getFileName().toString()) : List.of();
-            var result = EnvironmentFacts.build(env, files, new EnvironmentSource(source), names);
+            var result = EnvironmentFacts.build(new EnvironmentFacts.Snapshot(id, env.displaySource(), env.syncedAt(),
+                    env.assets(), env.liveCaptures(), env.refreshDiff()), files, new EnvironmentSource(source), names);
             var old = findRecordOrThrow(readIndex(root), id);
             var caps = new LinkedHashMap<>(env.capabilities());
             caps.put("factIndex", true);
             var updated = new StoredRecord(id, old.name(), old.kind(), old.detectedKind(), old.displaySource(),
                     old.liveUrl(), old.note(), old.includePaths(), old.maxFiles(), old.fileCount(), old.totalBytes(),
                     old.manifestPath(), old.summary(), old.designTokens(), old.assets(), old.liveCaptures(),
-                    caps, old.warnings(), old.createdAt(), old.syncedAt());
+                    caps, old.warnings(), old.createdAt(), old.syncedAt(), old.sourceFingerprint(), old.refreshDiff());
             replaceRecord(root, updated);
             rewriteManifestOnly(root, updated);
             syncBriefFile(root);
@@ -659,7 +750,7 @@ public class ProjectEnvironmentService {
     private ExtractionOutput extractInto(
             String envId, String name, String kind, String displaySource, String liveUrl, String note,
             Path source, boolean isDir, List<String> includePaths, int maxFiles, String syncedAt,
-            Path envDir, Path publicAssetDir, List<LiveCaptureEntry> existingCaptures
+            Path envDir, Path publicAssetDir, List<LiveCaptureEntry> existingCaptures, StoredRecord previous, boolean buildFacts
     ) {
         Path staging = envDir.getParent().resolve(".tmp-" + envId + "-" + UUID.randomUUID().toString().substring(0, 8));
         Path filesDir = staging.resolve("files");
@@ -852,6 +943,20 @@ public class ProjectEnvironmentService {
             capabilities.put("liveCaptureAvailable", findLiveCaptureScript() != null);
             capabilities.put("liveCaptureCount", existingCaptures == null ? 0 : existingCaptures.size());
 
+            EnvironmentChanges.Diff diff = null;
+            if (previous != null) {
+                var before = EnvironmentChanges.read(envDir.resolve("files"), publicAssetDir, previous.toView().assets());
+                diff = EnvironmentChanges.read(filesDir, assetStaging, assets).compare(before, previous.syncedAt(), syncedAt);
+            }
+            if (buildFacts) {
+                var snapshot = new EnvironmentFacts.Snapshot(envId, displaySource, syncedAt, assets, existingCaptures, diff);
+                EnvironmentFacts.build(snapshot, filesDir, new EnvironmentSource(source),
+                        candidates.stream().map(Candidate::relPath).toList());
+                capabilities.put("factIndex", true);
+                for (String file : List.of(EnvironmentFacts.INDEX, EnvironmentFacts.MAP))
+                    manifestEntries.add(new String[]{ENV_DIR + "/" + envId + "/files/" + file,
+                            String.valueOf(Files.size(filesDir.resolve(file))), "环境事实"});
+            }
             String summary = buildSummary(kind, fileCount, totalBytes, designTokens.size(), assets.size(), existingCaptures == null ? 0 : existingCaptures.size(), capabilities);
             String manifest = renderManifest(
                     envId, name, kind, displaySource, liveUrl, note, syncedAt,
@@ -861,22 +966,36 @@ public class ProjectEnvironmentService {
             );
             Files.writeString(staging.resolve("ENV_MANIFEST.md"), LocalPrivacy.clean(manifest), StandardCharsets.UTF_8);
 
-            // 原子替换两个目录（先清空再移动，失败时尽量保留现场）
-            deleteRecursivelyQuietly(envDir);
-            Files.createDirectories(envDir.getParent());
-            Files.move(staging, envDir, StandardCopyOption.REPLACE_EXISTING);
-
-            deleteRecursivelyQuietly(publicAssetDir);
-            Files.createDirectories(publicAssetDir.getParent());
-            Files.move(assetStaging, publicAssetDir, StandardCopyOption.REPLACE_EXISTING);
-
-            return new ExtractionOutput(fileCount, totalBytes, summary, designTokens, assets, manifestEntries, blenderSummaryBlock, capabilities, warnings);
+            if (Thread.currentThread().isInterrupted()) throw new IOException();
+            swapSnapshots(staging, envDir, assetStaging, publicAssetDir);
+            return new ExtractionOutput(fileCount, totalBytes, summary, designTokens, assets, manifestEntries,
+                    blenderSummaryBlock, capabilities, warnings, diff);
         } catch (IOException e) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "environment_extract_failed", "提取外部环境失败");
+        } finally {
             deleteRecursivelyQuietly(staging);
             deleteRecursivelyQuietly(assetStaging);
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "environment_extract_failed",
-                    "提取外部环境失败");
         }
+    }
+
+    private static void swapSnapshots(Path staged, Path env, Path stagedAssets, Path assets) throws IOException {
+        Path backup = staged.resolveSibling(staged.getFileName() + "-old");
+        Path backupAssets = stagedAssets.resolveSibling(stagedAssets.getFileName() + "-old");
+        boolean hadEnv = Files.exists(env, LinkOption.NOFOLLOW_LINKS);
+        boolean hadAssets = Files.exists(assets, LinkOption.NOFOLLOW_LINKS);
+        if (hadEnv) Files.move(env, backup);
+        try {
+            if (hadAssets) Files.move(assets, backupAssets);
+            Files.move(staged, env);
+            Files.move(stagedAssets, assets);
+        } catch (IOException failure) {
+            if (Files.exists(backupAssets)) Files.move(backupAssets, assets);
+            if (!Files.exists(staged)) deleteRecursivelyQuietly(env);
+            if (hadEnv) Files.move(backup, env);
+            throw failure;
+        }
+        deleteRecursivelyQuietly(backup);
+        deleteRecursivelyQuietly(backupAssets);
     }
 
     private void rewriteManifestOnly(Path projectRoot, StoredRecord r) {
@@ -1367,7 +1486,7 @@ public class ProjectEnvironmentService {
         return "源码 / 配置";
     }
 
-    private String detectKind(Path source, boolean isDir) {
+    String detectKind(Path source, boolean isDir) {
         String nameLower = source.getFileName() == null ? "" : source.getFileName().toString().toLowerCase(Locale.ROOT);
         if (!isDir) {
             if (nameLower.endsWith(".blend")) return "blender";
@@ -1417,6 +1536,7 @@ public class ProjectEnvironmentService {
         Path pkg = dir.resolve("package.json");
         if (Files.isRegularFile(pkg, LinkOption.NOFOLLOW_LINKS)) {
             try {
+                if (Files.size(pkg) > MAX_SINGLE_FILE_BYTES) return false;
                 String text = Files.readString(pkg, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
                 if (text.contains("\"react\"") || text.contains("\"vue\"") || text.contains("\"svelte\"")
                         || text.contains("\"next\"") || text.contains("\"vite\"") || text.contains("\"electron\"")) {
@@ -1587,7 +1707,7 @@ public class ProjectEnvironmentService {
         }
     }
 
-    private static String validateOptionalLoopbackUrl(String raw) {
+    static String validateOptionalLoopbackUrl(String raw) {
         if (raw == null || raw.isBlank()) return "";
         return validateRequiredLoopbackUrl(raw);
     }
@@ -1626,7 +1746,7 @@ public class ProjectEnvironmentService {
         return root;
     }
 
-    private Path validateSourcePath(String raw) {
+    static Path validateSourcePath(String raw) {
         if (raw == null || raw.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请填写外部环境路径");
         }
@@ -1648,6 +1768,8 @@ public class ProjectEnvironmentService {
         try {
             EnvironmentSource.noLinks(path.getRoot(), path);
             if (EnvironmentSource.hidden(path.getFileName().toString())) throw EnvironmentSource.denied();
+            if ((!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    || !Files.isReadable(path)) throw EnvironmentSource.denied();
             return path.toRealPath();
         } catch (IOException e) { throw EnvironmentSource.denied(); }
     }
@@ -1703,37 +1825,37 @@ public class ProjectEnvironmentService {
                 r.id(), r.name(), r.kind(), r.detectedKind(), r.displaySource(),
                 r.liveUrl(), r.note(), r.includePaths(), r.maxFiles(), r.fileCount(), r.totalBytes(),
                 r.manifestPath(), r.summary(), r.designTokens(), r.assets(), r.liveCaptures(),
-                r.capabilities(), warnings, r.createdAt(), r.syncedAt()
+                r.capabilities(), warnings, r.createdAt(), r.syncedAt(), r.sourceFingerprint(), r.refreshDiff()
         );
     }
 
-    private static String normalizeKind(String kind) {
+    static String normalizeKind(String kind) {
         if (kind == null || kind.isBlank()) return "auto";
         String k = kind.strip().toLowerCase(Locale.ROOT);
         if (!VALID_KINDS.contains(k)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "不支持的环境类型：" + kind);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "不支持的环境类型");
         }
         return k;
     }
 
-    private static int normalizeMaxFiles(Integer maxFiles) {
+    static int normalizeMaxFiles(Integer maxFiles) {
         if (maxFiles == null) return DEFAULT_MAX_FILES;
         return Math.max(10, Math.min(HARD_MAX_FILES, maxFiles));
     }
 
-    private static String sanitizeName(String raw, String fallback) {
+    static String sanitizeName(String raw, String fallback) {
         if (raw == null || raw.isBlank()) return fallback;
         String cleaned = LocalPrivacy.clean(raw).replaceAll("[\\p{Cntrl}]", " ").strip();
         return cleaned.length() > 60 ? cleaned.substring(0, 60) : cleaned;
     }
 
-    private static String sanitizeNote(String raw) {
+    static String sanitizeNote(String raw) {
         if (raw == null || raw.isBlank()) return "";
         String cleaned = LocalPrivacy.clean(raw).strip();
         return cleaned.length() > 800 ? cleaned.substring(0, 800) : cleaned;
     }
 
-    private static List<String> sanitizeIncludePaths(List<String> raw) {
+    static List<String> sanitizeIncludePaths(List<String> raw) {
         if (raw == null || raw.isEmpty()) return List.of();
         List<String> out = new ArrayList<>();
         for (String item : raw) {
@@ -1746,22 +1868,12 @@ public class ProjectEnvironmentService {
         return List.copyOf(out);
     }
 
-    /** 仅保留末级目录或末两级相对展示，防止泄露操作系统用户名与本机绝对路径。 */
+    /** 只显示末级名称，不携带用户目录或临时目录前缀。 */
     static String sanitizeDisplaySource(Path path) {
-        int count = path.getNameCount();
-        if (count == 0) return "(root)";
-        String last = path.getFileName().toString();
-        if (count >= 2) {
-            String prev = path.getName(count - 2).toString();
-            String user = System.getProperty("user.name", "");
-            if (!prev.isBlank() && !prev.equalsIgnoreCase(user) && !prev.equalsIgnoreCase("Users") && !prev.equalsIgnoreCase("home")) {
-                return LocalPrivacy.clean(".../" + prev + "/" + last);
-            }
-        }
-        return LocalPrivacy.clean(".../" + last);
+        return "…/" + LocalPrivacy.clean(path.getFileName().toString());
     }
 
-    private static String suggestName(Path source, String kind) {
+    static String suggestName(Path source, String kind) {
         String base = source.getFileName() == null ? "环境参考" : LocalPrivacy.clean(source.getFileName().toString());
         if (base.toLowerCase(Locale.ROOT).endsWith(".blend")) base = base.substring(0, base.length() - 6);
         return switch (kind) {

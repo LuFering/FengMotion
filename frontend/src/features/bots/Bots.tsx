@@ -11,7 +11,7 @@ import { MemberFace } from './components/BotParts'
 import { BotContacts } from './components/BotContacts'
 import { StudioGlyph } from './components/StudioGlyph'
 import { Journal } from './components/Journal'
-import { canDelegate, DOMAINS, policies, type Domain, type Policy } from './agents/catalog'
+import { canDelegate, DOMAINS, environmentActions, policies, type Domain, type Policy } from './agents/catalog'
 import { BotTitleSlot, useAgents } from './agents/context'
 import { ProjectDesk } from './components/ProjectDesk'
 import { registryId } from './services/memberProfiles'
@@ -29,7 +29,7 @@ const stateOf = (policy: Policy) => statusOf(policy === 'allow' ? 'done' : polic
 export function Bots(props: BotsPageProps & { currentProjectId?: string; initialPartner?: string }) {
   const { projects, launch, onProjectChange } = props
   const { bots, runs, saveError } = useBotStore()
-  const { specialists, focusDomain, consumeDomain, registry, previews, openBotSettings } = useAgents()
+  const { specialists, environmentGrants, focusDomain, consumeDomain, registry, previews, openBotSettings } = useAgents()
   const members = useMemo(() => availableMembers(bots, previews), [bots, previews])
   const [selection, select] = useState<string>()
   const titleSlot = useContext(BotTitleSlot)
@@ -57,7 +57,9 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
     showHistory(false)
   }
   const visit = async (domain: Domain) => {
-    try { await registry.dispatch({ kind: 'visit', domain }) }
+    try {
+      await registry.dispatch(domain === 'studio' && project ? { kind: 'open', projectId: project.id } : { kind: 'visit', domain })
+    }
     catch (e) { toast(e instanceof Error ? e.message : '无法打开专员。') }
   }
   useEffect(() => { onProjectChange?.(project?.id ?? null) }, [onProjectChange, project?.id])
@@ -95,6 +97,10 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
       {!(expanded === 'studio' && project && member) && policy}
       {linked && canDelegate(expanded) && <span>{spec.harness && spec.policy !== 'deny' ? '导演可调用' : '导演不可调用'}</span>}
       <span className="agent-spacer" />
+      {project && expanded === 'environment' && environmentGrants.some(g => g.projectId === project.id) &&
+        <Button size="xs" variant="ghost" onClick={() => registry.revokeEnvironment(project.id)}>
+          收回绿灯 · {environmentGrants.filter(g => g.projectId === project.id).map(g => environmentActions[g.action]).join('、')}
+        </Button>}
       {project && projectGreen && <Button size="xs" variant="ghost" onClick={() =>
         registry.configure(expanded, { greenProjects: spec.greenProjects.filter(id => id !== project.id) })}>收回项目绿灯</Button>}
       {project && <Button size="xs" variant="ghost" onClick={() =>

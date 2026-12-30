@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -265,5 +267,84 @@ class ProjectEnvironmentServiceTest {
         assertFalse(Files.readString(f.projectRoot().resolve(ProjectEnvironmentService.META_INDEX_REL)).contains(root.toString()));
         service.remove("p1", id);
         assertThrows(ApiException.class, () -> service.query("p1", id, "env_list", json.createObjectNode()));
+    }
+    @Test void libraryApiReusesAndRevokesPrivateGrants() throws Exception {
+        var f = createFixture();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+                new com.fengmotion.server.project.api.EnvironmentSourceController(f.service()),
+                new com.fengmotion.server.project.api.ProjectEnvironmentController(f.service()))
+                .setControllerAdvice(new com.fengmotion.server.common.ApiExceptionHandler())
+                .alwaysDo(result -> {
+                    String body = result.getResponse().getContentAsString();
+                    assertFalse(body.contains(tempDir.toString()) || body.contains("normalizedPath") || body.contains("sourcePath"));
+                }).build();
+        String base = "/api/environment-sources";
+        String env = "/api/projects/{id}/environments";
+        String raw = json.createObjectNode().put("sourcePath", f.uiSource().toString()).put("name", "Demo").toString();
+        mvc.perform(post(base + "/probe").contentType("application/json").content(raw)).andExpect(status().isOk());
+        var response = mvc.perform(post(base).contentType("application/json").content(raw)).andExpect(status().isCreated())
+                .andReturn().getResponse();
+        String id = json.readTree(response.getContentAsByteArray()).path("sourceId").asText();
+        mvc.perform(patch(base + "/" + id).contentType("application/json").content(raw)).andExpect(status().isBadRequest());
+        mvc.perform(patch(base + "/" + id).contentType("application/json").content(json.createObjectNode().put("name", "Studio").put("defaultMaxFiles", 15).toString()))
+                .andExpect(status().isOk());
+        var body = json.createObjectNode().put("sourceId", id);
+        mvc.perform(post(env + "/attach", "p1").contentType("application/json").content(body.deepCopy().put("sourcePath", "bad").toString()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(env + "/attach", "p1").contentType("application/json")
+                .content(body.deepCopy().put("sourceId", "src-" + java.util.UUID.randomUUID()).toString())).andExpect(status().isForbidden());
+        var attached = new java.util.HashMap<String, String>();
+        for (String project : List.of("p1", "other")) {
+            var item = json.readTree(mvc.perform(post(env + "/attach", project).contentType("application/json").content(body.toString()))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+            assertEquals("Studio", item.path("name").asText());
+            assertEquals(15, item.path("maxFiles").asInt());
+            attached.put(project, item.path("id").asText());
+            assertEquals(attached.get(project), f.service().attach(project, body).id());
+        }
+        mvc.perform(get(base)).andExpect(status().isOk());
+        assertEquals(List.of("other", "p1"), f.service().library().list().items().getFirst().attachedProjectIds());
+        mvc.perform(delete(base + "/" + id)).andExpect(status().isNoContent());
+        assertTrue(f.service().library().list().items().isEmpty());
+        for (var pair : attached.entrySet()) {
+            String item = env + "/" + pair.getValue();
+            mvc.perform(post(item + "/env_list", pair.getKey()).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+            mvc.perform(post(item + "/refresh", pair.getKey())).andExpect(status().isForbidden());
+            mvc.perform(post(item + "/capture", pair.getKey())).andExpect(status().isForbidden());
+            assertTrue(Files.exists(f.projectRoot().resolve("environment/" + pair.getValue() + "/ENV_MANIFEST.md")));
+        }
+    }
+
+    @Test void staleAndDiffFollowRealSourceAndIgnoreGeneratedFiles() throws Exception {
+        var f = createFixture();
+        Path source = Files.createDirectory(tempDir.resolve("pilot"));
+        Path app = Files.writeString(source.resolve("App.tsx"), "export function App(){}");
+        Path removed = Files.writeString(source.resolve("old.txt"), "old");
+        var service = f.service();
+        var env = service.inject("p1", new ProjectEnvironmentService.InjectRequest(source.toString(),
+                "Demo", "product-ui", null, null, null, null, true));
+        assertEquals("fresh", service.list("p1").items().getFirst().syncStatus());
+        Files.writeString(app, "export function App(){return 42}");
+        assertEquals("stale", service.list("p1").items().getFirst().syncStatus());
+        Files.delete(removed);
+        Files.writeString(source.resolve("New.tsx"), "export const NewPage = {path:'/new'}");
+        Files.writeString(source.resolve("logo.png"), "asset");
+        var diff = service.refresh("p1", env.id()).refreshDiff();
+        assertEquals("fact", diff.authority());
+        assertEquals(List.of("App.tsx"), diff.modifiedFiles().samples());
+        assertEquals(List.of("old.txt"), diff.removedFiles().samples());
+        assertEquals(List.of("New.tsx", "logo.png"), diff.addedFiles().samples());
+        assertEquals(List.of("/new"), diff.addedRoutes().samples());
+        assertEquals(List.of("NewPage"), diff.addedComponents().samples());
+        assertEquals(List.of("logo.png"), diff.addedAssets().samples());
+        assertTrue(service.facts("p1", env.id()).at("/index/refreshDiff/hasChanges").asBoolean());
+        assertFalse(service.refresh("p1", env.id()).refreshDiff().hasChanges());
+        assertEquals("fresh", service.list("p1").items().getFirst().syncStatus());
+        Files.move(source, tempDir.resolve("moved"));
+        assertEquals("source_missing", service.list("p1").items().getFirst().syncStatus());
+        assertFalse(service.library().list().items().getFirst().available());
+        service.revokeSource(env.sourceId());
+        assertEquals("unlinked", service.list("p1").items().getFirst().syncStatus());
     }
 }

@@ -17,7 +17,9 @@ export const PartnerContext = createContext<{
   reading: (value: boolean) => void
 }>({ signals: [], inspect: unavailable, reading: () => {} })
 
+export type EnvironmentHint = { project: string; envId: string; name: string; taskId?: string; changes?: number }
 export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
+  environmentHint?: EnvironmentHint; announceEnvironment: (hint?: EnvironmentHint) => void
   scope: Scope; registry: ActionRegistry; perform: ActionRegistry['perform']
   chatHost: HTMLDivElement | null; setChatHost: (node: HTMLDivElement | null) => void
   previews: Bot[]; openBotSettings: Adapter['openBotSettings']
@@ -26,7 +28,7 @@ export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
   open: boolean; toggle: () => void; summon: (draft?: string) => void; requested?: { draft: string }
 }
 export const AgentContext = createContext<AgentContextValue>({
-  ...registry.read(), registry, chatHost: null, setChatHost: unavailable, scope, previews: [], openBotSettings: unavailable, folded: false, fold: unavailable, review: unavailable, open: false, toggle: unavailable, summon: unavailable,
+  ...registry.read(), registry, announceEnvironment: () => {}, chatHost: null, setChatHost: unavailable, scope, previews: [], openBotSettings: unavailable, folded: false, fold: unavailable, review: unavailable, open: false, toggle: unavailable, summon: unavailable,
   consumeDomain: unavailable, perform: async () => unavailable(),
 })
 export const useAgents = () => useContext(AgentContext)

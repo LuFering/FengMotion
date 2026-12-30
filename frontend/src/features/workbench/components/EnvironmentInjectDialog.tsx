@@ -6,10 +6,11 @@ import { useCrew } from '@/features/bots/components/crewContext'
 import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
 import { scoutChange } from '@/features/bots/model/scout'
 import { projectTaskActive } from '@/features/bots/model/projectTasks'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import {
   ENVIRONMENT_KIND_OPTIONS,
+  attachSource, listSources, type EnvironmentSource,
   environmentKindLabel,
   formatEnvironmentBytes,
   injectProjectEnvironment,
@@ -22,6 +23,8 @@ import {
   type ProjectEnvironmentItem,
   type ProjectEnvironmentProbe,
 } from '@/api/projectEnvironments'
+import { Switch } from '@/shared/ui/switch'
+import { statusOf } from '@/shared/lib/status'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -46,13 +49,41 @@ export function ProjectEnvironmentMenu({ projectId, compact = false }: {
   const [open, setOpen] = useState(false)
   const [count, setCount] = useState(0)
 
+  const [stale, setStale] = useState<ProjectEnvironmentItem>()
+  const { announceEnvironment, history } = useAgents()
+  const task = history.find(r => r.outcome === 'success' && r.task?.projectId === projectId && r.task.refreshDiff)?.task
+  const previous = useRef(task?.taskId)
+  const lastHint = useRef('')
   useEffect(() => {
+    if (!task?.refreshDiff || !task.envId || task.taskId === previous.current) return
+    previous.current = task.taskId
+    const diff = task.refreshDiff
+    announceEnvironment({ project: projectId, envId: task.envId, name: task.environmentName ?? '环境', taskId: task.taskId,
+      changes: diff.addedFiles.count + diff.modifiedFiles.count + diff.removedFiles.count })
+  }, [task, announceEnvironment, projectId])
+  useEffect(() => () => announceEnvironment(undefined), [announceEnvironment])
+  useEffect(() => {
+    if (open) return
     const controller = new AbortController()
-    void listProjectEnvironments(studioHttpApi().http, projectId, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setCount(data.items.length) })
-      .catch(() => undefined)
-    return () => controller.abort()
-  }, [projectId])
+    const check = () => {
+      if (document.hidden) return
+      void listProjectEnvironments(studioHttpApi().http, projectId, controller.signal).then(data => {
+        if (controller.signal.aborted) return
+        setCount(data.items.length)
+        const changed = data.items.find(item => item.syncStatus === 'stale')
+        setStale(changed)
+        if (!changed) lastHint.current = ''
+        else if (lastHint.current !== changed.id + changed.syncedAt) {
+          lastHint.current = changed.id + changed.syncedAt
+          announceEnvironment({ project: projectId, envId: changed.id, name: changed.name })
+        }
+      }).catch(() => undefined)
+    }
+    check()
+    const timer = window.setInterval(check, 15000)
+    window.addEventListener('focus', check)
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', check) }
+  }, [projectId, open, task?.taskId, announceEnvironment])
 
   return (
     <>
@@ -63,16 +94,17 @@ export function ProjectEnvironmentMenu({ projectId, compact = false }: {
             variant="ghost"
             size={compact ? 'icon-sm' : 'sm'}
             className={`wb-topbar-icon-btn wb-env-trigger ${compact ? '' : 'wb-topbar-text-btn'}`.trim()}
-            aria-label={count > 0 ? `环境上下文（已注入 ${count} 个）` : '注入外部环境上下文'}
+            aria-label={stale ? '项目环境 · 源目录有新改动' : count > 0 ? `环境上下文（已注入 ${count} 个）` : '注入外部环境上下文'}
             onClick={() => setOpen(true)}
           >
             <UiIcon icon={SemIcons.layers} size="md" />
             {!compact && <span className="wb-topbar-btn-text">环境</span>}
-            {count > 0 && <span className="wb-env-trigger-badge" aria-hidden="true">{count}</span>}
+            {stale && <i className="fm-dot" data-s={statusOf('waiting').s} />}
+            {count > 0 && !stale && <span className="wb-env-trigger-badge" aria-hidden="true">{count}</span>}
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={6}>
-          {count > 0
+          {stale ? stale.name + ' · 源目录有新改动' : count > 0
             ? `已注入 ${count} 个外部环境（含认知清单与可上屏资产），点击管理或抓拍`
             : '注入产品界面、Figma 设计、Blender 场景或代码库，让 AI 理解真实环境'}
         </TooltipContent>
@@ -93,6 +125,9 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
   onOpenChange: (open: boolean) => void
   onCountChange?: (count: number) => void
 }) {
+  const [sources, setSources] = useState<EnvironmentSource[]>([])
+  const [save, setSave] = useState(true)
+  const [libraryError, setLibraryError] = useState('')
   const [items, setItems] = useState<ProjectEnvironmentItem[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -145,6 +180,26 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
     return () => { alive = false; controller.abort() }
   }, [open, projectId, onCountChange, version])
 
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    void listSources(studioHttpApi().http, controller.signal).then(data => {
+      if (!controller.signal.aborted) { setSources(data.items); setLibraryError('') }
+    }, () => { if (!controller.signal.aborted) setLibraryError('暂时无法读取环境源库') })
+    return () => controller.abort()
+  }, [open, items.length])
+
+  const mount = async (id: string) => {
+    setBusyId(id)
+    try {
+      const item = await attachSource(studioHttpApi().http, projectId, id)
+      setItems(prev => [...prev.filter(e => e.id !== item.id), item])
+      onCountChange?.(items.length + 1)
+      toast('已挂载「' + item.name + '」')
+    } catch (e) { toast(e instanceof Error ? e.message : '挂载失败') }
+    finally { setBusyId(null) }
+  }
+
   const handlePickDirectory = async () => {
     const picker = window.fengmotion?.pickDirectory
     if (!picker) return
@@ -190,7 +245,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
     setFormError(null)
     try {
       const created = await injectProjectEnvironment(studioHttpApi().http, projectId, {
-        sourcePath: trimmed,
+        sourcePath: trimmed, saveToLibrary: save,
         kind,
         name: name.trim() || undefined,
         liveUrl: liveUrl.trim() || undefined,
@@ -267,6 +322,23 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
         </DialogHeader>
 
         <div className="wb-env-scroll">
+          <section className="wb-env-section" aria-label="环境源库">
+            <div className="wb-env-section-head">从环境源库一键挂载</div>
+            {libraryError ? <span role="alert">{libraryError}</span> : !sources.length
+              ? <span className="wb-env-hint">授权新目录并保存后，可在其他项目直接挂载。</span>
+              : sources.map(source => {
+                const item = items.find(entry => entry.sourceId === source.sourceId)
+                const stale = item?.syncStatus === 'stale'
+                return <div key={source.sourceId} className="wb-env-origin">
+                  <UiIcon icon={SemIcons.folderOpen} size="sm" />
+                  <span>{source.name}<small>{source.displaySource}</small></span>
+                  <small><i className="fm-dot" data-s={statusOf(!source.available || stale ? 'waiting' : 'done').s} />
+                    {!source.available ? '源缺失' : stale ? '有新改动' : item ? '已挂载' : '可用'}</small>
+                  <Button size="sm" variant="outline" disabled={!source.available || loading || !!loadError || !!busyId || submitting}
+                    onClick={() => item ? void handleRefreshItem(item) : void mount(source.sourceId)}>{item ? '刷新' : '挂载'}</Button>
+                </div>
+              })}
+          </section>
           <CrewPolicy domain="environment" projectId={projectId} />
           {crew.error && <div role="alert">任务连接中断 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></div>}
           <section className="wb-env-section" aria-label="已注入环境">
@@ -294,6 +366,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
               <div className="wb-env-list">
                 {items.map((item) => {
                   const busy = busyId === item.id || crew.items.some(t => t.envId === item.id && projectTaskActive(t))
+                  const unavailable = item.syncStatus === 'source_missing' || item.syncStatus === 'unlinked'
                   const assets = item.assets ?? []
                   const captures = item.liveCaptures ?? []
                   const showCap = captureTargetId === item.id
@@ -313,7 +386,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                                 variant={showCap ? 'default' : 'ghost'}
                                 size="icon-sm"
                                 aria-label={`抓拍「${item.name}」实时界面`}
-                                disabled={busy || specialists.environment.policy === 'deny' || !crew.roster?.environment}
+                                disabled={busy || unavailable || specialists.environment.policy === 'deny' || !crew.roster?.environment}
                                 onClick={() => handleOpenCapture(item)}
                               >
                                 <UiIcon icon={SemIcons.camera} size="xs" />
@@ -328,7 +401,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                                 variant="ghost"
                                 size="icon-sm"
                                 aria-label={`重新同步「${item.name}」`}
-                                disabled={busy}
+                                disabled={busy || unavailable}
                                 onClick={() => void handleRefreshItem(item)}
                               >
                                 <UiIcon icon={busyId === item.id ? SemIcons.loading : SemIcons.refresh} size="xs" />
@@ -374,8 +447,9 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                         </div>
                       )}
 
-                      <ScoutPanel compact project={projectId} item={item} crew={crew}
-                        expanded={showCap} toggle={() => handleOpenCapture(item)} />
+                      {item.staleReason && <span className="wb-env-hint">{item.staleReason}</span>}
+                      {!unavailable && <ScoutPanel compact project={projectId} item={item} crew={crew}
+                        expanded={showCap} toggle={() => handleOpenCapture(item)} />}
 
                       {item.designTokens.length > 0 && (
                         <div className="wb-env-tokens" aria-label="提取的设计变量预览">
@@ -402,8 +476,8 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
 
           <section className="wb-env-section" aria-label="注入新环境">
             <div className="wb-env-section-head">
-              <span>注入新环境</span>
-              <span className="wb-env-count">一阶段静态认知 + 二阶段活体抓拍</span>
+              <span>授权新的本机目录</span>
+
             </div>
 
             <div className="wb-env-form">
@@ -411,7 +485,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                 <label className="wb-env-label" htmlFor="wb-env-source-path">源目录、.blend 场景或 Figma Token 文件</label>
                 <div className="wb-env-path-row">
                   <Input
-                    id="wb-env-source-path"
+                    id="wb-env-source-path" type="password" autoComplete="off"
                     value={sourcePath}
                     placeholder="输入产品前端目录、.blend 文件、Figma JSON 或代码仓库路径"
                     onChange={(e) => { setSourcePath(e.target.value); setProbe(null) }}
@@ -516,6 +590,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                 </div>
               )}
 
+              <label className="wb-env-origin"><Switch checked={save} onCheckedChange={setSave} />同时保存到环境源库，供其他项目复用</label>
               <div className="wb-env-form-footer">
                 <span className="wb-env-hint">上限 60 文件 / 1.5 MB + 16 个 Logo/资产，自动跳过依赖与符号链接</span>
                 <Button type="button" disabled={submitting || !sourcePath.trim()} onClick={() => void handleInject()}>

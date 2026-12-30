@@ -53,7 +53,7 @@ export function AgentNotice({ suspended }: { suspended: boolean }) {
   const { id, title, target, actor, detail, risk, reversible, green } = active
   const nested = document.querySelector('[data-slot="dialog-content"][data-state="open"]:not(.agent-nested)')
   const inline = inChat && !nested && (inChat.dataset.member
-    ? active.domain === 'studio' && active.projectId === inChat.dataset.project && (active.memberId
+    ? (active.domain === 'studio' || active.domain === 'environment') && active.projectId === inChat.dataset.project && (active.memberId
       ? active.memberId === inChat.dataset.member : !!active.registryId && active.registryId === inChat.dataset.registry)
     : active.chat && active.chat.projectId === inChat.dataset.project) ? inChat : null
   const body = <section className="agent-approval" ref={card} aria-label="操作审批" tabIndex={-1} role="alertdialog"

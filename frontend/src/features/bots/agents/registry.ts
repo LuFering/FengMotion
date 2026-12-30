@@ -1,6 +1,6 @@
 import { VIEW_META } from '@/shared/navigation/views'
 import {
-  canDelegate, classes, DOMAINS, policies, preferences, THEME,
+  environmentActions, type EnvironmentCommand, type EnvironmentTask, canDelegate, classes, DOMAINS, policies, preferences, THEME,
   type Adapter, type Category, type Command, type Domain, type LocalRequest,
   type Policy, type Preferences, type Scope, type Specialist,
 } from './catalog'
@@ -11,7 +11,7 @@ type Decision = 'once' | 'green' | 'reject'
 type Outcome = 'success' | 'rejected' | 'failed' | 'undone'
 type Undo = () => void
 // 原话仅随本窗口的动作流转，作用域来自提交时的真实项目。
-type Dialogue = { chat?: { projectId?: string; text: string } }
+type Dialogue = { task?: EnvironmentTask; chat?: { projectId?: string; text: string } }
 type Description = Dialogue & {
   memberId?: string; registryId?: string; domain?: Domain; projectId?: string; delegation?: boolean; entryKey?: string
   actor: string; title: string; target: string; detail?: string
@@ -25,7 +25,7 @@ type Snapshot = Preferences & { active?: Pending; history: Receipt[]; issue?: st
 type Operation<T> = {
   description: Description; authorize: () => Policy; green?: { label: string; apply: () => void }
   execute: (step: (label: string) => void) => Promise<T> | T
-  result?: (value: T) => string; undo?: Undo; validUndo?: () => boolean
+  task?: () => EnvironmentTask | undefined; result?: (value: T) => string; undo?: Undo; validUndo?: () => boolean
 }
 
 const storageKey = 'fengmotion:agent-access:v1'
@@ -103,11 +103,11 @@ export class ActionRegistry {
   private update(patch: Partial<Snapshot>, persist = false) {
     this.snapshot = { ...this.snapshot, ...patch }
     if (persist) {
-      const { global, specialists, history } = this.snapshot
+      const { global, specialists, history, environmentGrants } = this.snapshot
       try {
         if (!this.storage) throw new Error()
         // Do not persist drafts, approval payloads, error bodies or executable callbacks.
-        this.storage.setItem(storageKey, JSON.stringify({ global, specialists, history: history.map(storableReceipt) }))
+        this.storage.setItem(storageKey, JSON.stringify({ global, specialists, environmentGrants, history: history.map(storableReceipt) }))
         this.snapshot.issue = undefined
       } catch { this.snapshot.issue = '无法保存到本机，变动仅在本次窗口有效。' }
     }
@@ -120,7 +120,8 @@ export class ActionRegistry {
   }
   private patchDomain(domain: Domain, changes: Partial<Specialist>) {
     const specialists = { ...this.snapshot.specialists, [domain]: { ...this.snapshot.specialists[domain], ...changes } }
-    this.update({ specialists: preferences({ specialists }).specialists }, true)
+    this.update({ specialists: preferences({ specialists }).specialists,
+      ...(domain === 'environment' && (changes.policy || changes.projects) && { environmentGrants: [] }) }, true)
   }
   configure(domain: Domain, changes: Partial<Specialist>) {
     if (!Object.hasOwn(DOMAINS, domain) || ('policy' in changes && (!changes.policy || !Object.hasOwn(policies, changes.policy)))) {
@@ -201,11 +202,11 @@ export class ActionRegistry {
       this.update({ active: { ...op.description, id, phase: 'running', step: '执行中' } })
       const value = await op.execute(step)
       if (op.undo) this.undos.set(id, { revert: op.undo, valid: op.validUndo })
-      this.record({ ...receipt, at: Date.now(), outcome: 'success', message: op.result?.(value) ?? '已完成', basis })
+      this.record({ ...receipt, task: op.task?.(), at: Date.now(), outcome: 'success', message: op.result?.(value) ?? '已完成', basis })
       return value
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : '无法完成，请重试。'
-      this.record({ ...receipt, at: Date.now(), outcome: rejected ? 'rejected' : 'failed', message, basis })
+      this.record({ ...receipt, task: op.task?.(), at: Date.now(), outcome: rejected ? 'rejected' : 'failed', message, basis })
       throw cause
     } finally {
       this.settle = undefined
@@ -232,7 +233,58 @@ export class ActionRegistry {
       execute, undo: req.undo,
     })
   }
-  dispatch = (command: Command, prompt?: string) => {
+  openEnvironment = (project: string, task: string) => {
+    if (this.adapter.scope.projectId === project) this.adapter.environment?.open(project, task)
+  }
+  revokeEnvironment = (project: string) => {
+    this.invalidate()
+    this.update({ environmentGrants: this.snapshot.environmentGrants.filter(g => g.projectId !== project) }, true)
+    this.userRecord('收回环境操作绿灯', known(this.adapter.scope, project)?.name ?? project)
+  }
+  async environment(command: EnvironmentCommand, prompt: string, specialist = false) {
+    const cmd = { ...command }
+    const action = validate(cmd)
+    const { scope, environment } = this.adapter
+    if (!environment || !Object.hasOwn(environmentActions, cmd.kind) || !action.scopeCheck(cmd, scope))
+      throw new Error('请先选择当前项目。')
+    const revision = this.revision
+    const projectId = cmd.projectId
+    if (this.snapshot.specialists.environment.policy === 'deny') throw new Error('析境已禁用，请先核对权限设置。')
+    const target = await environment.resolve(cmd)
+    if (revision !== this.revision) throw new Error('项目或权限已变化，请重新委托。')
+    const title = environmentActions[cmd.kind]
+    const match = (grant: Preferences['environmentGrants'][number]) => grant.projectId === projectId && grant.action === cmd.kind
+    let task: EnvironmentTask | undefined
+    const chat = !specialist && scope.view === 'bots' ? { projectId, text: prompt } : undefined
+    return this.run({
+      description: { actor: specialist ? '析境' : '全局 Bot → 析境', title, chat, projectId,
+        domain: 'environment', registryId: 'environment', risk: risks[action.riskTier],
+        target: known(scope, projectId)!.name + ' · ' + target.name + ' · ' + target.displaySource,
+        detail: cmd.kind === 'environment.capture' ? '在已授权的本机预览地址实拍当前界面，保存截图和布局。'
+          : '更新本项目的快照与事实索引，只读访问来源。' },
+      authorize: () => {
+        const spec = this.snapshot.specialists.environment
+        if (!action.scopeCheck(cmd, this.adapter.scope) || spec.policy === 'deny') return 'deny'
+        return this.snapshot.environmentGrants.some(match) || (spec.projects.includes(projectId) &&
+          (spec.policy === 'allow' || spec.greenProjects.includes(projectId))) ? 'allow' : 'ask'
+      },
+      green: { label: '仅本项目 · ' + title, apply: () => this.update({
+        environmentGrants: [...this.snapshot.environmentGrants.filter(g => !match(g)), { projectId, action: cmd.kind }],
+      }, true) },
+      execute: async step => {
+        step('核对授权来源')
+        task = await environment.execute(cmd, target, prompt, current => {
+          task = current
+          step(current.summary || title)
+          if (this.snapshot.active) this.update({ active: { ...this.snapshot.active, task: current } })
+        }, () => revision === this.revision && action.scopeCheck(cmd, this.adapter.scope))
+        if (task.state !== 'reviewed' || task.authority !== 'fact') throw new Error(task.error || task.summary || '未能取得环境事实。')
+        return task.summary
+      },
+      task: () => task, result: value => value,
+    })
+  }
+  dispatch = (command: Command, prompt?: string, origin?: 'environment') => {
     const action = validate(command)
     const { scope } = this.adapter
     const resolve = (id?: string) => {
@@ -259,6 +311,10 @@ export class ActionRegistry {
         execute, undo, validUndo, result: value => value })
     }
     switch (cmd.kind) {
+      case 'environment.attach':
+      case 'environment.refresh':
+      case 'environment.capture':
+        return this.environment(cmd, prompt || environmentActions[cmd.kind])
       case 'theme': {
         if (!Object.hasOwn(THEME, cmd.theme)) throw new Error('不支持的主题。')
         const before = scope.theme
@@ -286,7 +342,7 @@ export class ActionRegistry {
       case 'start': {
         const send = cmd.kind === 'start'
         if (!cmd.text.trim()) throw new Error('请填写创作要求。')
-        return global(cmd.kind, { title: send ? '交给 Harness 发起制作' : '追加到导演草稿', target: resolve(cmd.projectId).name + ' · 制作工作台',
+        return global(cmd.kind, { ...(origin === 'environment' && { domain: origin, registryId: origin, projectId: cmd.projectId }), title: send ? '交给 Harness 发起制作' : '追加到导演草稿', target: resolve(cmd.projectId).name + ' · 制作工作台',
           detail: (send ? '使用新会话，工具执行仍需工作台审批。' : '保留已有草稿，不自动发送。') + '「' + cmd.text + '」' },
         step => this.adapter.compose(resolve(cmd.projectId).id, cmd.text, send, step))
       }

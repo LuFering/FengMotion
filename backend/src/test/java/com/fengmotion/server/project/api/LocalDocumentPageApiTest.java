@@ -22,6 +22,18 @@ class LocalDocumentPageApiTest {
     @Autowired LocalStateStore documents;
     @Autowired ObjectMapper json;
 
+    @Test void environmentAuthorityNeverEntersPublicDocuments() throws Exception {
+        for (var namespace : java.util.List.of("environment-grant", "environment-source-library")) {
+            String id = UUID.randomUUID().toString();
+            documents.put(namespace, id, null, 0, json.createObjectNode().put("private", true), false);
+            mvc.perform(get("/api/local-documents")).andExpect(status().isOk())
+                    .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(id))));
+            mvc.perform(get("/api/local-documents/page").param("namespace", namespace)).andExpect(status().isBadRequest());
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/local-documents/" + namespace + "/" + id)
+                    .contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+        }
+    }
+
     @Test void pagedApiKeepsLegacyArrayAndDoesNotExposeInternalJobs() throws Exception {
         String project = UUID.randomUUID().toString();
         documents.put("workflow", "first-" + project, project, 0, json.createObjectNode(), false);

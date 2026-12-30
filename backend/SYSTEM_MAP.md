@@ -1,5 +1,9 @@
 # 后端体系地图
 
+## 全局环境源与析境（2026-12-30）
+
+用户登记 → 私有 `environment-source-library` → 项目 `environment-grant` → 项目快照与事实索引。析境挂载只提交来源编号，刷新只解析本项目授权。删除来源先关闭总授权，再清理绑定。详见[决策](../docs/decisions/2026-12-30-环境源库与析境委派.md)。
+
 ## 环境授权与项目任务（2026-12-29）
 
 环境控制器和工作台工具都根据项目与 `envId` 回查私有授权。详情见[环境契约](../frontend/docs/contracts/project-environment.md)。`BotTurn` 和直接委托均进入 `BotProjectTasks`。架构角色通过 `BotArchitecture` 执行，沿用 `BotEvents`、原项目存储与取消协议。析境只能整理环境文件与回执，指纹、候选采用和原始来源权限各自独立。

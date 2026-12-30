@@ -8,6 +8,11 @@ import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import type { RobotAttention } from '@/features/robot/useRobotDock'
 import { RobotDock } from '@/features/robot/RobotDock'
 import { domains, DOMAINS, type Command, type Domain, type Project } from '../agents/catalog'
+import { EnvironmentDelivery } from './EnvironmentDelivery'
+import { TaskProcess } from './ConversationTask'
+import { TaskReceipt } from './TaskReceipt'
+import { changeProjectTask } from '../services/projectTasks'
+import { toast } from '@/shared/lib/toast'
 import { parseCommand } from '../agents/commands'
 import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
@@ -36,7 +41,7 @@ function GlobalThread({ project, suggest, attention }: { attention: RobotAttenti
     const el = feed.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-  }, [pending?.id, latest])
+  }, [pending?.id, latest, pending?.task?.state])
   const dark = scope.theme === 'dark'
   return <div className="agent-dialogue agent-global" role="region" aria-label="全局 Bot 对话" ref={feed}>
     {!rows.length && !pending && <div className="agent-hello">
@@ -56,18 +61,22 @@ function GlobalThread({ project, suggest, attention }: { attention: RobotAttenti
       <Question text={item.chat!.text} />
       <Answer time={new Date(item.at).toISOString()} avatar={!pending && item.id === latest
         ? <RobotDock kind="reply" replyId={item.id} {...attention} /> : undefined}>
+        {item.task && <TaskProcess task={item.task} />}
         <div className="agent-result">
           <p><i className="fm-dot" data-s={receiptState(item)} />
             <span>{item.message && item.message !== '已完成' ? item.message : outcome[item.outcome] + ' · ' + item.title}</span>
           </p>
           <UndoReceipt item={item} />
         </div>
+        {item.task && <><EnvironmentDelivery global task={item.task} /><TaskReceipt task={item.task} /></>}
         <small>{[item.target, item.basis].filter(Boolean).join(' · ')}</small>
       </Answer>
     </article>)}
     {pending && <article className="agent-turn">
       <Question text={pending.chat!.text} />
       <Answer avatar={<RobotDock kind="reply" replyId={pending.id} />}>
+        {pending.task && <Button size="xs" variant="outline" onClick={() => void changeProjectTask(pending.task!.projectId, pending.task!, 'cancel')
+          .catch(e => toast(e.message))}>停止</Button>}
         {pending.phase === 'running' ? <Activity>{pending.title} · {pending.step}</Activity>
           : <ApprovalSlot project={project?.id} />}
       </Answer>
@@ -111,7 +120,7 @@ export function ActionComposer({ project, select, members }: {
   const submit = async () => {
     if (!text.trim() || active) return
     if (project?.id !== scope.projectId) { report('请重新选择协作项目。'); return }
-    if (mention) {
+    if (mention && mention[1] !== '析境') {
       if (!project) { report('请先选择项目，再点名搭档。'); return }
       if (matches.length !== 1) { report('没有找到唯一的制作搭档，请从顶栏「创作搭档」中选择。'); return }
       const member = matches[0]

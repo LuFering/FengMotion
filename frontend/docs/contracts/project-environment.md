@@ -1,6 +1,6 @@
 # 项目环境上下文注入 API 契约（0.2.2）
 
-**已查验**　2026-12-29，静态快照、授权源直查、析境事实索引与本机多状态连拍。
+**已查验**　2026-12-30，环境源库、快照差异、静态快照、授权源直查、析境事实索引与本机多状态连拍。
 前缀：`/api/projects/{projectId}/environments`（响应头 `Cache-Control: no-store`）。
 
 ## 1. 数据模型
@@ -30,13 +30,32 @@
 | `warnings` | `string[]` | 限制或缺失能力提示（如未安装本机 Blender CLI） |
 | `createdAt` / `syncedAt` | `string` | ISO-8601 时间戳 |
 
+### 同步状态与差异
+
+- 列表项还含 `sourceId`（可空）、`sourceFingerprint`（可空）、`syncStatus` 和 `staleReason`。旧授权可独立使用，缺少指纹时提示刷新。已核对一致为 `fresh`，元数据变化为 `stale`，来源不可用或核对超时为 `source_missing`，无项目授权为 `unlinked`。
+- 指纹采样至多 256 项、12 层的相对名称、修改时间和大小，项目列表共享 40ms 等待预算。未采样文件和原时间戳下的同大小修改可能漏报。可随时手动刷新。
+- 刷新返回的 `refreshDiff` 同步写入事实索引，含 `authority:"fact"`、`previousSyncedAt`、`syncedAt`、`hasChanges`。六组 `addedFiles / modifiedFiles / removedFiles / addedRoutes / addedComponents / addedAssets` 均为 `{count,samples:string[]}`，排序后最多展示 12 条。按实际纳入的文本及资产快照比较内容，排除生成索引和实拍。路由和组件取自静态提取结果，不能代表完整仓库差异。
+
 ## 2. 端点清单
+
+全局端点以 `/api/environment-sources` 为前缀，响应不含宿主路径。来源视图包括 `sourceId,name,kind,detectedKind,displaySource,defaultLiveUrl,defaultIncludePaths,defaultMaxFiles,note,createdAt,updatedAt,available,attachedProjectIds`。
+
+| 方法 | 相对路径 | 请求与响应 |
+| --- | --- | --- |
+| GET | 根 | `200 {items}` |
+| POST | `/probe` | 用户提交 `{sourcePath,kind?}` 得到探测结果，不授权 |
+| POST | 根 | 用户提交 `{sourcePath,kind?,name?,defaultLiveUrl?,defaultIncludePaths?,defaultMaxFiles?,note?}`，返回 201 与来源视图。重复路径返回 409 |
+| PATCH | `/{sourceId}` | 更新名称、备注和三个默认值，返回 200 与来源视图。仅影响以后挂载，更换路径须重新登记 |
+| DELETE | `/{sourceId}` | 204，撤销全部关联绑定，保留项目副本和历史记录 |
+
+项目端点沿用 `/api` 前缀。
 
 | 方法 | 路径 | 请求体 | 响应 |
 | --- | --- | --- | --- |
 | `GET` | `/projects/{projectId}/environments` | — | `200 { items: ProjectEnvironmentItem[] }` |
 | `POST` | `/projects/{projectId}/environments/probe` | `{ sourcePath, kind? }` | `200 ProjectEnvironmentProbe` |
-| `POST` | `/projects/{projectId}/environments` | `{ sourcePath, name?, kind?, note?, includePaths?, maxFiles?, liveUrl? }` | `201 ProjectEnvironmentItem` |
+| `POST` | `/projects/{projectId}/environments` | `{ sourcePath, name?, kind?, note?, includePaths?, maxFiles?, liveUrl?, saveToLibrary? }` | `201 ProjectEnvironmentItem` |
+| `POST` | `/projects/{projectId}/environments/attach` | `{sourceId,name?,liveUrl?,note?}`，额外字段拒绝，同源重复挂载返回已有项 | `200 ProjectEnvironmentItem` |
 | `POST` | `/projects/{projectId}/environments/{envId}/refresh` | `{}` | `200 ProjectEnvironmentItem` |
 | `POST` | `/projects/{projectId}/environments/{envId}/capture` | `{ url?, label?, theme?, width?, height?, steps? }` | `200 ProjectEnvironmentItem` |
 | `POST` | `…/{envId}/env_list` | `{subdir?,maxEntries?}` | `{envId,truncated,entries:[{relativePath,kind}]}` |
@@ -53,7 +72,8 @@
 - `env_list` 只列一层，默认 60 条，最多 200 条。`kind` 为 `directory` 或 `file`。省略 `subdir` 从授权根开始。单文件授权仅允许该文件。
 - `env_read` 以 1 起算，含首尾行，最多返回 200 行或 32 KiB。超长单行也截断。只查看文件前 512 KiB。
 - `env_search` 按区分大小写的文本匹配，关键词最多 160 字符，默认 20 条，最多 60 条。单次遍历至多 32 层、14,000 项、12 MiB 文本，每个文件至多扫描 512 KiB。遇到限额检查 `truncated`。
-- 注入时把规范化源位置写入宿主私有 SQLite 授权，按项目和环境 ID 绑定。项目索引 `.fengmotion/environments/index.json` 仅保留展示信息与引用。删除环境同步撤销授权。旧快照或复制到另一项目的索引仍可列出，重新注入后才能直查、刷新、整理或连拍。
+- `saveToLibrary` 省略时维持旧接口语义。显式保存或挂载时，项目授权通过 `sourceId` 解析宿主源库。普通本机文档接口不能访问两个私有命名空间。授权有效时 `env_read` 还可读取当前环境的 `manifestPath`。
+- 独立注入时把规范化源位置写入宿主私有 SQLite 授权，按项目和环境 ID 绑定。项目索引 `.fengmotion/environments/index.json` 仅保留展示信息与引用。删除环境同步撤销授权。旧快照或复制到另一项目的索引仍可列出，重新注入后才能直查、刷新、整理或连拍。
 - 每次核对项目归属、授权和真实路径，拒绝绝对路径、父级跳转、符号链接、隐藏文件、凭据与私钥，跳过依赖和构建产物。输出使用相对路径或 `~`。无效参数返回 400 `invalid_arguments`，授权或访问越界返回 403 `environment_denied`，缺失项目或环境返回 404。
 
 ## 4. 事实与抓拍

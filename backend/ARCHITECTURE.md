@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+## 环境源库（2026-12-30）
+
+`project/api/EnvironmentSourceController` 处理宿主授权入口，`project/service/EnvironmentLibrary` 维护私有源记录和绑定关系，`EnvironmentChanges` 采样元数据并对比项目快照。`ProjectEnvironmentService` 复用原提取、索引和交换流程。`creation/service/BotArchitecture` 将确定性动作映射到同一服务，任务投影仍由 `BotProjectTasks` 管理。
+
 ## 环境勘景与透明回执（2026-12-29）
 
 `project/service/ProjectEnvironmentService` 绑定私有授权、快照与抓拍，`EnvironmentSource` 处理限额和路径，`EnvironmentFacts` 生成事实文件。`creation/service/EnvironmentTools` 供父回合和析境共用。`BotArchitecture` 执行只读架构任务，`BotReceipt` 投影新旧账本，`common/LocalPrivacy` 处理宿主信息。抓拍桥在 `remotion/env-live-capture.mjs`。
