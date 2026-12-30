@@ -1,3 +1,4 @@
+import { WorkflowSpecialist } from './WorkflowSpecialist'
 import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { errorMessage } from '@/shared/lib/errorMessage'
 /**
@@ -612,6 +613,14 @@ function SourceSkillWorkflowInner({ workflowId, initialNodeId, initialStep, onBa
         </nav>
 
         <span className="ssw-spacer" />
+        <WorkflowSpecialist name={workflow.name} scope={workflow} read={() => workflow} skillRevision={revision}
+          onLocate={nodeId => {
+            const step = steps.find(s => 'skill-step:' + s.id === nodeId)
+            if (!step) throw new Error('步骤已变化，请重新检查。')
+            production.select(undefined)
+            onSelect(step.id)
+            focusStep(step.id)
+          }} />
 
         <button
           type="button"

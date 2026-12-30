@@ -1,5 +1,6 @@
 import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
-import { ArchitectSettings } from '@/features/bots/components/ArchitectSettings'
+import { CrewPolicy } from '@/features/bots/components/CrewPolicy'
+import { useAgents } from '@/features/bots/agents/context'
 import { ScoutPanel } from '@/features/bots/components/ScoutPanel'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
@@ -98,6 +99,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const [captureTargetId, setCaptureTargetId] = useState<string | null>(null)
+  const { specialists } = useAgents()
   const context = useCrew()
   const parent = context?.projectId === projectId ? context : undefined
   const standalone = useProjectTasks(open && !parent ? projectId : null)
@@ -257,15 +259,15 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
         <DialogHeader className="wb-env-header">
           <DialogTitle className="wb-env-title">
             <UiIcon icon={SemIcons.layers} size="md" />
-            <span>环境上下文注入</span>
+            <span>项目环境</span>
           </DialogTitle>
           <DialogDescription className="wb-env-desc">
-            显式授权外部环境生成只读认知包（源码、设计系统、界面文案、目录树与活体 DOM 坐标），并自动提取品牌 Logo / 图标与高清实拍截图到 <code>public/env-assets/</code>，无需重复上传。
+            仅从你授权的来源读取资料。勘景结果保存在当前项目，抓拍和品牌素材可在制作时引用。
           </DialogDescription>
         </DialogHeader>
 
         <div className="wb-env-scroll">
-          <ArchitectSettings role="environment" />
+          <CrewPolicy domain="environment" projectId={projectId} />
           {crew.error && <div role="alert">任务连接中断 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></div>}
           <section className="wb-env-section" aria-label="已注入环境">
             <div className="wb-env-section-head">
@@ -311,7 +313,7 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                                 variant={showCap ? 'default' : 'ghost'}
                                 size="icon-sm"
                                 aria-label={`抓拍「${item.name}」实时界面`}
-                                disabled={busy}
+                                disabled={busy || specialists.environment.policy === 'deny' || !crew.roster?.environment}
                                 onClick={() => handleOpenCapture(item)}
                               >
                                 <UiIcon icon={SemIcons.camera} size="xs" />

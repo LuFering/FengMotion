@@ -33,6 +33,8 @@ export interface RealModifyInput {
 }
 
 export interface UseRealModifyArgs {
+  delegateMention: (botId: string, target: string, prompt: string, send: (text: string) => Promise<boolean>,
+    trackId?: string, permission?: HarnessSelection['permissionMode']) => Promise<boolean>
   onDraftEdited?: () => void
   buildRequest: (prompt: string, kind: TaskRequest['kind'], useConstraints: ModificationConstraints) => TaskRequest
   capturedPreview: React.RefObject<{ id: string; image: string } | null>

@@ -12,6 +12,9 @@
 
 ## 2. 下一主力阶段（v0.2.3 ~ v0.3.0）
 
+- [x] **全局 Bot 与专员协作的前端入口**　复用灵动岛与应用通知，接入应用动作注册、分级审批、本机轨迹、导演交接和五个界面专员。见[前端决策](docs/decisions/2026-12-30-Bot前端应用动作与审批.md)。
+- [ ] **三层协同后续接入**　服务端复核 BotTurn、工具、项目与对象授权，桌面端提供受控更新检查，按能力补齐素材批量写回、工作流持久补丁、跨端审计及回滚。
+
 - [ ] **环境勘景 Bot「析境」与全平台 Bot 透明协作**（[开发规划](docs/research/2026-12-28-环境勘景Bot开发规划.md) · [工程决策提议](docs/decisions/2026-12-28-Bot透明协作与环境勘景架构.md)）：
   - [ ] P0：落地全平台 Bot 四字段透明回执（`upstreamInput` / `evidence` / `downstreamArtifacts` / `authority`），严格拆分默认挂载的事实层与按需交付的建议层（`advisory`）；开放已授权 `envId` 受控只读穿透工具（`env_list` / `env_read` / `env_search`），确保主 Harness 与 Bot 权限对等；注册架构类 Bot「析境」（`environment`）并与环境注入弹窗联动。
   - [ ] P1：注册 `env.scout.v1` 并扩展 `env-live-capture.mjs` 支持受控声明式多状态只读连拍（回环校验 + 副作用拦截），打通工作台 `@析境`、灵动岛进度与 Bot 页独立环境工作区。

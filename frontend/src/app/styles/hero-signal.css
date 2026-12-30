@@ -1,0 +1,46 @@
+.fm-island[data-hero="notice"][data-expanded="false"] .fm-island-core {
+  overflow: visible;
+  & .fm-island-line { visibility: hidden; }
+}
+.fm-hero-alert, .fm-island-trigger svg.fm-hero-emblem {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fm-island-trigger svg.fm-hero-emblem { width: 21px; height: 21px; margin: auto; }
+.fm-hero-alert svg { position: absolute; fill: var(--fm-cape-red); }
+.fm-hero-alert svg.fm-hero-bang {
+  top: -4px;
+  right: -5px;
+  width: 16px;
+  height: 19px;
+  stroke: var(--fm-caption-ink);
+  stroke-width: 2.4;
+  paint-order: stroke;
+  transform-origin: 50% 100%;
+  rotate: 14deg;
+}
+.fm-island[data-expanded="true"] .fm-hero-bang { right: -1px; top: 0; height: 14px; }
+.fm-hero-alert svg.fm-hero-scarf { bottom: 0; left: 0; width: 30px; height: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .fm-island {
+    &[data-hero="notice"] .fm-robot-body { animation: fm-hero-brace .68s ease-in-out both; }
+    & .fm-hero-bang { animation: fm-hero-realise .65s ease-out both; }
+    & .fm-hero-scarf { animation: fm-hero-badge .29s .36s ease-out both; }
+    &[data-hero="flight"] .fm-hero-emblem { animation: fm-hero-badge .42s .06s ease-out both; }
+  }
+}
+@keyframes fm-hero-realise {
+  0%, 100% { transform: scale(0); }
+  25% { transform: scale(1.12); }
+  40%, 80% { transform: scale(1); }
+}
+@keyframes fm-hero-brace {
+  25% { transform: translateY(-2px) scale(.94, 1.12); }
+  76% { transform: translateY(3px) scale(1.12, .74); }
+  100% { transform: none; }
+}
+@keyframes fm-hero-badge {
+  from { transform: scale(0) rotate(-16deg); }
+  60% { transform: scale(1.12) rotate(4deg); }
+}

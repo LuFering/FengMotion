@@ -31,6 +31,7 @@ let draftStoreMod
 let draftPersistMod
 let homeAutoSendMod
 let homeTransfer
+let director
 
 function deferred() {
   let resolve, reject
@@ -57,6 +58,7 @@ before(async () => {
   draftPersistMod = await server.ssrLoadModule('/src/features/chat/model/draft/draftPersistence.ts')
   homeAutoSendMod = await server.ssrLoadModule('/src/features/chat/model/homeAutoSend.ts')
   homeTransfer = await server.ssrLoadModule('/src/features/workbench/model/homeTransfer.ts')
+  director = await server.ssrLoadModule('/src/features/workbench/services/agentHandoff.ts')
 })
 
 after(async () => {
@@ -589,6 +591,88 @@ test('#09 未编辑的首页交接正常自动发送一次；失败可恢复原�
   const restored = draftStoreMod.restoreDraftTextIfUnedited('p1', 'sHome2', '提示 A：原样发送', clearedVersion)
   assert.equal(restored, true)
   assert.equal(draftStoreMod.getSessionDraft('p1', 'sHome2').text, '提示 A：原样发送')
+})
+
+test('全局 Bot 预填只追加到目标草稿，保留权限和附件，尚无会话时使用项目草稿', () => {
+  const projectId = 'test-prefill'
+  const attachments = [{ kind: 'file', name: '提纲', size: 1 }]
+  draftStoreMod.setSessionDraft(projectId, 'other', { text: '其他会话' })
+  for (const sessionId of ['current', null]) {
+    draftStoreMod.setSessionDraft(projectId, sessionId, { text: '原草稿', permissionMode: 'plan', attachments })
+    director.appendDirectorDraft({ projectId, sessionId }, '追加内容')
+    const draft = draftStoreMod.getSessionDraft(projectId, sessionId)
+    assert.equal(draft.text, '原草稿\n\n追加内容')
+    assert.equal(draft.permissionMode, 'plan')
+    assert.deepEqual(draft.attachments, attachments)
+  }
+  assert.equal(draftStoreMod.getSessionDraft(projectId, 'other').text, '其他会话')
+})
+
+async function directorEngine(t, { approvals = true, models } = {}) {
+  const probe = await server.ssrLoadModule('/src/features/harness/hooks/useHarnesses.ts')
+  const selection = await server.ssrLoadModule('/src/features/harness/hooks/useHarnessSelection.ts')
+  probe.resetHarnessProbeCache()
+  selection.setHarnessSelection({ harness: 'codex', model: 'test-model' })
+  api.installStudioHttpApi({
+    system: { capabilities: async () => ({ agent: { status: 'available' } }) },
+    harnesses: {
+      list: async () => ({ items: [{ id: 'codex', kind: 'headless', status: 'available', capabilities: {
+        interactiveApproval: approvals, permissionModes: approvals ? ['approval_required', 'full_access'] : ['full_access'],
+      } }] }),
+      models: models ?? (async () => [{ id: 'test-model', label: 'Test' }]),
+    },
+  })
+  t.after(() => {
+    api.installStudioHttpApi(null)
+    probe.resetHarnessProbeCache()
+    selection.resetHarnessSelectionForTests()
+  })
+}
+
+test('全局 Bot 发起先等待模型清单，只准备不抢占会话，保留逐次审批，切走后取消自动发送', async t => {
+  const models = deferred()
+  await directorEngine(t, { models: () => models.promise })
+  const create = spy(async () => ({ session: { id: 'fresh', projectId: 'director', origin: 'server' } }))
+  const pending = director.prepareDirectorStart('director', '拍片头', { create, checkCurrent: spy(), step: spy() })
+  await tick()
+  assert.equal(create.calls.length, 0)
+  models.resolve([{ id: 'test-model', label: 'Test' }])
+  const transfer = await pending
+  assert.deepEqual(create.calls, [[{ projectId: 'director', projectSetup: 'create' }]])
+  assert.equal(transfer.engine.permissionMode, 'approval_required')
+  assert.equal(transfer.engine.model, 'test-model')
+  assert.equal(transfer.agentTextVersion, draftStoreMod.currentFieldVersions('director', 'fresh').text)
+  const draft = draftStoreMod.getSessionDraft('director', 'fresh')
+  assert.equal(draft.text, '拍片头')
+  assert.equal(draft.permissionMode, 'approval_required')
+  const decision = homeTransfer.decideWorkbenchHomeAutoSend({
+    pending: { ...transfer, cancelOnSwitch: true }, projectId: 'director', activeSessionId: 'other',
+  })
+  assert.equal(decision, 'cancel')
+})
+
+test('不支持逐次审批时全局 Bot 不创建会话、不自动降级为完全访问', async t => {
+  await directorEngine(t, { approvals: false })
+  const create = spy()
+  await assert.rejects(director.prepareDirectorStart('director', '拍片头', { create, checkCurrent: spy(), step: spy() }), /权限/)
+  assert.equal(create.calls.length, 0)
+})
+
+test('发起时拒绝本地兜底、错误项目和等待期间的会话切换，不写入错误会话', async t => {
+  await directorEngine(t)
+  const projectId = 'guarded'
+  const id = 'target'
+  for (const session of [{ projectId, origin: 'local', id }, { projectId: 'other', origin: 'server', id }]) {
+    await assert.rejects(director.prepareDirectorStart(projectId, '要求', {
+      create: async () => ({ session }), checkCurrent: spy(), step: spy(),
+    }), /会话创建失败/)
+  }
+  let current = true
+  await assert.rejects(director.prepareDirectorStart(projectId, '要求', {
+    create: async () => { current = false; return { session: { projectId, origin: 'server', id } } },
+    checkCurrent: () => { if (!current) throw new Error('会话已切换') }, step: spy(),
+  }), /会话已切换/)
+  assert.equal(draftStoreMod.getSessionDraft(projectId, id).text, '')
 })
 
 /* ------------------------------------------------------------------ */

@@ -1,5 +1,6 @@
 import type { Bot } from '@/features/bots/model/types'
-import { projectTaskState, projectTaskTitle, type ProjectBotTask } from '@/features/bots/model/projectTasks'
+import type { PartnerSignal } from '@/features/bots/model/partnerActivity'
+import { canApplyTask, projectTaskState, projectTaskTitle, type ProjectBotTask } from '@/features/bots/model/projectTasks'
 import type { TaskSnapshot } from '@/features/bots/services/projectTaskStream'
 import type { IslandSignal } from '@/shared/lib/islandSignals'
 import { activityPriority, registryFace, type Activity } from './islandActivity'
@@ -89,9 +90,36 @@ export function withApprovals(items: Activity[], waiting: import('@/api/workflow
   if (!waiting.length) return items
   const approvals = waiting.map(target => ({
     ...target, id: 'approval:' + target.approvalId, status: 'waiting' as const, source: 'creation' as const, stage: '等待审批',
+    approvalMemberId: items.find(i => i.source === 'creation' && i.botId && i.projectId === target.projectId
+      && i.sessionId === target.sessionId && i.requestId === target.requestId)?.botId,
   }))
-  return [...approvals, ...items.filter(item => !waiting.some(target =>
-    target.projectId === item.projectId && target.requestId === item.requestId))]
+  // 旧工作流没有会话标识，仍按项目和请求替换。独立委托保留自己的操作入口。
+  return [...approvals, ...items.filter(item => item.source === 'bot' || !waiting.some(target =>
+    target.projectId === item.projectId && target.requestId === item.requestId
+    && (item.sessionId == null || target.sessionId === item.sessionId)))]
+}
+
+// 岛上只读文件名，完整对象仍保留在可访问名称、任务明细与审批里。
+export const islandTrack = (task?: ProjectBotTask) => task?.track?.split('/').at(-1) || task?.track
+export const islandDelivery = (task?: ProjectBotTask) => task?.state === 'delivered'
+  ? canApplyTask(task) ? '待应用' : '已交付'
+  : undefined
+
+/** 旁路读取完整实况。主岛内与父回合合并的委托仍有独立身份，父回执不重复计入。 */
+export function partnerSignals(all: Activity[]): PartnerSignal[] {
+  const signals: PartnerSignal[] = []
+  for (const item of all) {
+    const { id, projectId, status, task } = item
+    if (item.mock || status === 'cancelled') continue
+    const registryId = item.source === 'skill' ? 'architect' : item.source === 'bot' ? item.registryId : undefined
+    const memberId = item.source === 'creation' ? item.approvalMemberId ?? item.botId : undefined
+    if ((!registryId && !memberId) || (!projectId && item.source !== 'skill')) continue
+    const mark = item.approvalId ? 'approval' : task?.state === 'delivered' ? 'review'
+      : status === 'waiting' ? 'question' : status === 'running' ? item.executing ? 'working' : 'queued' : status
+    const label = islandDelivery(task) ?? (task ? projectTaskState(task).label : item.stage)
+    signals.push({ id, projectId, registryId, memberId, mark, label, taskId: task?.taskId })
+  }
+  return signals
 }
 
 export function mainActivities(items: Activity[]) {

@@ -1,3 +1,5 @@
+import { AgentNotice } from '@/features/bots/agents/AgentNotice'
+import { useAgents } from '@/features/bots/agents/context'
 import { useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -9,7 +11,8 @@ import { onToast, onToastDismiss, toastDuration, toastPlacement, type ToastMessa
  * - 带可执行按钮等待用户点击的通知展示于界面右下侧（data-placement="bottom-right"）
  * 两个定位区独立维护槽位，互不顶替；悬停和键盘聚焦期间暂停自动关闭。
  */
-export function AppToast() {
+export function AppToast({ settingsOpen }: { settingsOpen: boolean }) {
+  const { active, folded } = useAgents()
   const [slots, setSlots] = useState<Record<ToastPlacement, ToastMessage | null>>({
     'top-center': null,
     'bottom-right': null,
@@ -43,7 +46,8 @@ export function AppToast() {
           onDismiss={(id) => clearSlot('top-center', id)}
         />
       )}
-      {slots['bottom-right'] && (
+      <AgentNotice suspended={settingsOpen} />
+      {!settingsOpen && (active?.phase !== 'approval' || folded) && slots['bottom-right'] && (
         <ToastSlot
           key={`bottom-right:${slots['bottom-right'].id}`}
           message={slots['bottom-right']}

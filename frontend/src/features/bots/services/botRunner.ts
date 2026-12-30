@@ -9,6 +9,7 @@
  * 取消时只通知后端停止，状态以后端轮询终态为准，不在本地假装已停止。
  */
 import { useSyncExternalStore } from 'react'
+import { upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
 import { ApiError, studioHttpApi } from '@/api'
 import type { FilmCreateResult } from '@/api/workflowContext'
 import {
@@ -95,7 +96,12 @@ function updateStoredRun(id: string, patch: Partial<BotRun>): void {
   upsertRun({ ...current, ...patch })
 }
 
-function applyJobState(runId: string, job: CreationJob): void {
+function applyJobState(run: BotRun, job: CreationJob): void {
+  const runId = run.id
+  if (job.projectId !== run.projectId || job.requestId !== runId || job.sessionId !== run.sessionId ||
+      job.userMessageId !== run.userMessageId) return
+  // 与工作台共享订阅。首轮列表可能先于提交返回，此时直接用已受理的作业开启增量读取。
+  upsertCreationJob(run.projectId, job)
   const nextState = mapJobState(job.state)
   // 回复与终态一并保存，避免刷新时留下没有结果且不会再接回的记录。
   if (isTerminal(nextState) && nextState !== 'cancelled') return
@@ -174,7 +180,7 @@ async function runCreationJob(run: BotRun, bot: Bot): Promise<void> {
         selection: run.engine ?? readHarnessSelection(),
         ...(bot.skill === 'auto' ? {} : { skill: bot.skill }),
       },
-      (job) => applyJobState(run.id, job),
+      (job) => applyJobState(run, job),
     )
     finalizeFromResult(run.id, result)
   } catch (error) {
@@ -195,7 +201,7 @@ async function resumeCreationJob(run: BotRun): Promise<void> {
         sessionId: run.sessionId,
         userMessageId: run.userMessageId,
       },
-      (job) => applyJobState(run.id, job),
+      (job) => applyJobState(run, job),
     )
     finalizeFromResult(run.id, result)
   } catch (error) {

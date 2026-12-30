@@ -1,8 +1,27 @@
 # ARCHITECTURE.md — 代码地图
 
+## Bot 对话（2026-12-30）
+
+- `features/bots/model/dialogue` 按项目、本机成员和工程名册身份组装消息，区分运行与任务标识，校验引用和可预演的秒数。`components/Dialogue` 复用提问、回复、流式文字和审批落点，全局指令与项目委托各自保留执行入口。
+- `components/ProjectDialogue` 负责阅读位置与深链。`RunReply` 与工作台共用 `chat/model/threadItems` 的 `creationThreadMessage` 和 `AiMessageBlock`，按同一顺序显示正文、思考段、工具树、搜索与交付。通过 `finalContent` 和 `actions` 放入稿件阅读器与采用操作。实时审批交给 `TurnApprovals`，清单使用 `ChecklistDrawer`。
+- `components/useBotThread` 中的 `useBotReplies` 按可见会话读取历史。`model/conversation` 核对会话、用户消息与作业请求，合并历史和当前稿件。`services/botRunner` 将已核验作业同步到 `creationTurnsStore`，沿用原来的提交、停止和终态处理。`PartnerContext` 仅传当前回合身份与短状态给 `useIslandActivities`，不保存增量正文。
+- `components/ConversationTask` 处理工程委托的追问、样例对照与工作稿采用。`Manuscript` 在识别到标准脚本时展示分镜。动作申请的 `entryKey` 只用于将审批定位到消息，不参与授权或写入持久审计记录。
+
+## 子 Bot 与创作对象（2026-12-30）
+
+- `features/bots/components/TaskPreview` 在应用壳提供临时预览上下文。`taskPreviewContext` 只传项目与任务标识，区分指针和键盘来源，离开或卸载即释放。`PartnerPresence`、`IslandRail` 和 `ProjectBotMenu` 使用已有任务流，工作台核对当前项目、版本及已知源码摘要后再标出原对象。
+- `features/workbench/model/reviewPreview` 匹配回执样例与审片时间范围，按两份原文的换行点对齐短句。`TimelineRuler`、`ReviewHandoff` 与 `TimelineRows` 共用临时预览，播放头与已选标记独立保存。
+- `features/workbench/model/crewReview` 给时间线标记附上原审片任务和序号。`WorkbenchTimeline` 管理展开、回到轨头和定位，`components/timeline/ReviewHandoff` 只呈现原标记及对应回执。文件范围、幂等和续答匹配在 `features/bots/model/reviewHandoff`，与 `CrewCards` 共用。委托和采用都经过 `useProjectTasks` 与既有审批网关。
+- `features/bots/components/TrackCrew` 负责所在轨道的派单与连接。`ScoutPanel` 和 `bots/model/scout` 负责实拍来源与引用，`EnvironmentDesk` 按项目和环境保存提问。
+- `features/bots/components/LibraryAgent` 在域内工具栏展开检查条，画布和放映模式沿用浮层。检查结果只在本视图监听对象指向和焦点，预览与执行分开，提交前重新比对范围。素材、参考片、工作流域各自提供检查逻辑、范围快照和定位方法，界面检查不写入工程。
+
+## Bot 设置与项目协作（2026-12-30）
+
+`features/settings/components/SettingsBotSection` 使用现有设置窗口分区和 `features/bots/agents` 的授权状态。应用入口通过 `BotSettingsTarget` 定位专员和成员，权限管理与原项目导航分开。成员预览由 `AgentProvider` 共享。`BotModelSettings` 与 `bots/model/memberPreferences` 负责模型和析木偏好，`bots/components/TrackPresets` 分离跨项目默认方案与本项目空闲轨道应用。
+
 ## 环境勘景与透明回执（2026-12-29）
 
-`features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ArchitectSettings`、`ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
+`features/bots/components/EnvironmentDesk` 负责项目选景与提问，和工作台 `EnvironmentInjectDialog` 共用 `ScoutPanel` 与 `useScoutOrder`。任务归 `projectTaskStream`，灵动岛按 `registryId` 与 `taskId` 定位。各成员卡片复用 `TaskReceipt`，`model/scout` 负责步骤约束与事实更新判断。只读接口和抓拍 DTO 在 `api/projectEnvironments.ts`。
 
 ## 工作台审批（2026-12-29）
 
@@ -22,12 +41,14 @@ settings-model 提供默认权限，useDraftStore 迁移旧意图，harness/mode
 
 - **工作台对话**　`features/chat/components/conversation/AiMessageBlock.tsx` 按对话顺序组合正文、思考和工具调用。`toolDisplay.tsx` 负责调用分组和动作摘要，`TaskList.tsx` 与 `WebSearchTrace.tsx` 负责增量展示和历史回看。`StreamedText.tsx` 与 `hooks/reply/useSmoothStreamText.ts` 控制末段正文的显示进度，`hooks/thread/useScrollFollow.ts` 管理对话阅读位置和贴底跟随。显示节奏不改变服务端事件或持久化内容。
 
-- **角色空间**　BotWorkspace 维护单人和并肩模式。BotBrief 保留居中首屏。BotThread 按时间合并派单与直接对话，CrewCards 复用交付操作。StudioTools 管理班底方案、连接、试跑和析木的技能包。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
+- **项目专员**　ProjectDesk 管理委托、草稿与引用。ProjectDialogue 组合对话与委托，工作台仍使用 CrewCards。projectTaskStream 为同一项目共享 SSE，crewTracks 只复用已核验时间线。
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
 - **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 嵌入式输入框 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。`rightpanel/WorkbenchModelCapsule` 负责引擎与模型两级浏览、跨引擎搜索和运行模式选择。`rightpanel/ReasoningSlider` 用共享滑轨呈现当前模型的推理档位。
-- **顶栏创作动态**　`app/AppShell.tsx` 持有唯一的 `useIslandActivities`。创作、出片与 `shared/lib/islandSignals.ts` 发布已有回执，`features/bots/services/projectTaskStream.ts` 按项目复用 SSE。`app/islandActivity.ts` 映射身份与阶段，`app/islandFeed.ts` 负责排序、去重与内存历史。`DynamicIsland`、`IslandSatellite`、`useIslandSwipe` 管理主行、卫星与横滑。`IslandRail` 复用既有取消、追问和采用服务。`IslandCrew` 与 `useIslandCrew` 负责点名，`IslandDrop` 和 `islandDelivery` 分发文件与仓库地址，`islandCommands` 复用全局搜索。`shared/hooks/usePreviewPlayback.ts` 以原播放器为唯一时钟，`IslandPlayback` 只订阅跨页播控。
+- **顶栏创作动态**　`app/AppShell.tsx` 持有唯一的 `useIslandActivities`。创作、出片与 `shared/lib/islandSignals.ts` 发布已有回执，`features/bots/services/projectTaskStream.ts` 按项目复用 SSE。`app/islandActivity.ts` 映射身份与阶段，`app/islandFeed.ts` 负责排序、去重与内存历史。`DynamicIsland`、`IslandSatellite`、`useIslandSwipe` 管理主行、卫星与横滑。`IslandRail` 复用既有取消、追问和采用服务。`IslandCrew` 与 `useIslandCrew` 负责点名，`IslandDrop` 和 `islandDelivery` 分发文件与仓库地址，`islandCommands` 复用全局搜索。`shared/hooks/usePreviewPlayback.ts` 以原播放器为唯一时钟，`IslandPlayback` 只订阅跨页播控。顶栏的会话快照只带项目身份与播放开关，时间码更新留在播控组件。
+- **机器人动画**　`features/robot/robotIdle.ts` 和 `robotPresence.ts` 定义节拍与位置转换。`app/DynamicIsland.tsx` 只挂载一份 `useRobotIdle`，通过 `app/useRobotPresence.ts` 驱动出逃和回位。`app/RobotFlight.tsx` 测量按钮与对话落点，`app/RobotEscapeSign.tsx` 保留原按钮入口。`features/bots/components/ActionComposer.tsx` 通过 `features/robot/RobotDock.tsx` 登记欢迎页或最新消息的位置。顶栏订阅 `useRobotDock`，经 portal 挂载 `RobotArrivalAvatar`。两端共用 `RobotIdleStage` 的矢量道具与工作台 `EyeTracker` 的表情、视线。`app/useRobotFeedback.ts` 和 `features/robot/robotMood.ts` 识别回执变化，`useRobotGesture.ts` 与 `robotGesture.ts` 处理欢迎头像的轻点、长按与拖动。
+- **首页英雄彩蛋**　`features/home/components/HomeBrandLine.tsx` 在组件内保存当前阶段，通过 `useRobotDock` 登记品牌行和三角标。灵动岛的 `EyeTracker` 可短时追视移动的元素，`app/HeroSignal.tsx` 在原按钮内绘制感叹号与盾徽。`features/robot/homeRescue.ts` 计算飞行和接标位置，`HomeRescue.tsx` 将机器人与 `HeroCape.tsx` 从飞行层移入品牌行。收起装扮后由 `RobotArrivalAvatar` 的 `home` 分支接手。这个分支与 Bot 欢迎页复用手势和闲时动作，类型上不接收任务心情。离开首页即释放落点并取消计时和动画帧，无跨页存储。
 - **轨道样本**　`live-preview/harness/trackSamples.ts` 使用离屏画面单独登记片段，`capture.ts` 克隆单个图层，`audioPeaks.ts` 与成片混音共用解码算法。`features/workbench/model/trackSamples.ts` 仅装饰同项目、同指纹的渲染清单，`TimelineRows` 只展示各轨自身样本。
 
 - **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。
@@ -64,7 +85,9 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 前端为 React + TypeScript + Vite 单页应用（`src/`）：
 
-- 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 创作 `Bots`（`BotWorkspace` 单人和双栏布局、`PairDelivery` 与 `model/pair.ts` 分镜交接和方案定位、`BotTaskList` 项目成员浮层、`model/team.ts` 成员身份与交接草稿、`BotBrief` 首轮提问、`Assignment` 任务确认、`BotThread` 轻对话、`BotOverview` 角色概览与项目任务、`BotHandoff` 多人交接与内容预览、`BotProfile` 资料编辑，以上三者与 `BotExecution` 共用页面内右栏，执行流复用工作台 `RightPanelThread` 的消息线程与实时执行流、`Delivery` 成稿预览、`BotManuscript` 按需读稿）、资源库入口、社区占位。
+- 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 协作空间 `Bots`、资源库入口、社区占位。
+- **全局 Bot**　`features/bots/agents` 下的 `catalog` 定义类型与可用边界，`commands` 解析应用指令，`actions` 声明参数、风险与范围，`registry` 管理策略、待审请求、记录和撤销。`App` 注入真实应用适配器，`AgentProvider` 跨视图保留状态。`DynamicIsland` 主行复用 `IslandCommand`，`AppToast` 的右下槽承载 `AgentNotice`。跨页预填和发起制作由 `workbench/services/agentHandoff` 与工作台处理。
+- **项目协作**　`features/bots/Bots` 管理项目与当前对话。`AppTitleBar` 在灵动岛左侧常驻 `BotContacts`。`app/islandFeed.partnerSignals` 从现有实况提取标识与状态，`features/bots/model/partnerActivity` 按项目和成员合并，`PartnerPresence` 展示角标。点头像通过 `PartnerContext` 按实况 ID 定位 `DynamicIsland` 的 `IslandRail`，前端审批沿用 `AgentProvider.review`。Bot 页通过 `BotTitleSlot` 原地切换对话，其他页面经导航守卫进入选中的搭档。`BotModelButton` 复用 Harness 的 `ModelCapsule`，全局选择与工作台共享，成员选择与设置共用 `saveMemberPreference`。`ActionComposer` 承载全局对话、点名草稿和专员入口，`ProjectDesk` 组合 `ProjectDialogue` 与勘景入口，`Journal` 检索审计摘要。`AgentNotice` 通过 Portal 把同一审批卡放在对话内，离开后复用通知槽。历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
 - 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 
   我的素材中 useAssetNavigation 管理会话位置，useAssetLoad 读取一页并保留勾选和详情，useAssetCollections 按需读取分类，model/assetPaging 为旧服务提供等价的本地筛选，model/pendingDelivery 维护清单投递规则。

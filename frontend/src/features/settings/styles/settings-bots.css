@@ -1,0 +1,50 @@
+.set-modal .set-bots {
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.set-modal .set-bots .set-row {
+  min-height: 44px;
+  padding-block: 8px;
+}
+.set-bots .fm-seg {
+  width: 192px;
+  height: 28px;
+  padding: 2px;
+}
+.set-bots .fm-seg-item { font-size: var(--fm-text-sub); }
+.set-modal .set-bots .set-bot-link {
+  justify-content: flex-start;
+  min-height: 40px;
+  height: auto;
+  gap: 12px;
+  padding: 8px 4px;
+  border-radius: 0;
+  color: var(--fg);
+  font-size: var(--fm-text-body);
+}
+.set-bots .set-bot-link:hover { background: var(--hm-hover); }
+.set-bots .set-bot-link :is(svg, small, span), .set-bot-crumb { color: var(--dim); }
+.set-bots .set-bot-link :is(small, span) { font-size: var(--fm-text-meta); font-weight: 400; }
+.set-bots .set-bot-link span { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.set-bot-crumb { display: flex; align-items: center; gap: 8px; }
+.set-bot-crumb strong { font-size: var(--fm-text-body); color: var(--fg); }
+.set-bots .set-bot-note textarea {
+  resize: vertical;
+  min-height: 72px;
+  max-height: 180px;
+  field-sizing: fixed;
+  font-size: var(--fm-text-body);
+}
+.set-modal .set-bots .set-bot-note { padding-block: 12px; }
+.set-bots [role="alert"] { color: var(--bad); font-size: var(--fm-text-body); }
+.set-modal .set-bots .set-row-label b { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .set-modal .set-bots .set-row { flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .set-modal .set-bots .set-row-control { width: auto; }
+  .set-modal .set-bots .set-row-label { flex: 1 1 128px; }
+}
+
+/* Radix 将模型菜单挂在 body，层级要高于设置窗口。 */
+.set-backdrop:has(.set-bots) ~ [data-radix-popper-content-wrapper] .wc-model-dialog {
+  z-index: 110;
+}

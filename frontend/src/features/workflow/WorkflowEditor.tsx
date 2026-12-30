@@ -42,6 +42,7 @@ import { useEditorEffects } from '@/features/workflow/hooks/editor/useEditorEffe
 import { useEditorHistory } from '@/features/workflow/hooks/editor/useEditorHistory'
 import { EditorRunDrawer } from '@/features/workflow/components/editor/EditorRunDrawer'
 import { EditorInspectorPanel } from '@/features/workflow/components/editor/EditorInspectorPanel'
+import { WorkflowSpecialist } from './components/WorkflowSpecialist'
 import { EditorCanvas } from '@/features/workflow/components/editor/EditorCanvas'
 import { EditorBuildPanel } from '@/features/workflow/components/editor/EditorBuildPanel'
 import { canvasDuration, canvasSafeArea, fitCanvas, layoutNodes, overlayInset } from '@/features/workflow/hooks/editor/canvasFrame'
@@ -500,6 +501,8 @@ function EditorInner({ workflowId, initialNodeId, onBack, onOpenProject, onOpenW
 
         {/* 右上动作微岛：条件恢复 · 保存 · 运行记录 · 更多 · 运行/评估 */}
         <div className="wfe-pill wfe-pill-right">
+          <WorkflowSpecialist name={name} scope={snapshot} read={snapshot}
+            onLocate={id => { production.select(undefined); locateNode(id) }} />
           {realRun && <SourceEnginePicker disabled={running || runStarting} />}
           {!running && sameProject && lastRun?.definition && lastRun.status === 'running' && (
             <button type="button" className="wfe-run-pill" disabled={dirty || production.beforeBlocked} title={production.beforeBlocked ? '请先完成前置节点' : dirty ? '先保存工作流' : undefined} onClick={() => resumeSavedRun()}>

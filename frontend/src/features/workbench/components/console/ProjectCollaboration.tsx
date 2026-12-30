@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { environmentKindLabel, listProjectEnvironments, type ProjectEnvironmentItem } from '@/api/projectEnvironments'
+import { useAgents } from '@/features/bots/agents/context'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { taskStatus, useProjectBots } from '@/features/bots/components/useProjectBots'
 import { TrackCrew } from '@/features/bots/components/TrackCrew'
+import { CrewPolicy } from '@/features/bots/components/CrewPolicy'
 import { CrewPreflight, ParallelCrewCheck } from '@/features/bots/components/ProjectBotMenu'
 import { projectTaskState, projectTaskTitle } from '@/features/bots/model/projectTasks'
 import { identity } from '@/features/bots/model/team'
@@ -21,6 +23,7 @@ import type { WorkbenchConsoleProps } from './WorkbenchConsole'
 
 export function ProjectBots({ projectId, onOpenBots, onReferenceAdoption }: Pick<WorkbenchConsoleProps,
   'projectId' | 'onOpenBots' | 'onReferenceAdoption'>) {
+  const { openBotSettings } = useAgents()
   const { tasks, bots, adopted, runs, adoptions, saveError } = useProjectBots(projectId)
   const crew = useCrew()
   const stopping = useStoppingRunIds()
@@ -29,8 +32,8 @@ export function ProjectBots({ projectId, onOpenBots, onReferenceAdoption }: Pick
   const server = crew?.items.filter(t => t.projectId === projectId && ['running', 'waiting', 'failed'].includes(projectTaskState(t).s))
   return <section data-section="bots" tabIndex={-1}>
     <div className="wb-sheet-row">
-      <h3><UiIcon icon={SemIcons.bot} size="sm" />Bot 协作</h3>
-      {onOpenBots && <Button variant="ghost" size="xs" onClick={() => onOpenBots({ projectId, view: 'members' })}>管理 Bot 成员</Button>}
+      <h3><CrewPolicy domain="studio" projectId={projectId} /></h3>
+      <Button variant="ghost" size="xs" onClick={() => openBotSettings({ domain: 'studio' })}>管理专员权限</Button>
     </div>
     {crew?.error && <p role="alert">连接中断，正在重试 <Button size="xs" variant="ghost" onClick={crew.reload}>重新连接</Button></p>}
     {crew?.roster && <div className="bt-crew-actions">
@@ -57,9 +60,6 @@ export function ProjectBots({ projectId, onOpenBots, onReferenceAdoption }: Pick
         <UiIcon icon={SemIcons.chevronRight} size="xs" />
       </Button>
     })}
-    {onOpenBots && <Button variant="ghost" size="xs" onClick={() => onOpenBots({ projectId, view: 'members', assign: true })}>
-      <UiIcon icon={SemIcons.plus} size="xs" />分配本机任务
-    </Button>}
     {adopted.length > 0 && <h4>已采用稿件 · {adopted.length}</h4>}
     {adopted.map(item => {
       const expanded = preview === item.id

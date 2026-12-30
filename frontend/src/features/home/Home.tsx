@@ -5,6 +5,7 @@ import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/m
 import { prepareEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
+import { HomeBrandLine } from './components/HomeBrandLine'
 import { HomeComposer } from '@/features/home/components/HomeComposer'
 import { homeSendGate, queuedSendOutcome } from '@/features/home/model/homeSendGate'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
@@ -359,13 +360,7 @@ export function Home(props: {
                    }} />
             <input ref={imageRef} type="file" accept="image/*" multiple hidden onChange={pickFiles('image')} />
             <input ref={videoRef} type="file" accept="video/*" multiple hidden onChange={pickFiles('video')} />
-            <div className="hf-brandline">
-              <img src="./assets/brand/fengmotion-mark.png" alt="" />
-              <span className="hf-brandname">FengMotion</span>
-              <span className="hf-brandsep" aria-hidden="true">|</span>
-              {/* 首页只做一件事：带着需求开始创作。不再提供「先聊想法」的切换菜单。 */}
-              <span className="hf-brandstart">开始创作</span>
-            </div>
+            <HomeBrandLine />
             <HomeComposer
               projectId={props.projects?.find((project) => project.path === currentWorkdir?.path)?.id ?? null}
               addFiles={addFiles}

@@ -23,6 +23,7 @@
    workflow.css / workbench-a2/tokens.css 里的反向别名形成循环变量。
    每个 token 写两遍声明是有意的 fallback：oklch 不支持时浏览器保留前一条 hex。 */
 html[data-theme="dark"] {
+  --fm-cape-red: oklch(0.68 0.215 25);
   --fm-canvas: #060606;
   --fm-canvas: oklch(0.115 0 0);
   --fm-island: #121214;
@@ -40,6 +41,7 @@ html[data-theme="dark"] {
   --fm-studio-ochre: #EFC27B;
 }
 html[data-theme="light"] {
+  --fm-cape-red: oklch(0.59 0.225 26);
   --fm-canvas: #efefef;
   --fm-canvas: oklch(0.95 0 0);
   --fm-island: #ffffff;
@@ -56,6 +58,7 @@ html[data-theme="light"] {
   --fm-studio-ochre: #9E5918;
 }
 html[data-theme="tactile"] {
+  --fm-cape-red: oklch(0.54 0.193 29);
   --fm-canvas: #ddd6c5;
   --fm-island: #f3efe4;
   --fm-island-ring: #22231f;

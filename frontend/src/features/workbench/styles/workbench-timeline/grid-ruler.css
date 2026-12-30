@@ -360,6 +360,110 @@ html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-cue-dot { background: var(--acc
   box-shadow: none;
 }
 .wb-tl-cue button:is(:hover, :focus-visible) .wb-tl-cue-dot { background: currentColor; opacity: 1; }
+.wb-tl-cue button[data-review-pin] {
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  padding: 0;
+  border-radius: var(--fm-radius-pill);
+  outline: 1px solid var(--fm-studio-ochre);
+}
+.wb-tl-cue button[data-review-pin][aria-expanded="true"] {
+  outline: 2px solid var(--acc-fg, var(--acc));
+  outline-offset: 1px;
+}
+.wb-tl-cue button[data-review-pin] :is(.bt-member-face, .bt-avatar) { width: 18px; height: 18px; }
+.wb-tl-cue:has([data-review-pin])::before { opacity: 1; background: var(--fm-studio-ochre); }
+
+.wb-tl-cue:has([data-preview])::before { background: var(--acc-fg, var(--acc)); }
+.wb-tl-cue button[data-review-pin][data-preview] {
+  outline: 2px solid var(--acc-fg, var(--acc));
+  outline-offset: 1px;
+}
+.wb-tl-review-guide {
+  position: absolute;
+  inset-block: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-inline: 1px solid color-mix(in srgb, var(--acc) 48%, transparent);
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+}
+
+/* 标记、时间和断行都留在轨道区，不为回执挤出另一层顶栏。 */
+.wb-review-handoff {
+  position: relative;
+  z-index: 11;
+  flex: none;
+  max-height: 54%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 4px;
+  color: var(--tx);
+  font: 400 13px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.wb-review-main, .wb-review-meta, .wb-review-controls, .wb-review-people, .wb-review-times, .wb-review-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.wb-review-main { gap: 8px; }
+.wb-review-person[data-slot] { padding-inline: 0; height: auto; border-radius: var(--fm-radius-pill); }
+.wb-review-people { gap: 0; flex: none; }
+.wb-review-people > :nth-child(2) { margin-left: -6px; outline: 2px solid var(--panel); border-radius: var(--fm-radius-pill); }
+.wb-review-copy { flex: 1; min-width: 0; }
+.wb-review-copy strong { display: block; font-weight: 550; }
+.wb-review-handoff > p { color: var(--fm-studio-ochre); margin: 4px 0 0; font-size: 11px; overflow-wrap: anywhere; }
+.wb-review-meta, .wb-review-handoff small { font-size: 11px; color: var(--tx2); }
+.wb-review-meta { gap: 8px; }
+.wb-review-copy strong, .wb-review-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-review-meta .fm-dot { margin-right: 4px; }
+.wb-review-nav { gap: 0; color: var(--tx2); }
+.wb-review-nav button { font-variant-numeric: tabular-nums; }
+.wb-review-nav button:has(small) { gap: 8px; }
+.wb-review-times .fm-seg { max-width: 100%; font-variant-numeric: tabular-nums; }
+.wb-review-times button { padding-inline: 6px; height: 22px; font-size: 11px; }
+.wb-review-controls, .wb-review-times { flex-wrap: wrap; }
+.wb-review-controls { max-width: 44%; justify-content: flex-end; }
+.wb-review-controls button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.wb-review-lines {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+  user-select: text;
+}
+.wb-review-lines > svg { color: var(--tx3); }
+.wb-review-line {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--fm-radius-ctl);
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wb-review-line small { flex: none; }
+.wb-review-line > div { flex: 1; text-align: center; line-height: 1.45; }
+.wb-review-line[data-side="after"] { background: var(--soft); }
+.wb-review-line[data-side="after"] small, .wb-review-line svg { color: var(--acc-fg, var(--acc)); font-weight: 600; }
+.wb-review-line svg { display: inline-block; margin-inline-start: 2px; vertical-align: middle; }
+.wb-review-line [data-linked] { background: var(--p-pick-bg); color: var(--acc-fg, var(--acc)); }
+@container (max-width: 720px) {
+  .wb-review-main { flex-wrap: wrap; }
+  .wb-review-times:has(button:nth-of-type(4)) { order: 1; width: 100%; justify-content: center; }
+}
+@container (max-width: 540px) {
+  .wb-review-nav, .wb-review-times { order: 1; width: 100%; justify-content: center; }
+  .wb-review-lines { grid-template-columns: 1fr; gap: 4px; }
+  .wb-review-lines > svg { display: none; }
+}
 html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-cue button:is(:hover, :focus-visible) {
   box-shadow: inset 1.5px 0 0 #22231f, inset -1.5px 0 0 #22231f, inset 0 -1.5px 0 #22231f;
 }

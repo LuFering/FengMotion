@@ -222,3 +222,65 @@ test('委托去重限于同项目、会话和任务，另一项并行任务仍�
   const delivered = { ...child, status: 'waiting' }
   assert.deepEqual(mainActivities([parent, child, another, otherSession, delivered]), [parent, another, otherSession, delivered])
 })
+
+test('搭档栏按项目与成员合并实况，主岛已收拢的委托仍可点名，初始历史和正文不进入角标', async () => {
+  const { emptyFeed, reconcileTasks, mainActivities, partnerSignals } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const { partnerActivity } = await vite.ssrLoadModule('/src/features/bots/model/partnerActivity.ts')
+  const members = (await vite.ssrLoadModule('/src/features/bots/model/members.ts')).newPreviews()
+  const task = (taskId, botId, state) => ({ ...ids, taskId, botId, state, summary: 'private', question: 'private', phase: 'private' })
+  const snapshot = { projectId: 'p', roster: { detached: ['g'] }, items: [
+    task('a', 'subtitle', 'running'), task('b', 'visual', 'delivered'), task('c', 'subtitle', 'awaiting_info'),
+    task('d', 'polish', 'running'), task('e', 'review', 'queued'), task('f', 'architect', 'reviewed'),
+    task('g', 'script', 'running'), { ...task('h', 'script', 'running'), projectId: 'other' },
+  ] }
+  const { items } = reconcileTasks(emptyFeed, snapshot, members, 1)
+  const all = [...items, { ...activity({}), delegate: { taskId: 'd' } }]
+  assert.ok(!mainActivities(all).some(i => i.taskId === 'd'))
+  const signals = partnerSignals(all)
+  assert.doesNotMatch(JSON.stringify(signals), /private/)
+  const seen = partnerActivity(members, 'p', signals)
+  assert.deepEqual(seen.map(i => [i.owner, i.mark]), [['subtitle', 'question'], ['visual', 'review'], ['polish', 'working'], ['review', 'queued']])
+  assert.equal(seen[0].id, items.find(i => i.taskId === 'c').id)
+  assert.deepEqual(partnerActivity(members, 'other', signals), [])
+  assert.deepEqual(partnerActivity(members, undefined, signals), [])
+})
+
+test('审批沿项目、会话、请求找回本机成员，不改审批导航，不把全局操作归给子 Bot', async () => {
+  const { withApprovals, partnerSignals } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const { partnerActivity } = await vite.ssrLoadModule('/src/features/bots/model/partnerActivity.ts')
+  const members = (await vite.ssrLoadModule('/src/features/bots/model/members.ts')).newPreviews()
+  const primary = members.find(b => b.templateId === 'script')
+  members.push({ ...primary, copyOfTemplate: true, id: 'copy' })
+  const running = { ...activity({}), botId: 'copy' }
+  const target = { ...ids, approvalId: 'approve' }
+  const parallel = { ...running, sessionId: 'other' }
+  const commission = { ...running, source: 'bot', registryId: 'subtitle', taskId: 'child' }
+  const [approved, ...kept] = withApprovals([running, parallel, commission], [target])
+  assert.deepEqual(kept, [parallel, commission])
+  assert.equal(approved.botId, undefined)
+  assert.equal(approved.approvalId, target.approvalId)
+  const signals = partnerSignals([approved, running])
+  const active = { id: 'local', phase: 'approval', step: '等待审批', projectId: 'p' }
+  assert.equal(partnerActivity(members, 'p', [], active).length, 0)
+  const seen = partnerActivity(members, 'p', signals, { ...active, domain: 'studio', registryId: 'script' })
+  assert.deepEqual(seen.map(i => [i.owner, i.local, i.mark]), [['script', true, 'approval'], ['member-copy', false, 'approval']])
+  assert.deepEqual(partnerActivity(members, 'p', [], { ...active, domain: 'studio', memberId: 'gone' }), [])
+  assert.equal(partnerActivity(members, 'p', [], { ...active, domain: 'assets' })[0].name, '素材整理')
+  for (const key of ['projectId', 'sessionId', 'requestId']) {
+    const [other] = withApprovals([running], [{ ...target, [key]: 'other' }])
+    assert.deepEqual(partnerSignals([other]), [])
+  }
+  assert.deepEqual(partnerSignals([{ ...running, mock: true }, { ...running, status: 'cancelled' }]), [])
+})
+
+test('岛内用文件名与真实交付状态，保留原始对象给详情与审批', async () => {
+  const { islandTrack, islandDelivery } = await vite.ssrLoadModule('/src/app/islandFeed.ts')
+  const task = { track: 'public/captions/main.srt', state: 'delivered', sourceHash: 'draft' }
+  assert.equal(islandTrack(task), 'main.srt')
+  assert.equal(task.track, 'public/captions/main.srt')
+  assert.equal(islandTrack({ track: '主画面' }), '主画面')
+  assert.equal(islandDelivery(task), '待应用')
+  assert.equal(islandDelivery({ ...task, advisory: true }), '已交付')
+  assert.equal(islandDelivery({ ...task, sourceHash: '' }), '已交付')
+  assert.equal(islandDelivery({ ...task, state: 'running' }), undefined)
+})

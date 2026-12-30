@@ -3,6 +3,7 @@ import type { ComposerDraft } from './team'
 
 /** 在工作台与 Bot 之间往返时，保留每位成员的未发送文字与发送状态。只驻留在当前窗口内存。 */
 export const taskKey = (projectId: string, botId: string) => JSON.stringify([projectId, botId])
+export const scoutDraftKey = (projectId: string) => JSON.stringify(['app', projectId, 'scout'])
 
 interface DraftState {
   drafts: Record<string, ComposerDraft>

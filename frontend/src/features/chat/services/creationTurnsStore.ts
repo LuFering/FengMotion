@@ -71,21 +71,22 @@ interface Entry {
 const entries = new Map<string, Entry>()
 const announced = new Set<string>()
 /** 最近已结束/刚停止任务的实时过程快照缓存（上限 16 条）：防止停止瞬间在 loadMessages 返回前过程闪烁蒸发。 */
-const lastLiveByRequest = new Map<string, CreationProgressLive>()
+const lastLiveByTurn = new Map<string, CreationProgressLive>()
 
-function rememberLiveProgress(live: CreationProgressLive | null | undefined): void {
+function rememberLiveProgress(projectId: string, sessionId: string, live: CreationProgressLive | null | undefined): void {
   if (!live?.requestId) return
-  if (lastLiveByRequest.size >= 16 && !lastLiveByRequest.has(live.requestId)) {
-    const oldest = lastLiveByRequest.keys().next().value
-    if (oldest) lastLiveByRequest.delete(oldest)
+  const key = JSON.stringify([projectId, sessionId, live.requestId])
+  if (lastLiveByTurn.size >= 16 && !lastLiveByTurn.has(key)) {
+    const oldest = lastLiveByTurn.keys().next().value
+    if (oldest) lastLiveByTurn.delete(oldest)
   }
   // Historical progress may outlive the turn. Approval controls must never come from this cache.
-  lastLiveByRequest.set(live.requestId, live.pendingApprovals?.length ? { ...live, pendingApprovals: [] } : live)
+  lastLiveByTurn.set(key, live.pendingApprovals?.length ? { ...live, pendingApprovals: [] } : live)
 }
 
-export function lastLiveProgressOf(requestId: string | null | undefined): CreationProgressLive | null {
-  if (!requestId) return null
-  return lastLiveByRequest.get(requestId) ?? null
+export function lastLiveProgressOf(projectId: string | null | undefined, sessionId: string | null | undefined, requestId: string): CreationProgressLive | null {
+  if (!projectId || !sessionId || !requestId) return null
+  return lastLiveByTurn.get(JSON.stringify([projectId, sessionId, requestId])) ?? null
 }
 
 export function announceRendered(projectId: string, requestId: string, version?: number | null): void {
@@ -292,7 +293,7 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           const nextLive = applyProgressStreamEvent(prevLive, ev)
           if (nextLive !== prevLive) {
             if (nextLive) {
-              rememberLiveProgress(nextLive)
+              rememberLiveProgress(projectId, sid, nextLive)
               if (ev.type === 'diagnostic') publishDiagnostic(projectId, nextLive.requestId, ev.diagnosticKind, ev.diagnosticDetail)
               else if (ev.type === 'snapshot') publishNewDiagnostic(projectId, nextLive, prevLive)
               if (nextLive.toolCalls !== prevLive?.toolCalls) publishBotProgress(projectId, sid, nextLive)
@@ -424,7 +425,7 @@ async function tick(projectId: string): Promise<void> {
         // A slow fallback GET cannot restore a card that SSE has already settled.
         const live = before === e.snap.progress[sid] ? toProgressLive(p) : e.snap.progress[sid]
         if (live) {
-          rememberLiveProgress(live)
+          rememberLiveProgress(projectId, sid, live)
           progress[sid] = live
         }
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }

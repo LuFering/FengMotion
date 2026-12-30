@@ -1,3 +1,4 @@
+import { CrewDisclosure } from './CrewDisclosure'
 import { TaskReceipt } from './TaskReceipt'
 import { CrewCard } from './CrewCards'
 import type { Crew } from './crewContext'
@@ -113,13 +114,12 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
           </Button>
         </div>
         </>}
-        {(task.sourceHash || abbreviated.length > 0) && <details className="bt-fingerprints">
-          <summary>{abbreviated.length ? '文件路径和指纹' : '文件指纹'}<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
+        {(task.sourceHash || abbreviated.length > 0) && <CrewDisclosure className="bt-fingerprints" label={abbreviated.length ? '文件路径和指纹' : '文件指纹'}>
           {abbreviated.map((file) => <p key={file}><code>{file}</code></p>)}
           {task.sha256 && <p>图片 <code>{task.sha256}</code></p>}
           {task.sourceHash && <p>输入 <code>{task.sourceHash}</code></p>}
           {task.afterHash ? <p>应用后 <code>{task.afterHash}</code></p> : task.candidateHash && <p>交付 <code>{task.candidateHash}</code></p>}
-        </details>}
+        </CrewDisclosure>}
       </section>
       <Button size="sm" type="button" variant="ghost" className="bt-flow-toggle" onClick={onBack}>
         <UiIcon icon={SemIcons.history} size="sm" />全部任务记录
