@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { BRAND_MARK, RESCUE_MS, nextRescue, type RescuePhase } from '@/features/robot/homeRescue'
+import { BRAND_MARK, RESCUE_MS, nextRescue, type RescuePhase } from '@/features/robot/homeRescueModel'
 import { attachRobotDock } from '@/features/robot/useRobotDock'
 import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { Button } from '@/shared/ui/button'

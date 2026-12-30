@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CATCH, HAND, HERO_SIZE, RESCUE_MS, nextRescue, rescueFrame } from '../src/features/robot/homeRescue.ts'
+import { CATCH, HAND, HERO_SIZE, RESCUE_MS, nextRescue, rescueFrame } from '../src/features/robot/homeRescueModel.ts'
 
 test('首页先亮相，再收起道具，圆脸留在首页直到切页', () => {
   const phases = []

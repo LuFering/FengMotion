@@ -1,4 +1,4 @@
-import type { RescuePhase } from '@/features/robot/homeRescue'
+import type { RescuePhase } from '@/features/robot/homeRescueModel'
 import './styles/hero-signal.css'
 
 /** 闪一下披风的领口，起跳时在工位留下盾形双眼徽记，仍由原按钮响应。 */

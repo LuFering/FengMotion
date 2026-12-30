@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { RescuePhase } from './homeRescue'
+import type { RescuePhase } from './homeRescueModel'
 import type { RobotDestination } from './robotPresence'
 
 export type RobotAttention = { column?: number; invalid?: boolean }
