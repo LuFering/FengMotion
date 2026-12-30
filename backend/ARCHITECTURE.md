@@ -1,9 +1,10 @@
 # 后端架构与目录归属
 
-## 全局 Bot 与析境工具会话（2026-12-30）
+## 全局 Bot 与析境工具会话（2026-12-31）
 
 - `creation/api/BotSessionController` 提供消息、SSE、投票、停止和撤权。`creation/service/BotSessions` 管理回合身份、上下文与终态，`BotEvents` 发送快照。`BotToolGrants` 通过 `project/store/LocalStateStore` 持久化工具授权。
 - `BotTextEditor.runTools` 复用 `harness/client/NativeHarnesses` 的隔离执行与 `BotToolAdapter`。`BotSessionTools` 实现 `CodexTurnTools`，复用 `ToolPermissions` 和 `creation/store/PendingApprovalStore`。DSH 采用无工具模型桥。见[决策](../docs/decisions/2026-12-30-Bot工具会话与审批边界.md)。
+- `BotSessionTools` 按工具字段调用 `common/LocalPrivacy` 校验参数。`BotToolAdapter` 负责受限会话的整条响应校验和一次格式纠偏。`BotSessions` 负责回合失败分类，分别生成用户提示和脱敏诊断。
 
 ## 环境源库（2026-12-30）
 

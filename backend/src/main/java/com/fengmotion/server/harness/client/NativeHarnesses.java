@@ -790,6 +790,9 @@ public class NativeHarnesses {
                                 activeChannel.send(json.createObjectNode().put("id", turnStartReqId).put("method", "turn/start").set("params", retryTurn));
                                 continue;
                             }
+                            // 隔离回合不能整轮重放。保留结构化原因，避免供应商的通用文案抹掉分类。
+                            if (isolated && Set.of("serverOverloaded", "usageLimitExceeded", "rateLimitExceeded").contains(code))
+                                throw new CapacityFailureException(message);
                             throw new IOException(message);
                         }
                         break;
@@ -990,13 +993,17 @@ public class NativeHarnesses {
     }
 
     /** 上游断流重试超过预算仍未恢复。 */
-    static final class ProviderRetryStalledException extends IOException {
+    public static final class ProviderRetryStalledException extends IOException {
         ProviderRetryStalledException(String message) { super(message); }
     }
 
-    /** Codex 回合因容量不足失败，可以整轮退避重试。 */
-    static final class CapacityFailureException extends IOException {
+    /** 隔离回合遇到上游限流或容量不足。 */
+    public static final class CapacityFailureException extends IOException {
         CapacityFailureException(String message) { super(message); }
+    }
+
+    public static final class ToolIsolationException extends IOException {
+        ToolIsolationException() { super("当前 Codex 未确认工具隔离，请升级后重试。"); }
     }
 
     /** Codex 续接失败的错误分类（区分已归档、正在关闭/活跃写入与线程不存在）。 */
@@ -1596,7 +1603,7 @@ public class NativeHarnesses {
         String openThread(String method, JsonNode params, long until) throws IOException {
             var result = rpc(method, params, until).path("result");
             if (params.path("isolatedDynamicTools").asBoolean() && !result.path("isolatedDynamicTools").asBoolean())
-                throw new IOException("当前 Codex 未确认工具隔离，请升级后重试。");
+                throw new ToolIsolationException();
             threadModel = result.path("model").textValue();
             return result.path("thread").path("id").asText();
         }

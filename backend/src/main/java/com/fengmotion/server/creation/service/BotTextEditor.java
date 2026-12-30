@@ -50,6 +50,9 @@ final class BotTextEditor {
                 // DSH 的通用 Agent 含宿主工具，使用同一 profile 的无工具模型桥。
                 return engine.nativeEngine() ? engines.runToolOnly(engine, message, tools, key, thinking)
                         : generate(engine, message, key);
+            } catch (DshDirectTextModel.UnexpectedToolCallException malformed) {
+                // 桥已丢弃整条回复。由受限适配器共用一次纠偏额度，绝不执行原生调用帧。
+                return "";
             } catch (IOException error) { throw new UncheckedIOException(error); }
         });
     }

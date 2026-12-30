@@ -7,7 +7,7 @@ after(() => vite.close())
 const load = name => vite.ssrLoadModule('/src/features/bots/agents/' + name + '.ts')
 const { actions, validate } = await load('actions')
 const { preferences, deferred } = await load('catalog')
-const { applyEffect, disabledTools } = await load('sessionEffects')
+const { applyEffect, disabledTools, rememberUndo, undoTurn } = await load('sessionEffects')
 const { ActionRegistry, authorizeLocal } = await load('registry')
 
 const projects = [{ id: 'a', name: '春日' }, { id: 'b', name: '山海' }]
@@ -299,6 +299,45 @@ test('审批所在的成员对话不授予项目权限，也不会改变子 Bot 
 
 const turn = { state: 'running', actor: 'global', projectId: 'a' }
 const effect = (toolName, args, kind = 'client_effect') => ({ toolName, kind, detail: JSON.stringify(args) })
+
+test('同一回合的主题和导航按执行逆序全部回退，其他回合保持独立', async () => {
+  const { adapter, calls } = setup({ ...studio, followSystemTheme: true })
+  let history = rememberUndo(new Map(), 'other', 'app_navigate', () => assert.fail())
+  for (const request of [effect('app_set_theme', { theme: 'dark' }), effect('app_navigate', { view: 'assets' }),
+    effect('app_set_theme', { theme: 'tactile' }), effect('app_navigate', { view: 'reference' })]) {
+    const { undo } = await applyEffect(adapter, preferences(), turn, request)
+    history = rememberUndo(history, 'one', request.toolName, undo)
+  }
+  assert.equal(undoTurn(history, 'one', undo => undo(adapter)), '')
+  assert.deepEqual(calls.slice(4), [['navigate', 'assets', 'a', undefined], ['theme', 'dark', false],
+    ['navigate', 'production', 'a', undefined], ['theme', 'light', true]])
+  assert.equal(history.get('one').length, 4)
+})
+
+test('手动改回中间主题后，撤销不会越过冲突覆盖它，仍可恢复页面', async () => {
+  const { adapter, attach, calls } = setup()
+  let history = new Map()
+  for (const request of [effect('app_set_theme', { theme: 'dark' }), effect('app_navigate', { view: 'assets' }),
+    effect('app_set_theme', { theme: 'tactile' })]) {
+    const { undo } = await applyEffect(adapter, preferences(), turn, request)
+    history = rememberUndo(history, 'one', request.toolName, undo)
+  }
+  attach({ theme: 'dark' })
+  assert.match(undoTurn(history, 'one', undo => undo(adapter)), /主题已再次变更/)
+  assert.deepEqual(calls.slice(3), [['navigate', 'production', 'a', undefined]])
+  assert.equal(adapter.scope.theme, 'dark')
+})
+
+test('撤销按最近发生效果的 25 个回合保留，同一回合追加不挤掉其他回合', () => {
+  let history = new Map()
+  for (let i = 0; i < 25; i++) history = rememberUndo(history, String(i), 'app_navigate', () => {})
+  history = rememberUndo(history, '0', 'app_set_theme', () => {})
+  assert.equal(history.size, 25)
+  history = rememberUndo(history, '25', 'app_set_theme', () => {})
+  assert.equal(history.size, 25)
+  assert.equal(history.get('0').length, 2)
+  assert.equal(history.has('1'), false)
+})
 
 test('只执行受支持的后端效果，拒绝工具、未知字段、审批票伪装和越界项目', async () => {
   const { adapter, calls } = setup()

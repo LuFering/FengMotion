@@ -122,6 +122,11 @@ public final class ProcessOutput {
         descendants.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
     }
 
+    /** 即使没有键值对或字段名也能识别的凭据。 */
+    static boolean hasInlineCredential(String text) {
+        return URL_CREDENTIALS.matcher(text).find() || BEARER_TOKEN.matcher(text).find() || PREFIXED_KEY.matcher(text).find();
+    }
+
     /** 脱敏子进程诊断日志与报错文本中的常见凭据，避免把密钥写进日志或 HTTP 错误。 */
     public static String redact(String text) {
         if (text == null || text.isEmpty()) return text;

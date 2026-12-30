@@ -65,6 +65,8 @@
 
 同一项目同一主体仅一个运行中回合，重复忙请求返回 `409 turn_busy`。非法主体、编号、参数或审批返回 `400`，已结算或过期票也可能返回 `409`。快照包含最近 36 条记录和仍在运行的回合，按创建时间排列。每条含 `requestId,actor,projectId,text,automatic,createdAt,state,steps` 及可选 `directorSessionId,thinking,approval,reply,error`。状态为 `running / done / failed / stopped / interrupted`。步骤为 `{tool,result?}`，结果带事实标记或错误码，过长的普通结果只展示标为截断的摘录。模型正文单列。服务重启遗留回合显示中断。下轮注入同主体同作用域最近八条已完成对话的限长摘要与来源引用。
 
+回合失败时，`error` 是可直接展示的中文提示，区分 Codex 未确认工具隔离、模型超时、限流或容量不足、工具响应格式无效、调用次数用尽、来源或授权变化和其他连接或配置错误。前端保留已完成的工具结果和事实卡。用户停止仍为 `stopped`。诊断原因和分类仅记录在服务端，前端不按提示文本分支。
+
 ## 2.4 工具审批与界面确认
 
 | 等级 | 能力 | 约束 |
@@ -74,7 +76,9 @@
 | L2 | `project_create(name)`、`workbench_start_creation(projectId,text)`、`env_attach(sourceId,name?)`、`env_refresh(envId)`、`env_capture(envId,steps?)` | 创建与发起制作仅给全局 Bot，导演接手后仍受工作台审批。环境写入沿用宿主已授权的参数，禁止传入路径、任意地址和项目覆盖字段。 |
 
 - `approval` 复用 `PendingApprovalStore.ApprovalRequest`。L1/L2 的 `detail` 是包含 `project,target,arguments` 的脱敏 JSON 字符串。等待上限五分钟。拒绝、超时返回工具错误，原回合可继续解释。单次票只消费一次。`allow_session` 在此接口中持久化到项目、主体和工具。全局代调 `env_*` 与析境共享环境授权。工作台权限模式独立。
-- `kind: "client_effect"` 只用于已授权的应用效果。`toolName` 与 `detail` 分别为工具名和参数 JSON。窗口先提交 `decision:"claim"`，只有拿到 `{claimed:true,claim}` 的窗口可以执行。校验页面、项目和导演会话后，携带同一 `approvalId,claim` 回传 `allow_once` 或 `deny`。没有确认时向模型报告未确认。页面与主题撤销回调仅在本窗口有效。
+- `kind: "client_effect"` 只用于已授权的应用效果。`toolName` 与 `detail` 分别为工具名和参数 JSON。窗口先提交 `decision:"claim"`，只有拿到 `{claimed:true,claim}` 的窗口可以执行。校验页面、项目和导演会话后，携带同一 `approvalId,claim` 回传 `allow_once` 或 `deny`。没有确认时向模型报告未确认。
+- 页面与主题的撤销回调仅在执行窗口有效。按 `requestId` 保存最近 25 个有可撤销操作的回合，回合结束后点一次按执行逆序逐步恢复。若页面、项目或主题已经变化，跳过冲突及更早的同类操作，继续恢复其他状态。撤销记录消费一次，不写入历史快照。
+- 项目名、环境别名、草稿及实拍标签可以使用与用户名相同的普通词或词义示例。服务端在审批前拒绝路径、`normalizedPath` 和凭据特征，返回工具错误 `invalid_arguments`。普通审批详情、模型上下文和历史仍做输出脱敏。
 - 本机 `fengmotion:agent-access:v1` 保留未迁移专员策略、指派与至多 60 条本地操作摘要。旧全局绿灯不会迁入服务端。设置可禁用后续调用。用户手动菜单只允许页面、主题、设置、打开项目和显式引用草稿。其他制作成员继续使用现有项目和本地专员审批。
 - 工作台检测到过期环境时，若已获刷新绿灯则传 `focusedEnv` 与 `automaticFingerprint`。服务端按项目、环境、当前指纹生成唯一请求编号，重查指纹和绿灯后刷新一次。随后只开放目标环境的只读工具。无绿灯时点击提示进入普通会话。
 

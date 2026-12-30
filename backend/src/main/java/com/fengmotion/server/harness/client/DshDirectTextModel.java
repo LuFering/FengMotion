@@ -30,6 +30,11 @@ public class DshDirectTextModel {
     public record Request(String provider, String model, String system, String prompt, int maxTokens, long timeoutMs) {}
     public record Result(String text, JsonNode usage) {}
 
+    /** The provider sent a native call despite the empty tool list. No payload is forwarded. */
+    public static final class UnexpectedToolCallException extends IOException {
+        public UnexpectedToolCallException() { super("DSH_DIRECT_MODEL_TOOL_CALLS"); }
+    }
+
     /** Uses the configured DSH profile and optional provider patch. */
     public Result generate(Request request) throws IOException, InterruptedException {
         if (!properties.isEnabled()) throw new IOException("DSH_DISABLED");
@@ -71,6 +76,7 @@ public class DshDirectTextModel {
             }
             JsonNode result = mapper.readTree(resultFile.toFile());
             if (result.has("error")) {
+                if ("MODEL_TOOL_CALLS".equals(result.path("error").asText())) throw new UnexpectedToolCallException();
                 String error = com.fengmotion.server.common.ProcessOutput.redact(result.path("error").asText("BRIDGE_FAILURE"));
                 String code = com.fengmotion.server.common.ProcessOutput.redact(result.path("code").asText(""));
                 throw new IOException("DSH_DIRECT_" + error + (code.isEmpty() ? "" : " (" + code + ")"));

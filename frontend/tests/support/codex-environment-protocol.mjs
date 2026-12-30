@@ -51,6 +51,10 @@ for (;;) {
     } else if (request.includes('屏幕亮一点') || request.includes('屏幕暗一点')) {
       const state = await call('app_state')
       assert.equal(state.view, 'home')
+      if (request.includes('试两种')) {
+        const first = await call('app_set_theme', { theme: state.theme === 'tactile' ? 'light' : 'tactile' })
+        assert(first.applied)
+      }
       const result = await call('app_set_theme', { theme: request.includes('亮一点') ? 'light' : 'dark' })
       reply = result.applied ? '主题已切换。' : '主题没有改动。'
     } else if (request.includes('挂到')) {

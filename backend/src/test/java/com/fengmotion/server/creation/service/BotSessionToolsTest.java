@@ -1,8 +1,11 @@
 package com.fengmotion.server.creation.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.common.LocalPrivacy;
 import com.fengmotion.server.creation.store.PendingApprovalStore;
 import com.fengmotion.server.harness.client.ApprovalHandler;
+import com.fengmotion.server.harness.client.DshDirectTextModel;
 import com.fengmotion.server.harness.client.LocalApiUrl;
 import com.fengmotion.server.harness.client.NativeHarnesses;
 import com.fengmotion.server.harness.config.HarnessProperties;
@@ -13,10 +16,13 @@ import com.fengmotion.server.project.store.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -61,6 +67,115 @@ class BotSessionToolsTest {
     private BotSessionTools tool(String actor, String project, ApprovalHandler handler) {
         return new BotSessionTools(factory, new BotSessions.Input("fixture-id", actor, project, "更新", "codex",
                 null, null, "bots", "dark", null, null, null, null, null), handler, (name, value) -> {});
+    }
+
+    @Test void ordinaryWordsInNamesDraftsAndCaptureLabelsReachTheApprovalGate() throws Exception {
+        var member = System.getProperty("user.name");
+        var effects = new ArrayList<String>();
+        var approvals = new ArrayList<String>();
+        try (var tools = tool("global", "p", op -> {
+            if (op.kind().equals("client_effect")) effects.add(op.detail());
+            else approvals.add(op.toolName());
+            return op.toolName().equals("env_capture") ? ApprovalHandler.Decision.deny(null) : ApprovalHandler.Decision.allow();
+        })) {
+            var name = json.createObjectNode().put("name", member);
+            assertTrue(tools.invoke("project_create", name).path("applied").asBoolean());
+            var draft = json.createObjectNode().put("projectId", "p").put("text",
+                    "讲解 " + member + " 的公开账号 https://example.invalid/" + member
+                            + " 。token: ... 表示一个词元，password: 密码是另一个例子。比例 16/9，输入/输出。\n"
+                            + "token: 一个词元。Token: example 是普通示例词。\n新增路由 2 · /settings、/dashboard");
+            for (String action : List.of("workbench_prefill_draft", "workbench_start_creation"))
+                assertTrue(tools.invoke(action, draft).path("applied").asBoolean());
+            assertEquals(List.of(name.toString(), draft.toString(), draft.toString()), effects);
+            var env = environments.attach("p", json.createObjectNode().put("sourceId", sourceId));
+            var capture = json.createObjectNode().put("envId", env.id());
+            capture.putArray("steps").addObject().put("action", "capture").put("label", member + " 的首页");
+            assertEquals("user_denied", tools.invoke("env_capture", capture).path("error").asText());
+            assertEquals(List.of("project_create", "workbench_prefill_draft", "workbench_start_creation", "env_capture"), approvals);
+        }
+    }
+
+    @Test void sensitiveArgumentsNeverReachApprovalEvenInsideCaptureSteps() {
+        String opaque = UUID.randomUUID().toString().replace("-", "");
+        assertEquals("{\"token\":\"~\"}", LocalPrivacy.clean("{\"token\":\"Bearer " + opaque + "\"}"));
+        try (var tools = tool("global", "p", op -> fail("敏感参数不能进入审批或执行"))) {
+            for (String secret : List.of(source.toString(), "C:\\Users\\fixture\\file", "\\\\server\\private", "normalizedPath",
+                    "file:///custom-mount/file", "/custom-mount/file", "~/internal", "password: " + opaque, "client_secret=" + opaque,
+                    "token: \"" + opaque + "\"", "token: 示例，token: " + opaque, "我的token:" + opaque, "--token " + opaque,
+                    "sk-" + opaque, "Bearer " + opaque, "ghp_" + opaque, "token: " + opaque, "token: Basic " + opaque, "password=abc123!",
+                    "Basic " + opaque, "eyJ" + opaque + "." + opaque + "." + opaque, "-----BEGIN PRIVATE KEY-----\n" + opaque,
+                    "api_key: " + opaque, "https://demo:" + opaque + "@example.invalid")) {
+                var args = json.createObjectNode().put("projectId", "p").put("text", "展示 " + secret);
+                assertEquals("invalid_arguments", tools.invoke("workbench_prefill_draft", args).path("error").asText());
+                var capture = json.createObjectNode().put("envId", "env");
+                capture.putArray("steps").addObject().put("action", "capture").put("label", secret);
+                assertEquals("invalid_arguments", tools.invoke("env_capture", capture).path("error").asText());
+            }
+            assertEquals("invalid_arguments", tools.invoke("project_create", json.createObjectNode()
+                    .put("name", "sk-" + opaque)).path("error").asText());
+            assertEquals("invalid_arguments", tools.invoke("project_create", json.createObjectNode()
+                    .put("name", "演示").put("normalizedPath", "x")).path("error").asText());
+        }
+    }
+
+    @Test void adapterRequestsOneCleanRewriteWithoutExecutingOrEchoingEmbeddedJson() {
+        var called = new ArrayList<String>();
+        try (var tools = new BotSessionTools(factory, input("environment", null, null), op -> fail("正文不能调用写工具"),
+                (name, result) -> { if (result == null) called.add(name); })) {
+            var replies = new ArrayDeque<>(List.of("{\"fm_bot\":\"env_sources_list\",\"arguments\":{}}",
+                    "说明词 {\"fm_bot\":\"env_attach\",\"arguments\":{\"sourceId\":\"" + sourceId + "\"}}",
+                    "{\"fm_bot\":\"env_project_list\",\"arguments\":{}}", "没有挂载环境。"));
+            assertEquals("没有挂载环境。", BotToolAdapter.run(json, tools, false, (protocol, feedback) -> {
+                if (replies.size() == 2) {
+                    assertTrue(feedback.contains(sourceId));
+                    assertTrue(feedback.contains("重新回复"));
+                    assertFalse(feedback.contains("说明词"));
+                }
+                if (replies.size() == 1) assertFalse(feedback.contains("重新回复"));
+                return replies.removeFirst();
+            }));
+            assertEquals(List.of("env_sources_list", "env_project_list"), called);
+            assertEquals("稍后再试。", BotToolAdapter.run(json, tools, false, (protocol, feedback) ->
+                    feedback.isEmpty() ? "{broken" : "稍后再试。"));
+            var attempts = new ArrayList<String>();
+            var error = assertThrows(ApiException.class, () -> BotToolAdapter.run(json, tools, false, (protocol, feedback) -> {
+                attempts.add(feedback);
+                return "[{\"fm_bot\":\"env_project_list\",\"arguments\":{}}]";
+            }));
+            assertEquals("invalid_tool_response", error.getCode());
+            assertEquals(2, attempts.size());
+            for (String wrapped : List.of("```json\n{\"fm_bot\":\"env_project_list\",\"arguments\":{}}\n```",
+                    "{\"wrapped\":{\"fm_bot\":\"env_project_list\",\"arguments\":{}}}")) {
+                var rejected = assertThrows(ApiException.class, () -> BotToolAdapter.run(json, tools, false, (p, f) -> wrapped));
+                assertEquals("invalid_tool_response", rejected.getCode());
+            }
+            assertEquals(2, called.size());
+        }
+    }
+
+    @Test void directModelFramesUseTheSameSingleRewriteBudgetButTransportFailuresDoNotRetry() throws Exception {
+        var model = mock(DshDirectTextModel.class);
+        var editor = new BotTextEditor(json, null, model, new HarnessProperties());
+        var selection = new NativeHarnesses.Selection("dsh-sdk", "fixture", null);
+        var called = new ArrayList<String>();
+        try (var tools = new BotSessionTools(factory, input("environment", null, null), op -> fail("无需审批"),
+                (name, result) -> { if (result == null) called.add(name); })) {
+            when(model.generate(any())).thenThrow(new DshDirectTextModel.UnexpectedToolCallException())
+                    .thenAnswer(call -> {
+                        assertTrue(call.getArgument(0, DshDirectTextModel.Request.class).prompt().contains("重新回复"));
+                        return new DshDirectTextModel.Result("{\"fm_bot\":\"env_project_list\",\"arguments\":{}}", null);
+                    })
+                    .thenReturn(new DshDirectTextModel.Result("未挂载环境。", null))
+                    .thenThrow(new DshDirectTextModel.UnexpectedToolCallException())
+                    .thenReturn(new DshDirectTextModel.Result("说明 {\"fm_bot\":\"env_project_list\",\"arguments\":{}}", null))
+                    .thenThrow(new IOException("DSH_DIRECT_TIMEOUT"));
+            assertEquals("未挂载环境。", editor.runTools(selection, "看看环境", "a", tools, () -> {}));
+            var error = assertThrows(ApiException.class, () -> editor.runTools(selection, "看看环境", "b", tools, () -> {}));
+            assertEquals("invalid_tool_response", error.getCode());
+            assertThrows(UncheckedIOException.class, () -> editor.runTools(selection, "看看环境", "c", tools, () -> {}));
+            verify(model, times(6)).generate(any());
+            assertEquals(List.of("env_project_list"), called);
+        }
     }
 
     @Test void adapterWaitsForUserAndReturnsDenialToTheSameConversation() throws Exception {
@@ -132,6 +247,84 @@ class BotSessionToolsTest {
         }
     }
 
+    @Test void isolatedCodexStopsBeforeUnsupportedTurnsAndNeverReplaysCapacityOrBudgetFailures() throws Exception {
+        var cli = root.resolve("codex-errors");
+        Files.writeString(cli, """
+                #!/usr/bin/env python3
+                import json,sys,pathlib
+                root=pathlib.Path(__file__).parent
+                mode=(root/'mode').read_text()
+                def send(**data): print(json.dumps(data),flush=True)
+                for line in sys.stdin:
+                  msg=json.loads(line); m=msg.get('method'); i=msg.get('id')
+                  if m=='initialize': send(id=i,result={})
+                  if m=='model/list': send(id=i,result=dict(data=[dict(id='fixture',isDefault=True)],nextCursor=None))
+                  if m=='thread/start': send(id=i,result=dict(thread=dict(id='t'),isolatedDynamicTools=mode!='legacy'))
+                  if m=='turn/start':
+                    with (root/'turns').open('a') as out: print(mode,file=out)
+                    send(id=i,result=dict(turn=dict(id='a')))
+                    if mode=='budget':
+                      for n in range(49):
+                        send(id=n,method='item/tool/call',params=dict(threadId='t',turnId='a',callId=str(n),tool='app_state',arguments={}))
+                        if not sys.stdin.readline(): sys.exit()
+                    error=dict(message='temporarily unavailable',codexErrorInfo='serverOverloaded')
+                    send(method='turn/completed',params=dict(threadId='t',turn=dict(id='a',status='failed',error=error)))
+                """);
+        assertTrue(cli.toFile().setExecutable(true));
+        var config = new HarnessProperties();
+        config.setCodexBin(cli.toString());
+        var runtime = new NativeHarnesses(json, config, new LocalApiUrl());
+        try {
+            var sessions = sessions(new BotTextEditor(json, runtime, null, config));
+            for (String mode : List.of("legacy", "capacity", "budget")) {
+                Files.writeString(root.resolve("mode"), mode);
+                String id = sessions.start(input("global", null, null)).path("requestId").asText();
+                var row = await(sessions, id, "failed");
+                String hint = switch (mode) { case "legacy" -> "升级"; case "capacity" -> "限流"; default -> "次数已达上限"; };
+                assertTrue(row.path("error").asText().contains(hint), mode);
+                assertEquals(mode.equals("budget") ? 48 : 0, row.path("steps").size());
+            }
+            assertEquals(List.of("capacity", "budget"), Files.readAllLines(root.resolve("turns")));
+        } finally { runtime.shutdownPools(); }
+    }
+
+    @Test void claudeCorrectionAndFollowupKeepSeparateToolFreeProcessesAndCleanScratchDirs() throws Exception {
+        var cli = root.resolve("claude-isolation");
+        Files.writeString(cli, """
+                #!/usr/bin/env python3
+                import os,sys,json,pathlib
+                def send(**data): print(json.dumps(data),flush=True)
+                for line in sys.stdin:
+                  msg=json.loads(line)
+                  if msg['type']=='control_request':
+                    send(type='control_response',response=dict(subtype='success',request_id=msg['request_id'],response=dict(models=[dict(value='fixture')])))
+                  if msg['type']=='user':
+                    assert sys.argv[sys.argv.index('--tools')+1]=='' and '--strict-mcp-config' in sys.argv
+                    assert '--no-session-persistence' in sys.argv and '--resume' not in sys.argv and not msg['session_id']
+                    assert json.loads(sys.argv[sys.argv.index('--settings')+1])['disableAllHooks']
+                    with pathlib.Path(__file__).with_suffix('.steps').open('a') as out: print(os.getpid(),os.getcwd(),file=out)
+                    prompt=msg['message']['content'][0]['text']
+                    call=json.dumps(dict(fm_bot='app_state',arguments={}))
+                    reply='ok' if '工具返回 app_state' in prompt else call if '重新回复' in prompt else '查看状态 '+call
+                    send(type='result',is_error=False,session_id='session',result=reply)
+                """);
+        assertTrue(cli.toFile().setExecutable(true));
+        var config = new HarnessProperties();
+        config.setClaudeBin(cli.toString());
+        var runtime = new NativeHarnesses(json, config, new LocalApiUrl());
+        try (var tools = tool("global", "p", op -> fail("只读无需审批"))) {
+            var editor = new BotTextEditor(json, runtime, null, config);
+            assertEquals("ok", editor.runTools(new NativeHarnesses.Selection("claude", "fixture", null),
+                    "看看状态", "fixture-claude", tools, () -> {}));
+            var steps = Files.readAllLines(root.resolve("claude-isolation.steps"));
+            assertEquals(3, steps.size());
+            assertEquals(3, steps.stream().map(line -> line.split(" ", 2)[0]).distinct().count());
+            var dirs = steps.stream().map(line -> Path.of(line.split(" ", 2)[1])).distinct().toList();
+            assertEquals(3, dirs.size());
+            assertTrue(dirs.stream().allMatch(Files::notExists));
+        } finally { runtime.shutdownPools(); }
+    }
+
     @Test void isolatedNativeProtocolRejectsBuiltinForeignAndReplayCalls() throws Exception {
         var cli = root.resolve("codex-fixture");
         Files.writeString(cli, """
@@ -186,6 +379,7 @@ class BotSessionToolsTest {
     @Test void rejectedPayloadsCannotBeMistakenForProseOrExecuteBuiltins() {
         try (var tools = tool("environment", "p", op -> fail("不应进入审批"))) {
             for (String payload : List.of("{\"fm_bot\":", "{\"fm_bot\":\"Write\",\"arguments\":{}}",
+                    "<tool_call>projects_list</tool_call>", "<tool_call>env_project_list</tool_call>",
                     "{\"fm_bot\":\"env_sources_list\",\"arguments\":{}} trailing",
                     "{\"fm_bot\":\"env_sources_list\",\"fm_bot\":\"Bash\",\"arguments\":{}}", "前言 {\"fm_bot\":\"Edit\"}"))
                 assertThrows(com.fengmotion.server.common.ApiException.class,
@@ -330,9 +524,90 @@ class BotSessionToolsTest {
             second = sessions.start(input("environment", env.id(), changed.sourceFingerprint())).path("requestId").asText();
             sessions.revoke("p", new BotSessions.Grant("environment", "env_refresh"));
         }
-        await(sessions, second, "failed");
+        assertTrue(await(sessions, second, "failed").path("error").asText().contains("来源或授权"));
         assertEquals("stale", environments.list("p").items().getFirst().syncStatus());
         verify(editor, times(1)).runTools(any(), anyString(), anyString(), any(), any());
+    }
+
+    @Test void modelFailureAfterAutomaticRefreshPreservesTheFactAndTheActualFailure() throws Exception {
+        var env = environments.attach("p", json.createObjectNode().put("sourceId", sourceId));
+        grants.set("p", "environment", "env_refresh", true);
+        Files.writeString(source.resolve("New.tsx"), "export const New = 2");
+        var editor = mock(BotTextEditor.class);
+        when(editor.runTools(any(), anyString(), anyString(), any(), any())).thenThrow(new IOException("DSH_DIRECT_TIMEOUT"));
+        var sessions = sessions(editor);
+        var fingerprint = environments.list("p").items().getFirst().sourceFingerprint();
+        var id = sessions.start(input("environment", env.id(), fingerprint)).path("requestId").asText();
+        var row = await(sessions, id, "failed");
+        assertTrue(row.at("/steps/0/result/refreshDiff/hasChanges").asBoolean());
+        assertTrue(row.path("error").asText().contains("超时"));
+        assertFalse(row.path("error").asText().contains("跳过"));
+    }
+
+    @Test void failuresAreClassifiedInHistoryAndLoggedWithoutRawDiagnostics() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(BotSessions.class);
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        String secret = UUID.randomUUID().toString().replace("-", "");
+        String detail = " 诊断 " + source + "\nBearer " + secret + " sk-" + secret + " token: " + secret
+                + " /custom-mount/" + secret + " refresh_token=\"two " + secret + "\" Basic " + secret
+                + " eyJ" + secret + ".payload.signature --token " + secret;
+        record Failure(Exception cause, String category, String hint) {}
+        try {
+            for (var sample : List.of(
+                    new Failure(new IOException("当前 Codex 未确认工具隔离，请升级后重试。" + detail), "codex_isolation", "升级"),
+                    new Failure(new UncheckedIOException(new IOException("只读分析中断", new IOException("引擎响应超时" + detail))), "model_timeout", "超时"),
+                    new Failure(new IOException("HTTP 429" + detail), "model_capacity", "限流"),
+                    new Failure(new IOException("serverOverloaded" + detail), "model_capacity", "容量"),
+                    new Failure(new IOException("DSH_DIRECT_MODEL_ERROR (RATE_LIMIT)" + detail), "model_capacity", "限流"),
+                    new Failure(new IOException("DSH_DIRECT_MODEL_TOOL_CALLS" + detail), "invalid_tool_response", "工具响应格式"),
+                    new Failure(new IOException("DSH_DIRECT_INVALID_RESPONSE" + detail), "invalid_tool_response", "工具响应格式"),
+                    new Failure(new IOException("DSH_DIRECT_MODEL_ABORTED (ABORTED)" + detail), "unknown", "本轮未完成"),
+                    new Failure(new ApiException(HttpStatus.BAD_REQUEST, "validation_error", detail), "unknown", "本轮未完成"),
+                    new Failure(new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_tool_response", detail), "invalid_tool_response", "工具响应格式"),
+                    new Failure(new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "task_budget_exceeded", detail), "task_budget_exceeded", "次数已达上限"),
+                    new Failure(new ApiException(HttpStatus.FORBIDDEN, "grant_revoked", detail), "source_changed", "来源或授权"),
+                    new Failure(new IllegalStateException(detail), "unknown", "本轮未完成"))) {
+                var editor = mock(BotTextEditor.class);
+                when(editor.runTools(any(), anyString(), anyString(), any(), any())).thenThrow(sample.cause());
+                var sessions = sessions(editor);
+                String id = sessions.start(input("global", null, null)).path("requestId").asText();
+                var row = await(sessions, id, "failed");
+                assertTrue(row.path("error").asText().contains(sample.hint()), sample.category());
+                assertFalse(row.toString().contains(secret));
+                assertFalse(row.toString().contains("诊断"));
+                var event = logs.list.getLast();
+                assertEquals(ch.qos.logback.classic.Level.WARN, event.getLevel());
+                assertNull(event.getThrowableProxy());
+                String warning = event.getFormattedMessage();
+                for (String expected : List.of("requestId=" + id, "actor=global", "harness=codex", "category=" + sample.category(), "诊断"))
+                    assertTrue(warning.contains(expected), expected);
+                for (String forbidden : List.of(secret, root.toString(), "\n")) assertFalse(warning.contains(forbidden));
+            }
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    @Test void environmentPromptOmitsRepeatedPreferencesButKeepsDistinctAndGlobalHints() throws Exception {
+        var editor = mock(BotTextEditor.class);
+        var prompts = new CopyOnWriteArrayList<String>();
+        when(editor.runTools(any(), anyString(), anyString(), any(), any())).thenAnswer(call -> {
+            prompts.add(call.getArgument(1));
+            return "完成";
+        });
+        var sessions = sessions(editor);
+        for (String instruction : List.of("  核对\n", "先看变更", "全局偏好")) {
+            String id = UUID.randomUUID().toString();
+            sessions.start(new BotSessions.Input(id, instruction.equals("全局偏好") ? "global" : "environment", "p",
+                    "看看", "codex", "fixture", null, "bots", "dark", null, null, null, null, instruction));
+            await(sessions, id, "done");
+        }
+        assertEquals(1, prompts.getFirst().split("核对", -1).length - 1);
+        assertTrue(prompts.get(1).contains("核对") && prompts.get(1).contains("先看变更"));
+        assertTrue(prompts.getLast().contains("全局偏好"));
     }
 
     @Test void completedMessagesAreDurableAndFollowupsOnlySeeTheirOwnScrubbedTranscript() throws Exception {

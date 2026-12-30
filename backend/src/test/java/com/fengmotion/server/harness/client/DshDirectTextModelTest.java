@@ -40,6 +40,12 @@ class DshDirectTextModelTest {
         assertEquals("DSH_DIRECT_MODEL_ERROR (AUTH)", error.getMessage());
     }
 
+    @Test void rejectsUnexpectedNativeToolsWithoutForwardingPayload() {
+        var error = assertThrows(DshDirectTextModel.UnexpectedToolCallException.class,
+                () -> model("{\"error\":\"MODEL_TOOL_CALLS\",\"text\":\"untrusted\"}").generate(request()));
+        assertEquals("DSH_DIRECT_MODEL_TOOL_CALLS", error.getMessage());
+    }
+
     @Test void rejectsInvalidRequestBeforeLaunch() throws Exception {
         var instance = model("{}");
         assertThrows(IllegalArgumentException.class, () -> instance.generate(new DshDirectTextModel.Request("", "m", null, "x", 1, 1)));

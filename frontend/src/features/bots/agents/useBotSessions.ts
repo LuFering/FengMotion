@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
 import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { toast } from '@/shared/lib/toast'
 import { getBotStoreSnapshot } from '../model/botStore'
 import type { Adapter, Preferences } from './catalog'
-import { applyEffect, disabledTools, type Actor, type Grant, type Turn } from './sessionEffects'
+import { applyEffect, disabledTools, rememberUndo, undoTurn, type Actor, type Grant, type Turn, type TurnUndos } from './sessionEffects'
 
 type Snapshot = { project?: string; items: Turn[]; roster: Grant[]; connected: boolean }
 type Options = { env?: string; fingerprint?: string; island?: boolean }
@@ -24,7 +25,7 @@ export function useBotSessions(adapter: Adapter, preferences: Preferences) {
   const [data, set] = useState<Snapshot>(empty)
   const [appData, setApp] = useState<Snapshot>(empty)
   const [islandId, follow] = useState<string>()
-  const [undos, setUndos] = useState(new Map<string, (adapter: Adapter) => void>())
+  const [undos, setUndos] = useState<TurnUndos>(() => new Map())
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
@@ -48,7 +49,7 @@ export function useBotSessions(adapter: Adapter, preferences: Preferences) {
       try { result = await applyEffect(adapter, preferences, turn, effect) }
       catch { await decision(turn, 'deny', claim, '应用未能执行，请检查项目和页面状态'); return }
       const undo = result.undo
-      if (undo) setUndos(old => new Map([...old].slice(-24)).set(turn.requestId, undo))
+      if (undo) setUndos(old => rememberUndo(old, turn.requestId, effect.toolName, undo))
       await decision(turn, 'allow_once', claim, result.summary)
     }
     const connect = async (id?: string) => {
@@ -106,9 +107,10 @@ export function useBotSessions(adapter: Adapter, preferences: Preferences) {
     revoke: (grant: Grant) => studioHttpApi().http.post(route + '/revoke' + query(project), grant).catch(() => toast('收回绿灯失败。')),
     canUndo: (id: string) => undos.has(id),
     undo: (id: string) => {
-      try { undos.get(id)?.(current.current.adapter) }
-      catch (error) { toast(error instanceof Error ? error.message : '无法撤销') }
       setUndos(old => { const next = new Map(old); next.delete(id); return next })
+      // 点击时逐步提交，使下一步的保护条件读取到刚恢复的页面和主题。
+      const conflict = undoTurn(undos, id, undo => flushSync(() => undo(current.current.adapter)))
+      if (conflict) toast(conflict)
     },
     openTurn: (turn: Pick<Turn, 'actor' | 'projectId' | 'requestId'>) => adapter.openTurn?.(turn),
   }

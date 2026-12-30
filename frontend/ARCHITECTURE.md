@@ -1,9 +1,10 @@
 # ARCHITECTURE.md — 代码地图
 
-## 环境源库与析境（2026-12-30）
+## 环境源库与析境（2026-12-31）
 
 - `features/library/EnvironmentLibrary` 与 `LibraryHeaderTabs` 承载来源登记和管理，工作台 `EnvironmentInjectDialog` 复用 `api/projectEnvironments` 挂载、刷新或单独注入。
 - `features/bots/agents/useBotSessions` 提交原话、订阅会话与投票，`sessionEffects` 只消费已认领的白名单效果。`components/SessionTurn` 展示折叠过程、审批与模型正文，`EnvironmentDelivery` 附事实、实拍、补拍和预填入口。
+- `useBotSessions` 在执行窗口按回合保存界面撤销回调。`sessionEffects.undoTurn` 逆序恢复主题和页面，逐步核对状态并跳过与手动修改冲突的操作。
 - 工作台 `EnvironmentInjectDialog` 的入口检查当前项目来源，按授权提示或自动请求刷新。列表核对中保留源绑定与操作。
 - `AgentProvider` 传递当前项目提示和任务定位，`app/DynamicIsland` 只负责短提示和入口。
 

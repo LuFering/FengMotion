@@ -13,25 +13,58 @@ public final class LocalPrivacy {
     private LocalPrivacy() {}
     private static final Pattern PATH = Pattern.compile(
             "(?i)(?:(?<![a-z])[a-z]:[\\\\/]|\\\\\\\\|/(?:home|users|private|tmp|var|opt|root|usr|etc|mnt|volumes|srv|workspace|data|applications|system)/)[^\\s\"'<>]+");
+    // 自定义挂载点要求有下级路径或扩展名，避免把事实卡里的 /settings 等单段路由当成本机文件。
+    private static final Pattern LOCAL_REFERENCE = Pattern.compile(
+            "(?i)(?:\\bfile:/+|~[\\\\/]|(?<![\\p{L}0-9_./-])/(?!/)(?=[^\\s\"'<>/、，。]*[./])|(?<![:/])//)[^\\s\"'<>]+");
     private static final String USER_NAME = System.getProperty("user.name", "").trim();
     private static final Pattern USER = USER_NAME.isEmpty()
             ? null
             : Pattern.compile("(?i)(?<![\\p{L}0-9_])" + Pattern.quote(USER_NAME) + "(?![\\p{L}0-9_])");
-    private static final Pattern SECRET = Pattern.compile(
-            "(?i)(\\b(?:api[_-]?key|password|secret|access[_-]?token|token|authorization)\\b[\"']?\\s*[:=]\\s*[\"']?)(?:Bearer\\s+)?[^\\s\"'&#,}]+");
+    private static final String SECRET_PREFIX = "(?i)((?<![a-z0-9_])(?:api[_-]?key|passw(?:or)?d|(?:client[_-]?)?secret|"
+            + "(?:access|auth|refresh)[_-]?token|token|authorization)\\b[\"']?\\s*[:=]\\s*)";
+    private static final String SECRET_VALUE = "([\"']?)(?:(?:Bearer|Basic)\\s+)?";
+    private static final Pattern SECRET = Pattern.compile(SECRET_PREFIX + SECRET_VALUE + "[^\\s\"'&#,}]+");
+    private static final Pattern PROSE_SECRET = Pattern.compile(SECRET_PREFIX + SECRET_VALUE + "[^\\s\"'&#,}，。；！？]+");
+    private static final Pattern QUOTED_SECRET = Pattern.compile(SECRET_PREFIX + "(?:\"(?:[^\"\\\\]++|\\\\.)*+\"?|'[^']*+'?)");
+    private static final Pattern SECRET_OPTION = Pattern.compile("(?i)--(?:token|password|api[-_]?key)\\s+[^\\r\\n]+");
+    private static final Pattern CREDENTIAL = Pattern.compile(
+            "(?<![a-zA-Z0-9_])(?:(?i:Basic)\\s+[a-zA-Z0-9+/]{12,}={0,2}|(?:AKIA|ASIA)[A-Z0-9]{16}"
+                    + "|eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*)");
+    private static final Pattern EXPLANATION = Pattern.compile(
+            "(?i:token|password)\\s*:\\s*(?:\\.{3}|…+|[A-Za-z][a-z]{0,11}|\\p{IsHan})[\\p{IsHan}\\p{P}]*");
+
+    /** 仅在创作文案中允许普通同名词和标签释义。仍拦截路径、赋值、引号包裹的值及独立密钥。 */
+    public static boolean unsafeToolArgument(String text, boolean prose) {
+        if (text.contains("normalizedPath") || PATH.matcher(text).find() || LOCAL_REFERENCE.matcher(text).find()
+                || SECRET_OPTION.matcher(text).find() || QUOTED_SECRET.matcher(text).find()
+                || CREDENTIAL.matcher(text).find() || ProcessOutput.hasInlineCredential(text)) return true;
+        if (!prose && USER != null && USER.matcher(text).find()) return true;
+        var credentials = (prose ? PROSE_SECRET : SECRET).matcher(text);
+        while (credentials.find()) {
+            if (!prose || !EXPLANATION.matcher(credentials.group()).matches()) return true;
+        }
+        return false;
+    }
+
+    public static String cleanDiagnostic(String raw) {
+        String text = CREDENTIAL.matcher(raw).replaceAll("~");
+        text = QUOTED_SECRET.matcher(text).replaceAll("$1~");
+        text = SECRET_OPTION.matcher(text).replaceAll("~");
+        return clean(LOCAL_REFERENCE.matcher(ProcessOutput.redact(text)).replaceAll("~"));
+    }
 
     /** 仅清洗绝对路径与常见凭据特征，避免短用户名在文件名匹配中误杀正常源码文件。 */
     public static String cleanPathAndSecrets(String raw) {
         if (raw == null || raw.isEmpty()) return raw;
         String text = PATH.matcher(raw.replace("normalizedPath", "…")).replaceAll("~");
-        return SECRET.matcher(text).replaceAll("$1~");
+        return SECRET.matcher(text).replaceAll("$1$2~");
     }
 
     public static String clean(String raw) {
         if (raw == null || raw.isEmpty()) return raw;
         String text = PATH.matcher(raw.replace("normalizedPath", "…")).replaceAll("~");
         if (USER != null) text = USER.matcher(text).replaceAll("~");
-        return SECRET.matcher(text).replaceAll("$1~");
+        return SECRET.matcher(text).replaceAll("$1$2~");
     }
 
     /** 输入必须是新建的投影视图，不能改写持久的工程候选。 */

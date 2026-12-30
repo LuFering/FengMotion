@@ -5,6 +5,27 @@ import type { ProjectBotTask } from '../model/projectTasks'
 export type Actor = 'global' | 'environment'
 export type Grant = { actor: Actor; tool: string }
 export type Approval = { approvalId: string; toolName: string; kind: 'L1' | 'L2' | 'client_effect'; detail: string }
+type Undo = (current: Adapter) => void
+export type TurnUndos = Map<string, { tool: string; undo: Undo }[]>
+
+export function rememberUndo(history: TurnUndos, id: string, tool: string, undo: Undo): TurnUndos {
+  const next = new Map(history)
+  next.delete(id)
+  next.set(id, [...(history.get(id) ?? []), { tool, undo }])
+  return new Map([...next].slice(-25))
+}
+
+export function undoTurn(history: TurnUndos, id: string, run: (undo: Undo) => void) {
+  const conflicts = new Map<string, string>()
+  // 用户改过某一类状态时，跳过更早的同类操作，其他独立操作仍可撤销。
+  for (const { tool, undo } of history.get(id)?.toReversed() ?? []) {
+    if (conflicts.has(tool)) continue
+    try { run(undo) }
+    catch (error) { conflicts.set(tool, error instanceof Error ? error.message : '无法撤销') }
+  }
+  return [...conflicts.values()].join('，')
+}
+
 export type Fact = Pick<ProjectBotTask, 'authority' | 'envId' | 'environmentName' | 'manifestPath' | 'liveUrl' | 'refreshDiff' | 'liveCaptures'>
   & { error?: string | null; summary?: string; applied?: boolean }
 export type Turn = {
@@ -58,7 +79,7 @@ async function performEffect(adapter: Adapter, cmd: Command) {
   if (!validate(cmd).scopeCheck(cmd, scope)) throw new Error('目标项目已变化')
   const step = () => {}
   let summary = '已执行'
-  let undo: ((current: Adapter) => void) | undefined
+  let undo: Undo | undefined
   switch (cmd.kind) {
     case 'theme':
       adapter.theme(cmd.theme, false)

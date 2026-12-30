@@ -12,6 +12,7 @@ import com.fengmotion.server.harness.client.ToolPermissions;
 import com.fengmotion.server.project.service.ProjectEnvironmentService;
 import com.fengmotion.server.project.service.ProjectQueryService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
@@ -130,8 +131,7 @@ final class BotSessionTools implements CodexTurnTools {
     }
 
     private boolean valid(String name, JsonNode args) {
-        if (args == null || !args.isObject() || args.toString().length() > 12000
-                || !args.equals(LocalPrivacy.scrub(args.deepCopy())) || args.toString().contains("normalizedPath")) return false;
+        if (args == null || !args.isObject() || args.toString().length() > 12000) return false;
         JsonNode schema = null;
         for (var tool : definitions) if (tool.path("name").asText().equals(name)) schema = tool.path("inputSchema");
         if (schema == null) return false;
@@ -141,6 +141,7 @@ final class BotSessionTools implements CodexTurnTools {
             var value = field.getValue();
             if (!switch (rule.path("type").asText()) {
                 case "string" -> value.isTextual() && !value.asText().isBlank()
+                        && !LocalPrivacy.unsafeToolArgument(value.textValue(), field.getKey().equals("text") || field.getKey().equals("name"))
                         && value.asText().length() <= (field.getKey().equals("text") ? 8000 : 512);
                 case "integer" -> value.isInt() && value.intValue() > 0;
                 case "boolean" -> value.isBoolean();
@@ -171,6 +172,7 @@ final class BotSessionTools implements CodexTurnTools {
             var value = step.get(key);
             if (key.equals("ms") ? !value.isInt() || value.asInt() < 0 || value.asInt() > 3000
                     : !value.isTextual() || value.asText().isBlank() || value.asText().length() > 256) return false;
+            if (value.isTextual() && LocalPrivacy.unsafeToolArgument(value.textValue(), key.equals("label"))) return false;
             if (key.equals("theme") && !THEMES.contains(value.asText())
                     || key.equals("label") && value.asText().length() > 60
                     || key.equals("selector") && value.asText().length() > 200) return false;
@@ -183,7 +185,9 @@ final class BotSessionTools implements CodexTurnTools {
     @Override public ObjectNode invoke(String name, JsonNode args) {
         if (!supports(name)) return error("capability_unavailable");
         if (!valid(name, args)) return error("invalid_arguments");
-        if (closed || CreationCancellation.isCancelled() || ++calls > 48) return error("turn_closed");
+        if (closed || CreationCancellation.isCancelled()) return error("turn_closed");
+        if (++calls > 48) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "task_budget_exceeded", "本轮工具调用次数已达上限。");
         activity.accept(name, null);
         ObjectNode result;
         try {
