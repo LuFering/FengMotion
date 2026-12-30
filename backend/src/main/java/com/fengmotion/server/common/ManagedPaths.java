@@ -5,7 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 
-/** 以已登记的项目或数据目录为锚。逐级检查，包括尚未创建的目标和悬空链接。 */
+/** 以已登记的项目或数据目录为锚。锚点目录自身及其内部子路径不可为符号链接，允许锚点上层挂载路径经过符号链接；逐级检查尚未创建的目标和悬空链接。 */
 public final class ManagedPaths {
     private ManagedPaths() {}
 
@@ -15,7 +15,6 @@ public final class ManagedPaths {
         if (target.equals(base) || !target.startsWith(base) || !candidate.toAbsolutePath().equals(target)
                 || !Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)) throw invalid();
         Path real = base.toRealPath();
-        if (!real.equals(base.toRealPath(LinkOption.NOFOLLOW_LINKS))) throw invalid();
         Path current = base;
         for (var part : base.relativize(target)) {
             current = current.resolve(part);

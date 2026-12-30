@@ -1,5 +1,10 @@
 # 项目进度
 
+## 2026-12-31 · 修复受管路径校验误杀祖先符号链接
+
+- **源码已改**　修复 `backend/src/main/java/com/fengmotion/server/common/ManagedPaths.java`：移除对 `base.toRealPath(LinkOption.NOFOLLOW_LINKS)` 与 `base.toRealPath()` 相等的过度校验，保留对锚点目录自身（`Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)`）及所有内部子路径的符号链接与越界拦截，兼容上层挂载目录经过符号链接的工作区；新增 `ManagedPathsTest` 覆盖祖先软链与快照保存、锚点软链、内部软链及路径越界。
+- **已通过**　后端隔离 Maven 定向回归 22 项（`ArtifactLifecycleTest` 3、`ProjectSceneSnapshotTest` 13、`ModuleLayoutTest` 2、`ManagedPathsTest` 4）与 `mvn -DskipTests package`（产出 `fengmotion-server-0.2.3.jar`）。
+
 ## 2026-12-31 · 修复直装桌面端更新器误判 `v0.0`
 
 - **源码已改**　`desktop/electron/updater.ts` 新增 `resolveCurrentVersion()`：非打包态或 `app.getVersion()` 返回 `0.0` / `0.0.0` 时（Electron 单文件启动 `electron app/main.cjs` 的行为），按 `app/package.json` → `desktop/package.json` 顺序回退读取真实版本号；同步在 `desktop/scripts/install-desktop.mjs` 与 `deploy-desktop.mjs` 中自动写入最小 `app/package.json`，并在 `preferences.test.mjs` 新增回归单测。
