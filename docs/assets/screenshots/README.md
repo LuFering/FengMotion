@@ -1,26 +1,31 @@
-# 《环行》拍摄记录
+# 截图与图示说明
 
-[主 README](../../../README.md) 中的工作台来自 2026-12-27 的 FengMotion 0.2.1 开发源码。拍摄基于 `feat/v0.2.1-integrated` 分支的 `0e1a4b88` 与当时工作区的改动。在 Linux 上用独立数据目录启动 Spring Boot 和 Vite，通过 Chromium 打开工作台，分别切换浅色和深色主题。公开版 v0.1.3 的界面与此不同。
+## 2026-12-30 · FengMotion v0.2.2 实机界面与纯矢量图示
 
-## 同一帧，两次落笔
+[主 README](../../../README.md) 与 [English README](../../../README.en.md) 直接展示 6 张原始 2000px 宽度的 `v0.2.2` 桌面端高清截图（采用 36%/64% 非对称双栏与原生 2×2 网格，点击可打开原图），搭配双主题纯矢量 SVG 架构图与自动循环动态 WebP 宣传片 / 作品集：
 
-《环行》是为本次演示编写的本地 Remotion 工程，画幅 1920 × 810，时长 12 秒，帧率 24 fps。播放头停在第 120 帧。点中英文片名，选择「编辑文字」，将 *Rings* 改为 *Orbit*，再点「应用」。
+| 原图 | 展示内容 |
+| :--- | :--- |
+| [workbench-whale.jpg](v0.2.2/workbench-whale.jpg) | 制作工作台：鲸鱼破水画布框选精修、12 轨时间线与思考过程树 |
+| [global-bot-escape.jpg](v0.2.2/global-bot-escape.jpg) | 全局 Bot 欢迎页，以及顶栏灵动岛机器人离岗后留下的消防逃生图标 |
+| [workflow-canvas.jpg](v0.2.2/workflow-canvas.jpg) | 可视化节点工作流：需求、素材参考、渲染与审片返工回路 |
+| [fx-library.jpg](v0.2.2/fx-library.jpg) | 资源库特效库：210 组件特效、124 镜头与 51 创作风格 |
+| [home-start.jpg](v0.2.2/home-start.jpg) | 启动首页：「从一句话，到一条片子」与模型选择入口 |
+| [creation-studio.jpg](v0.2.2/creation-studio.jpg) | 我的创作：16 周创作光场热力图、片场生物钟与接触印相 |
 
-| 画面 | 尺寸 | 内容 |
-| :--- | :--- | :--- |
-| 工作台 · [浅色](orbit-workbench-light.png) / [深色](orbit-workbench-dark.png) | 1486 × 994 | 应用后，预览与下方文字轨都显示新片名。时间线共 7 轨，可见配乐波形。 |
-| 文字编辑 · [浅色](orbit-title-light.png) / [深色](orbit-title-dark.png) | 897 × 555 | 左图截取画布局部。旧片名仍在画面上，编辑框内已填入新片名。 |
-| [应用后](orbit-revised.png) | 897 × 555 | 右图取自同一帧、同一位置。两种主题下该区域的截图一致。 |
-| [操作实录](orbit-edit.webp) | 1486 × 994 | 工作台局部的连续截屏，按操作间隔合成约 10 秒的无声 WebP。 |
+配套视觉资产位于 `docs/assets/readme/`：
 
-已查验改名前后的工程文件。仅片名文本发生变化，图片与音轨的文件校验值一致。点击「撤销」后源码恢复原状，再次应用得到相同的修改结果。演示没有调用模型，也没有导出 MP4。
+- **官方宣传片（自动循环动态 WebP）**：`official-showreel.webp`（`800×450` · `10fps` · `60s` · `loop=0`）
+- **三层 AI 协同架构与四步闭环**：`architecture-{light,dark}.svg`（纯矢量双主题透明底）
+- **Made with FengMotion 作品集（自动循环动态 WebP）**：
+  - `films/whale-breach.webp`（`640×360` · `12fps` · `8.96s` · 16:9 鲸鱼破水）
+  - `films/station-ticket.webp`（`480×270` · `15fps` · `6.03s` · 16:9 站台车票）
+  - `films/deep-jellyfish.webp`（`480×270` · `12fps` · `14.94s` · 16:9 深海萤水母）
+  - `films/spark-noon-vertical.webp`（`360×640` · `14fps` · `7.95s` · 9:16 竖屏汽水广告）
 
-## 影像与声音
+---
 
-- 第 5 秒画面取自卡西尼号的 [The Day the Earth Smiled](https://science.nasa.gov/photojournal/the-day-the-earth-smiled/)（PIA17172）。影像署名 NASA/JPL-Caltech/SSI。
-- 片头另用了 [Greetings from Saturn](https://science.nasa.gov/resource/greetings-from-saturn/)（PIA08838）。影像署名 NASA/JPL/Space Science Institute。
-- 照片的取景、旋转、标题和淡入由示例工程控制，时间线上的音轨为此次演示合成。
+## 历史归档（主 README 已不再引用）
 
-## 历史记录
-
-[早期工作台](workbench-coffee.png) 是用户于 2026-11-20 提供的桌面截图，展示 coffee 短片的播放、五段时间线与片段引用。仅作归档，主 README 未引用。
+- **2026-12-27 · 《环行》**：原 `orbit-*` 截图与演示 WebP 仅保留作仓库历史归档（影像署名 NASA/JPL-Caltech/SSI 与 NASA/JPL/Space Science Institute，PIA17172 / PIA08838）。
+- **2026-11-20 · 早期工作台**：[workbench-coffee.png](workbench-coffee.png) 仅作归档。

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="292" viewBox="0 0 890 292" fill="none" role="img" aria-label="FengMotion 三层 AI 协同架构与四步可控创作闭环">
+  <defs>
+    <linearGradient id="fmRail-d" x1="24" y1="208" x2="866" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.16)" stop-opacity="0"/>
+      <stop offset="10%" stop-color="rgba(255,255,255,0.16)" stop-opacity="1"/>
+      <stop offset="90%" stop-color="rgba(255,255,255,0.16)" stop-opacity="1"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0.16)" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fmArc-d" x1="556" y1="224" x2="334" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 四角光学取景标记 -->
+  <path d="M 14 26 L 14 14 L 26 14" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+  <path d="M 864 14 L 876 14 L 876 26" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+  <path d="M 14 266 L 14 278 L 26 278" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+  <path d="M 864 278 L 876 278 L 876 266" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+
+  <!-- 上排：三层 AI 协同 -->
+  <g font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+    <!-- 01 全局 Bot -->
+    <rect x="44" y="28" width="248" height="82" rx="10" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+    <text x="64" y="52" fill="#8B949E" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.12em">01 · GLOBAL BOT</text>
+    <text x="64" y="75" fill="#F3F4F6" font-size="14.5" font-weight="600">全局 Bot</text>
+    <text x="64" y="95" fill="#9CA3AF" font-size="11">跨界面调度 · 应用内受控工具</text>
+
+    <!-- 连接线 1 -> 2 -->
+    <line x1="292" y1="69" x2="321" y2="69" stroke="rgba(255,255,255,0.20)" stroke-width="1"/>
+    <path d="M 315 65.5 L 320.5 69 L 315 72.5" stroke="rgba(255,255,255,0.28)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 02 专精搭档 -->
+    <rect x="321" y="28" width="248" height="82" rx="10" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+    <text x="341" y="52" fill="#8B949E" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.12em">02 · SPECIALISTS</text>
+    <text x="341" y="75" fill="#F3F4F6" font-size="14.5" font-weight="600">专精创作搭档</text>
+    <text x="341" y="95" fill="#9CA3AF" font-size="11">析境 · 小羽 · 小字 · 低干扰联动</text>
+
+    <!-- 连接线 2 -> 3 -->
+    <line x1="569" y1="69" x2="598" y2="69" stroke="rgba(96,165,250,0.48)" stroke-width="1"/>
+    <path d="M 592 65.5 L 597.5 69 L 592 72.5" stroke="#60A5FA" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 03 工作台导演（单蓝轻强调） -->
+    <rect x="598" y="28" width="248" height="82" rx="10" fill="rgba(96,165,250,0.08)" stroke="rgba(96,165,250,0.40)" stroke-width="1.15"/>
+    <text x="618" y="52" fill="#60A5FA" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" letter-spacing="0.12em">03 · HARNESS</text>
+    <text x="618" y="75" fill="#F3F4F6" font-size="14.5" font-weight="600">工作台导演</text>
+    <text x="618" y="95" fill="#CBD5E1" font-size="11">Codex · Claude · OpenCode · DSH</text>
+  </g>
+
+  <!-- 中间：极简安全与事实约束注脚 -->
+  <g font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#9CA3AF">
+    <circle cx="222" cy="133" r="2.2" fill="#60A5FA"/>
+    <text x="230" y="136.5">分级审批（允许 · 绿灯 · 拒绝）</text>
+    <circle cx="412" cy="133" r="2.2" fill="#60A5FA"/>
+    <text x="420" y="136.5">fact / advisory 严格分离</text>
+    <circle cx="569" cy="133" r="2.2" fill="#60A5FA"/>
+    <text x="577" y="136.5">本机私有授权隔离</text>
+  </g>
+
+  <!-- 底部：光学标尺导轨与四步闭环 -->
+  <line x1="24" y1="208" x2="866" y2="208" stroke="url(#fmRail-d)" stroke-width="1.2"/>
+  <line x1="341" y1="208" x2="549" y2="208" stroke="#60A5FA" stroke-width="1.6" opacity="0.9"/>
+
+  <path d="M 220 204.5 L 225 208 L 220 211.5" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 443 204.5 L 448 208 L 443 211.5" stroke="#60A5FA" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 665 204.5 L 670 208 L 665 211.5" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <g font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+    <text x="112" y="171" text-anchor="middle" fill="#6E7B90" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="9.5" font-weight="600" letter-spacing="0.14em">01</text>
+    <text x="112" y="190" text-anchor="middle" fill="#F3F4F6" font-size="13" font-weight="600">想法与环境注入</text>
+    <line x1="112" y1="196" x2="112" y2="201" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+    <circle cx="112" cy="208" r="5.5" fill="#0D1117" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/>
+    <circle cx="112" cy="208" r="2" fill="rgba(255,255,255,0.34)"/>
+
+    <text x="334" y="171" text-anchor="middle" fill="#60A5FA" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="9.5" font-weight="600" letter-spacing="0.14em">02</text>
+    <text x="334" y="190" text-anchor="middle" fill="#F3F4F6" font-size="13" font-weight="600">工作流与视频工程</text>
+    <line x1="334" y1="196" x2="334" y2="201" stroke="#60A5FA" stroke-width="1"/>
+    <circle cx="334" cy="208" r="11" fill="rgba(96,165,250,0.14)"/>
+    <circle cx="334" cy="208" r="5.5" fill="#0D1117" stroke="#60A5FA" stroke-width="1.5"/>
+    <circle cx="334" cy="208" r="2" fill="#60A5FA"/>
+
+    <text x="556" y="171" text-anchor="middle" fill="#60A5FA" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="9.5" font-weight="600" letter-spacing="0.14em">03</text>
+    <text x="556" y="190" text-anchor="middle" fill="#F3F4F6" font-size="13" font-weight="600">实时多轨预览</text>
+    <line x1="556" y1="196" x2="556" y2="201" stroke="#60A5FA" stroke-width="1"/>
+    <circle cx="556" cy="208" r="11" fill="rgba(96,165,250,0.14)"/>
+    <circle cx="556" cy="208" r="5.5" fill="#0D1117" stroke="#60A5FA" stroke-width="1.5"/>
+    <circle cx="556" cy="208" r="2" fill="#60A5FA"/>
+
+    <text x="778" y="171" text-anchor="middle" fill="#6E7B90" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="9.5" font-weight="600" letter-spacing="0.14em">04</text>
+    <text x="778" y="190" text-anchor="middle" fill="#F3F4F6" font-size="13" font-weight="600">版本化出片</text>
+    <line x1="778" y1="196" x2="778" y2="201" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+    <circle cx="778" cy="208" r="5.5" fill="#0D1117" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/>
+    <circle cx="778" cy="208" r="2" fill="rgba(255,255,255,0.34)"/>
+  </g>
+
+  <!-- 虚线回环 -->
+  <path d="M 556 220 C 556 258 510 264 445 264 C 380 264 334 258 334 222"
+        stroke="url(#fmArc-d)" stroke-width="1.35" stroke-dasharray="3.5 3" stroke-linecap="round"/>
+  <path d="M 329.5 227 L 334 220 L 338.5 227"
+        stroke="#60A5FA" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="445" y="253" text-anchor="middle" fill="#93C5FD" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="11" font-weight="500">画布原地框选 · 逐帧增量精修</text>
+</svg>
