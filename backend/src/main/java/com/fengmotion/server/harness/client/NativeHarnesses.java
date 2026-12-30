@@ -119,6 +119,32 @@ public class NativeHarnesses {
             if (pool.remove(oldest.getKey(), oldest.getValue())) oldest.getValue().channel.close();
         }
     }
+
+    /** 驱逐并关闭仍持有同一 Codex 线程的其他热进程，避免跨权限/目录/模型续接时自我抢锁报 ACTIVE_WRITER。 */
+    private void evictCodexThread(String threadId) {
+        if (threadId == null || threadId.isBlank()) return;
+        for (var key : new ArrayList<>(codexPool.keySet())) {
+            if (threadId.equals(key.threadId())) {
+                WarmChannel stale = codexPool.remove(key);
+                if (stale != null) {
+                    try { stale.channel.close(); } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+    }
+
+    /** 驱逐并关闭仍持有同一 Claude 会话的其他热进程，避免参数切换后残留旧常驻进程。 */
+    private void evictClaudeSession(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        for (var key : new ArrayList<>(claudePool.keySet())) {
+            if (sessionId.equals(key.sessionId())) {
+                WarmChannel stale = claudePool.remove(key);
+                if (stale != null) {
+                    try { stale.channel.close(); } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+    }
     public record Selection(String harness, String model, String reasoningEffort, String executionMode, PermissionMode permissionMode) {
         public Selection(String harness, String model, String effort, String executionMode) {
             this(harness, model, effort, executionMode, null);
@@ -446,12 +472,14 @@ public class NativeHarnesses {
                     if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
                     else warm.channel.close();
                 }
+                evictCodexThread(resumeSessionId);
             } else if ("claude".equals(s.harness())) {
                 WarmChannel warm = claudePool.remove(new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), resumeSessionId, creationNetwork, permission));
                 if (warm != null) {
                     if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
                     else warm.channel.close();
                 }
+                evictClaudeSession(resumeSessionId);
             }
         }
         if (ch == null) {
@@ -1278,6 +1306,7 @@ public class NativeHarnesses {
                     }
                 }
             }
+            evictCodexThread(nativeSessionId);
             boolean warmHit = ch != null;
             if (ch == null) {
                 ch = open("codex", cwd, s, nativeSessionId, true, false);
@@ -1393,6 +1422,7 @@ public class NativeHarnesses {
                 }
             }
         }
+        evictClaudeSession(nativeSessionId);
         if (ch == null) {
             ch = open("claude", cwd, s, nativeSessionId, true, false);
             matchedKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), nativeSessionId, true, PermissionMode.FULL_ACCESS);
