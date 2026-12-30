@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react'
+import type { RescuePhase } from './homeRescue'
 import type { RobotDestination } from './robotPresence'
 
 export type RobotAttention = { column?: number; invalid?: boolean }
 export type RobotSlot = RobotAttention & { kind: RobotDestination; replyId?: string }
-type Dock = RobotSlot & { node: HTMLDivElement }
+export type HeroDock = { kind: 'hero'; node: HTMLDivElement; stamp: HTMLDivElement; mark: HTMLButtonElement; rescue: RescuePhase }
+type Dock = (RobotSlot & { node: HTMLDivElement }) | HeroDock
 
-// 对话区只提供落点。顶栏保留唯一的状态机，借 portal 把表情和道具带到当前对话。
+// 对话区和首页只提供落点。顶栏保留唯一的状态机，借 portal 把表情和道具带到当前落点。
 let dock: Dock | null = null
 const listeners = new Set<() => void>()
 function subscribe(listener: () => void) {

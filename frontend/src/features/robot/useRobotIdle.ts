@@ -16,7 +16,7 @@ import {
 } from './robotIdle'
 
 export interface RobotIdleOptions {
-  scope?: 'island' | 'bot'
+  scope?: 'island' | 'bot' | 'home'
   eligible: boolean
   reduced: boolean
   hovering: boolean
@@ -55,7 +55,7 @@ const BOT_IDLE_START_MS = 5000
 type Scope = NonNullable<RobotIdleOptions['scope']>
 type Playing = { act: RobotIdleAct; scope: Scope }
 
-/** 顶栏和 Bot 欢迎页共用一次演出。离开场地、进入业务状态或隐藏窗口都会作废当前节拍。 */
+/** 顶栏、首页与 Bot 欢迎页共用一次演出。离开场地、进入业务状态或隐藏窗口都会作废当前节拍。 */
 export function useRobotIdle({ eligible, reduced, hovering, focused, scope = 'island' }: RobotIdleOptions): RobotIdleState {
   const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible')
   const [preview, setPreview] = useState(() => typeof window === 'undefined' ? null : readPreviewIdleAct(window.location.search))
@@ -146,7 +146,7 @@ export function useRobotIdle({ eligible, reduced, hovering, focused, scope = 'is
       pointer.current = null
       return
     }
-    const delay = scope === 'bot' ? BOT_IDLE_START_MS : IDLE_START_DELAY_MS
+    const delay = scope === 'island' ? IDLE_START_DELAY_MS : BOT_IDLE_START_MS
     let timer: number
     const schedule = (ms: number) => {
       window.clearTimeout(timer)

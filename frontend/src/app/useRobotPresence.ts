@@ -21,7 +21,7 @@ import {
 
 export interface UseRobotPresenceOptions {
   reduced: boolean
-  destination: RobotDestination | null
+  destination: RobotDestination | 'hero' | null
 }
 
 export interface RobotPresenceViewState {
@@ -55,12 +55,16 @@ export function useRobotPresence({ reduced, destination }: UseRobotPresenceOptio
   }, [reduced])
 
   // 只有空白对话才完整演绎出逃。已有对话和提前发送直接落座，随时可以中断。
-  const previous = useRef<RobotDestination | null>(null)
+  const previous = useRef<UseRobotPresenceOptions['destination']>(null)
   useLayoutEffect(() => {
     const from = previous.current
     previous.current = destination
     if (from === destination) return
     frozenRef.current = false
+    if (destination === 'hero') {
+      resetRobotPresence()
+      return
+    }
     const phase = getRobotPresence().phase
     setRobotPresence(phaseForDestination(phase, destination, !reduced && !document.hidden))
   }, [destination, reduced])

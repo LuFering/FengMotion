@@ -11,7 +11,7 @@ type Gesture = {
 type Press = { id: number; x: number; y: number; held: boolean; timer: number }
 type Pointer = PointerEvent<HTMLButtonElement>
 
-export function useRobotGesture(enabled: boolean) {
+export function useRobotGesture(enabled: boolean, onTap?: () => void) {
   const [gesture, set] = useState<Gesture | null>(null)
   const index = useRef(0)
   const press = useRef<Press | null>(null)
@@ -89,6 +89,7 @@ export function useRobotGesture(enabled: boolean) {
       // 键盘、辅助技术产生的 click 始终有效。拖动与长按有自己的松手反馈。
       if (e.detail && suppress.current) { suppress.current = false; return }
       set({ phase: 'greet', expression: TAP_FACES[index.current++ % TAP_FACES.length] })
+      onTap?.()
     },
   }
   const pull = gesture?.offset

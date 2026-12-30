@@ -1,0 +1,143 @@
+.fm-rescue-flight {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 65;
+}
+.fm-rescue-seat, .fm-rescue-flyer {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  pointer-events: none;
+}
+@media (max-width: 1100px) {
+  .fm-rescue-seat, .fm-rescue-flyer { width: 64px; height: 64px; }
+}
+.fm-rescue-seat {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.fm-rescue-flyer, .fm-rescue-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  will-change: transform;
+}
+.fm-rescue-mark { width: 38px; height: 38px; }
+.fm-home-hero {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+  transform-origin: 50% 100%;
+}
+.fm-home-hero .eyt {
+  --fill-slab: var(--fm-monitor);
+  --fill-on: var(--fm-caption-ink);
+}
+html[data-theme="dark"] .fm-home-hero .eyt { --fill-slab: var(--fg); --fill-on: var(--surf); }
+html[data-theme="tactile"] .fm-home-hero .eyt { --fill-slab: var(--fm-nav-active-fg); --fill-on: var(--fm-nav-active-bg); }
+.fm-home-hero .eyt, .fm-home-hero .eyt-ball { width: 100%; height: 100%; }
+.fm-hero-gloves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  z-index: 2;
+  fill: var(--fm-caption-ink);
+  stroke: var(--fm-monitor);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.fm-hero-reach { transform-origin: 66px 55px; }
+.fm-hero-logo {
+  position: absolute;
+  left: calc(94 / 72 * 100%);
+  top: calc(28 / 72 * 100%);
+  width: calc(38 / 72 * 100%);
+  translate: -50% -50%;
+  z-index: 3;
+}
+.fm-hero-logo img { display: block; width: 100%; height: auto; }
+.fm-hero-logo svg {
+  position: absolute;
+  width: 55%;
+  right: -18%;
+  top: -36%;
+  fill: var(--fm-studio-ochre);
+}
+.fm-home-hero button:is(.fm-hero-call, .fm-robot-hello)[data-slot] {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  translate: none;
+  pointer-events: auto;
+}
+.fm-home-hero button:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: 4px; }
+/* 保持与救场时相同的直径。道具的最低点落在品牌行与输入框之间。 */
+.fm-home-hero .fm-robot-arrival, .fm-home-hero .fm-robot-arrival-disc { width: 100%; height: 100%; }
+.fm-home-hero .fm-robot-stage { transform: translate(-50%, -50%) scale(2.25); }
+.fm-home-hero .fm-robot-stage:is([data-act="piano"], [data-act="plane"]) { margin-top: -8px; }
+@media (max-width: 1100px) {
+  .fm-home-hero .fm-robot-stage { transform: translate(-50%, -50%) scale(2); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .fm-home-hero {
+    &[data-pose="fly"] .fm-hero-reach { animation: fm-hero-reach .72s ease-out both; }
+    &[data-pose="land"] {
+      animation: fm-hero-land .86s ease-in-out both;
+      & .fm-hero-logo svg { animation: fm-hero-gleam .56s .2s ease-out both; }
+    }
+    /* 三角落入领扣，手套和披风收进圆盘背后，脸始终留在原位。 */
+    &[data-pose="stow"] {
+      & .fm-hero-logo { animation: fm-hero-pin var(--stow-time) ease-in-out both; }
+      & .fm-hero-gloves { animation: fm-hero-fold var(--stow-time) ease-in-out both; transform-origin: 50% 70%; }
+      & .fm-hero-cape { animation: fm-hero-fold var(--stow-time) ease-in-out both; transform-origin: 60% 70%; }
+      & .fm-hero-cape[data-front="true"] { animation-name: fm-hero-unfasten; transform-origin: 70% 86%; }
+    }
+    &[data-pose="hold"]:has(.fm-hero-call:hover) .fm-hero-logo { animation: fm-hero-toss .54s ease-in-out; }
+  }
+}
+@keyframes fm-hero-reach {
+  0%, 28% { transform: rotate(52deg); }
+  72% { transform: rotate(-20deg); }
+}
+@keyframes fm-hero-land {
+  13% { transform: scale(1.12, .81); }
+  38% { transform: translateY(-11px) scale(.94, 1.06) rotate(-5deg); }
+  62% { transform: scale(1.03, .96) rotate(2deg); }
+  84% { transform: translateY(-2px); }
+}
+@keyframes fm-hero-gleam {
+  0%, 100% { transform: scale(0) rotate(-60deg); }
+  43% { transform: scale(1.1) rotate(18deg); }
+}
+@keyframes fm-hero-toss {
+  46% { transform: translateY(-12px) rotate(-18deg); }
+  78% { transform: translateY(1px) rotate(4deg); }
+}
+
+@keyframes fm-hero-pin {
+  20% { transform: translate(5%, -20%) rotate(-15deg); }
+  58%, 100% { transform: translate(-113%, 89%) rotate(120deg) scale(.12); opacity: 0; }
+}
+@keyframes fm-hero-fold {
+  35% { transform: scale(1.04, 1); opacity: 1; }
+  88%, 100% { transform: translateY(-8%) scale(.26, .48); opacity: 0; }
+}
+@keyframes fm-hero-unfasten {
+  50% { transform: scale(1); opacity: 1; }
+  100% { transform: translateY(-8%) scale(.12); opacity: 0; }
+}

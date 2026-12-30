@@ -283,7 +283,8 @@ export function EyeTracker({
   interactive?: boolean;
   smile?: boolean;
   expression?: RobotExpression;
-  gazeTarget?: GazePoint | null;
+  /** 短时追视移动中的元素，可直接沿用眼球的弹簧，无需逐帧重渲染。 */
+  gazeTarget?: GazePoint | HTMLElement | null;
   className?: string;
 } = {}) {
   const still = useReducedMotion();
@@ -319,7 +320,7 @@ export function EyeTracker({
   const knobs = useRef({ follow, bounce, eyeScale });
   const pupils = useRef<(SVGRectElement | null)[]>([]);
   const projections = useRef<(SVGGElement | null)[]>([]);
-  const gazeRef = useRef<GazePoint | null>(gazeTarget);
+  const gazeRef = useRef(gazeTarget);
   const resumeRef = useRef<(() => void) | null>(null);
   const base = STYLES[look] ?? STYLES.Slant;
   const lids = useMemo(() => {
@@ -430,11 +431,20 @@ export function EyeTracker({
     }
     let seen = true;
     let wakeTimer = 0;
+    const followElement = (subject: HTMLElement) => {
+      const source = el.getBoundingClientRect();
+      const target = subject.getBoundingClientRect();
+      const dx = target.left + target.width / 2 - source.left - source.width / 2;
+      const dy = target.top + target.height / 2 - source.top - source.height / 2;
+      const amount = .48 / Math.max(60, Math.hypot(dx, dy));
+      return { x: dx * amount, y: dy * amount };
+    };
     const tick = (now: number) => {
       if (!seen || document.hidden) { raf = 0; prev = 0; return; }
       const dt = prev ? Math.min(2.5, (now - prev) / 16.67) : 1;
       prev = now;
-      const target = gazeRef.current ?? aimPoint;
+      const gaze = gazeRef.current;
+      const target = gaze instanceof HTMLElement ? followElement(gaze) : gaze ?? aimPoint;
       const tx = clamp(target.x, -.85, .85);
       const ty = clamp(target.y, -.85, .85);
       /* one spring for both axes; Bounce loosens the damping */
@@ -446,7 +456,7 @@ export function EyeTracker({
       t.y += t.vy * dt;
       draw(now);
       // 顶栏常驻头像静止时不用每帧改写 SVG。指针移动或眨眼前再唤醒。
-      if (now - blink >= 160 && Math.abs(tx - t.x) + Math.abs(ty - t.y) + Math.abs(t.vx) + Math.abs(t.vy) < 0.001) {
+      if (!(gaze instanceof HTMLElement) && now - blink >= 160 && Math.abs(tx - t.x) + Math.abs(ty - t.y) + Math.abs(t.vx) + Math.abs(t.vy) < 0.001) {
         raf = 0;
         prev = 0;
         wakeTimer = window.setTimeout(resume, Math.max(0, nextBlink - now));

@@ -3,6 +3,8 @@ import { RobotArrivalAvatar } from '@/features/robot/RobotArrivalAvatar'
 import { useRobotDock } from '@/features/robot/useRobotDock'
 import { useRobotIdle } from '@/features/robot/useRobotIdle'
 import { RobotIdleStage } from '@/features/robot/RobotIdleStage'
+import { HomeRescue } from '@/features/robot/HomeRescue'
+import { HeroSignal } from './HeroSignal'
 import { RobotEscapeSign } from './RobotEscapeSign'
 import { RobotFlight } from './RobotFlight'
 import { faces } from '@/features/robot/robotMood'
@@ -252,19 +254,24 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
   const detailsButton = <Button variant="ghost" className="fm-island-details" aria-label="任务操作与最近动态" onClick={showDetails}>
     <UiIcon icon={current ? SemIcons.more : SemIcons.history} size="sm" />
   </Button>
-  const dock = useRobotDock()
-  const presence = useRobotPresence({ reduced, destination: dock?.kind ?? null })
-  const home = presence.phase === 'present'
+  const slot = useRobotDock()
+  const hero = slot?.kind === 'hero' ? slot : null
+  const watching = hero?.rescue === 'wipe' || hero?.rescue === 'notice'
+  const dock = slot?.kind === 'hero' ? null : slot
+  const presence = useRobotPresence({ reduced, destination: slot?.kind ?? null })
+  const home = !hero && presence.phase === 'present'
   const arrived = presence.phase === 'escaped'
   const [engaged, engage] = useState(false)
-  const resting = !blocked && !expanded && !current && !player && !background && mood === 'idle'
+  const resting = !hero && !blocked && !expanded && !current && !player && !background && mood === 'idle'
   const peek = home && resting && !reduced && (hovering || focused)
   const idle = useRobotIdle({
-    scope: dock ? 'bot' : 'island', reduced, hovering, focused,
-    eligible: resting && !engaged
-      && (home || (arrived && dock?.kind === 'welcome' && dock.column === undefined && !dock.invalid)),
+    scope: hero ? 'home' : dock ? 'bot' : 'island', reduced,
+    hovering: !hero && hovering, focused: !hero && focused,
+    eligible: !engaged && (hero ? hero.rescue === 'resident' && !blocked : resting
+      && (home || (arrived && dock?.kind === 'welcome' && dock.column === undefined && !dock.invalid))),
   })
-  const expression = !home ? presence.expression : mood !== 'idle' ? faces[mood]
+  const expression = hero?.rescue === 'notice' ? 'wake' : hero?.rescue === 'wipe' ? 'curious'
+    : !home ? presence.expression : mood !== 'idle' ? faces[mood]
     : picker.dropping ? 'wake' : crew || files ? 'peek'
     : signal === 'failed' ? 'furrow' : signal === 'waiting' || signal === 'unknown' ? 'skeptical'
     : signal === 'done' ? 'happy' : signal === 'cancelled' ? 'squint'
@@ -330,7 +337,7 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
       <div className="fm-island" data-state={signal} data-working={command ? signal === 'running' : current && isStageExecuting(current)} data-expanded={expanded} data-reduced={reduced}
         data-split={split} data-preview={!!delta} data-direction={delta || direction}
         data-details={!!details} data-files={files} data-crew={!!crew} data-dropping={picker.dropping}
-        data-presence={presence.phase} data-peek={peek && !idle.waking} data-idle-act={home ? idle.act ?? undefined : undefined} data-idle-wake={home && idle.waking}>
+        data-hero={hero?.rescue} data-presence={presence.phase} data-peek={peek && !idle.waking} data-idle-act={home ? idle.act ?? undefined : undefined} data-idle-wake={home && idle.waking}>
         <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
           animate={{ width: expanded ? width : diameter }}>
           <HintTooltip label={agent.active?.phase === 'approval' ? '定位审批卡' : agent.open ? '收起全局 Bot' : '唤起全局 Bot'} meta={command ? undefined : '右键查看实况'} kbd={[/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl', 'J']} side="bottom">
@@ -344,12 +351,12 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
               <circle cx="15" cy="15" r={expanded || !first ? 13.6 : 11} pathLength="100" strokeWidth="1.7" data-state="running"
                 strokeDasharray={(background.progress == null ? 24 : background.progress * 100) + ' 100'} />
             </svg>}
-            <span className="fm-robot-body" aria-hidden="true">
+            {(!hero || watching) && <span className="fm-robot-body" aria-hidden="true">
               <EyeTracker {...islandFace} eyes={mood === 'approval' ? 'Squares' : mood === 'listening' ? 'Dots' : 'Slant'}
-                expression={expression} gazeTarget={home ? idle.gazeTarget : presence.gazeTarget}
+                expression={expression} gazeTarget={hero?.mark ?? (home ? idle.gazeTarget : presence.gazeTarget)}
                 eyeHeight={mood === 'running' ? .56 : mood === 'listening' ? 1.16 : 1} within="#app" />
-            </span>
-            <RobotEscapeSign phase={presence.phase} reduced={reduced} />
+            </span>}
+            {hero ? <HeroSignal phase={hero.rescue} /> : <RobotEscapeSign phase={presence.phase} reduced={reduced} />}
           </Button>
           </HintTooltip>
           <div className="fm-island-line" data-multiple={multiple} data-bot={command ? mood : undefined} id={lineId} ref={line} inert={!expanded}>
@@ -418,6 +425,8 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
         presence={presence.phase} reduced={reduced} />
       <span className="sr-only" role="status" aria-atomic="true">{command ? agent.active?.step : details ? null : current || crew ? summary : toolsOpen && visibleProject?.name}</span>
     </div>
+    {hero && <HomeRescue dock={hero} source={trigger} idle={idle} reduced={reduced} onEngage={engage}
+      label={agent.open ? '收起全局 Bot' : '唤起全局 Bot'} disabled={!!blocked || files || !!crew} onSummon={agent.toggle} />}
     {dock && arrived && createPortal(<RobotArrivalAvatar kind={dock.kind} idle={idle} reduced={reduced} onEngage={engage}
       mood={localMood} column={dock.column} />, dock.node)}
     {dock?.kind === 'welcome' && presence.phase === 'escaping' && !reduced && <>

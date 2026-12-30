@@ -1,0 +1,50 @@
+.fm-hero-cape {
+  --cape-dark: color-mix(in srgb, var(--fm-cape-red) 60%, var(--fm-monitor));
+  --cape-shade: color-mix(in srgb, var(--fm-cape-red) 77%, var(--fm-monitor));
+  --cape-light: color-mix(in srgb, var(--fm-cape-red) 68%, var(--fm-caption-ink));
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: var(--fm-cape-red);
+  z-index: -1;
+}
+.fm-hero-cape[data-front="true"] { z-index: 1; }
+.fm-cape-tail { transform-origin: 9px 51px; }
+
+/* 领口固定。疾行时上缘先翻起，布尾在落地后再沉下。 */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .fm-home-hero {
+    &:is([data-pose="fly"], [data-pose="catch"]) .fm-cape-tail {
+      animation: fm-cape-unfurl .33s ease-out both, fm-cape-wind .58s .33s ease-in-out infinite;
+    }
+    &:is([data-pose="fly"], [data-pose="catch"]) .fm-cape-silk {
+      animation: fm-cape-ripple .387s ease-in-out infinite;
+    }
+    &[data-pose="land"] .fm-cape-tail { animation: fm-cape-settle .53s ease-out both; }
+    &[data-pose="hold"] .fm-cape-tail { animation: fm-cape-breeze 2s ease-in-out both; }
+  }
+}
+@keyframes fm-cape-unfurl {
+  from { transform: rotate(-8deg) scale(.3, .54); }
+  68% { transform: rotate(15deg) scale(1.04, .93); }
+  to { transform: rotate(7deg); }
+}
+@keyframes fm-cape-wind {
+  0%, 100% { transform: rotate(7deg); }
+  52% { transform: rotate(14deg) scale(.98, .87); }
+}
+@keyframes fm-cape-ripple {
+  50% { d: path('M12 48C-18 34-24 22-55 39C-52 50-39 53-49 66C-27 53-12 59 13 60Z'); }
+}
+@keyframes fm-cape-settle {
+  from { transform: rotate(14deg) scale(.98, .87); }
+  49% { transform: rotate(-5deg) scale(.88, 1); }
+  80% { transform: rotate(3deg); }
+}
+@keyframes fm-cape-breeze {
+  32% { transform: rotate(3deg) scale(.98, .94); }
+  72% { transform: rotate(-2deg); }
+}
