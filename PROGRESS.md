@@ -1,5 +1,10 @@
 # 项目进度
 
+## 2026-12-31 · v0.2.3 封版与多平台打包发布
+
+- **源码已改**　统一 `frontend/package.json`、`desktop/package.json` 及对应 lockfile、`backend/pom.xml`、`NativeHarnesses` 握手 `clientInfo.version` 与 `backend/DEVELOPMENT.md` 示例 JAR 名至 `0.2.3`；封版 `CHANGELOG.md` 的 `0.2.3 · 2026-12-31` 章节，同步 `ROADMAP.md`、`README.md`、`README.en.md` 与 `docs/index.html` 的发布标签与下载链接（保留 `screenshots/v0.2.2/` 历史截图目录路径不变）。
+- **待验证**　前端/桌面壳/后端构建与测试、文档同步门禁，以及推送 `v0.2.3` 标签触发 GitHub Actions 三平台 Release 打包产物核验。
+
 ## 2026-12-30 · 桌面端自动检查更新与跨平台更新通道
 
 - **源码已改**　桌面壳新增 `desktop/electron/updater-core.ts` 纯逻辑状态机与平台分流，重写 `desktop/electron/updater.ts`（通过代理感知的独立 `persist:fengmotion-updater` 会话调用 GitHub Releases API；启动 12s 与每 4h 自动静默检查；按打包态、Windows 安装版/便携版、Linux AppImage/非 AppImage、macOS 签名探测自动分流为 `auto`、`manual-download` 与 `external-only`；`auto` 通道支持 `electron-updater` 差分下载与安全停服重启，`manual-download` 通道流式下载到下载目录并支持取消与 Linux `chmod 0o755`）。同步扩展 `main.ts`（7 个受信任 IPC 通道与 `onBeforeQuitInstall` 安全停服退出）、`preload.ts` 与 `build-electron.mjs`。

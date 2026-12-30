@@ -6,7 +6,7 @@
 <title>FengMotion · 从一句话，到一条片子</title>
 <meta name="description" content="开源本地优先 AI 视频创作工作台。用自然语言驱动 Codex、Claude Code、OpenCode、DeepSeek Harness，在本机编写、框选精修并导出真实可编辑的 Remotion 视频工程。">
 <meta property="og:type" content="website">
-<meta property="og:title" content="FengMotion v0.2.2 · 从一句话，到一条片子">
+<meta property="og:title" content="FengMotion v0.2.3 · 从一句话，到一条片子">
 <meta property="og:description" content="开源本地优先 AI 视频创作工作台 · 多引擎 Harness · 三层 Agent 协同 · 源码级可控">
 <meta property="og:image" content="https://lufering.github.io/FengMotion/assets/screenshots/v0.2.2/workbench-whale.jpg">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='%230b0d12'/%3E%3Cpath d='M10 8.5v15l14-7.5-14-7.5z' fill='url(%23g)'/%3E%3C/svg%3E">
@@ -447,7 +447,7 @@ body.is-moving .scene:not(.is-active){opacity:.66}
   <a class="brand" href="#top" aria-label="FengMotion 首页">
     <img src="assets/brand/fengmotion-lockup.png" alt="FengMotion">
   </a>
-  <a class="ver" href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2" target="_blank" rel="noopener">v0.2.2</a>
+  <a class="ver" href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3" target="_blank" rel="noopener">v0.2.3</a>
   <span class="sp"></span>
   <div class="lang" role="group" aria-label="语言切换">
     <button type="button" data-lang="zh" class="on">中</button>
@@ -457,7 +457,7 @@ body.is-moving .scene:not(.is-active){opacity:.66}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.2-4-2-5.5-2.5M15 21v-3.4a3 3 0 0 0-.9-2.4c3-.3 6.1-1.5 6.1-6.7a5.2 5.2 0 0 0-1.4-3.6 4.8 4.8 0 0 0-.1-3.6s-1.1-.3-3.6 1.4a12.4 12.4 0 0 0-6.4 0C6.2 1.2 5.1 1.5 5.1 1.5a4.8 4.8 0 0 0-.1 3.6A5.2 5.2 0 0 0 3.6 8.7c0 5.2 3.1 6.4 6.1 6.7a3 3 0 0 0-.9 2.3V21"/></svg>
     <span data-i18n="nav.gh">GitHub</span>
   </a>
-  <a class="go" href="#download" data-i18n="nav.dl">下载 v0.2.2</a>
+  <a class="go" href="#download" data-i18n="nav.dl">下载 v0.2.3</a>
 </nav>
 
 <!-- 1 · 首屏 -->
@@ -510,12 +510,12 @@ body.is-moving .scene:not(.is-active){opacity:.66}
     <div class="ask-wrap">
       <div class="ask" id="ask">
         <input id="askInput" placeholder="想做一个鲸鱼破水跃出、再遁入海面的长镜头" aria-label="创作想法示例" readonly>
-        <button type="button" class="go" id="askGo" aria-label="前往下载 v0.2.2">
+        <button type="button" class="go" id="askGo" aria-label="前往下载 v0.2.3">
           <svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
         </button>
       </div>
     </div>
-    <div class="hint" id="hint" data-i18n="hero.hint">开源本地优先 · Apache-2.0 · macOS / Windows / Linux v0.2.2</div>
+    <div class="hint" id="hint" data-i18n="hero.hint">开源本地优先 · Apache-2.0 · macOS / Windows / Linux v0.2.3</div>
   </div>
 </section>
 
@@ -673,32 +673,32 @@ body.is-moving .scene:not(.is-active){opacity:.66}
     <li tabindex="0" role="button" data-lb-src="assets/screenshots/v0.2.2/home-start.jpg" data-lb-title-key="studio.s1.name" data-lb-desc-key="studio.s1.desc">
       <span class="no">一</span><span class="name" data-i18n="studio.s1.name">一句话开拍</span>
       <span class="say" data-i18n="studio.s1.desc">写下想法、选好模型与技能，直接生成真实 Remotion 工程。</span>
-      <div class="mimg"><img src="assets/screenshots/v0.2.2/home-start.jpg" alt="启动首页" loading="lazy"><i>v0.2.2 · 01</i></div>
+      <div class="mimg"><img src="assets/screenshots/v0.2.2/home-start.jpg" alt="启动首页" loading="lazy"><i>v0.2.3 · 01</i></div>
     </li>
     <li tabindex="0" role="button" data-lb-src="assets/screenshots/v0.2.2/workbench-whale.jpg" data-lb-title-key="studio.s2.name" data-lb-desc-key="studio.s2.desc">
       <span class="no">二</span><span class="name" data-i18n="studio.s2.name">画布框选精修</span>
       <span class="say" data-i18n="studio.s2.desc">直接框选画面改稿，12 轨可调宽时间线与思考过程树同步联动。</span>
-      <div class="mimg"><img src="assets/screenshots/v0.2.2/workbench-whale.jpg" alt="制作工作台" loading="lazy"><i>v0.2.2 · 02</i></div>
+      <div class="mimg"><img src="assets/screenshots/v0.2.2/workbench-whale.jpg" alt="制作工作台" loading="lazy"><i>v0.2.3 · 02</i></div>
     </li>
     <li tabindex="0" role="button" data-lb-src="assets/screenshots/v0.2.2/global-bot-escape.jpg" data-lb-title-key="studio.s3.name" data-lb-desc-key="studio.s3.desc">
       <span class="no">三</span><span class="name" data-i18n="studio.s3.name">三层 AI 协同</span>
       <span class="say" data-i18n="studio.s3.desc">全局 Bot（Ctrl/⌘+J）、专精搭档与工作台导演分层受控。</span>
-      <div class="mimg"><img src="assets/screenshots/v0.2.2/global-bot-escape.jpg" alt="全局 Bot" loading="lazy"><i>v0.2.2 · 03</i></div>
+      <div class="mimg"><img src="assets/screenshots/v0.2.2/global-bot-escape.jpg" alt="全局 Bot" loading="lazy"><i>v0.2.3 · 03</i></div>
     </li>
     <li tabindex="0" role="button" data-lb-src="assets/screenshots/v0.2.2/workflow-canvas.jpg" data-lb-title-key="studio.s4.name" data-lb-desc-key="studio.s4.desc">
       <span class="no">四</span><span class="name" data-i18n="studio.s4.name">可视化节点工作流</span>
       <span class="say" data-i18n="studio.s4.desc">需求、素材参考、渲染与审片返工回路一图编排。</span>
-      <div class="mimg"><img src="assets/screenshots/v0.2.2/workflow-canvas.jpg" alt="节点工作流" loading="lazy"><i>v0.2.2 · 04</i></div>
+      <div class="mimg"><img src="assets/screenshots/v0.2.2/workflow-canvas.jpg" alt="节点工作流" loading="lazy"><i>v0.2.3 · 04</i></div>
     </li>
     <li tabindex="0" role="button" data-lb-src="assets/screenshots/v0.2.2/fx-library.jpg" data-lb-title-key="studio.s5.name" data-lb-desc-key="studio.s5.desc">
       <span class="no">五</span><span class="name" data-i18n="studio.s5.name">385+ 特效片库</span>
       <span class="say" data-i18n="studio.s5.desc">210 组件、124 镜头、51 风格实时预览，支持析境环境注入。</span>
-      <div class="mimg"><img src="assets/screenshots/v0.2.2/fx-library.jpg" alt="特效片库" loading="lazy"><i>v0.2.2 · 05</i></div>
+      <div class="mimg"><img src="assets/screenshots/v0.2.2/fx-library.jpg" alt="特效片库" loading="lazy"><i>v0.2.3 · 05</i></div>
     </li>
     <li tabindex="0" role="button" data-lb-src="assets/screenshots/v0.2.2/creation-studio.jpg" data-lb-title-key="studio.s6.name" data-lb-desc-key="studio.s6.desc">
       <span class="no">六</span><span class="name" data-i18n="studio.s6.name">创作光场日志</span>
       <span class="say" data-i18n="studio.s6.desc">16 周热力图、片场生物钟、接触印相与三套主题。</span>
-      <div class="mimg"><img src="assets/screenshots/v0.2.2/creation-studio.jpg" alt="我的创作" loading="lazy"><i>v0.2.2 · 06</i></div>
+      <div class="mimg"><img src="assets/screenshots/v0.2.2/creation-studio.jpg" alt="我的创作" loading="lazy"><i>v0.2.3 · 06</i></div>
     </li>
   </ol>
 </section>
@@ -743,27 +743,27 @@ body.is-moving .scene:not(.is-active){opacity:.66}
   <div class="kicker" data-fade><span class="no">06</span> · <span data-i18n="dl.kicker">开始创作</span></div>
   <h2 data-fade data-i18n="dl.title">现在写第一句。</h2>
   <p class="lead-end" data-fade data-i18n="dl.sub">剩下的，交给镜头。</p>
-  <a class="dl-primary" id="dlPrimary" data-fade href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">
+  <a class="dl-primary" id="dlPrimary" data-fade href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
-    <span id="dlPrimaryLabel">下载 FengMotion v0.2.2</span>
+    <span id="dlPrimaryLabel">下载 FengMotion v0.2.3</span>
   </a>
   <div class="dl-list" data-fade>
-    <a data-os="mac" href="https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-mac-arm64.dmg" data-i18n="dl.mac">macOS (arm64)</a>
+    <a data-os="mac" href="https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-mac-arm64.dmg" data-i18n="dl.mac">macOS (arm64)</a>
     <span class="sep">·</span>
-    <a data-os="win" href="https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-setup.exe" data-i18n="dl.win">Windows 安装版</a>
+    <a data-os="win" href="https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-setup.exe" data-i18n="dl.win">Windows 安装版</a>
     <span class="sep">·</span>
-    <a href="https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-portable.exe" data-i18n="dl.portable">Windows 便携版</a>
+    <a href="https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-portable.exe" data-i18n="dl.portable">Windows 便携版</a>
     <span class="sep">·</span>
-    <a data-os="linux" href="https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-x86_64.AppImage" data-i18n="dl.linux">Linux (AppImage)</a>
+    <a data-os="linux" href="https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-x86_64.AppImage" data-i18n="dl.linux">Linux (AppImage)</a>
     <span class="sep">·</span>
-    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2" target="_blank" rel="noopener" data-i18n="dl.all">全部版本</a>
+    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3" target="_blank" rel="noopener" data-i18n="dl.all">全部版本</a>
   </div>
   <div class="dl-note" data-fade data-i18n="dl.note">内置裁剪版 Java 21 与 Remotion 渲染运行时 · 源码与成片始终留在本机</div>
   <div class="foot">
-    <span>FENGMOTION v0.2.2</span>
+    <span>FENGMOTION v0.2.3</span>
     <a href="https://github.com/LuFering/FengMotion/blob/main/LICENSE" target="_blank" rel="noopener">APACHE-2.0</a>
     <a href="https://github.com/LuFering/FengMotion" target="_blank" rel="noopener">GITHUB</a>
-    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2" target="_blank" rel="noopener">RELEASES</a>
+    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3" target="_blank" rel="noopener">RELEASES</a>
     <span class="right">© 2026 FENGMOTION CONTRIBUTORS</span>
   </div>
 </section>
@@ -792,11 +792,11 @@ const I18N = {
   zh: {
     title: 'FengMotion · 从一句话，到一条片子',
     'nav.p0': '首页', 'nav.p1': '作品放映', 'nav.p2': '镜头库', 'nav.p3': '制片空间', 'nav.p4': '生态致谢', 'nav.p5': '下载开始',
-    'nav.gh': 'GitHub', 'nav.dl': '下载 v0.2.2',
+    'nav.gh': 'GitHub', 'nav.dl': '下载 v0.2.3',
     'hero.l1': '从一句话，', 'hero.l2pre': '到一条', 'hero.kw': '片子',
     'hero.cap': '官方宣传片 · 60s 实时预览',
     'hero.lead': '用自然语言驱动多引擎 AI 编程代理，在本机写出真实可编辑的 Remotion 视频工程，画布上直接框选精修。',
-    'hero.hint': '开源本地优先 · Apache-2.0 · macOS / Windows / Linux v0.2.2',
+    'hero.hint': '开源本地优先 · Apache-2.0 · macOS / Windows / Linux v0.2.3',
     'hero.soundOff': '静音', 'hero.soundOn': '有声',
     'hero.samples': [
       '想做一个鲸鱼破水跃出、再遁入海面的长镜头',
@@ -824,17 +824,17 @@ const I18N = {
     'dl.mac': 'macOS (arm64)', 'dl.win': 'Windows 安装版', 'dl.portable': 'Windows 便携版',
     'dl.linux': 'Linux (AppImage)', 'dl.all': '全部版本',
     'dl.note': '内置裁剪版 Java 21 与 Remotion 渲染运行时 · 源码与成片始终留在本机',
-    'dl.primary.mac': '下载 macOS 版 (v0.2.2)', 'dl.primary.win': '下载 Windows 版 (v0.2.2)',
-    'dl.primary.linux': '下载 Linux AppImage (v0.2.2)', 'dl.primary.default': '下载 FengMotion v0.2.2'
+    'dl.primary.mac': '下载 macOS 版 (v0.2.3)', 'dl.primary.win': '下载 Windows 版 (v0.2.3)',
+    'dl.primary.linux': '下载 Linux AppImage (v0.2.3)', 'dl.primary.default': '下载 FengMotion v0.2.3'
   },
   en: {
     title: 'FengMotion · From one sentence, to a finished film',
     'nav.p0': 'Home', 'nav.p1': 'Showcase', 'nav.p2': 'Shot Library', 'nav.p3': 'Studio', 'nav.p4': 'Ecosystem', 'nav.p5': 'Download',
-    'nav.gh': 'GitHub', 'nav.dl': 'Download v0.2.2',
+    'nav.gh': 'GitHub', 'nav.dl': 'Download v0.2.3',
     'hero.l1': 'From one sentence,', 'hero.l2pre': 'to a finished ', 'hero.kw': 'film',
     'hero.cap': 'OFFICIAL SHOWREEL · 60S PREVIEW',
     'hero.lead': 'Drive multi-harness AI coding agents on your machine to author, edit on canvas, and export real Remotion video projects.',
-    'hero.hint': 'OPEN-SOURCE · LOCAL-FIRST · APACHE-2.0 · v0.2.2',
+    'hero.hint': 'OPEN-SOURCE · LOCAL-FIRST · APACHE-2.0 · v0.2.3',
     'hero.soundOff': 'MUTED', 'hero.soundOn': 'SOUND',
     'hero.samples': [
       'A whale breaching sunlit ocean waves and diving back under',
@@ -862,8 +862,8 @@ const I18N = {
     'dl.mac': 'macOS (arm64)', 'dl.win': 'Windows Installer', 'dl.portable': 'Windows Portable',
     'dl.linux': 'Linux (AppImage)', 'dl.all': 'All Releases',
     'dl.note': 'Bundled Java 21 & Remotion runtime · your source & renders always stay local',
-    'dl.primary.mac': 'Download for macOS (v0.2.2)', 'dl.primary.win': 'Download for Windows (v0.2.2)',
-    'dl.primary.linux': 'Download Linux AppImage (v0.2.2)', 'dl.primary.default': 'Download FengMotion v0.2.2'
+    'dl.primary.mac': 'Download for macOS (v0.2.3)', 'dl.primary.win': 'Download for Windows (v0.2.3)',
+    'dl.primary.linux': 'Download Linux AppImage (v0.2.3)', 'dl.primary.default': 'Download FengMotion v0.2.3'
   }
 };
 
@@ -971,10 +971,10 @@ buildEcoTracks('zh');
 
 /* ═══ 平台检测与主下载按钮 ═══ */
 const DL_URLS = {
-  mac: 'https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-mac-arm64.dmg',
-  win: 'https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-setup.exe',
-  linux: 'https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-x86_64.AppImage',
-  default: 'https://github.com/LuFering/FengMotion/releases/tag/v0.2.2'
+  mac: 'https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-mac-arm64.dmg',
+  win: 'https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-setup.exe',
+  linux: 'https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-x86_64.AppImage',
+  default: 'https://github.com/LuFering/FengMotion/releases/tag/v0.2.3'
 };
 const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '').toLowerCase();
 const detectedOS = ua.includes('mac') ? 'mac' : ua.includes('win') ? 'win' : ua.includes('linux') ? 'linux' : 'default';

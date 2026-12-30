@@ -21,11 +21,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">
+  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cta-download-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/cta-download-light.svg">
-      <img src="docs/assets/readme/cta-download-light.svg" width="404" alt="FengMotion Desktop — Download v0.2.2 for Desktop">
+      <img src="docs/assets/readme/cta-download-light.svg" width="404" alt="FengMotion Desktop — Download v0.2.3 for Desktop">
     </picture>
   </a>
 </p>
@@ -45,7 +45,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2"><img src="https://img.shields.io/badge/release-v0.2.2-2563eb?style=flat-square&labelColor=1e2430" alt="Release v0.2.2"></a>
+  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3"><img src="https://img.shields.io/badge/release-v0.2.3-2563eb?style=flat-square&labelColor=1e2430" alt="Release v0.2.3"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square&labelColor=1e2430" alt="License: Apache-2.0"></a>
   <a href="PROGRESS.md"><img src="https://img.shields.io/badge/status-active%20development-d97706?style=flat-square&labelColor=1e2430" alt="Status: Active Development"></a>
   <img src="https://img.shields.io/badge/data-local%20first-334155?style=flat-square&labelColor=1e2430" alt="Data: Local First">
@@ -171,15 +171,16 @@ FengMotion 将应用内总控、专精 AI 员工与代码级视频导演拆分�
 
 | 阶段 | 状态 | 核心方向 |
 | --- | --- | --- |
+| **v0.2.3** | **已发布** | 桌面端静默自动检查更新、灵动岛轻提醒、三主题详情弹窗（Markdown 日志 / 进度 / 下载后 3 秒自动重启）与跨平台更新通道分流 |
 | **v0.2.2** | **已发布** | 三层 Bot 交互底座、Muse 式单流对话与审批、顶栏机器人与首页彩蛋、可调宽时间线与文件面板、环境注入与透明回执、三套主题与冷启动片头、三平台安装包 |
-| **v0.2.3 ~ v0.3.0** | **演进中** | 让全局 Bot 与子 Bot 解绑前端规则壳、直连底层 Harness 原生工具循环；跨项目环境源库与变更自动托管；多帧参考片理解与自动视觉审片返工闭环；五档权限与外部 Skill 打磨 |
+| **v0.2.4 ~ v0.3.0** | **演进中** | 让全局 Bot 与子 Bot 解绑前端规则壳、直连底层 Harness 原生工具循环；跨项目环境源库与变更自动托管；多帧参考片理解与自动视觉审片返工闭环；五档权限与外部 Skill 打磨 |
 | **v1.0** | **远期候选** | 在契约与 SQLite 表结构稳定后将后端单切演进至 TypeScript Monorepo，共享前后端契约并复用内置 Node.js，移除随包 JRE 以大幅瘦身安装包 |
 
 <br>
 
 ## 快速开始
 
-**下载 v0.2.2 桌面应用** &nbsp;—&nbsp; [macOS (Apple Silicon)][dmg] &nbsp;·&nbsp; [Windows 安装版 (x64)][setup] &nbsp;·&nbsp; [Windows 便携版][portable] &nbsp;·&nbsp; [Linux (AppImage)][linux] &nbsp;·&nbsp; [全部版本][release]
+**下载 v0.2.3 桌面应用** &nbsp;—&nbsp; [macOS (Apple Silicon)][dmg] &nbsp;·&nbsp; [Windows 安装版 (x64)][setup] &nbsp;·&nbsp; [Windows 便携版][portable] &nbsp;·&nbsp; [Linux (AppImage)][linux] &nbsp;·&nbsp; [全部版本][release]
 
 1. **安装应用** — 下载对应系统的桌面客户端（安装包已内置 Java 21 运行时与 Remotion 渲染依赖），并在本机备好常用 AI 编程引擎（如 Codex CLI 或 Claude Code）。
 2. **连接引擎** — 打开应用「设置」，自动检测并选择本机引擎、模型与权限档位。
@@ -257,7 +258,7 @@ FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区
   <sub>
     <strong>FengMotion</strong> · 从一句话，到一条片子<br>
     <a href="https://lufering.github.io/FengMotion/">官方网站</a> ·
-    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">Releases</a> ·
+    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3">Releases</a> ·
     <a href="docs/DEVELOPMENT.md">开发文档</a> ·
     <a href="CONTRIBUTING.md">参与贡献</a> ·
     <a href="LICENSE">Apache-2.0</a> ·
@@ -265,8 +266,8 @@ FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区
   </sub>
 </p>
 
-[release]: https://github.com/LuFering/FengMotion/releases/tag/v0.2.2
-[dmg]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-mac-arm64.dmg
-[setup]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-setup.exe
-[portable]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-portable.exe
-[linux]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-x86_64.AppImage
+[release]: https://github.com/LuFering/FengMotion/releases/tag/v0.2.3
+[dmg]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-mac-arm64.dmg
+[setup]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-setup.exe
+[portable]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-portable.exe
+[linux]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-x86_64.AppImage

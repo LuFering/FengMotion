@@ -21,11 +21,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">
+  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cta-download-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/cta-download-light.svg">
-      <img src="docs/assets/readme/cta-download-light.svg" width="404" alt="FengMotion Desktop — Download v0.2.2 for Desktop">
+      <img src="docs/assets/readme/cta-download-light.svg" width="404" alt="FengMotion Desktop — Download v0.2.3 for Desktop">
     </picture>
   </a>
 </p>
@@ -45,7 +45,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2"><img src="https://img.shields.io/badge/release-v0.2.2-2563eb?style=flat-square&labelColor=1e2430" alt="Release v0.2.2"></a>
+  <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3"><img src="https://img.shields.io/badge/release-v0.2.3-2563eb?style=flat-square&labelColor=1e2430" alt="Release v0.2.3"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square&labelColor=1e2430" alt="License: Apache-2.0"></a>
   <a href="PROGRESS.md"><img src="https://img.shields.io/badge/status-active%20development-d97706?style=flat-square&labelColor=1e2430" alt="Status: Active Development"></a>
   <img src="https://img.shields.io/badge/data-local%20first-334155?style=flat-square&labelColor=1e2430" alt="Data: Local First">
@@ -171,15 +171,16 @@ FengMotion separates app-wide control, specialist AI crew, and code-level film d
 
 | Milestone | Status | Focus |
 | --- | --- | --- |
+| **v0.2.3** | **Released** | Desktop silent auto-update checks, Dynamic Island reminders, 3-theme detail modal (Markdown notes, progress, 3s auto-restart countdown), and cross-platform update channels |
 | **v0.2.2** | **Released** | Three-tier Bot UI foundation, single-stream dialogue & approvals, robot animations & home easter egg, resizable timeline & project files panel, environment injection & transparent receipts, 3 themes & launch intro, cross-platform installers |
-| **v0.2.3 ~ v0.3.0** | **Next** | Unbind Global & specialist Bots from frontend rules onto the native harness tool loop; cross-project environment source library & automated sync; multi-frame reference understanding & visual QA rework loop; 5-tier permissions & external skills |
+| **v0.2.4 ~ v0.3.0** | **Next** | Unbind Global & specialist Bots from frontend rules onto the native harness tool loop; cross-project environment source library & automated sync; multi-frame reference understanding & visual QA rework loop; 5-tier permissions & external skills |
 | **v1.0** | **Long-term** | Migrate the backend cleanly into a TypeScript monorepo sharing contracts with the frontend and reusing bundled Node.js to drop the embedded JRE |
 
 <br>
 
 ## Quick Start
 
-**Download Desktop v0.2.2** &nbsp;—&nbsp; [macOS (Apple Silicon)][dmg] &nbsp;·&nbsp; [Windows Installer (x64)][setup] &nbsp;·&nbsp; [Windows Portable][portable] &nbsp;·&nbsp; [Linux (AppImage)][linux] &nbsp;·&nbsp; [All Releases][release]
+**Download Desktop v0.2.3** &nbsp;—&nbsp; [macOS (Apple Silicon)][dmg] &nbsp;·&nbsp; [Windows Installer (x64)][setup] &nbsp;·&nbsp; [Windows Portable][portable] &nbsp;·&nbsp; [Linux (AppImage)][linux] &nbsp;·&nbsp; [All Releases][release]
 
 1. **Install** — Download the desktop app for your OS (bundles Java 21 runtime & Remotion dependencies), with a local AI coding engine (Codex CLI, Claude Code, etc.) ready.
 2. **Connect Engine** — Open **Settings** to detect and select your engine, model, and permission tier.
@@ -257,7 +258,7 @@ Bundled or adapted third-party components and assets remain governed by their re
   <sub>
     <strong>FengMotion</strong> · From a single sentence to a finished film<br>
     <a href="https://lufering.github.io/FengMotion/">Website</a> ·
-    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">Releases</a> ·
+    <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.3">Releases</a> ·
     <a href="docs/DEVELOPMENT.md">Development</a> ·
     <a href="CONTRIBUTING.md">Contributing</a> ·
     <a href="LICENSE">Apache-2.0</a> ·
@@ -265,8 +266,8 @@ Bundled or adapted third-party components and assets remain governed by their re
   </sub>
 </p>
 
-[release]: https://github.com/LuFering/FengMotion/releases/tag/v0.2.2
-[dmg]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-mac-arm64.dmg
-[setup]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-setup.exe
-[portable]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-win-x64-portable.exe
-[linux]: https://github.com/LuFering/FengMotion/releases/download/v0.2.2/FengMotion-0.2.2-x86_64.AppImage
+[release]: https://github.com/LuFering/FengMotion/releases/tag/v0.2.3
+[dmg]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-mac-arm64.dmg
+[setup]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-setup.exe
+[portable]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-win-x64-portable.exe
+[linux]: https://github.com/LuFering/FengMotion/releases/download/v0.2.3/FengMotion-0.2.3-x86_64.AppImage

@@ -1568,7 +1568,7 @@ public class NativeHarnesses {
         }
         void codexInit(long until) throws IOException {
             ObjectNode params = json.createObjectNode();
-            params.putObject("clientInfo").put("name", "fengmotion").put("version", "0.2.2");
+            params.putObject("clientInfo").put("name", "fengmotion").put("version", "0.2.3");
             params.putObject("capabilities").put("experimentalApi", true);
             rpc("initialize", params, until);
             send(json.createObjectNode().put("method", "initialized"));
