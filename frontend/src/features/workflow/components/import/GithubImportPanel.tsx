@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -155,7 +156,8 @@ export function GithubImportPanel(props: {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
+      // 设置通过 Portal 置于导入面板上方时，焦点和退出键完全交给设置。
+      if (e.defaultPrevented || dialog.current?.closest('[inert]')) return
       if (e.key === 'Tab' && !document.querySelector('[data-radix-popper-content-wrapper]')) {
         const focusable = Array.from(dialog.current?.querySelectorAll<HTMLElement>('input:enabled, button:enabled, textarea:enabled, a[href], [tabindex="0"]') ?? [])
           .filter(node => node.getClientRects().length && node.tabIndex >= 0)
@@ -177,6 +179,11 @@ export function GithubImportPanel(props: {
   /* 风险解除（生成结束 / 草稿保存或启用）后确认条自动失效：渲染时派生，不在 effect 里 setState */
   const showConfirmClose = confirmClose && leaveRisk
 
+  const railRef = useSlidingIndicator({
+    activeKey: view.kind === 'import' ? 'import' : view.id,
+    selector: '[aria-current="true"]',
+    deps: [packages, presets, deleting],
+  })
   if (!open) return null
 
   const byPackage = (id: string) => presets.filter((p) => p.skillPackageId === id)
@@ -224,7 +231,8 @@ export function GithubImportPanel(props: {
         </header>
 
         <div className="gi-body">
-          <aside className="gi-rail" aria-label="已导入的 Skill 包">
+          <aside ref={railRef} className="gi-rail fm-slide" aria-label="已导入的 Skill 包">
+            <span className="fm-slide-thumb" aria-hidden="true" />
             <button type="button" className="gi-rail-new" aria-current={view.kind === 'import' ? 'true' : undefined} onClick={() => { setNotice(''); setView({ kind: 'import' }) }} disabled={addressBusy || reviewBusy || reviewDirty}>
               <UiIcon icon={SemIcons.plus} size="sm" />导入新仓库
             </button>

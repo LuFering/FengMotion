@@ -317,7 +317,10 @@ export async function executeWorkbenchSubmit(
         restoreDraftTextIfUnedited(projectId, effectiveSid, prompt, newSessionVersion)
       }
       const msg = e instanceof Error ? e.message : String(e)
-      setRealModifyError(`提问发送失败：${msg}`)
+      const failure = `提问发送失败：${msg}`
+      setRealModifyError(failure)
+      // 写入失败时还没有对话回合，无法通过回合结果卡提示用户。
+      args.setNotice(failure)
       return false
     }
   }

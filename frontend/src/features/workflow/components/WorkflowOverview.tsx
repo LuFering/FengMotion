@@ -3,7 +3,7 @@ import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { roleTitle } from '@/features/bots/model/projectTasks'
 import { layeredLayout } from '../model/graphLayout'
-import { NODE_COPY } from '../model/editorNodes'
+import { NODE_COPY, NODE_ICONS } from '../model/editorNodes'
 import { nodeCategory } from '../model/nodeCategories'
 import { PRODUCTION_NAMES, productionMember } from '../model/production'
 import { ProductionFace } from '../model/productionMembers'
@@ -11,11 +11,6 @@ import type { ProductionMember, ProductionPlan } from '../model/workflowTypes'
 import type { WfGraph } from '../model/workflowTemplates'
 
 const size = { width: 108, height: 88, colGap: 44, rowGap: 28 }
-const icons: Record<string, keyof typeof SemIcons> = {
-  prompt: 'fileText', refs: 'image', capability: 'layers', create: 'creations', review: 'scan',
-  delivery: 'fileVerified', 'skill-step': 'puzzle', station: 'bot', manual: 'checkSquare',
-}
-
 interface Entry {
   id: string
   type: string
@@ -84,15 +79,15 @@ export function WorkflowOverview({ graph, plan, onLocate }: {
             const d = route
               ? `M${x},${y} C${x + 30},${y} ${x},-30 ${x + 36},-30 H${b.x - 36} C${b.x},-30 ${b.x - 30},${end} ${b.x},${end}`
               : `M${x},${y} C${mid},${y} ${mid},${end} ${b.x},${end}`
-            return <g key={index} data-current={current.id === source || current.id === target}>
+            return <g key={index} data-agent-from={source} data-agent-to={target} data-current={current.id === source || current.id === target}>
               <path d={d} /><circle cx={x} cy={y} r="3" /><path d={`M${b.x - 7},${end - 4}l5,4 -5,4`} />
             </g>
           })}
         </svg>
-        {items.map(n => <Button key={n.id} variant="ghost" className="flow-node" aria-pressed={n.id === current.id}
+        {items.map(n => <Button key={n.id} variant="ghost" className="flow-node" data-agent-object={n.id} aria-pressed={n.id === current.id}
           style={{ left: positions[n.id].x, top: positions[n.id].y, width: size.width, height: size.height }}
           data-cat={n.type === 'skill-step' || n.type === 'station' ? 'make' : nodeCategory(n.type)} onClick={() => select(n.id)}>
-          <span><UiIcon icon={SemIcons[icons[n.type] ?? 'workflow']} size="lg" /></span><b>{n.title}</b>
+          <span><UiIcon icon={SemIcons[NODE_ICONS[n.type] ?? 'workflow']} size="lg" /></span><b>{n.title}</b>
           <small aria-hidden="true">{links.some(e => e.target === n.id) && '来自 '}{links.filter(e => e.target === n.id).map(e => byId.get(e.source)).join('、') || '起点'}</small>
         </Button>)}
       </div>

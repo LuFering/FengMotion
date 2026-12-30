@@ -66,6 +66,6 @@ test('输入框：程序化写入不算用户输入，重建以外部草稿为�
   const rp = src('features/workbench/components/RightPanel.tsx')
   assert.match(rp, /onUserInput=\{\(\) => \{\s*typedSinceSubmit\.current = true/)
   assert.doesNotMatch(rp, /onDraftChange=\{\(text\) => \{ typedSinceSubmit\.current = true/)
-  assert.match(src('features/chat/components/LeiBoxComposer.tsx'), /draftRef\.current !== undefined \? draftRef\.current/)
+  assert.match(src('features/chat/components/EmbeddedComposer.tsx'), /draftRef\.current !== undefined \? draftRef\.current/)
   assert.doesNotMatch(src('features/workbench/components/rightpanel/RightPanelThread.tsx'), /wb-ctxmeter/)
 })

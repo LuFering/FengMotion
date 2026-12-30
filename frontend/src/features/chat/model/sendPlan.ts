@@ -5,7 +5,7 @@
  * 根因是判定逻辑散落在多处各写一遍。所以把判定抽成纯函数，
  * 对话页发送、工作台发送、目标胶囊、占位词与测试全部调它。</p>
  *
- * <p><strong>第五轮（契约 §12.1）起只有两种模式：</strong></p>
+ * <p><strong>五档权限共用两条发送路径（契约 §12.1）：</strong></p>
  * <ul>
  *   <li><b>修改工程</b>：默认。没有任何显式选择时也是修改（高亮「修改工程」）；</li>
  *   <li><b>只提问</b>：用户显式选择。发消息时请求体带 {@code mode:"ask"}，后端强制只读。</li>
@@ -23,7 +23,16 @@
  */
 import type { SessionDraft, TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 
-/** 用户在输入框选的模式。缺省 = 修改工程。 */
+import type { PermissionMode } from '@/api/harnesses'
+export type { PermissionMode }
+
+/** 旧草稿只记发送意图。权限决定能否写，发送意图继续决定目标与请求格式。 */
+export function selectedPermission(draft: SessionDraft, fallback: PermissionMode): PermissionMode {
+  if (selectedComposeMode(draft.targetSnapshot, draft.intentAction) === 'ask') return 'plan'
+  return draft.permissionMode ?? fallback
+}
+
+/** 只读与可写请求仍沿用两种输出格式。 */
 export type ComposeMode = 'modify' | 'ask'
 
 /** 这次发送实际会执行的动作。`blocked` 表示不发送。 */
@@ -51,7 +60,7 @@ export function selectedComposeMode(targetSnapshot: TargetSnapshot | null | unde
   return intent === 'query' ? 'ask' : 'modify'
 }
 
-/** 解析这次发送的真实去向（唯一实现，对标 T3 Code：默认永远畅通，不因未选局部目标锁死输入框）。 */
+/** 解析这次发送的真实去向（唯一实现：默认永远畅通，不因未选局部目标锁死输入框）。 */
 export function resolveSendPlan(input: SendPlanInput): SendPlan {
   const { targetSnapshot, draftIntent, hasProject = true, hasSession = true, isServerSession = true } = input
 
@@ -68,6 +77,7 @@ export function resolveSendPlan(input: SendPlanInput): SendPlan {
 
 /** 从会话草稿直接解析（两个界面都持有这份草稿）。 */
 export function resolveSendPlanFromDraft(draft: SessionDraft, hasProject = true, isServerSession = true): SendPlan {
+  if (draft.permissionMode === 'plan') return { kind: 'ask' }
   return resolveSendPlan({
     targetSnapshot: draft.targetSnapshot,
     draftIntent: draft.intentAction,

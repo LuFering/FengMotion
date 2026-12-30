@@ -3,6 +3,7 @@ import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/popover'
+import { MenuSelect } from '@/shared/components/MenuSelect'
 import { Row, SettingsGroup } from '@/features/settings/components/SettingsParts'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -11,7 +12,7 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import {
-  describeHarnessReason,
+  describeHarnessReason, permissionOptions,
   showModelId,
   isSameHarnessId,
   normalizeHarnessId,
@@ -450,6 +451,14 @@ export function SettingsAiSection({
       )}
 
       <SettingsGroup title="Agent 协作">
+        <Row label="默认工作台权限" hint="新对话和未选择权限的草稿将使用此设置。完全访问会直接执行命令。">
+          <MenuSelect label="" ariaLabel="默认工作台权限" value={settings.defaultPermissionMode}
+            options={permissionOptions.map(({ value, label, hint }) => ({ value, label, title: hint }))}
+            onChange={value => {
+              const mode = permissionOptions.find(option => option.value === value)
+              if (mode) onChange({ ...settings, defaultPermissionMode: mode.value })
+            }} />
+        </Row>
         <CreationPace />
         <AgentTimeout />
         <Row label="默认展开思考过程" hint="展示对话中的思考和工具步骤，单条回复可手动收起">

@@ -170,9 +170,28 @@ npm --prefix frontend run dev
 
 - **Modules**: [`frontend/`](frontend/ARCHITECTURE.md) (React 19 · TypeScript · Vite workbench & live preview), [`backend/`](backend/SYSTEM_MAP.md) (Java 21 · Spring Boot · SQLite & Remotion renderer), [`desktop/`](desktop/README.md) (Electron shell & packaging).
 - **Documentation**: [Development & Versions](docs/DEVELOPMENT.md) · [Product](PRODUCT.md) · [Progress](PROGRESS.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
-- **Credits & Licenses**: See [screenshot credits](docs/assets/screenshots/README.md) and [license notes](docs/DEVELOPMENT.md#许可说明).
+- **Credits & Licenses**: See [screenshot credits](docs/assets/screenshots/README.md), [Open-Source Inspirations & Licensing](#open-source-inspirations--licensing), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 </details>
+
+<br>
+
+## Open-Source Inspirations & Licensing
+
+**Open-Source Inspirations & Acknowledgements**
+
+FengMotion's architecture and desktop experience were inspired by the following open-source and community projects. All corresponding features are implemented independently in FengMotion:
+
+- **T3 Code**: Unified Thread/Turn persistent sessions, live turn steering & protocol-level interruption, turn checkpoints/diffs/revert, and thin control-plane principles.
+- **MailX**: Borderless L-shaped unified shell, floating island content frame, centered dual-pane settings dialog, and rounded geometric icon language.
+- **OpenDesign**: Structured question-form conventions, collapsible file-change cards, and desktop DSH subprocess descriptor cleanup practices.
+- **MuseDesk**: Warm Folio tonal hierarchy, muted palette tokens, and layered bottom dock rhythm.
+- **MotionHarness Studio**: Optical corner viewfinders, pentagonal playhead, and studio transport controls.
+- **OpenTake**: Concise desktop settings taxonomy and navigation structure.
+
+**Third-Party Components & Licenses**
+
+Bundled or adapted third-party components and assets remain governed by their respective original licenses, including **Bencho** (MIT License), **LeiBox** (embedded composer adapter and elastic panel motion), **Remotion Scenes**, **Video Shotcraft**, **GSAP**, and built-in skill assets. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/DEVELOPMENT.md#许可说明](docs/DEVELOPMENT.md#许可说明) for full details and license texts.
 
 <br>
 

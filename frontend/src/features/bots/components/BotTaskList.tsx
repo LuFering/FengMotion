@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useRef, type KeyboardEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
@@ -55,10 +56,13 @@ export function BotTaskList({ onPresets, global, bindings, items, selectedId, on
   onCreate: (template: BotTemplate | null) => void
 }) {
   const members = items.map(item => item.bot)
-  const section = ({ bot }: TaskItem) => !bot.templateId || bot.copyOfTemplate ? '自定义成员' : bot.templateId === 'architect' ? '架构专员' : '制作班底'
+  const section = ({ bot }: TaskItem) => !bot.templateId || bot.copyOfTemplate ? '自定义成员' : ['architect', 'environment'].includes(bot.templateId) ? '架构专员' : '制作班底'
   const groups = ['制作班底', '架构专员', '自定义成员'].map(title => ({ title, rows: items.filter(item => section(item) === title) }))
   const ordered = groups.flatMap(group => group.rows)
   const listRef = useRef<HTMLDivElement>(null)
+  const tasksRef = useSlidingIndicator({
+    containerRef: listRef, selector: '.bt-task[data-selected]', activeKey: selectedId, deps: [items],
+  })
   const tabStop = items.some((i) => i.bot.id === selectedId) ? selectedId : items[0]?.bot.id
 
   const focusRow = (id: string) => requestAnimationFrame(() => {
@@ -86,13 +90,14 @@ export function BotTaskList({ onPresets, global, bindings, items, selectedId, on
       <header>
         <h2>{global ? '全局成员' : '项目成员'}</h2>
         {onPresets && <Button variant="ghost" size="xs" onClick={onPresets}>班底方案</Button>}
-        <NewBotMenu templates={templates.filter(t => t.id !== 'architect')} onCreate={onCreate} side="bottom" trigger={
+        <NewBotMenu templates={templates.filter(t => !['architect', 'environment'].includes(t.id))} onCreate={onCreate} side="bottom" trigger={
           <Button type="button" variant="ghost" size="xs" aria-label="新建成员">
             <UiIcon icon={SemIcons.plus} size="sm" />新建成员
           </Button>
         } />
       </header>
-      <div ref={listRef} className="bt-task-scroll">
+      <div ref={tasksRef} className="bt-task-scroll fm-slide">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {groups.map(({ title, rows }) => <section key={title}>
           <h3>{title}</h3>
           {!rows.length && <p>可从空白或已有成员创建</p>}

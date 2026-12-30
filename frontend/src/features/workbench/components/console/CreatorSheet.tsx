@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import type { AgentReference } from '@/api/studioApi'
+import { useProjectFilePreview } from '@/features/chat/components/FilePreviewContext'
+import { useExtractProduction } from '@/features/workflow/hooks/useExtractProduction'
+import { KeepNotes } from './BriefDrawer'
+import { usePendingBotResults } from '@/features/bots/components/useProjectBots'
+import { ProjectBots, ProjectEnvironment } from './ProjectCollaboration'
 import type { SkillWorkflowState } from '@/api/skillWorkflow'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import type { WorkflowDef, WorkflowRun } from '@/features/workflow/model/workflowTypes'
@@ -15,36 +19,41 @@ import { stepSummary, type CreatorWorkflow } from '../../model/creatorSheet'
 import type { WorkbenchConsoleProps } from './WorkbenchConsole'
 
 type SheetProps = Pick<WorkbenchConsoleProps, 'projectId' | 'projectWorkflows' | 'projectRuns' | 'workflow'
-  | 'references' | 'projectVersion' | 'draftRender' | 'dirtyDraft' | 'currentSceneState'> & {
+  | 'onOpenBots' | 'onReferenceAdoption' | 'review' | 'projectVersion' | 'draftRender' | 'dirtyDraft' | 'currentSceneState'> & {
   onWorkflow: (target?: WorkflowLaunch) => void
-  onBrief: () => void
+  onFiles: () => void
+  onReference: (path: string) => void
   onVersions: (version: number) => void
   onCompose: () => void
   onPick: () => void
   busy: boolean
-  keepNotes: string
 }
 
-/** 普通对话不占一行。只在有步骤或确有异常时提示，详情留在创作单。 */
-export function CreatorCue({ workflow, onOpen }: { workflow: CreatorWorkflow; onOpen: () => void }) {
+export function CreatorCue({ projectId, workflow, onOpen }: {
+  projectId: string; workflow: CreatorWorkflow; onOpen: (section: 'workflow' | 'bots') => void
+}) {
   const { ledger, error, binding } = workflow
-  if (!ledger && !error) return null
+  const pending = usePendingBotResults(projectId)
   const summary = ledger && stepSummary(ledger)
-  const label = error ? '工作流需处理' : summary?.status.label
-  const title = summary?.current?.title || binding?.workflowName || binding?.name
+  const needsStep = !!error || (summary && (summary.current || !ledger?.canRender))
+  if (!needsStep && !pending) return null
+  const label = needsStep ? error ? '工作流需处理' : summary?.status.label : 'Bot 待看'
+  const title = needsStep ? summary?.current?.title || binding?.workflowName || binding?.name : pending + ' 项结果'
   return (
     <Button type="button" variant="ghost" size="sm" className="wb-creator-cue"
-      aria-label={[`打开创作单，${label}`, title, summary?.progress].filter(Boolean).join('，')} onClick={onOpen}>
-      <span className="fm-dot" data-s={error ? 'failed' : summary?.status.s} aria-hidden="true" />
+      aria-label={[`打开编排，${label}`, title, needsStep ? summary?.progress : null].filter(Boolean).join('，')}
+      onClick={() => onOpen(needsStep ? 'workflow' : 'bots')}>
+      <span className="fm-dot" data-s={error ? 'failed' : needsStep ? summary?.status.s : 'waiting'} aria-hidden="true" />
       <span className="wb-cue-status">{label}</span>
       <span className="wb-cue-name">{title}</span>
-      {summary && ledger && <span className="wb-cue-count">{summary.completed} / {ledger.steps.length}</span>}
+      {needsStep && summary && ledger && <span className="wb-cue-count">{summary.completed} / {ledger.steps.length}</span>}
       <UiIcon icon={SemIcons.chevronRight} size="xs" />
     </Button>
   )
 }
 
-function StepProgress({ ledger, onWorkflow }: { ledger: SkillWorkflowState; onWorkflow: SheetProps['onWorkflow'] }) {
+function StepProgress({ ledger, onWorkflow, onReference }: Pick<SheetProps, 'onWorkflow' | 'onReference'> & { ledger: SkillWorkflowState }) {
+  const openProjectFile = useProjectFilePreview()
   const { projectId, workflowId, skillId, integrationRevision, steps } = ledger
   const { current, progress, artifacts } = stepSummary(ledger)
   const [selected, setSelected] = useState<string | null>(null)
@@ -109,9 +118,13 @@ function StepProgress({ ledger, onWorkflow }: { ledger: SkillWorkflowState; onWo
                     <UiIcon icon={expanded ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" />
                   </Button>
                 </HintTooltip>
-                {expanded && <ul className="ssw-artifacts">
+                {expanded && <><ul className="ssw-artifacts">
                   <ArtifactPreview projectId={projectId} stepId={step.id} artifact={artifact} />
-                </ul>}
+                </ul>
+                <div className="wb-sheet-actions">
+                  <Button size="xs" variant="ghost" onClick={() => openProjectFile?.(artifact.path)}>在文件中查看</Button>
+                  <Button size="xs" variant="ghost" onClick={() => onReference(artifact.path)}>引用到对话</Button>
+                </div></>}
               </div>
             )
           })}
@@ -127,8 +140,8 @@ function LinkedWorkflows({ projectId, workflows, runs, onWorkflow }: {
 }) {
   if (!workflows.length) return null
   return (
-    <section>
-      <h3><UiIcon icon={SemIcons.workflow} size="sm" />关联工作流</h3>
+    <div>
+      <h4>关联工作流</h4>
       {workflows.map(w => {
         const last = runs.find(run => run.workflowId === w.id)
         const kind = w.sourceIntegrationRevision ? '步骤工作流' : w.definitionKind === 'skill-reference' ? '技能' : '自由画布'
@@ -141,29 +154,17 @@ function LinkedWorkflows({ projectId, workflows, runs, onWorkflow }: {
           </Button>
         )
       })}
-    </section>
+    </div>
   )
 }
 
-function DraftReferences({ references, onPick }: { references: AgentReference[]; onPick: () => void }) {
-  const items = references.filter(ref => ref.role !== 'target')
-  return (
-    <section>
-      <div className="wb-sheet-row">
-        <h3><UiIcon icon={SemIcons.attach} size="sm" />本轮引用</h3>
-        <Button type="button" variant="ghost" size="xs" onClick={onPick}><UiIcon icon={SemIcons.plus} size="xs" />从资源库添加</Button>
-      </div>
-      {items.length ? <ul className="wb-sheet-refs">{items.map(ref => (
-        <li key={ref.id}><UiIcon icon={SemIcons.attach} size="xs" />{ref.label}</li>
-      ))}</ul> : <p>可添加素材、参考片或特效。</p>}
-    </section>
-  )
-}
-
-function ProjectWorkflow({ projectId, workflow, busy, onWorkflow }: Pick<SheetProps, 'projectId' | 'workflow' | 'busy' | 'onWorkflow'>) {
+function ProjectWorkflow({ projectId, workflow, busy, onWorkflow, onReference, projectVersion, projectWorkflows, projectRuns }: SheetProps) {
+  const { saving, save } = useExtractProduction(projectId, onWorkflow)
+  const version = projectVersion.authoritative ? projectVersion.version : null
+  const linked = projectWorkflows.filter(w => w.projectId === projectId && w.id !== workflow.binding?.workflowId)
   const { binding, ledger, error, loading, refresh } = workflow
   return (
-    <section>
+    <section data-section="workflow" tabIndex={-1}>
       <div className="wb-sheet-row">
         <h3><UiIcon icon={SemIcons.workflow} size="sm" />{binding?.workflowId ? '项目工作流' : '制作方式'}</h3>
         {binding?.workflowId && !ledger && !error && !loading ? (
@@ -177,7 +178,7 @@ function ProjectWorkflow({ projectId, workflow, busy, onWorkflow }: Pick<SheetPr
             </Button>
           </HintTooltip>
         ) : !loading && <Button type="button" variant="ghost" size="xs" onClick={() => onWorkflow()}>
-          工作流库<UiIcon icon={SemIcons.external} size="xs" />
+          打开工作流库<UiIcon icon={SemIcons.external} size="xs" />
         </Button>}
       </div>
       {binding?.workflowId && <>
@@ -191,57 +192,66 @@ function ProjectWorkflow({ projectId, workflow, busy, onWorkflow }: Pick<SheetPr
             {binding ? '查看工作流' : '打开工作流库'}<UiIcon icon={SemIcons.external} size="xs" />
           </Button>
         </div>
-        : ledger ? <StepProgress ledger={ledger} onWorkflow={onWorkflow} />
+        : ledger ? <StepProgress ledger={ledger} onWorkflow={onWorkflow} onReference={onReference} />
         : !binding?.workflowId && <p>直接在对话里创作，按需选用工作流。</p>}
+      <LinkedWorkflows projectId={projectId} workflows={linked} runs={projectRuns} onWorkflow={onWorkflow} />
+      {version != null && version > 0 && <Button type="button" size="xs" variant="outline" className="wb-sheet-save"
+        disabled={busy || saving} onClick={() => void save(version)}>
+        <UiIcon icon={SemIcons.workflow} size="xs" />{saving ? '正在提炼…' : '存为工作流（析木）'}
+      </Button>}
     </section>
   )
 }
 
-function ProjectRequirements({ brief, keepNotes, onBrief, onRetry }: Pick<SheetProps, 'keepNotes' | 'onBrief'> & {
-  brief: ReturnType<typeof useProjectBrief>
-  onRetry: () => void
+function Requirement({ title, text }: { title: string; text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  return <>
+    <Button type="button" variant="ghost" size="xs" className="wb-requirement" aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}>{title}<UiIcon icon={expanded ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" /></Button>
+    <p className={expanded ? undefined : 'wb-sheet-excerpt'}>{text}</p>
+  </>
+}
+
+function ProjectRequirements({ brief, review, onRetry }: Pick<SheetProps, 'review'> & {
+  brief: ReturnType<typeof useProjectBrief>; onRetry: () => void
 }) {
-  return (
-    <section>
-      <h3 className="wb-sheet-brief">
-        <Button type="button" variant="ghost" size="sm" onClick={onBrief}>
-          <UiIcon icon={SemIcons.fileText} size="sm" />项目要求<UiIcon icon={SemIcons.chevronRight} size="xs" />
-        </Button>
-      </h3>
-      {brief.error ? <div role="alert" className="wb-sheet-row"><p>暂时读不到项目要求</p>
-        <Button type="button" size="xs" variant="outline" onClick={onRetry}>重试</Button>
-      </div> : !brief.loaded ? <p>正在读取…</p> : <>
-        {brief.originalIntegrity === 'suspect' && <p className="wb-sheet-message">原始需求可能不完整，请在项目要求中核对。</p>}
-        {brief.original?.trim() ? <p className="wb-sheet-excerpt">{brief.original.trim()}</p>
-          : <p>首次制作后，原始需求会保存在这里。</p>}
-        {brief.decisions?.trim() && <><h4>已采用决定</h4><p className="wb-sheet-excerpt">{brief.decisions.trim()}</p></>}
-      </>}
-      {keepNotes && <><h4>始终保留</h4><p className="wb-sheet-excerpt">{keepNotes}</p></>}
-    </section>
-  )
+  return <section>
+    <h3><UiIcon icon={SemIcons.fileText} size="sm" />项目要求</h3>
+    {brief.error ? <div role="alert" className="wb-sheet-row"><p>暂时读不到项目要求</p>
+      <Button type="button" size="xs" variant="outline" onClick={onRetry}>重试</Button>
+    </div> : !brief.loaded ? <p>正在读取…</p> : <>
+      {brief.originalIntegrity === 'suspect' && <p role="alert" className="wb-sheet-message">
+        原始需求可能不完整。{brief.originalIntegrityReasons.join('、')}
+      </p>}
+      {brief.original?.trim() ? <Requirement title="原始需求" text={brief.original} />
+        : <p>首次制作后，原始需求会保存在这里。</p>}
+      {brief.decisions?.trim() && <Requirement title="已采用决定" text={brief.decisions} />}
+    </>}
+    <KeepNotes inline review={review} />
+  </section>
 }
 
-export function CreatorSheet({ projectId, workflow, projectWorkflows, projectRuns, references, onWorkflow,
-  onBrief, onVersions, onCompose, onPick, busy, keepNotes, projectVersion, draftRender, dirtyDraft, currentSceneState }: SheetProps) {
+export function CreatorSheet(props: SheetProps) {
+  const { projectId, workflow, onVersions, onCompose, onPick, busy, review, projectVersion, draftRender,
+    dirtyDraft, currentSceneState, onOpenBots, onReferenceAdoption, onFiles, onReference } = props
   const [retry, setRetry] = useState(0)
   const brief = useProjectBrief(projectId, true, `${busy}:${retry}`)
   const { binding } = workflow
-  const linked = projectWorkflows.filter(w => w.projectId === projectId && w.id !== binding?.workflowId)
   const version = projectVersion.authoritative ? projectVersion.version : null
   const hasWork = Boolean(draftRender || version || currentSceneState?.initialized || dirtyDraft)
   const draftStatus = draftRender?.rendering ? '正在出片' : busy ? '工程处理中'
     : dirtyDraft ? '工作稿有未出片改动' : null
   const composeLabel = draftStatus || binding || brief.original?.trim() ? '回到对话' : hasWork ? '继续修改' : '描述想法'
   return (
-    <div className="fw-scroll wb-side-page wb-creator-sheet" role="tabpanel" aria-label="创作单" tabIndex={0}>
-      <div className="wb-sheet-body" data-steps={Boolean(workflow.ledger) || undefined}>
+    <div className="fw-scroll wb-side-page wb-creator-sheet" role="tabpanel" aria-label="编排" tabIndex={0}>
+      <div className="wb-sheet-body">
         <div>
-          <ProjectWorkflow projectId={projectId} workflow={workflow} busy={busy} onWorkflow={onWorkflow} />
-          <LinkedWorkflows projectId={projectId} workflows={linked} runs={projectRuns} onWorkflow={onWorkflow} />
+          <ProjectWorkflow {...props} />
+          <ProjectBots projectId={projectId} onOpenBots={onOpenBots} onReferenceAdoption={onReferenceAdoption} />
         </div>
         <div>
-          <ProjectRequirements brief={brief} keepNotes={keepNotes} onBrief={onBrief} onRetry={() => setRetry(n => n + 1)} />
-          <DraftReferences references={references} onPick={onPick} />
+          <ProjectRequirements brief={brief} review={review} onRetry={() => setRetry(n => n + 1)} />
+          <ProjectEnvironment projectId={projectId} onPick={onPick} onFiles={onFiles} onReference={onReference} />
         </div>
       </div>
       <div className="wb-sheet-footer wb-sheet-row">

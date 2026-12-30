@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import '@/features/fx/styles/technique/page-chrome.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -202,6 +203,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const emptyLibrary = !catalogLoading && !catalogError && techniques.length === 0
   const hideLibraryChrome = emptyLibrary || (techniques.length === 0 && (catalogLoading || Boolean(catalogError)))
   const showKinds = kindTabs.length > 2 || kind !== 'all'
+  const kindsRef = useSlidingIndicator({ activeKey: kind, deps: [kindTabs.length, kindCounts] })
 
   return (
     <div className="fxlib fxlib-v2">
@@ -216,7 +218,8 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
         {!hideLibraryChrome && <div className="fx-cmd">
         {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
-        {showKinds && <nav className="fx-kinds" aria-label="类型">
+        {showKinds && <nav ref={kindsRef} className="fx-kinds fm-slide fm-slide-track" aria-label="类型">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {kindTabs.map((k) => (
               <Button variant="ghost" size="sm" key={k.id} type="button" className="fx-kind" title={k.hint}
                       aria-pressed={kind === k.id} data-on={kind === k.id ? '' : undefined}

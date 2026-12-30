@@ -239,7 +239,7 @@ function Fixture() {
   }), [messages, draftText])
 
   const sessionDraft = useMemo(() => ({
-    draft: { text: draftText, attachments: [], targetSnapshot: null, continuationScopeMode: null },
+    draft: { text: draftText, permissionMode: 'full_access', attachments: [], targetSnapshot: null, continuationScopeMode: null },
     updateDraft: (u: any) => {
       const patch = typeof u === 'function' ? u({ text: draftText }) : u
       if (typeof patch?.text === 'string') setDraftText(patch.text)
@@ -346,10 +346,10 @@ try {
   await page.route('**/*', (route) => {
     const { pathname, origin } = new URL(route.request().url())
     if (origin !== 'http://127.0.0.1:5179') return route.abort()
-    if (pathname === '/assets/brand/fengmotion-mark.png') {
-      return route.fulfill({ path: root + 'public/assets/brand/fengmotion-mark.png' })
+    if (/^\/assets\/brand\/[\w-]+\.(png|svg)$/.test(pathname)) {
+      return route.fulfill({ path: root + 'public' + pathname })
     }
-    if (pathname === '/leibox-composer/composer-engine.js') {
+    if (pathname === '/embedded-composer/composer-engine.js') {
       errors.push('工作台意外请求了旧版输入框脚本')
       return route.abort()
     }
@@ -374,8 +374,7 @@ try {
 
   const picker = page.locator('.wc-model-trigger')
   await picker.click()
-  await page.getByRole('button', { name: '搜索模型', exact: true }).click()
-  await page.getByRole('textbox', { name: '搜索引擎、模型或服务商' }).fill('example/')
+  await page.getByRole('searchbox', { name: '搜索引擎、模型或服务商' }).fill('example/')
   await page.getByRole('option', { name: 'GLM' }).click()
   await page.locator('.wc-model-dialog').waitFor({ state: 'detached' })
   await picker.click()
@@ -623,7 +622,7 @@ try {
   const submitted = await page.evaluate(() => window.__wbStream.submittedPrompts)
   assert.deepEqual(submitted, Array.from({ length: 2 }, () => ({
     prompt: '顺便把片尾字幕字号微调大一号',
-    options: { engine: { harness: 'opencode', model: 'example/glm', reasoningEffort: 'high' } },
+    options: { engine: { harness: 'opencode', model: 'example/glm', reasoningEffort: 'high', permissionMode: 'full_access' } },
   })))
 
   await page.evaluate(() => window.__clearMessages())

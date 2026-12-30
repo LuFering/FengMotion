@@ -1,3 +1,5 @@
+import { WorkflowSpecialist } from './WorkflowSpecialist'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { errorMessage } from '@/shared/lib/errorMessage'
 /**
  * 技能步骤画布（sourceSkillId + 已固定 sourceIntegrationRevision 的工作流走这里）。
@@ -365,6 +367,8 @@ function SourceSkillWorkflowInner({ workflowId, initialNodeId, initialStep, onBa
   }, [panelOpen, selectedStepId, focusStep, canvasWidth])
 
   const selected = view.steps.find((step) => step.id === selectedStepId) ?? null
+  const currentTab = inspectorTab || (selected && (selected.artifacts.length || selected.message || selected.skippedReason || selected.status === 'running') ? 'results' : 'requirements')
+  const tabsRef = useSlidingIndicator({ activeKey: currentTab })
   const brief = briefInstruction(selected?.instruction ?? '')
   const action = selected ? sourceStepAction(selected, view) : null
   const firstRun = !!selected && isFirstSourceRun(view.steps, selected.index)
@@ -609,6 +613,14 @@ function SourceSkillWorkflowInner({ workflowId, initialNodeId, initialStep, onBa
         </nav>
 
         <span className="ssw-spacer" />
+        <WorkflowSpecialist name={workflow.name} scope={workflow} read={() => workflow} skillRevision={revision}
+          onLocate={nodeId => {
+            const step = steps.find(s => 'skill-step:' + s.id === nodeId)
+            if (!step) throw new Error('步骤已变化，请重新检查。')
+            production.select(undefined)
+            onSelect(step.id)
+            focusStep(step.id)
+          }} />
 
         <button
           type="button"
@@ -792,8 +804,9 @@ function SourceSkillWorkflowInner({ workflowId, initialNodeId, initialStep, onBa
                 </div>
               </header>
 
-              <Tabs value={inspectorTab || (selected.artifacts.length || selected.message || selected.skippedReason || selected.status === 'running' ? 'results' : 'requirements')} onValueChange={setInspectorTab} className="ssw-inspector-tabs">
-                <TabsList className="ssw-tablist">
+              <Tabs value={currentTab} onValueChange={setInspectorTab} className="ssw-inspector-tabs">
+                <TabsList ref={tabsRef} className="ssw-tablist fm-slide fm-slide-track">
+                  <span className="fm-slide-thumb" aria-hidden="true" />
                   <TabsTrigger value="results">成果{selected.artifacts.length > 0 ? ` (${selected.artifacts.length})` : ''}</TabsTrigger>
                   <TabsTrigger value="requirements">步骤要求</TabsTrigger>
                 </TabsList>

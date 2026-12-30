@@ -9,6 +9,7 @@ import com.fengmotion.server.harness.domain.HarnessCapabilities;
 import com.fengmotion.server.harness.domain.HarnessDescriptor;
 import com.fengmotion.server.harness.domain.HarnessDescriptor.Status;
 import com.fengmotion.server.harness.domain.HarnessEngine;
+import com.fengmotion.server.harness.domain.PermissionMode;
 import com.fengmotion.server.harness.service.HarnessService.ModelEntry;
 
 import java.io.IOException;
@@ -153,10 +154,13 @@ final class AcpHarnesses {
 
     RunResult run(Selection selection, Path cwd, String prompt, Supplier<String> fallback,
                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener, Duration budget,
-                  Consumer<DshProcess> registered, String resumeId, String cancelKey, boolean creation, boolean readOnly) throws IOException {
-        if (readOnly) throw new IOException("当前引擎无法保证只读，请切换到支持只提问的引擎");
-        var process = open(selection.harness(), cwd);
-        var session = new AcpSession(process, json, creation ? WorkspacePermissions::acp : (root, tool) -> false);
+                  Consumer<DshProcess> registered, String resumeId, String cancelKey, boolean creation,
+                  PermissionMode mode, ApprovalHandler handler) throws IOException {
+        var builder = launcher.build(selection.harness(), cwd, "acp");
+        builder.environment().put("OPENCODE_PERMISSION", "{\"*\":\"ask\"}");
+        var process = new DshProcess(builder.redirectError(ProcessBuilder.Redirect.DISCARD).start(), true);
+        var session = creation || mode == PermissionMode.PLAN ? new AcpSession(process, json, mode, handler)
+                : new AcpSession(process, json, (root, tool) -> false);
         try {
             registered.accept(process);
             try (var registration = ActiveProcessRegistry.register(cancelKey, session::cancel, process::close)) {

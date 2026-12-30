@@ -14,7 +14,7 @@ function formatTurnDuration(ms: number): string {
 }
 
 /**
- * 一轮结束后，整个执行过程收成的这一行（对照 T3 Code「Worked for 3m 12s」）：
+ * 一轮结束后，整个执行过程收成的这一行（如「用时 3 分 12 秒」）：
  * 「▸ 用时 6 分 12 秒 · 22 个动作 · music-mv」，点开回看思考、工具调用与制作叙述。
  *
  * <p>用时只用后端记下的真实时长（回复结论里的 elapsedMs）；拿不到就不写，只给动作数——不拿消息时间去减出一个假数字。</p>
@@ -43,7 +43,9 @@ export function ProcessToggle({ summary, open, onToggle, state = 'done', elapsed
       {!open && state === 'running' && activeAction && !summary.botTask && (
         <span key={activeAction} className="cv3-process-meta cv3-process-active">{activeAction}</span>
       )}
-      {summary.failed > 0 ? <span className="cv3-process-failed">{summary.failed} 个失败</span> : null}
+      {summary.failed > 0 && (state === 'failed'
+        ? <span className="cv3-process-failed">{summary.failed} 个失败</span>
+        : <span className="cv3-process-meta">{state === 'done' ? `含 ${summary.failed} 次重试` : `${summary.failed} 个动作未完成`}</span>)}
       {summary.botTask && <span className="cv3-process-meta">{summary.botTask}</span>}
       {skillName ? <span className="cv3-process-skill" title={`本轮按「${skillName}」技能制作`}>{skillName}</span> : null}
     </Button>

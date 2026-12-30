@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { PairContext } from './pairContext'
 import { PairShots, VisualReference } from './PairDelivery'
 import { useContext, useState } from 'react'
@@ -14,6 +15,7 @@ export function Delivery({ bot, run }: { bot: Bot; run: BotRun }) {
   const [index, setIndex] = useState(0)
   const [original, setOriginal] = useState(false)
   const shots = bot.templateId === 'script' && run.reply ? scriptShots(run.reply) : null
+  const shotsRef = useSlidingIndicator({ activeKey: index, deps: [shots?.length] })
   const copy = bot.templateId === 'polish' && run.reply && run.inputs.draft ? polishedCopy(run.reply) : null
   if (pair && shots) return <PairShots pair={pair} run={run} shots={shots} />
   if (pair && bot.templateId === 'visual') return <VisualReference run={run} cover={pair.cover} />
@@ -29,7 +31,8 @@ export function Delivery({ bot, run }: { bot: Bot; run: BotRun }) {
       </header>
       {!original && shots && selected && (
         <>
-          <div className="bt-shots" role="group" aria-label="选择镜头">
+          <div ref={shotsRef} className="bt-shots fm-slide" role="group" aria-label="选择镜头">
+            <span className="fm-slide-thumb" aria-hidden="true" />
             {shots.map((shot, i) => (
               <Button type="button" variant="ghost" key={i} className="bt-shot" aria-pressed={i === index} onClick={() => setIndex(i)}>
                 <span><b>{shotPreviewText(shot.number)}{i === index && <UiIcon icon={SemIcons.check} size="xs" />}</b>{shotPreviewText(shot.duration)}</span>

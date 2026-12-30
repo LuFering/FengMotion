@@ -66,6 +66,9 @@ export function TimelineAnnotation({ root, viewStart, viewEnd, target, hasTarget
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(scroller)
+    // 调整轨头时，滚动容器不变，但片段和选区的锚点会随轨道槽移动。
+    const lane = scroller.querySelector('.wb-tl-track')
+    if (lane) observer.observe(lane)
     if (header) observer.observe(header)
     const rows = scroller.querySelector('.wb-tl-rows')
     if (rows) observer.observe(rows)
@@ -92,8 +95,8 @@ export function TimelineAnnotation({ root, viewStart, viewEnd, target, hasTarget
     tools={<span className="wb-annotation-label"><UiIcon icon={clip ? SemIcons.layers : SemIcons.clock} size="xs" />
       <span className="truncate">{label}</span></span>}
     compact={!writing && <div className="wb-timeline-actions" role="toolbar" aria-label={label + ' 的时间线操作'}>
-      <Button type="button" size="xs" variant="ghost" className="lve-btn" disabled={disabled} onClick={() => setWriting(true)}>
-        <UiIcon icon={SemIcons.aiSpark} size="xs" />AI 修改
+      <Button type="button" size="xs" variant="ghost" className="lve-btn" aria-label="AI 修改" title="AI 修改" disabled={disabled} onClick={() => setWriting(true)}>
+        <UiIcon icon={SemIcons.aiSpark} size="xs" /><span>AI 修改</span>
       </Button>
       <i className="lve-sep" aria-hidden="true" />
       <Button type="button" size="xs" variant="ghost" className="lve-btn" onClick={focus} aria-label={clip ? '聚焦片段' : '聚焦选区'}>

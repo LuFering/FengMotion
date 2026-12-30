@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from '@/shared/hooks/useReducedMotion'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Button } from '@/shared/ui/button'
 import { sectionAnchorId, type FxGroup } from '@/features/fx/model/fxDisplay'
@@ -13,6 +15,7 @@ import { sectionAnchorId, type FxGroup } from '@/features/fx/model/fxDisplay'
 export function FxSectionNav({ groups, scrollRef }: { groups: FxGroup[]; scrollRef: RefObject<HTMLDivElement | null> }) {
   const [active, setActive] = useState<string>(groups[0]?.id ?? '')
   const navRef = useRef<HTMLElement>(null)
+  const sectionsRef = useSlidingIndicator({ activeKey: active, containerRef: navRef, deps: [groups] })
 
   useEffect(() => {
     const el = scrollRef.current
@@ -41,14 +44,14 @@ export function FxSectionNav({ groups, scrollRef }: { groups: FxGroup[]; scrollR
     if (!el || !sec) return
     const navH = navRef.current?.offsetHeight ?? 0
     const offset = sec.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - navH + 1
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    el.scrollTo({ top: groups[0]?.id === id ? 0 : Math.max(0, offset), behavior: reduce ? 'auto' : 'smooth' })
+    el.scrollTo({ top: groups[0]?.id === id ? 0 : Math.max(0, offset), behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
     setActive(id)
   }
 
   if (groups.length < 2) return null
   return (
-    <nav ref={navRef} className="fx-secnav" aria-label="分区导航">
+    <nav ref={sectionsRef} className="fx-secnav fm-slide" aria-label="分区导航">
+      <span className="fm-slide-thumb" aria-hidden="true" />
       {groups.map((g) => (
         <Button key={g.id} type="button" variant="ghost" size="xs" className="fx-secnav-item"
                 aria-current={active === g.id ? 'true' : undefined}

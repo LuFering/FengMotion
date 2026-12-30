@@ -16,7 +16,7 @@ const session = { projectId: project.id, id: 'wave', title: '海浪声', created
 const errors = []
 const browser = await chromium.launch()
 
-async function fixture(theme, history = false, override, view = 'production') {
+async function fixture(theme, history = false, override, view = 'production', setup) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 796 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(30000)
   page.on('pageerror', error => errors.push(error.message))
@@ -28,7 +28,7 @@ async function fixture(theme, history = false, override, view = 'production') {
   }, theme)
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
-    if (!process.env.UI_BASELINE && url.pathname.startsWith('/leibox-composer/')) {
+    if (!process.env.UI_BASELINE && url.pathname.startsWith('/embedded-composer/')) {
       errors.push('工作台意外请求了旧版输入框脚本')
       return route.abort()
     }
@@ -58,6 +58,7 @@ async function fixture(theme, history = false, override, view = 'production') {
     if (!file.startsWith(root + sep) || url.origin !== origin) return route.abort()
     try { await route.fulfill({ path: file }) } catch { await route.abort() }
   })
+  if (setup) await setup(page)
   await page.goto(origin + '/?view=' + view + '&project=coast')
   await page.locator(view === 'bots' ? '.bt-stage' : '.wb-compose-box').waitFor()
   await page.evaluate(() => document.fonts.ready)

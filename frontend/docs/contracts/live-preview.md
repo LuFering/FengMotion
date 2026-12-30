@@ -131,7 +131,7 @@ Agent 正在改这个项目时也允许预览：用户正需要看着画面跟�
 
 默认依赖配置为空，开发态从预览脚本所在的 `frontend/` 定位 `node_modules/`，可直接在 `backend/` 启动。显式环境变量/命令行配置仍优先并校验；桌面端继续传绝对路径。
 
-每次启动的 stdout/stderr 保存在 `${fengmotion.data-dir}/logs/live-preview/<启动UUID>.*.log`，只将 stdout 首行解释为协议，后续日志不解析。各路异步读取，单文件默认保留前8MiB（`fengmotion.live-preview.max-log-bytes`，有效范围16KiB–64MiB），达到上限继续读取并丢弃，避免堵住子进程；尾部可能不在日志中。启动和结束时清理非活动历史日志：最多40个文件、合计128MiB、最长7天；活动文件与非预览日志不清理。此为容量管理，不是敏感内容脱敏保证。
+每次启动的 stdout/stderr 保存在数据目录下 `logs/live-preview/<启动UUID>.*.log`。仅 stdout 首行用于就绪协议。按行重组跨块文本，超长行只保留前 64 KiB，过滤常见凭据与家目录后写盘。每路默认 8 MiB（`fengmotion.live-preview.max-log-bytes`，16 KiB–64 MiB），达到上限继续排空管道。后端启动、预览创建和关闭时按修改时间清理历史，最多 30 份、总计 20 MiB、最长 7 天。活跃日志、链接和非预览文件不参与删除。诊断文本仍可能含业务内容。
 
 当前支持 `film.config.json` 中有真实相对 `entry` 和 `compositionId` 的源码工程。入口越出项目（包括外指符号链接）会拒绝；`shot-timeline-v1` 只有后端生成入口，当前预览壳尚不接收此装配格式，返回 `422 live_preview_unavailable`。实时预览不创建版本、快照、渲染产物或源码声明，也不获取创作互斥锁。
 

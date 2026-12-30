@@ -2,9 +2,14 @@ package com.fengmotion.server.project.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fengmotion.server.project.api.dto.ProjectDetail;
+import com.fengmotion.server.project.domain.ProjectMediaSummary;
 
 record ProjectContentSummary(long durationMs, int width, int height, double fps, ProjectDetail.Counts counts) {
     static ProjectContentSummary from(JsonNode film) {
+        return from(film, ProjectMediaSummary.Counts.EMPTY);
+    }
+
+    static ProjectContentSummary from(JsonNode film, ProjectMediaSummary.Counts media) {
         if (film == null || !film.isObject()) return empty();
         boolean rendered = "project-render".equals(film.path("kind").asText());
         JsonNode specification = rendered ? film.path("output") : film;
@@ -32,8 +37,16 @@ record ProjectContentSummary(long durationMs, int width, int height, double fps,
         long durationMs = validFps && Double.isFinite(milliseconds) && milliseconds > 0 && milliseconds < Long.MAX_VALUE
                 ? Math.round(milliseconds) : 0;
         int compositions = rendered && film.path("compositionId").isTextual() && !film.path("compositionId").asText().isBlank() ? 1 : 0;
+        // 只有显式分镜编排含有规划信息。普通场景数组不等同于分镜表。
+        int segments = 0;
+        if (rendered && sceneItems.isArray()) {
+            for (var item : sceneItems) {
+                if (!item.path("sourceId").asText("").isBlank() && item.path("frames").asInt() > 0
+                        && item.path("startFrame").asInt(-1) >= 0) segments++;
+            }
+        }
         return new ProjectContentSummary(durationMs, width, height, fps,
-                new ProjectDetail.Counts(sceneCount, 0, 0, compositions, 0));
+                new ProjectDetail.Counts(sceneCount, media.approved() ? sceneCount : 0, segments, compositions, media.clips()));
     }
 
     private static double number(JsonNode value) { return value.isNumber() ? value.doubleValue() : Double.NaN; }

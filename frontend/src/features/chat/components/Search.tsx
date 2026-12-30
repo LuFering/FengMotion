@@ -7,8 +7,8 @@ import "@/features/chat/styles/search.css";
 /* ══ Search ═══════════════════════════════════════════════
    A search icon that becomes a search field.
 
-   Vendored from Bencho (bencho.dev), MIT licence.
-   Bencho's design tokens are NOT copied: every one the skin
+   Third-party license details: see THIRD_PARTY_NOTICES.md in repo root.
+   Original design tokens are NOT copied: every one the skin
    reads is mapped onto a variable this project already has.
    See the head of styles/search.css for the mapping table.
 

@@ -326,6 +326,31 @@ try {
     await page.mouse.move(1200, 380)
     await shot('13-layers')
     if (output) await page.locator('.wb-tl-workspace').screenshot({ path: resolve(output, '13-track-detail.png') })
+    // 在工具行拖动，核对实际轨道槽与贯穿分隔线，随后恢复自动宽度。
+    const gutter = page.getByRole('separator', { name: '调整轨道名称栏宽度' })
+    const initial = Number(await gutter.getAttribute('aria-valuenow'))
+    const box = await gutter.boundingBox()
+    const x = box.x + box.width / 2
+    await page.mouse.move(x, box.y + 15)
+    await page.mouse.down()
+    await page.mouse.move(x + 320 - initial, box.y + 15, { steps: 8 })
+    await page.mouse.up()
+    assert.equal(await gutter.getAttribute('aria-valuenow'), '320')
+    assert.equal(await page.evaluate(() => localStorage.getItem('fm-tl-gutter-width')), '320')
+    assert.ok(await gutter.evaluate(el => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect()
+      const handle = el.getBoundingClientRect()
+      const lane = rect('.wb-tl-track')
+      return handle.top === rect('.wb-tl-tools').top && handle.bottom === rect('.wb-tl-workspace').bottom
+        && handle.left + parseFloat(getComputedStyle(el, '::before').left) === lane.left - 9
+        && lane.width >= 260 && [...document.querySelectorAll('.wb-tl-ruler, .wb-tl-rows-overlay, .wb-tl-lane, .wb-tl-search')]
+          .every(node => node.getBoundingClientRect().left === lane.left)
+    }))
+    await checkControls()
+    await shot('13-gutter')
+    await gutter.dblclick()
+    assert.equal(Number(await gutter.getAttribute('aria-valuenow')), initial)
+    assert.equal(await page.evaluate(() => localStorage.getItem('fm-tl-gutter-width')), null)
     await button('收起音频').click()
     const density = rows.locator('.wb-tl-group[data-cat="audio"] .wb-tl-density')
     await density.waitFor()
@@ -420,6 +445,7 @@ try {
     assert.equal(await island.count(), 0)
     await page.locator('button.nav-library').evaluate(el => el.click())
     await island.getByRole('button', { name: '暂停预览' }).click()
+    await page.locator('.fm-island-trigger .eyt[data-expression="curious"]').waitFor()
     const paused = await video.evaluate(el => el.currentTime)
     assert.ok(paused >= 1)
     assert.ok(await page.locator('#pane-flow').evaluate(el => el.inert))
@@ -427,6 +453,7 @@ try {
     assert.ok(await video.evaluate(el => el.paused))
     await shot('17-mini-paused')
     await island.getByRole('button', { name: '继续预览' }).click()
+    await page.locator('.fm-island-trigger .eyt[data-expression="focused"]').waitFor()
     await page.waitForFunction(at => document.querySelector('video.fw-stage-media').currentTime > at, paused)
     await page.locator('.hm-rail-settings-btn').evaluate(el => el.click())
     const settings = page.getByRole('dialog', { name: '设置' })

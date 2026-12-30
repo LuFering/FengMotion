@@ -23,7 +23,9 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
   const elapsed = status.kind === 'running' && status.startedAt ? Math.max(0, (now - status.startedAt) / 1000) : null
   const tone = status.kind === 'failed' ? 'error' : status.kind === 'awaiting' ? 'warn' : 'running'
   const kindText = status.kind === 'running' ? '运行中' : status.kind === 'failed' ? '失败' : '等待补充'
-  const showKind = status.kind !== 'running' || (!status.label.startsWith('正在') && !status.label.startsWith('排队'))
+  const showKind = status.kind === 'running'
+    ? !status.label.startsWith('正在') && !status.label.startsWith('排队')
+    : !(status.kind === 'failed' && status.label.includes('失败'))
   return (
     /* 读屏只在状态变化时播报一次：live region 放在「状态文字」这一小块上，
        1 Hz 跳动的计时器放在 live region 之外并 aria-hidden，否则读屏每秒把整行重念一遍 */

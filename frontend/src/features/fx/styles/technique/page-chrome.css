@@ -41,7 +41,6 @@
 .fxlib .fx-meta { position:relative; z-index:35; min-height:50px; padding:0 16px 14px; gap:14px; border-bottom:1px solid var(--line); overflow:visible; flex-wrap:wrap; }
 .fxlib .fx-meta-scope { order:0; gap:20px; align-self:center; }
 .fxlib .fx-meta-scope button { border-radius:0; padding:9px 0; background:transparent; border-bottom:2px solid transparent; color:var(--tx3); font-size:12px; }
-.fxlib .fx-meta-scope button[data-on] { background:transparent; border-bottom-color:var(--acc); color:var(--tx); }
 .fxlib .fx-meta-scope button:hover { background:transparent; color:var(--tx); }
 .fxlib .fx-meta-scope button em { margin-left:3px; }
 .fxlib .fx-cmd-search { order:1; flex:0 1 250px; min-width:180px; max-width:300px; margin:0 0 0 auto; }

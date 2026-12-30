@@ -30,7 +30,7 @@ export function useCreationTurns(projectId: string | null | undefined, sessionId
   const liveProgressOf = (turn: CreationTurn | null): CreationProgressLive | null => {
     if (!turn) return null
     if (turn.running && progressText && progressText.requestId === turn.requestId) return progressText
-    return lastLiveProgressOf(turn.requestId)
+    return lastLiveProgressOf(projectId, sessionId, turn.requestId)
   }
 
   const running = useMemo(() => [...turns.values()].find((t) => t.running) ?? null, [turns])

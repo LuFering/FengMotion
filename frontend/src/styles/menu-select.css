@@ -1,9 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   共享单选下拉 MenuSelect（shared/components/MenuSelect.tsx）
-
-   取值原样搬自特效库 .fx-menubtn（2026-11-23）。颜色先读 V3 页面 token，
-   不在 V3 作用域里（首页、对话、待发送）时退回外壳的 --fg/--dim/--line。
-   下拉面板经 portal 渲染到页面外，用全局 popover 主题色。
+   共享菜单与 MenuSelect。触发器可读页面 token，Portal 浮层使用全局主题色。
    ═══════════════════════════════════════════════════════════════ */
 
 .fm-menubtn {
@@ -40,8 +36,37 @@
 
 /* 层级：组件库默认 z-50，会被待发送抽屉（遮罩 120）和创作启动层（遮罩 200）盖住。
    radix 把内容的 z-index 抄到外层定位容器上，这里抬到 210 */
-.fm-menu { z-index: 210; padding: 4px; border-radius: 10px; }
-.fm-menu .fm-menu-item { gap: 12px; min-height: 30px; padding: 0 30px 0 9px; font-size: 12.5px; border-radius: 6px; }
+.fm-menu {
+  z-index: 210;
+  padding: 5px;
+  border-radius: var(--fm-radius-card, 12px);
+  border: 1px solid var(--line2);
+  background: var(--surf);
+  color: var(--fg);
+  box-shadow: var(--fm-shadow-float);
+}
+.fm-menu .fm-menu-item {
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  border-radius: var(--fm-radius-ctl, 7px);
+  white-space: nowrap;
+}
+.fm-menu .fm-menu-item:is([data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-checkbox-item']) {
+  padding-right: 30px;
+}
+.fm-menu .fm-menu-item:not([data-disabled]):is(:hover, [data-highlighted], [data-state='open']) {
+  background: var(--hm-hover);
+  color: var(--fg);
+}
+.fm-menu .fm-menu-item[data-variant='destructive'] { color: var(--bad); }
+.fm-menu .fm-menu-item[data-variant='destructive']:not([data-disabled]):is(:hover, [data-highlighted]) {
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+  color: var(--bad);
+}
+.fm-menu [data-slot='dropdown-menu-separator'] { margin: 4px 5px; background: var(--line); }
 .fm-menu .fm-menu-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-menu .fm-menu-count { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; opacity: .55; }
 .fm-menu .fm-menu-item [data-slot='dropdown-menu-radio-item-indicator'] svg { width: 14px; height: 14px; }

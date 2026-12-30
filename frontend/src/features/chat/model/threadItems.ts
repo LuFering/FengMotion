@@ -1,4 +1,6 @@
-import { turnKey, type CreationTurn } from '@/features/chat/model/creationTurn'
+import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import type { CreationProgressLive } from '@/features/chat/services/creationTurnsStore'
+import { creationProgressText, turnKey, type CreationTurn } from '@/features/chat/model/creationTurn'
 
 /**
  * 对话线程的条目编排（对话页与工作台左栏共用）。
@@ -80,4 +82,19 @@ export function buildThreadItems<M extends ThreadMessageLike>(
   }
   closeRound()
   return items
+}
+
+/** 工作台和制作搭档共享一条临时回复。增量保留调用对象及其位置，让已显示的树枝原位更新。 */
+export function creationThreadMessage(turn: CreationTurn, progress: CreationProgressLive | null,
+  projectId: string, sessionId?: string): ChatMessage {
+  const live = progress?.requestId === turn.requestId ? progress : undefined
+  return {
+    id: `turn-${turn.userMessageId}`, role: 'ai',
+    text: creationProgressText(turn, live) ?? turn.reply ?? turn.narration ?? '',
+    ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
+    ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+    ...(live?.diagnostics?.length ? { diagnostics: live.diagnostics } : {}),
+    ...(turn.cancelled ? { stopped: true } : {}),
+    taskId: turn.userMessageId, projectId, sessionId, at: turn.startedAt ?? undefined, streaming: turn.running,
+  }
 }

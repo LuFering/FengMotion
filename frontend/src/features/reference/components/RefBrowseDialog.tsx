@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import type * as React from 'react'
 import { TAB_ITEMS, fieldOptions, shortValue, SORT_ITEMS, type SortKey, type BrowseTab } from '@/features/reference/model/refBrowse'
 import { Icon } from '@/features/reference/components/RefIcon'
@@ -52,6 +53,7 @@ const STATUSES: ReferenceStatus[] = ['analyzed', 'partial', 'pending']
  */
 export function RefBrowseDialog({ addRefToPending, browseList, collId, collections, filmOf, filters, pick, query, refInPending, segment, segments, selectSegment, setBrowseOpen, setCollId, setFilters, setQuery, setSortKey, setTab, sortKey, stashRefCard, stored, tab, videos }: RefBrowseDialogProps) {
   const tabs = TAB_ITEMS.filter((t) => t.id !== 'collections' || collections.length > 0 || tab === 'collections')
+  const tabsRef = useSlidingIndicator({ activeKey: tab, deps: [tabs.length] })
   const cameraOpts = fieldOptions(segments, 'cameraMove')
   const transitionOpts = fieldOptions(segments, 'transition')
   const statusCount = (s: ReferenceStatus) => segments.filter((x) => x.status === s).length
@@ -67,7 +69,8 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
     <div className="rfc-browse" role="dialog" aria-label="片库">
       <div className="rfc-browse-head">
         <h2 className="rfc-browse-title">参考片库</h2>
-        <div className="rfc-tabs" role="tablist" aria-label="浏览范围">
+        <div ref={tabsRef} className="rfc-tabs fm-slide fm-slide-track" role="tablist" aria-label="浏览范围">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {tabs.map((t) => (
             <button
               key={t.id}

@@ -9,10 +9,10 @@
   animation: rfc-panel-in 0.25s var(--eo);
 }
 .rfc-browse-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px 10px; }
-.rfc-tabs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
-.rfc-tab { padding: 5px 14px; border-radius: 999px; color: var(--tx2); font-weight: 600; }
-.rfc-tab:hover { color: var(--tx); }
-.rfc-tab.is-on { background: var(--acc); color: var(--acc-ink); }
+.rfc-tabs { display: flex; gap: 2px; border-radius: 9px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+.rfc .rfc-tab { flex: none; padding: 5px 10px; border-radius: 6px; color: var(--tx2); font-weight: 550; font-size: 12.5px; transition: color 150ms ease-out; }
+.rfc .rfc-tab:hover { color: var(--tx); }
+.rfc .rfc-tab.is-on { background: transparent; color: var(--fm-slide-fg); }
 .rfc-browse-count { color: var(--tx3); }
 .rfc-browse-head .rfc-gbtn { margin-left: auto; background: var(--panel); border-color: var(--line2); color: var(--tx); backdrop-filter: none; }
 .rfc-browse-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 2px 16px 12px; border-bottom: 1px solid var(--line); }

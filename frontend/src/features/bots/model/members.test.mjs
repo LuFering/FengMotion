@@ -16,7 +16,7 @@ after(() => vite?.close())
 const project = { id: 'island-project', name: '临海茶园', targetDuration: 45 }
 test('成员预览不建档，显式投递后生成待确认草稿并沿用项目时长', () => {
   const previews = model.newPreviews()
-  assert.deepEqual(model.availableMembers([], previews).map(member => member.templateId), ['script', 'polish', 'visual', 'review', 'subtitle', 'architect'])
+  assert.deepEqual(model.availableMembers([], previews).map(member => member.templateId), ['script', 'polish', 'visual', 'review', 'subtitle', 'architect', 'environment'])
   assert.equal(bots.getBotStoreSnapshot().bots.length, 0)
   const launched = model.prepareMember({ view: 'template', projectId: project.id, templateId: 'script' }, project, '茶园清晨的采摘记录')
   assert.equal(typeof launched, 'object')

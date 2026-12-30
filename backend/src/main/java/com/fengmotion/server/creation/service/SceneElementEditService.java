@@ -30,6 +30,8 @@ import com.fengmotion.server.project.store.ProjectRepository;
 import com.fengmotion.server.project.store.ProjectSceneRepository;
 import com.fengmotion.server.render.service.ProjectFilmRenderer;
 import com.fengmotion.server.render.service.VideoTimeline;
+import com.fengmotion.server.project.service.ArtifactMaintenance;
+import com.fengmotion.server.common.ManagedPaths;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,7 +69,7 @@ public class SceneElementEditService {
         if (project.rootPath() == null || project.rootPath().isBlank()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "project_directory_missing", "项目没有工程目录");
         }
-        if (Files.isSymbolicLink(Path.of(project.rootPath()).resolve("renders"))) {
+        if (!ManagedPaths.safe(Path.of(project.rootPath()), Path.of(project.rootPath()).resolve("renders"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,"render_path_invalid","渲染目录不能是符号链接");
         }
         if (current.version() != request.baseVersion()) {
@@ -116,6 +118,7 @@ public class SceneElementEditService {
                 + "-" + UUID.randomUUID() + ".mp4");
         String artifactPath = "renders/" + output.getFileName();
         String createdSnapshot = null;
+        Path pending = null;
         boolean committed = false;
         try (ProjectSourceSnapshots.Workspace workspace = snapshots.createWorkspace(root, snapshotReference, recordedHash)) {
             Path manifest = workspace.path().resolve(SceneEditMetadataService.MANIFEST);
@@ -123,6 +126,7 @@ public class SceneElementEditService {
                     film.path("output").path("durationInFrames").asInt());
             String sourceHash = ProjectSourceFingerprint.compute(workspace.path());
             createdSnapshot = snapshots.capture(root, workspace.path());
+            pending = ArtifactMaintenance.begin(root, output, createdSnapshot);
             Path captured = snapshots.resolve(root, createdSnapshot, sourceHash);
             ProjectFilmConfig.FilmConfig config = configs.read(captured);
             Instant started = Instant.now();
@@ -151,6 +155,7 @@ public class SceneElementEditService {
             long committedVersion = writeBackAndCommit(root, manifest, recordedHash, sourceHash,
                     projectId, request, updatedFilm, artifactPath);
             committed = true;
+            ArtifactMaintenance.finish(root, pending);
             return new EditResult(projectId, committedVersion, artifactPath, sourceHash,
                     request.elementId(), text);
         } catch(RuntimeException failure) {
@@ -160,6 +165,11 @@ public class SceneElementEditService {
             if (!committed && createdSnapshot != null) {
                 cleanup(output);
                 snapshots.discard(root, createdSnapshot);
+                if (Files.notExists(output, LinkOption.NOFOLLOW_LINKS)
+                        && Files.notExists(VideoTimeline.manifestPath(output), LinkOption.NOFOLLOW_LINKS)
+                        && Files.notExists(root.resolve(createdSnapshot), LinkOption.NOFOLLOW_LINKS)) {
+                    ArtifactMaintenance.finish(root, pending);
+                }
             }
         }
     }

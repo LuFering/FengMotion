@@ -140,7 +140,7 @@
 .cv3-compose-note[data-engine-status] svg { margin-top: 0; color: var(--warn); }
 .cv3-compose-note[data-engine-status] .cv3-notice-btn { flex: none; }
 
-/* 上下文占用（Bencho Context meter）：属于「辅助信息」层，和 token 用量同档。
+/* 上下文占用指示器：属于「辅助信息」层，和 token 用量同档。
    原版是独立大卡片（标题+大数字+条+chips），放进消息末尾会喧宾夺主。
    这里压成三行：读数、条、分档 —— 去掉它自己的标题行（「Context」），
    因为旁边就是用量行，语境已经很清楚。 */
@@ -167,7 +167,7 @@
 .cv3-ctxmeter .ctx-chip {
   font-size: 11px;
   line-height: 14px;
-  /* 高度与底色必须显式归零：Bencho 原版把 chip 画成 32px 高、6% 灰底的胶囊，
+  /* 高度与底色必须显式归零：原组件把 chip 画成 32px 高、6% 灰底的胶囊，
      那个尺寸在独立卡片里合适，贴到消息末尾就变成五颗大药丸压过正文。 */
   height: auto;
   min-height: 0;

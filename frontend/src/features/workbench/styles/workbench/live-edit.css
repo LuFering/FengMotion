@@ -50,6 +50,7 @@
   align-items: center;
 }
 #pane-flow .lve-bar {
+  --fm-slide-radius: 7px;
   min-height: 28px;
   gap: 2px;
   margin: 0 0 4px;
@@ -138,9 +139,10 @@
   cursor: pointer;
   transition: background-color 150ms var(--eo), color 150ms var(--eo), transform 150ms var(--eo);
 }
-#pane-flow .lve-btn:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+#pane-flow .lve-btn:not(:disabled, [aria-pressed=true]):hover { background: var(--hover); color: var(--tx); }
 #pane-flow .lve-btn:active:not(:disabled) { transform: scale(.97); }
-#pane-flow .lve-btn[aria-pressed="true"] { background: var(--sel); color: var(--acc-tx); }
+#pane-flow .lve-bar .lve-btn[aria-pressed] { background: transparent; transition: color 150ms ease-out; }
+#pane-flow .lve-bar .lve-btn[aria-pressed="true"] { color: var(--fm-slide-fg); }
 #pane-flow .lve-btn:disabled { opacity: .4; cursor: default; }
 #pane-flow .lve-btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 0; }
 #pane-flow .lve-name { max-width: 116px; padding: 0 7px; color: var(--tx); font-weight: 600; }
@@ -295,7 +297,7 @@
   gap: 1px;
   padding: 2px;
   border-radius: 999px;
-  background: var(--panel);
+  --fm-slide-radius: 999px;
 }
 #pane-flow .lve-seg button {
   flex: 1;
@@ -307,10 +309,10 @@
   color: var(--tx2);
   font-size: 11px;
   cursor: pointer;
-  transition: background-color 150ms var(--eo), color 150ms var(--eo);
+  transition: color 150ms ease-out;
 }
-#pane-flow .lve-seg button:hover:not(:disabled) { color: var(--tx); }
-#pane-flow .lve-seg button[aria-checked="true"] { background: var(--raised); color: var(--tx); font-weight: 600; box-shadow: var(--shadow-control); }
+#pane-flow .lve-seg button:hover { color: var(--tx); }
+#pane-flow .lve-seg button[aria-checked="true"] { color: var(--fm-slide-fg); font-weight: 600; }
 #pane-flow .lve-seg button:disabled { cursor: default; }
 #pane-flow .lve-seg[data-disabled] { opacity: .5; }
 
@@ -410,8 +412,9 @@
 #pane-flow .lve-wide { width: 100%; margin-top: 6px; }
 
 /* 层级列表：外 → 内缩进 */
-#pane-flow .lve-list { display: flex; flex-direction: column; gap: 1px; }
+#pane-flow .lve-list { display: flex; flex-direction: column; gap: 1px; --fm-slide-radius: 9px; }
 #pane-flow .lve-item {
+  transition: color 150ms ease-out;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -426,8 +429,8 @@
   text-align: left;
   cursor: pointer;
 }
-#pane-flow .lve-item:hover { background: var(--hover); color: var(--tx); }
-#pane-flow .lve-item[aria-selected="true"] { background: var(--sel); color: var(--acc-tx); font-weight: 600; }
+#pane-flow .lve-item:hover { color: var(--tx); }
+#pane-flow .lve-item[aria-selected="true"] { color: var(--fm-slide-fg); font-weight: 600; }
 #pane-flow .lve-depth { min-width: 16px; color: var(--tx3); font-size: 11px; text-align: center; }
 #pane-flow .lve-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pane-flow .lve-item-src { color: var(--tx3); font-family: var(--font-mono); font-size: 10.5px; font-weight: 400; }

@@ -7,7 +7,7 @@ import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import { describeFailure } from '@/features/chat/model/creationTurn'
 import type { AgentReference } from '@/api/studioApi'
-import type { CreationScope, FilmCreateResult } from '@/api/workflowContext'
+import type { ApprovalDecision, ApprovalTarget, CreationScope, FilmCreateResult } from '@/api/workflowContext'
 import type { SourceNote, SourceTarget } from '@/api/sourceRender'
 export interface CreationInput {
   projectId: string; requestId: string; sessionId?: string; userMessageId?: string
@@ -36,6 +36,11 @@ export interface CreationJob { progressFrame?: import('@/features/chat/model/cre
   draftKept?:boolean|null }
 const inFlight=new Map<string,{ fingerprint:string; promise:Promise<FilmCreateResult> }>()
 const path=(p:string)=>`/projects/${encodeURIComponent(p)}/creation-jobs`
+export function submitApproval(item: ApprovalTarget, decision: ApprovalDecision, reason = '') {
+  const url = `${path(item.projectId)}/${encodeURIComponent(item.requestId)}/approvals/${encodeURIComponent(item.approvalId)}`
+  return studioHttpApi().http.post<void>(url, { decision, ...(decision === 'deny' && reason.trim() ? { reason: reason.trim() } : {}) })
+}
+
 const signalWaiters = new Map<string, Set<() => void>>()
 /** 供 SSE 进度流在收到 done 事件时立刻唤醒正在等待中的 pollCreationJob，消除 1.5s 轮询尾延迟。 */
 export function notifyCreationJobSignal(projectId: string): void {
@@ -62,7 +67,7 @@ const wait=(projectId?: string)=>new Promise<void>(resolve=>{
 export const readCreationJob=(projectId:string,id:string)=>studioHttpApi().http.get<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}`)
 export const listCreationJobs=(projectId:string)=>studioHttpApi().http.get<CreationJob[]>(path(projectId))
 export const cancelCreationJob=(projectId:string,id:string)=>studioHttpApi().http.post<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}/cancel`,{})
-/** 运行中插话（对齐 T3 Code steer）：delivered=false 表示本轮不在执行，调用方改为排队发送。 */
+/** 运行中插话（steer）：delivered=false 表示本轮不在执行，调用方改为排队发送。 */
 export const steerCreationJob=(projectId:string,id:string,text:string)=>studioHttpApi().http.post<{delivered:boolean}>(`${path(projectId)}/${encodeURIComponent(id)}/steer`,{text})
 /** 停止后的如实文案（不承诺「已写入的更改仍保留」） */
 export const CANCELLED_REPLY='已停止制作，本轮没有出片；工作稿是否有改动请以顶栏的工作稿状态为准。'

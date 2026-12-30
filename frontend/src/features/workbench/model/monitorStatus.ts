@@ -34,3 +34,27 @@ export const MONITOR_STATUS_ICON: Record<MonitorStatus['kind'], StatusIconKey> =
   failed: 'failed',
   awaiting: 'waiting',
 }
+
+/**
+ * 清洗渲染失败文案：移除外层重复的「渲染失败：」前缀，过滤 stage / progress 进度行与
+ * Node 版本尾行，优先从真正的错误主行（如 Error: write EPIPE）开始提炼紧凑可读摘要。
+ */
+export function formatRenderErrorDetail(raw: string, maxLen = 220): string {
+  const cleaned = (raw ?? '').trim().replace(/^渲染失败[:：]\s*/, '')
+  if (!cleaned) return ''
+  const rawLines = cleaned.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const meaningful = rawLines.filter((line) => (
+    !/^stage\s+/i.test(line)
+    && !/^progress\s+\d+%/i.test(line)
+    && !/^Node\.js\s+v[\d.]+$/i.test(line)
+  ))
+  const candidates = meaningful.length > 0 ? meaningful : rawLines
+  const errIdx = candidates.findIndex((line) => /^(?:[A-Z]\w*Error|Error|Exception|FATAL|ERR!):/.test(line))
+  const text = (errIdx >= 0 ? candidates.slice(errIdx) : candidates)
+    .filter((line) => line !== '^' && !/^node:internal\/process\/promises:\d+$/i.test(line) && !/^triggerUncaughtException\(/i.test(line))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const finalText = text || cleaned.replace(/\s+/g, ' ').trim()
+  return finalText.length <= maxLen ? finalText : `${finalText.slice(0, maxLen - 1)}…`
+}

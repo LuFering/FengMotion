@@ -23,15 +23,19 @@ public interface CodexTurnTools extends AutoCloseable {
         return trace;
     }
 
+    static boolean accepts(CodexTurnTools tools, String threadId, String turnId, JsonNode params) {
+        return tools != null && turnId != null && !params.path("callId").asText("").isBlank()
+                && !params.hasNonNull("namespace") && threadId.equals(params.path("threadId").textValue())
+                && turnId.equals(params.path("turnId").textValue()) && tools.supports(params.path("tool").asText(""));
+    }
+
     static ObjectNode respond(CodexTurnTools tools, String threadId, String turnId,
                               JsonNode params, DshSdkSession.Listener listener) {
         var json = JsonNodeFactory.instance;
         String name = params.path("tool").asText("");
         String callId = params.path("callId").asText("");
         ObjectNode result;
-        if (tools == null || turnId == null || callId.isBlank() || params.hasNonNull("namespace")
-                || !threadId.equals(params.path("threadId").textValue()) || !turnId.equals(params.path("turnId").textValue())
-                || !tools.supports(name)) {
+        if (!accepts(tools, threadId, turnId, params)) {
             result = json.objectNode().put("error", "capability_unavailable");
         } else {
             result = tools.invoke(name, params.path("arguments"));

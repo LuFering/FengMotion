@@ -59,31 +59,8 @@ public class RemotionRenderer {
 
     private final ObjectMapper json;
 
-    /** 启动时清扫超过 2 小时的历史残留渲染临时副本（强杀/超时未能跑完 JS finally 遗留的 /tmp/fengmotion-render-*）。 */
-    @jakarta.annotation.PostConstruct
-    void cleanupStaleRenderTempDirs() {
-        String tmp = System.getProperty("java.io.tmpdir");
-        if (tmp == null || tmp.isBlank()) return;
-        Path tmpDir = Path.of(tmp).toAbsolutePath().normalize();
-        if (!Files.isDirectory(tmpDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-        long cutoffMs = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2);
-        try (var stream = Files.list(tmpDir)) {
-            for (Path candidate : stream.toList()) {
-                String name = candidate.getFileName().toString();
-                if (!name.startsWith("fengmotion-render-")) continue;
-                if (Files.isSymbolicLink(candidate) || !Files.isDirectory(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
-                try {
-                    if (Files.getLastModifiedTime(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoffMs) continue;
-                    try (var walk = Files.walk(candidate)) {
-                        for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                            try { Files.deleteIfExists(p); }
-                            catch (java.nio.file.AccessDeniedException ro) { p.toFile().setWritable(true); Files.deleteIfExists(p); }
-                        }
-                    }
-                } catch (IOException ignored) { }
-            }
-        } catch (IOException ignored) { }
-    }
+    @Value("${fengmotion.data-dir}")
+    private String dataDir;
 
     /**
      * 渲染结果。
@@ -129,11 +106,11 @@ public class RemotionRenderer {
         Path propsFile = null;
         Path stdoutFile = null;
         Path stderrFile = null;
-        try {
+        try (var scratch = RenderScratch.create(dataDir, outputFile.toAbsolutePath().getParent())) {
             Files.createDirectories(outputFile.getParent());
             // props 走临时文件而不是命令行参数：场景数据可能很长，
             // 命令行长度有系统上限，且引号转义极易出错
-            propsFile = Files.createTempFile("fm-film-", ".json");
+            propsFile = Files.createTempFile(scratch.dir(), "fm-film-", ".json");
             Files.writeString(propsFile, film.toString(), StandardCharsets.UTF_8);
 
             List<String> command = new ArrayList<>();
@@ -149,8 +126,8 @@ public class RemotionRenderer {
             }
 
             // 使用文件接收两路输出，避免管道写满，也无需在计时等待前阻塞读取。
-            stdoutFile = Files.createTempFile("fm-render-stdout-", ".log");
-            stderrFile = Files.createTempFile("fm-render-stderr-", ".log");
+            stdoutFile = Files.createTempFile(scratch.dir(), "fm-render-stdout-", ".log");
+            stderrFile = Files.createTempFile(scratch.dir(), "fm-render-stderr-", ".log");
             ProcessBuilder builder = new ProcessBuilder(command)
                     .directory(project.toFile())
                     .redirectOutput(stdoutFile.toFile())
@@ -159,6 +136,7 @@ public class RemotionRenderer {
                 builder.environment().put("FENGMOTION_NODE_MODULES", nodeModulesDir);
             }
 
+            scratch.configure(builder);
             Process process = builder.start();
             try {
                 if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
@@ -173,8 +151,7 @@ public class RemotionRenderer {
                     com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384).trim());
             if (process.exitValue() != 0) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "render_failed", "渲染进程异常退出：" + tail(stderr, 400));
-            log.info("render：node={} project={} stdout长度={} stderr长度={}",
-                    nodeBinary, project, stdout.length(), stderr.length());
+            log.info("渲染 stdout长度={} stderr长度={}", stdout.length(), stderr.length());
             return parseResult(stdout, stderr, outputFile);
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "render_failed",
@@ -182,15 +159,6 @@ public class RemotionRenderer {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "render_failed", "渲染被中断");
-        } finally {
-            for (Path temporary : new Path[] {propsFile, stdoutFile, stderrFile}) {
-                if (temporary == null) continue;
-                try {
-                    Files.deleteIfExists(temporary);
-                } catch (IOException ignored) {
-                    // 临时文件删不掉不影响结果
-                }
-            }
         }
     }
 

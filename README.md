@@ -176,9 +176,28 @@ npm --prefix frontend run dev
 
 - **模块组成**：[`frontend/`](frontend/ARCHITECTURE.md)（React 19 · TypeScript · Vite 工作台与实时预览）、[`backend/`](backend/SYSTEM_MAP.md)（Java 21 · Spring Boot · SQLite 与 Remotion 渲染调度）、[`desktop/`](desktop/README.md)（Electron 桌面壳与多端打包）。
 - **核心文档**：[本地开发与版本说明](docs/DEVELOPMENT.md) · [产品设计](PRODUCT.md) · [项目进度](PROGRESS.md) · [版本记录](CHANGELOG.md) · [路线图](ROADMAP.md) · [参与贡献](CONTRIBUTING.md)
-- **素材与许可**：示例拍摄与影像署名见 [拍摄记录](docs/assets/screenshots/README.md)；项目与第三方动效组件许可见 [许可说明](docs/DEVELOPMENT.md#许可说明)。
+- **素材与许可**：示例拍摄与影像署名见 [拍摄记录](docs/assets/screenshots/README.md)；开源借鉴与第三方组件许可见 [开源借鉴与许可说明](#开源借鉴与许可说明) 及 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 </details>
+
+<br>
+
+## 开源借鉴与许可说明
+
+**开源借鉴与设计致谢**
+
+FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区项目的设计理念，相关模块均为本项目独立实现：
+
+- **T3 Code**：单轨 Thread / Turn 持久会话、运行中插话与协议级中断、Turn Checkpoint / 回退及薄控制面模型。
+- **MailX**：无边框 L 型一体画布外壳、浮岛主内容区、居中双栏设置对话框与圆角几何图标体系。
+- **OpenDesign**：结构化提问卡片协议、文件改动折叠展示与桌面 DSH 进程资源回收经验。
+- **MuseDesk**：暖纸本（Warm Folio）层级配色、低饱和色板与分层底栏节奏。
+- **MotionHarness Studio**：光学四角取景框、五边形播放头与影棚监看播控交互。
+- **OpenTake**：桌面设置项分类与精简导航结构。
+
+**第三方组件与开源许可**
+
+仓库内直接引入或适配的第三方组件与资源均遵循其各自原始许可，包括 **Bencho**（MIT License）、**LeiBox**（嵌入式输入框兼容封装与弹性面板动效）、**Remotion Scenes**、**Video Shotcraft**、**GSAP** 及内置技能资源。完整组件清单与许可条款请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [docs/DEVELOPMENT.md#许可说明](docs/DEVELOPMENT.md#许可说明)。
 
 <br>
 

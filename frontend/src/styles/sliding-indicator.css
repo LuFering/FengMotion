@@ -1,0 +1,84 @@
+/* The track and its options own layout. The thumb never participates in it. */
+:where(.fm-slide) {
+  position: relative;
+  isolation: isolate;
+  --fm-slide-fg: var(--fg);
+}
+:where(html[data-theme="tactile"] .fm-slide) { --fm-slide-fg: var(--acc-fg, var(--acc)); }
+:where(.fm-slide > :not(.fm-slide-thumb)) { position: relative; z-index: 1; }
+/* Press feedback on a tab must not move the rectangle used for measurement. */
+.fm-slide > :is(button, a):active { translate: none !important; transform: none !important; }
+.fm-slide-track { background: color-mix(in srgb, var(--fg) 7%, var(--surf)); }
+.fm-slide-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  border-radius: var(--fm-slide-radius, var(--fm-radius-ctl));
+  background: var(--surf);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--fg) 10%, transparent),
+              inset 0 0 0 1px color-mix(in srgb, var(--fg) 5%, transparent);
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), opacity 150ms ease-out;
+}
+:where(html[data-theme="dark"]) .fm-slide-thumb {
+  background: color-mix(in srgb, var(--fg) 16%, var(--surf));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 6%, transparent);
+}
+:where(html[data-theme="tactile"]) .fm-slide-thumb {
+  background: color-mix(in srgb, var(--acc) 5%, var(--surf));
+  box-shadow: 0 1px 2px var(--line), inset 0 0 0 1px var(--line);
+}
+.fm-slide-thumb[data-hidden] {
+  opacity: 0;
+  /* Stop contributing to scrollable overflow once the fade has finished. */
+  display: none;
+  transition: opacity 150ms ease-out, display 150ms allow-discrete;
+}
+.fm-slide-thumb[data-instant] { transition: none; }
+html[data-motion="reduce"] .fm-slide-thumb,
+html[data-motion="reduce"] .fm-slide :is(button, a, [role="tab"], [role="radio"], .ui-icon) { transition-duration: 0s !important; }
+@media (prefers-reduced-motion: reduce) {
+  html .fm-slide-thumb, html .fm-slide :is(button, a, [role="tab"], [role="radio"], .ui-icon) { transition-duration: 0s !important; }
+}
+
+.fm-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: var(--fm-control-sm);
+  padding: 3px;
+  border-radius: var(--fm-radius-ctl);
+}
+.fm-seg[data-fit="content"] {
+  grid-auto-columns: max-content;
+  width: fit-content;
+}
+.fm-seg[aria-orientation="vertical"] {
+  grid-auto-flow: row;
+  grid-auto-columns: 1fr;
+  grid-auto-rows: 1fr;
+  height: auto;
+}
+.fm-seg[aria-orientation="vertical"][data-fit="content"] { grid-auto-rows: auto; }
+.fm-seg-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--fm-radius-ctl);
+  background: transparent;
+  color: var(--dim);
+  font: 500 var(--fm-text-sub)/1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms ease-out;
+}
+.fm-seg[aria-orientation="vertical"] .fm-seg-item { min-height: 26px; }
+.fm-seg-item:hover { color: var(--fg); }
+.fm-seg-item[aria-selected="true"] { color: var(--fm-slide-fg); font-weight: 600; }
+.fm-seg-item:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: -2px; }

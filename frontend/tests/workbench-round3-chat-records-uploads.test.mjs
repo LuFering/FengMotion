@@ -269,7 +269,7 @@ test('RightPanel: 保持对话区挂载、切会话清状态、提问卡防重�
   assert.match(rp, /lastSubmitted\.current = null[\s\S]*typedSinceSubmit\.current = false[\s\S]*sendingQuestionRef\.current = false/, '切会话重置引用状态防串味')
   assert.match(rp, /handleThreadSend[\s\S]*sendingQuestion[\s\S]*uploadBusy[\s\S]*onSubmit\(clean,\s*\{\s*skipTargetValidation:\s*true\s*\}\)/, '提问卡作答防重入并跳过残留批注拦截')
   assert.match(rp, /audio\/flac,audio\/ogg,audio\/aac,\.flac,\.ogg,\.aac,\.srt,\.lrc,\.md,\.txt/, 'input accept 对齐后端 7 种新增格式')
-  assert.match(rp, /engineStatusLabel=\{engineStatusLabel\}/, 'RightPanel 将选中引擎不可用状态传给 LeiBoxComposer')
+  assert.match(rp, /engineStatusLabel=\{engineStatusLabel\}/, 'RightPanel 将选中引擎不可用状态传给 EmbeddedComposer')
 })
 
 /* ------------------------------------------------------------------ */

@@ -1,7 +1,6 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useMemo, useState } from 'react'
 import type * as React from 'react'
-import type { ViewId } from '@/shared/navigation/views'
-import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import type { AnalysisGate } from '../hooks/useAnalysisGate'
 import { SearchField } from '@/shared/components/SearchField'
@@ -127,7 +126,7 @@ function ReferenceStrip({ video: v, segments: filmSegs, hits, favorites, onOpenF
             <button
               key={seg.id}
               type="button"
-              className={`rf-seg${off ? ' off' : ''}`}
+              data-agent-object={seg.id} className={`rf-seg${off ? ' off' : ''}`}
               style={{
                 left: `${(seg.start / duration) * 100}%`,
                 width: `${((seg.end - seg.start) / duration) * 100}%`,
@@ -184,6 +183,7 @@ function hideMissingFrame(event: React.SyntheticEvent<HTMLImageElement>) {
 }
 
 export interface RefFilmListViewProps {
+  renderHeader: (films: ServerVideo[], hits: LocalSegment[], filtered: boolean) => React.ReactNode
   analysisGate: AnalysisGate
   videos: ServerVideo[]
   segments: LocalSegment[]
@@ -197,9 +197,6 @@ export interface RefFilmListViewProps {
   importing: { name: string; total: number; done: number } | null
   onOpenFilm: (filmId: string) => void
   onOpenSegment: (filmId: string, segmentId: string) => void
-  onSwitchLibrary?: (id: ViewId) => void
-  onBack?: () => void
-  backLabel?: string
 }
 
 /**
@@ -208,6 +205,7 @@ export interface RefFilmListViewProps {
  * 工具栏：参考片计数 · 搜索 · 范围分段（全部 / 收藏 / 最近浏览）· 分析状态与运镜筛选 · 能力说明 · 导入参考片。
  */
 export function RefFilmListView({
+  renderHeader,
   analysisGate,
   videos,
   segments,
@@ -221,12 +219,10 @@ export function RefFilmListView({
   importing,
   onOpenFilm,
   onOpenSegment,
-  onSwitchLibrary,
-  onBack,
-  backLabel,
 }: RefFilmListViewProps) {
   const [status, setStatus] = useState<'all' | ReferenceStatus>('all')
   const [move, setMove] = useState('all')
+  const tabsRef = useSlidingIndicator({ activeKey: tab, deps: [stored] })
   const q = query.trim().toLowerCase()
   const validIds = useMemo(() => new Set(segments.map(segment => segment.id)), [segments])
   const favSet = useMemo(() => new Set((stored.favorites ?? []).filter(id => validIds.has(id))), [stored.favorites, validIds])
@@ -289,9 +285,8 @@ export function RefFilmListView({
   const moveOptions = [{ value: 'all', label: '运镜' }, ...moves.map((m) => ({ value: m, label: m }))]
 
   return (
-    <div className="rf-page rf-listpage">
-      <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
+    <>
+      {plain ? renderHeader(videos, segments, false) : renderHeader(films.map(f => f.v), films.flatMap(f => f.hits), true)}
       <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
 
       <div className="rf-tools">
@@ -310,7 +305,8 @@ export function RefFilmListView({
           />
         </div>
 
-        <div className="rf-tabs" role="group" aria-label="范围">
+        <div ref={tabsRef} className="rf-tabs fm-slide fm-slide-track" role="group" aria-label="范围">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {([
             { id: 'all', label: '全部' },
             { id: 'favorites', label: '收藏', count: favSet.size },
@@ -370,6 +366,7 @@ export function RefFilmListView({
         </div>
       </div>
 
+      <div data-agent-strip="" />
       <main className="rf-scroll">
         {films.length === 0 ? (
           <EmptyState icon="search" title="没有符合条件的参考片"
@@ -383,7 +380,7 @@ export function RefFilmListView({
               const hitSet = plain ? null : new Set(hits.map((s) => s.id))
               const seconds = v.durationMs / 1000
               return (
-                <article key={v.id} className="rf-film" data-vid={v.id}>
+                <article key={v.id} className="rf-film" data-vid={v.id} data-agent-object={'film:' + v.id}>
                   <button
                     type="button"
                     className="rf-poster"
@@ -415,7 +412,7 @@ export function RefFilmListView({
           </div>
         )}
       </main>
-    </div>
+    </>
   )
 }
 

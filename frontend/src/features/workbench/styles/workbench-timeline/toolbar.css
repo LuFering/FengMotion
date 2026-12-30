@@ -6,7 +6,6 @@
   --wb-tl-tools-h: 40px;
   --wb-tl-ruler-h: 30px;
   --wb-tl-film-h: 64px;
-  --wb-tl-gutter: clamp(164px, 16.5cqi, 184px);
   --wb-tl-surface: var(--panel);
   --wb-tl-well: var(--panel2);
   --wb-tl-film-bg: var(--fm-monitor);
@@ -83,13 +82,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl {
   --p-plate: var(--raised);
   --p-plate-ring: var(--line2);
 }
-@container (width < 730px) {
-  .wb-tl { --wb-tl-gutter: 138px; }
-}
-@container (width < 530px) {
-  .wb-tl { --wb-tl-gutter: 124px; }
-}
-
 /* 播放器旁明确区分「选一条轨道上的片段」和「选一段时间」。 */
 .wb-tl-locator {
   display: flex;
@@ -205,13 +197,21 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-head .fw-transport-play {
   gap: 8px;
   border-block: 1px solid var(--line);
 }
+.wb-tl-tools-lane {
+  container: tl-tools / inline-size;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
 .wb-tl-head-right, .wb-tl-head-left {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.wb-tl-head-left { flex: 1; }
+.wb-tl-head-left { flex: 1; container: tl-context / inline-size; }
 .wb-tl-head-right { flex: none; }
 .wb-tl-head-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-tl-title { padding-left: 8px; }
@@ -312,19 +312,13 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-head .fw-transport-play {
 }
 .wb-tl-density-seg {
   padding: 2px;
-  background: var(--panel2);
   border-radius: var(--fm-radius-ctl);
 }
-.wb-tl-density-seg .wb-tl-seg-btn { padding-inline: 12px; color: var(--tx2); }
-.wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'] {
-  color: var(--tx);
-  background: var(--raised);
-  box-shadow: var(--shadow-control);
+.wb-tl-density-seg .wb-tl-seg-btn {
+  padding-inline: 12px; background: transparent; color: var(--tx2); transition: color 150ms ease-out;
 }
-html[data-theme='tactile'] .wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'] {
-  background: var(--acc);
-  box-shadow: inset 0 0 0 1px var(--tx);
-}
+.wb-tl-density-seg .wb-tl-seg-btn:hover { color: var(--tx); }
+.wb-tl-density-seg .wb-tl-seg-btn[aria-pressed='true'] { color: var(--fm-slide-fg); }
 .wb-tl-view-window {
   color: var(--tx2);
   font: 11px/16px var(--p-mono);
@@ -505,26 +499,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-selection .wb-tl-action-btn.
 }
 .wb-tl-focus-window:hover { background: var(--hover); color: var(--tx); }
 
-/* 选中时保留片段名和操作，入出点和缩放在工具菜单始终可用。 */
-#pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-view-window { display: none; }
-#pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-well[data-well='io'] { display: none; }
-/* 选中时优先保留目标、时间和批注。缩放与入出点也在「更多」中。 */
-@container (width < 975px) {
-  .wb-tl-head:has(.wb-tl-selection) .wb-tl-tools .wb-tl-zoom-slider { width: 64px; }
-}
-@container (width < 850px) {
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-timeline-actions) .wb-tl-tools .wb-tl-zoom { display: none; }
-  .wb-timeline-actions .lve-btn span { display: none; }
-}
-@container (width < 715px) {
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-timeline-actions) .wb-tl-tools :is(.wb-tl-title, .wb-tl-layers) { display: none; }
-}
-@container (width < 540px) {
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection):has(.wb-tl-search:is(:focus-within, [data-active])) .wb-tl-tools .wb-tl-focus-range { display: none; }
-  .wb-tl-head .wb-tl-head-left { gap: 3px; }
-  .wb-tl-head .wb-tl-head-note { display: none; }
-}
-
 /* 待确认修改浮动条 */
 .wb-tl-pending {
   display: flex;
@@ -556,48 +530,68 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-selection .wb-tl-action-btn.
 .wb-tl-pending-drop { border: 1px solid var(--line2); background: var(--raised); color: var(--tx2); }
 .wb-tl-pending-go { border: 0; background: var(--acc); color: var(--acc-ink); font-weight: 500; }
 
-/* ── 响应式窄面板收束（次要工具收进「更多」菜单，快捷键不变） ── */
-@container (width < 815px) {
-  #pane-flow .wb-a2 .wb-tl-head .wb-tl-tools .wb-tl-well[data-well='io'] { display: none; }
-}
-@container (width < 960px) {
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection):has(.wb-tl-search:is(:focus-within, [data-active])) .wb-tl-tools .wb-tl-zoom { display: none; }
-}
+/* 轨头按自己的宽度压缩。播控独占整行，仍按整个监看器宽度响应。 */
+#pane-flow .wb-a2 .wb-tl[data-gutter-compact] .wb-tl-layers { padding-inline: 3px 8px; gap: 4px; }
 @container (width < 870px) {
-  .wb-tl-head .wb-tl-focus-label,
-  .wb-tl-head .wb-tl-focus-window span { display: none; }
   .wb-tl-head .fw-transport-ctrls { gap: 2px; }
-  .wb-tl-head-right { gap: 4px; }
-  #pane-flow .wb-a2 .wb-tl .wb-tl-head .wb-tl-search:is(:focus-within, [data-active]) { width: 124px; }
-}
-@container (width < 760px) {
-  #pane-flow .wb-a2 .wb-tl-head .wb-tl-tools .wb-tl-view-window { display: none; }
 }
 @container (width < 715px) {
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-tools .wb-tl-zoom,
   .wb-tl-head .fw-duration { display: none; }
   .wb-tl-head .fw-transport-audio { margin-left: 4px; }
-  #pane-flow .wb-a2 .wb-tl-head .wb-tl-layers { width: auto; }
 }
 @container (width < 600px) {
-  .wb-tl-tools .wb-tl-search { width: 110px; }
-  .wb-tl-tools .wb-tl-zoom { gap: 1px; padding-right: 3px; }
-  .wb-tl-head .wb-tl-focus-pill:not([data-signal]) .wb-tl-focus-range,
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-tools :is(.wb-tl-layers, .wb-tl-title) { display: none; }
-  .wb-tl-head .wb-tl-focus-pill { gap: 3px; }
-  #pane-flow .wb-a2 .wb-tl-head .wb-tl-tools { gap: 4px; }
-  #pane-flow .wb-a2 .wb-tl-head .wb-tl-tools .wb-tl-zoom-slider { width: 44px; }
   .wb-tl-head .fw-transport-ctrls { gap: 0; }
 }
-@container (width < 520px) {
-  .wb-tl-tools .wb-tl-track-count { display: none; }
-}
 @container (width < 465px) {
-  .wb-tl-tools .wb-tl-zoom { display: none; }
-  .wb-tl-tools .wb-tl-search { width: 100px; }
-  #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-search:is(:focus-within, [data-active])) .wb-tl-tools .wb-tl-zoom { display: none; }
   .wb-tl-head .fw-transport-ctrls .fw-transport-btn:is(:first-child, :last-child),
-  .wb-tl-head .fw-transport-audio,
-  #pane-flow .wb-a2 .wb-tl-head .wb-tl-tools .wb-tl-zoom-slider,
-  .wb-tl-head:has(.wb-tl-search:is(:focus-within, [data-active])) .wb-tl-focus-range { display: none; }
+  .wb-tl-head .fw-transport-audio { display: none; }
+}
+
+/* 按轨头右侧的实际余量排布。选中时优先保留批注，入出点和缩放也可从更多菜单使用。 */
+.wb-tl-tools-lane:has(.wb-tl-selection) :is(.wb-tl-view-window, [data-well='io']) { display: none; }
+@container tl-tools (width < 700px) {
+  .wb-tl-view-window, .wb-tl-tools-lane:has(.wb-tl-selection) .wb-tl-zoom { display: none; }
+  .wb-tl-head-right { gap: 4px; }
+  .wb-tl-search { width: 124px; }
+}
+@container tl-tools (width < 560px) {
+  .wb-tl-tools .wb-tl-zoom-slider { width: 64px; }
+  .wb-tl-tools .wb-tl-zoom { gap: 1px; padding-right: 3px; }
+}
+@container tl-tools (width < 480px) {
+  .wb-tl-io-word, .wb-tl-head-note { display: none; }
+  .wb-tl-well[data-well='io'] { margin: 0; }
+  .wb-tl-search { width: 110px; }
+  .wb-tl-head-left { gap: 3px; }
+}
+@container tl-tools (width < 410px) {
+  .wb-tl-tools .wb-tl-well[data-well='io'] { display: none; }
+  .wb-tl-tools .wb-tl-zoom-slider { width: 44px; }
+}
+@container tl-tools (width < 335px) {
+  .wb-tl-tools-lane:has(.wb-tl-selection) .wb-tl-search { width: 86px; padding-inline: 5px; gap: 3px; }
+  .wb-tl-search[data-active] > svg, .wb-tl-tools .wb-tl-zoom .wb-tl-fit { display: none; }
+  .wb-tl-tools .wb-tl-zoom .wb-tl-icon { width: 22px; }
+}
+@container tl-tools (width < 260px) {
+  .wb-tl-tools .wb-tl-zoom { display: none; }
+}
+
+/* 搜索框展开后，按选区本身剩余的宽度收起文字，不挤掉操作。 */
+@container tl-context (width < 460px) {
+  .wb-tl-focus-label, .wb-tl-focus-window span, .wb-timeline-actions .lve-btn:not(:first-child) span { display: none; }
+  .wb-tl-selection .wb-tl-focus-pill { gap: 3px; }
+}
+@container tl-context (width < 390px) {
+  .wb-tl-focus-range { display: none; }
+}
+@container tl-context (width < 250px) {
+  .wb-timeline-actions .lve-btn span, .wb-timeline-actions .lve-sep { display: none; }
+  #pane-flow .wb-timeline-actions .lve-btn:first-child { padding-inline: 5px; }
+  .wb-tl-span-count { padding-inline: 3px; }
+}
+@container tl-context (width < 175px) {
+  .wb-tl-focus-pill:has(.wb-timeline-actions) .wb-tl-focus-clear { display: none; }
+  #pane-flow .wb-timeline-actions .lve-btn { min-width: 21px; width: 21px; padding-inline: 0; }
+  .wb-tl-focus-name { min-width: 0; }
 }

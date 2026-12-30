@@ -249,27 +249,6 @@
 #pane-flow .fw-ref-chip { border-radius: 2px; font-size: var(--wb-fs-micro); }
 #pane-flow .fw-ref-empty { font-size: var(--wb-fs-micro); color: var(--wb-text-3); }
 
-/* component consistency: tabs are text tabs, not boxed segmented controls */
-#pane-flow .fm-seg {
-  height: 34px; padding: 0; gap: 0;
-  border: 0; border-bottom: 1px solid var(--wb-line);
-  border-radius: 0; background: transparent;
-}
-#pane-flow .fm-seg-thumb { display: none; }
-#pane-flow .fm-seg-item {
-  position: relative;
-  height: 34px; padding: 0 10px;
-  font-size: var(--wb-fs-body); font-weight: 450; color: var(--wb-text-3);
-  border-radius: 0;
-}
-#pane-flow .fm-seg-item:hover { color: var(--wb-text-2); background: transparent; }
-#pane-flow .fm-seg-item[aria-selected="true"] {
-  color: var(--wb-text); font-weight: 600; background: transparent; border-radius: 0;
-}
-#pane-flow .fm-seg-item[aria-selected="true"]::after {
-  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px;
-  height: 2px; background: var(--wb-accent);
-}
 #pane-flow .fw-constraint-row { min-height: 28px; font-size: var(--wb-fs-meta); color: var(--wb-text-2); }
 #pane-flow .fw-scope-seg { width: 100%; margin-bottom: 8px; }
 

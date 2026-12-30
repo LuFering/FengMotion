@@ -78,6 +78,16 @@
   background: color-mix(in srgb, var(--fg) 7%, transparent);
   color: color-mix(in srgb, var(--fg) 36%, transparent); opacity: 1;
 }
+.wc-send-wrap .wc-send[data-running='true'],
+.wc-send-wrap .wc-send[data-running='true']:disabled {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid color-mix(in srgb, #000000 12%, transparent);
+  opacity: 1;
+}
+.wc-send-wrap .wc-send[data-running='true']:hover {
+  filter: brightness(0.94);
+}
 
 /* 从窄到宽始终是七个同排入口，先收起辅助文字，再缩短模型胶囊。 */
 @container (max-width: 630px) {
@@ -115,7 +125,7 @@
   box-shadow: var(--fm-shadow-float);
   background: var(--surf);
 }
-.wc-menu[data-slot] { padding: 5px; max-height: var(--radix-dropdown-menu-content-available-height); }
+.wc-menu[data-slot] { padding: 5px; max-width: none; max-height: var(--radix-dropdown-menu-content-available-height); }
 .wc-menu [role='menuitem'] { padding: 9px; border-radius: 8px; font-size: 13px; line-height: 1.5; align-items: flex-start; }
 .wc-menu [role='menuitem'] > svg { margin-top: 2px; }
 .wc-menu [role='menuitem'] span { flex: 1; }
@@ -146,3 +156,9 @@
 .wc-pop[data-state='closed'], .wc-menu[data-state='closed'] {
   animation: none;
 }
+
+.wc-permissions [role='menuitem'] span { min-width: 0; white-space: normal; }
+.wc-permissions [role='menuitem'][data-disabled] { opacity: .65; }
+.wc-permissions [data-mode='full_access'] > svg:first-child,
+.wc-toolbar .wc-permission[data-mode='full_access'] > svg:first-child { color: var(--warn); }
+.wc-permissions [role='menuitem'] > svg:last-child { color: var(--acc-fg, var(--acc)); }

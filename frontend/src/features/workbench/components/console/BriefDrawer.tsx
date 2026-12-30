@@ -111,21 +111,22 @@ export function BriefDrawer({ projectId, open, onClose, review }: {
   )
 }
 
-function KeepNotes({ review }: { review: WorkbenchReview }) {
+export function KeepNotes({ review, inline = false }: { review: WorkbenchReview; inline?: boolean }) {
+  const label = inline ? '始终保留' : '本机保留项'
   const [draft, setDraft] = useState(review.keepNotes)
   const trimmed = draft.trim()
   const unchanged = trimmed === review.keepNotes
   return (
     <section className="wb-brief-sec wb-brief-sec-keep">
       <div className="wb-brief-sec-head">
-        <h3><UiIcon icon={SemIcons.pin} size="sm" />本机保留项</h3>
+        <h3><UiIcon icon={SemIcons.pin} size="sm" />{label}</h3>
         <span>仅存本机，随每轮修改提交</span>
       </div>
       <Textarea
         rows={3}
         className="wb-brief-textarea"
         value={draft}
-        aria-label="本机保留项"
+        aria-label={label}
         placeholder="写下每次修改都要保留的内容，例如暖色调和片尾字幕的样式。"
         onChange={(e) => setDraft(e.target.value)}
       />
@@ -134,7 +135,7 @@ function KeepNotes({ review }: { review: WorkbenchReview }) {
           {!unchanged ? '有未保存修改' : trimmed ? '已保存' : ''}
         </span>
         <div className="wb-brief-action-btns">
-          {trimmed ? (
+          {trimmed || review.keepNotes ? (
             <Button size="sm" variant="ghost" onClick={() => {
               setDraft('')
               review.setKeepNotes('')

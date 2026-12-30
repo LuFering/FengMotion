@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
-import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
+import { UiIcon, SemIcons, STATUS_ICONS, type IconSource } from '@/shared/icons/UiIcon'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { versionBadgeLabel, versionStanding, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
@@ -26,6 +26,23 @@ const SHORTCUTS: [string[], string][] = [
   [['+', '−', '0'], '放大 / 缩小 / 适应整片'],
   [['Shift'], '拖动时不吸附切点'],
 ]
+
+function MoreMenuLabel({ icon, label, why, warning }: {
+  icon: IconSource
+  label: string
+  why?: string
+  warning?: boolean
+}) {
+  return (
+    <>
+      <UiIcon icon={icon} size="sm" tone={warning ? 'warn' : undefined} />
+      <span className="wb-topbar-menu-copy">
+        <span>{label}</span>
+        {why && <small className="wb-topbar-menu-why">{why}</small>}
+      </span>
+    </>
+  )
+}
 
 export interface OverlayGuidesState {
   safeArea: boolean
@@ -87,6 +104,7 @@ export interface WorkbenchTopBarProps {
 
   stageTools?: React.ReactNode
   projectSlot?: React.ReactNode
+  environmentSlot?: React.ReactNode
   botSlot?: React.ReactNode
   onShowConsole?: () => void
   timelineFps: number
@@ -112,7 +130,7 @@ export function WorkbenchTopBar({
   availableVisuals, liveFrame = false, liveSpec, comparison, comparablePair, live,
   onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, exporting = false, skillFilms = null, filmProject = null,
   stageTools, draft, timelineFps, mediaElement,
-  onResetLayout, sceneEdit, stepBack, onOpenWorkflowPage, onOpenSourceRecovery, sourceRecoveryRequired = false, projectSlot, botSlot, onShowConsole,
+  onResetLayout, sceneEdit, stepBack, onOpenWorkflowPage, onOpenSourceRecovery, sourceRecoveryRequired = false, projectSlot, environmentSlot, botSlot, onShowConsole,
 }: WorkbenchTopBarProps) {
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -203,8 +221,10 @@ export function WorkbenchTopBar({
   const compareTip = comparison ? '退出对比 (Esc)' : comparablePair ? `对比 ${versionBadgeLabel(comparablePair[0])} 与 ${versionBadgeLabel(comparablePair[1])}` : '对比版本'
 
   const hasLeftIdentity = hasVersion || liveFrame || Boolean(headNote && !comparison)
-  const hasDeliveryMenuGroup = Boolean((showRenderAction && !showRecovery && showDownload) || (skillFilms && skillFilms.items.length > 0))
-  const hasWorkflowMenuGroup = Boolean(sceneEdit || onOpenWorkflowPage || onOpenSourceRecovery)
+  const showMenuDownload = showRenderAction && !showRecovery && showDownload
+  const hasDeliveryMenuGroup = showMenuDownload || Boolean(skillFilms?.items.length)
+  const hasWorkflowMenuGroup = Boolean(sceneEdit || onOpenWorkflowPage)
+  const hasVersionMenuGroup = Boolean(stepBack || onOpenSourceRecovery)
   const hasInspectTools = Boolean(stageTools || hasVersion)
 
   return (
@@ -262,8 +282,9 @@ export function WorkbenchTopBar({
           </div>
         )}
 
-        {/* ── 右区：「画面」·「对比」│ 单一主操作 ·「···」 ── */}
+        {/* ── 右区：「环境」·「Bot」·「画面」·「对比」│ 单一主操作 ·「···」 ── */}
         <div className="wb-topbar-group wb-topbar-right">
+          {environmentSlot}
           {botSlot}
           {sourceRecoveryRequired && onOpenSourceRecovery && <TopBarIconButton
             label="源码异常恢复" text={compact ? undefined : '恢复源码'}
@@ -386,69 +407,73 @@ export function WorkbenchTopBar({
                   </TooltipTrigger>
                   {!isAnyMenuOpen && <TooltipContent side="bottom" sideOffset={6}>更多</TooltipContent>}
                 </Tooltip>
-                <DropdownMenuContent align="end" className="wb-topbar-menu">
-                  {showRenderAction && !showRecovery && showDownload && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" disabled={exporting || !canExport} onClick={onExport}>
-                      <span>{downloadText}</span>
-                      {!exporting && !canExport && <small className="wb-topbar-menu-why">还没有整片</small>}
-                      {!exporting && canExport && <small className="wb-topbar-menu-why">{draft?.rendering ? '上一版成片 · 新版本出片中' : '上一版成片 · 不含未出片改动'}</small>}
+                <DropdownMenuContent align="end" collisionPadding={8} sticky="always" className="fm-menu wb-topbar-more-menu">
+                  {showMenuDownload && (
+                    <DropdownMenuItem className="fm-menu-item" disabled={exporting || !canExport} onClick={onExport}>
+                      <MoreMenuLabel icon={SemIcons.download} label={downloadText}
+                        why={exporting ? exportDisabledReason : draft?.rendering ? '上一版成片 · 新版本出片中' : '上一版成片 · 不含未出片改动'} />
                     </DropdownMenuItem>
                   )}
-                  {skillFilms && skillFilms.items.length > 0 && skillFilms.items.slice(0, 3).map((item) => (
+                  {skillFilms?.items.slice(0, 3).map((item) => (
                     <DropdownMenuItem
                       key={item.path}
-                      className="wb-topbar-menu-item"
+                      className="fm-menu-item"
                       disabled={skillFilms.busy}
+                      title={item.path}
                       onClick={() => skillFilms.onRegister(item.path)}
                     >
-                      <span>登记技能成片为版本</span>
-                      <small className="wb-topbar-menu-why">{item.path}</small>
+                      <MoreMenuLabel icon={SemIcons.film} label="登记技能成片为版本" why={item.path} />
                     </DropdownMenuItem>
                   ))}
                   {hasDeliveryMenuGroup && <DropdownMenuSeparator />}
+
                   {sceneEdit?.onOpenEditor && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" onClick={sceneEdit.onOpenEditor}>
-                      <span>打开场景编辑器</span>
+                    <DropdownMenuItem className="fm-menu-item" onClick={sceneEdit.onOpenEditor}>
+                      <MoreMenuLabel icon={SemIcons.creations} label="打开场景编辑器" />
                     </DropdownMenuItem>
                   )}
                   {sceneEdit && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" disabled={!sceneEdit.allowed} onClick={sceneEdit.onOpen}>
-                      <span>编辑当前画面</span>
-                      {!sceneEdit.allowed && sceneEdit.reason && <span className="text-muted-foreground text-xs">{sceneEdit.reason}</span>}
+                    <DropdownMenuItem className="fm-menu-item" disabled={!sceneEdit.allowed} onClick={sceneEdit.onOpen}>
+                      <MoreMenuLabel icon={SemIcons.edit} label="编辑当前画面" why={!sceneEdit.allowed ? sceneEdit.reason : undefined} />
                     </DropdownMenuItem>
                   )}
                   {onOpenWorkflowPage && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" onClick={onOpenWorkflowPage}>
-                      <span>查看工作流流程图</span>
+                    <DropdownMenuItem className="fm-menu-item" onClick={onOpenWorkflowPage}>
+                      <MoreMenuLabel icon={SemIcons.workflow} label="查看工作流流程图" />
                     </DropdownMenuItem>
                   )}
                   {hasWorkflowMenuGroup && <DropdownMenuSeparator />}
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger className="wb-topbar-menu-item">快捷键</DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="wb-topbar-menu wb-topbar-keys">
-                      {SHORTCUTS.map(([keys, what]) => (
-                        <div key={what} className="wb-topbar-key-row">
-                          <span>{what}</span>
-                          <span className="wb-topbar-kbds">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>
-                        </div>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
+
                   {stepBack && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" disabled={!stepBack.allowed} onClick={() => window.setTimeout(stepBack.onOpen, 0)}>
-                      <span>{stepBack.label}</span>
-                      {!stepBack.allowed && stepBack.reason && <small className="wb-topbar-menu-why">{stepBack.reason}</small>}
+                    <DropdownMenuItem className="fm-menu-item" disabled={!stepBack.allowed} onClick={() => window.setTimeout(stepBack.onOpen, 0)}>
+                      <MoreMenuLabel icon={SemIcons.undo} label={stepBack.label} why={!stepBack.allowed ? stepBack.reason : undefined} />
                     </DropdownMenuItem>
                   )}
                   {onOpenSourceRecovery && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" onClick={() => window.setTimeout(onOpenSourceRecovery, 0)}>
-                      <span>源码异常恢复</span>
-                      {sourceRecoveryRequired && <small className="wb-topbar-menu-why">工作稿需要先恢复</small>}
+                    <DropdownMenuItem className="fm-menu-item" onClick={() => window.setTimeout(onOpenSourceRecovery, 0)}>
+                      <MoreMenuLabel icon={sourceRecoveryRequired ? SemIcons.warning : SemIcons.fileCode} label="源码异常恢复"
+                        warning={sourceRecoveryRequired} why={sourceRecoveryRequired ? '工作稿需要先恢复' : undefined} />
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="wb-topbar-menu-item" onClick={onResetLayout}>
-                    <span>重置工作台布局</span>
+                  {hasVersionMenuGroup && <DropdownMenuSeparator />}
+
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="fm-menu-item">
+                      <MoreMenuLabel icon={SemIcons.keyboard} label="快捷键" />
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent className="fm-menu wb-topbar-keys" sideOffset={10} collisionPadding={8}>
+                        {SHORTCUTS.map(([keys, what]) => (
+                          <div key={what} className="wb-topbar-key-row">
+                            <span>{what}</span>
+                            <span className="wb-topbar-kbds">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>
+                          </div>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+                  <DropdownMenuItem className="fm-menu-item" onClick={onResetLayout}>
+                    <MoreMenuLabel icon={SemIcons.gridView} label="重置工作台布局" />
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -463,7 +488,7 @@ export function WorkbenchTopBar({
                 icon={<UiIcon icon={SemIcons.panelRight} size="md" />}
                 label="显示控制台"
                 text={compactTools ? undefined : '对话'}
-                tooltip="显示对话、创作单、版本与记录"
+                tooltip="显示对话、编排、文件与版本"
                 onClick={onShowConsole}
               />
             </>

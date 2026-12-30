@@ -5,8 +5,8 @@
   width: 100%;
   min-width: 0;
   max-width: 320px;
-  padding: 2px;
-  background: var(--hole);
+  --fm-slide-radius: 5px;
+  padding: 3px;
   border: 1px solid var(--line);
   border-radius: 7px;
 }
@@ -25,17 +25,16 @@
   border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
+  transition: color 150ms ease-out;
 }
 
-.fm-efforts button[role='radio']:hover {
+.fm-efforts button[aria-checked='false']:hover {
   color: var(--fg);
-  background: var(--surf);
+  background: transparent;
 }
 
 .fm-efforts button[aria-checked='true'] {
-  background: var(--surf);
-  color: var(--acc-fg, var(--acc-tx));
-  border-color: color-mix(in srgb, var(--acc) 36%, var(--line));
+  color: var(--fm-slide-fg);
   font-weight: 650;
 }
 

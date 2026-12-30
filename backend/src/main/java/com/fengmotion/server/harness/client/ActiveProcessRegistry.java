@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 在途创作子进程的统一中断注册表（对齐 T3 Code {@code interruptTurn}）。
+ * 在途创作子进程的统一中断注册表（{@code interruptTurn}）。
  *
  * <p>Java 阻塞读子进程 stdout 管道不响应 {@link Thread#interrupt()}；仅中断工作线程会导致
  * 「界面卡在正在停止、底层 DSH/Claude/Codex 继续空跑烧额度」。本注册表把 {@code requestId}
@@ -20,7 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public final class ActiveProcessRegistry {
     /**
-     * 协议级中断后等待引擎自行收尾的时长（对齐 T3 Code CODEX_STOP_CONFIRM_TIMEOUT_MS = 10s）。
+     * 协议级中断后等待引擎自行收尾的时长（CODEX_STOP_CONFIRM_TIMEOUT_MS = 10s）。
      * 太短会在 Codex 还没把线程落盘时就强杀，下一轮续接撞上「thread is closing」而丢掉整段会话。
      */
     static final long DEFAULT_GRACE_MS = 10_000L;
@@ -34,6 +34,13 @@ public final class ActiveProcessRegistry {
             this.gracefulCancel = gracefulCancel;
             this.forceClose = forceClose;
         }
+    }
+
+    private static final Map<String, Runnable> WAITERS = new ConcurrentHashMap<>();
+
+    public static Runnable onCancel(String requestId, Runnable wake) {
+        WAITERS.put(requestId, wake);
+        return () -> WAITERS.remove(requestId, wake);
     }
 
     private static final Map<String, Entry> ACTIVE = new ConcurrentHashMap<>();
@@ -66,8 +73,10 @@ public final class ActiveProcessRegistry {
     /** 支持单测指定短宽限期的取消入口。 */
     public static boolean cancel(String requestId, long graceMs) {
         if (requestId == null || requestId.isBlank()) return false;
+        Runnable wake = WAITERS.get(requestId);
+        if (wake != null) wake.run();
         Entry entry = ACTIVE.get(requestId);
-        if (entry == null || entry.closed.get()) return false;
+        if (entry == null || entry.closed.get()) return wake != null;
         log.info("触发真实引擎中断：requestId={}", requestId);
         if (entry.gracefulCancel != null) {
             try {

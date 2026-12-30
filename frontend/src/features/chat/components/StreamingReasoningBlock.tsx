@@ -22,7 +22,7 @@ function firstLinePreview(text: string): string {
 }
 
 /**
- * T3 Code 风格的流式思考块：
+ * 紧凑型流式思考块：
  * 1) 头部一行克制扫光（正在思考 ↔ 思考过程），随时可手动折叠/展开；
  * 2) 运行中展开在限高滚动视口内（约 7–9 行），贴底自动跟随滚底（followLive），用户上翻即停跟；
  * 3) 正文经 useSmoothStreamText + MarkdownText 按行/段落逐次平滑淡入，不再一整坨纯文本砸出。
@@ -55,7 +55,7 @@ export function StreamingReasoningBlock({
   const stickToBottomRef = useRef(true)
   const [scrolledTop, setScrolledTop] = useState(false)
 
-  /* 贴底自动跟随（对标 T3 Code $f followLive）：新行长出时自动跟到底，用户上翻后立刻尊重 */
+  /* 贴底自动跟随（followLive 自动跟随）：新行长出时自动跟到底，用户上翻后立刻尊重 */
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || !open) return

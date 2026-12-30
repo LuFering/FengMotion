@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.render.service.DraftBuildCheck;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
+import com.fengmotion.server.project.service.ProjectEnvironmentService;
 import com.fengmotion.server.project.service.ProjectWorktreeService;
 import com.fengmotion.server.project.service.SourceEditSession;
 import com.fengmotion.server.skill.service.SkillCatalog;
@@ -94,7 +95,7 @@ public class SourceDraftService {
     }
 
     static final String ASK_INSTRUCTION = "\n\n## 交互模式：只提问 / Plan（只读）\n"
-            + "本轮用户选择了「只提问」：只读调查并回答问题或给出方案，不要修改、创建或删除任何工程文件，也不要渲染或出片。"
+            + "本轮仅输出并整理方案或回答，结束后等待用户确认。禁止在同一回合修改 src/ 或 film.config.json。只读调查并回答问题或给出方案，不要修改、创建或删除任何工程文件，也不要渲染或出片。"
             + "需要时可以读取工程文件来回答；本轮若意外修改源码会被基线快照自动还原。这些安排属于内部流程，不要在给用户的回复里提。";
 
     /** 制作/改稿轮的跨轮多轨约束；首轮大指令与精简续轮都会带上，避免旧 AGENTS.md 缺失新规则。 */
@@ -121,7 +122,7 @@ public class SourceDraftService {
             return runAskOnly(root, request, instruction, resources, agent, projectId);
         }
         var step = stepContext(request);
-        /* 环境/绑定核对：步骤面板（严格分步）仍是硬关卡；自然对话里降级为一行提示交给模型自己判断（对齐 T3 Code：
+        /* 环境/绑定核对：步骤面板（严格分步）仍是硬关卡；自然对话里降级为一行提示交给模型自己判断（
            技能就是工作目录里的文件，缺什么由 agent 读到时如实报告），不再在用户说「继续」时整轮 409、模型都没启动。 */
         List<String> environmentNotes = new java.util.ArrayList<>();
         if (workflowBindings != null && request.skill() == null) {
@@ -161,7 +162,7 @@ public class SourceDraftService {
             var integration=installIntegration(skillPlan,workspace.path(),step.isPresent(),environmentNotes);
             boolean nativePage = integration != null && "native-page".equals(integration.spec().path("execution").asText(""));
             /* 原生网页技能不需要 Remotion 起步、组件库、截帧自检这些通用指引：本轮起把项目 AGENTS.md 切成精简版，
-               让技能自身的范例与流程成为唯一的画法来源（对标 T3 Code 不往模型上下文叠平台规则）。 */
+               让技能自身的范例与流程成为唯一的画法来源（不往模型上下文叠平台规则）。 */
             if (nativePage && directories != null) {
                 directories.upgradeAgentGuide(workspace.path(), projectId, true);
                 if (!direct) directories.upgradeAgentGuide(root, projectId, true);
@@ -270,9 +271,10 @@ public class SourceDraftService {
                     try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
                         outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
                     }
+                } else if (usePersistentSession) {
+                    outcome = withEnvironment(agent, root, projectId, request.sessionId(), resumeTurnPrompt, run);
                 } else {
-                    outcome = usePersistentSession
-                            ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
+                    outcome = run.get();
                 }
                 stillsUsed = budget.used();
             }
@@ -599,6 +601,15 @@ public class SourceDraftService {
         return out.toString();
     }
 
+    private CreateAgentRunner.AgentOutcome withEnvironment(CreateAgentRunner agent, Path root, String projectId,
+            String session, String resumePrompt, java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run) {
+        if (botTasks == null || ProjectEnvironmentService.buildPromptBrief(root).isBlank())
+            return agent.withPersistentSession(root, session, resumePrompt, run);
+        try (var tools = botTasks.environmentTools(projectId)) {
+            return agent.withPersistentSession(root, session, resumePrompt, tools, run);
+        }
+    }
+
     /**
      * 只提问 / Plan 模式：走同一套项目持久会话与进度流，但强制底层只读权限 + 结束基线回滚，保证项目零修改。
      */
@@ -613,10 +624,10 @@ public class SourceDraftService {
             String askInstruction = history + basePrompt + ASK_INSTRUCTION;
             String resumeTurnPrompt = usePersistentSession ? history + buildResumeTurnPrompt(request, instruction) : null;
             try {
+                java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> ask(agent, false, workspace.path(),
+                        askInstruction, resources, request.previewImage(), projectId, request, false);
                 var outcome = agent.withReadOnly(true, () -> usePersistentSession
-                        ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,
-                                () -> ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request, false))
-                        : ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request, false));
+                        ? withEnvironment(agent, root, projectId, request.sessionId(), resumeTurnPrompt, run) : run.get());
                 requireRunning();
                 return new CreateAgentRunner.AgentOutcome(
                         outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(), outcome.hasConfig(),

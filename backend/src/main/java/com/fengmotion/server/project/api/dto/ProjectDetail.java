@@ -73,7 +73,7 @@ public record ProjectDetail(
             String lastActivityAt
     ) {}
     /**
-     * 当前版本的场景与合成数量；审核、分镜规划和轨道数量尚未聚合，保持 0。
+     * 当前版本的场景、整版审阅通过的场景、分镜编排、合成与有效时间线片段。
      *
      * @param scenes 场景数量
      * @param doneScenes 已定稿的场景数量

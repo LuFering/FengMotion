@@ -212,4 +212,28 @@ class ProjectFilmRenderServiceTest {
             assertFalse(files.anyMatch(path -> path.toString().contains("source-snapshots")));
         }
     }
+
+    @Test void uncertainCommitKeepsJournalAndBothResources() throws Exception {
+        Path root = projectRoot();
+        var scenes = mock(ProjectSceneRepository.class);
+        when(scenes.commitWithSnapshot(any(), anyLong(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("lost response"));
+        when(scenes.findVersion("project", 1)).thenThrow(new IllegalStateException("offline"));
+        var renderer = mock(ProjectFilmRenderer.class);
+        when(renderer.render(any(), any(), any())).thenAnswer(call -> {
+            Path output = call.getArgument(2);
+            Files.createDirectories(output.getParent());
+            Files.writeString(output, "rendered");
+            return new ProjectFilmRenderer.Result(output, 24, 1920, 1080, 24);
+        });
+        var service = service(root, scenes, renderer, mock(CreationStateStore.class));
+        assertEquals("scene_commit_unknown", assertThrows(ApiException.class, () -> service.render("project", "")).getCode());
+        try (var markers = Files.list(root.resolve(".fengmotion/pending-renders"))) {
+            var marker = markers.findFirst().orElseThrow();
+            assertTrue(Files.isDirectory(root.resolve(Files.readString(marker))));
+            var video = root.resolve("renders").resolve(marker.getFileName().toString().replace(".pending", ""));
+            assertTrue(Files.exists(video));
+            assertTrue(Files.exists(com.fengmotion.server.render.service.VideoTimeline.manifestPath(video)));
+        }
+    }
 }

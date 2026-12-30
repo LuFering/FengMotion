@@ -2,10 +2,10 @@ import { useHarnessSelection, setHarnessSelection, type HarnessSelection } from 
 import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
 import { resolveEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { useState } from 'react'
-import type { ExecutionMode } from '@/api/harnesses'
+import type { ExecutionMode, PermissionMode } from '@/api/harnesses'
 
 /** 工作台输入框的引擎选择：统一解析后端目录、ACP 懒加载强度、只读能力与失效模型保护。 */
-export function useComposerEngine(projectId: string, sessionId?: string | null) {
+export function useComposerEngine(projectId: string, sessionId?: string | null, permissionMode?: PermissionMode) {
   const global = useHarnessSelection()
   const { probe, resolved: base } = useResolvedEngineSelection(global)
   const [choice, setChoice] = useState<{ key: string; mode: ExecutionMode } | null>(null)
@@ -13,7 +13,7 @@ export function useComposerEngine(projectId: string, sessionId?: string | null) 
   const modes = base.matchedModel?.executionModes
   const executionMode = choice?.key === key && modes?.includes(choice.mode)
     ? choice.mode : modes?.find(mode => mode === 'standard')
-  const resolved = resolveEngineSelection(probe, { ...global, executionMode })
+  const resolved = resolveEngineSelection(probe, { ...global, executionMode, permissionMode })
   const setSelection = (next: HarnessSelection) => {
     if (next.harness !== base.harnessId || next.model !== base.modelId) setChoice(null)
     setHarnessSelection(next)

@@ -1,5 +1,17 @@
 # FengMotion 桌面应用
 
+## 启动与首帧（2026-12-29）
+
+主窗口与后端并行启动。`electron/launch.ts` 管理首帧显示、健康检查会话和退出回收。前端收到实际地址后才发业务请求，首页就绪后由真实顶栏接手。首次运行或设备较慢时，等待超过 8 秒可退出，失败后也可重启。外接 `FENGMOTION_API_BASE` 必须提供对应的健康检查。
+
+壳构建包含 `electron/build/launch.cjs`。更新时同步复制整个壳构建目录与前端 `dist`。详见[桌面启动与首帧交接](../docs/decisions/2026-12-29-桌面启动与首帧交接.md)。
+
+## 2026-12-29 · 随包 Java 21
+
+随包默认启用 G1、64 MiB 初始堆、512 MiB 最大堆、192 MiB 元空间上限和 OOM 退出。可用 `FENGMOTION_JAVA_XMX=768m` 覆盖堆上限。开发态和随包态都读取 `JAVA_OPTS`，显式 GC、堆和元空间参数优先，支持引号括起空格，不执行 shell。外接后端自管。启动前 `backend.log` 达到 10 MiB 时替换上一份 `backend.log.1`，单次运行期间不轮转。
+
+资源准备优先使用 JDK 21 的 jlink。仅在缺少工具时回退到独立 Java 21 运行时，复制运行文件和许可，拒绝指向发行版以外的链接。裁剪失败直接报错。详见[隔离实测](../backend/docs/audits/2026-12-29-后端运行时与产物.md)。
+
 ## 后台节流（2026-12-28）
 
 主窗口显式启用 Chromium 后台节流。前端根据焦点和可见性暂停装饰动画、首页视频和实时画布播放，保留任务订阅。桌面并发偏好 0 表示自动，普通渲染默认单页，超过 60 秒的后台预览按 CPU 和内存使用 1–3 页。保留旧版 1–4 的用户上限。应用打包继续复制 Remotion 脚本与实时预览目录。
@@ -20,7 +32,7 @@
 
 ## 最近本机更新
 
-2026-12-26 · 三分支集成（`feat/workflow-editor` + `feat/bot-employee` + `feat/multi-harness`）与 MailX 风格无边框一体化顶栏源码已合入本地集成分支 `feat/desktop-integrated-v0.2.1`。新增 `electron/window-chrome.ts`（Linux 读取 GTK `button-layout` 与双击偏好、Windows 右置 46px 按钮、macOS `titleBarStyle: 'hidden'`），隐藏系统原生顶部横栏并将窗口控制与拖拽融入 `AppTitleBar`。默认启动器改为不再自动探测覆盖 8090 旧后端，仅在显式指定 `FENGMOTION_API_BASE` 时连接外部后端，否则启动随包最新后端。Linux 本机验证范围以本轮交付摘要为准；Windows / macOS 安装包未执行。
+2026-12-26 · 三分支集成（`feat/workflow-editor` + `feat/bot-employee` + `feat/multi-harness`）与 无边框一体化顶栏源码已合入本地集成分支 `feat/desktop-integrated-v0.2.1`。新增 `electron/window-chrome.ts`（Linux 读取 GTK `button-layout` 与双击偏好、Windows 右置 46px 按钮、macOS `titleBarStyle: 'hidden'`），隐藏系统原生顶部横栏并将窗口控制与拖拽融入 `AppTitleBar`。默认启动器改为不再自动探测覆盖 8090 旧后端，仅在显式指定 `FENGMOTION_API_BASE` 时连接外部后端，否则启动随包最新后端。Linux 本机验证范围以本轮交付摘要为准；Windows / macOS 安装包未执行。
 
 2026-12-17 · Linux 用户级 v0.2.0 安装已同步界面精修。默认启动器与版本启动器均指向本次更新的安装目录。保留已打开的窗口，保存工作后完全退出并重新打开即可使用新版。只替换了前端资源，未重打安装包。
 
@@ -45,7 +57,7 @@
 
 ## 开发与打包
 
-需要 Node.js、Java 21、Maven 和 jlink。先安装前端与桌面端各自的依赖：
+需要 Node.js、Java 21 和 Maven，推荐使用包含 jlink 的 JDK 21。先安装前端与桌面端各自的依赖：
 
 ```bash
 cd frontend && npm install

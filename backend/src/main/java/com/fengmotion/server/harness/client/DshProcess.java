@@ -51,7 +51,7 @@ public final class DshProcess {
      * {@link #drainStderr} 里创建。{@link #close()} 必须把三者都关掉——只关 stdin
      * 会让 stdout / stderr 的读端留下来，靠 GC 才回收。每轮起进程的模型下，
      * 这个延迟回收会持续累积管道文件描述符，几百轮之后 {@code posix_spawn} 就会
-     * 报 EBADF（open-design 在 issue #4100 上踩过同样的坑）。</p>
+     * 报 EBADF（同类桌面 DSH 集成中也存在该 FD 泄漏问题）。</p>
      *
      * @param process 已启动的 {@code dsh} 子进程
      * @throws IOException 无法获取子进程流时抛出

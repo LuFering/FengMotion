@@ -1,10 +1,14 @@
+import type { BotSettingsTarget } from '@/features/bots/agents/catalog'
+import { AgentProvider } from '@/features/bots/agents/AgentProvider'
+import type { Adapter } from '@/features/bots/agents/catalog'
 import { notifyRender } from '@/features/settings/model/notifications'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import '@/styles/card-details.css'
 import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LibraryTabHistory, type LibraryTab } from '@/features/library/libraryTabHistory'
 import { useChat } from '@/features/chat/hooks/useChat'
-import { initDesktopApiBase } from '@/api'
+import { launchTheme } from './launch/state'
 import { newIdempotencyKey } from '@/api/config'
 import { useSessions } from '@/features/chat/hooks/useSessions'
 import { NewProjectDialog, type NewProjectState } from '@/features/project/components/NewProjectDialog'
@@ -27,6 +31,7 @@ import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hook
 import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+import { appendDirectorDraft, prepareDirectorStart, type DraftReveal } from '@/features/workbench/services/agentHandoff'
 import { useMemberSync } from '@/features/bots/services/memberProfiles'
 import { prepareMember, type MemberTarget } from '@/features/bots/model/members'
 import type { BotLaunch, CrewDestination } from '@/features/bots/model/types'
@@ -47,17 +52,15 @@ import { HOME_KEY, moveSkillChoice } from '@/features/skills/model/skillChoice'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 
 /**
- * 应用外壳 —— 结构对应 paba.tv 的 #app：
+ * 应用外壳
  *
  *   #app
- *   ├── <aside id="hm-sidebar">     56px 图标轨与可调宽导航
+ *   ├── <aside id="hm-sidebar">     48px 图标轨与可调宽导航
  *   ├── <div id="pane-home">        首页
  *   ├── <div id="pane-flow">        工作台
  *   └── <main id="pane-*">          其余视图
  *
- * 侧栏壳在 shell/AppShell.tsx；本文件只做状态与视图分发。
- * 顶部标签栏（paba 的 .tabbar）已删除：它与侧栏是同一份导航，且运行时不可见。
- * 导航内容来自 shell/views.ts，不在这里硬编码。
+ * AppShell 承载侧栏，导航声明见 shared/navigation/views.ts。
  */
 
 type View = ViewId
@@ -76,11 +79,18 @@ const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m)
 const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
 const Bots = lazy(() => import('@/features/bots/Bots').then((m) => ({ default: m.Bots })))
 
-export default function App() {
-  return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
+type AppProps = { onReady?: () => void }
+
+export default function App({ onReady }: AppProps) {
+  return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent onReady={onReady} /></NavigationGuardProvider></LocalDocumentsBoundary>
 }
 
-function AppContent() {
+function LibraryPages({ children }: { children: React.ReactNode }) {
+  const [previous, remember] = useState<LibraryTab>()
+  return <LibraryTabHistory value={{ previous, remember }}>{children}</LibraryTabHistory>
+}
+
+function AppContent({ onReady }: AppProps) {
   useMemberSync()
   const navigation = useNavigationGuard()
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
@@ -106,7 +116,7 @@ function AppContent() {
     if (start.unknown) console.warn(`[FengMotion] 地址里的 view=${start.unknown} 不认识，已打开${start.view === 'production' ? '工作台' : '默认页面'}`)
     return (start.view === 'conversation' && hasProject ? 'production' : start.view) as View
   })
-  const [lastLibraryView, setLastLibraryView] = useState<'assets' | 'reference' | 'knowledge'>(() => {
+  const [lastLibraryView, setLastLibraryView] = useState<LibraryTab>(() => {
     const raw = initialQuery.get('view')
     return raw === 'reference' || raw === 'knowledge' ? raw : 'assets'
   })
@@ -125,6 +135,7 @@ function AppContent() {
    * 用普通变量而不是 state，因为 `disabled` 要到下一次渲染才生效，挡不住同帧的第二下点击。
    */
   const creationGate = useRef(new CreationGate()).current
+  const botCreation = useRef<{ name: string; key: string } | null>(null)
   const [newProject, setNewProject] = useState<NewProjectState | null>(null)
   const openNewProject = () => {
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
@@ -301,6 +312,10 @@ function AppContent() {
     return () => window.removeEventListener('message', onMsg)
   }, [navigation, openList, sessionForProject, setNavActiveSession])
   const [homeTransfer, setHomeTransfer] = useState<WorkbenchHomeTransfer | null>(null)
+  const [draftReveal, setDraftReveal] = useState<DraftReveal | null>(null)
+  if (draftReveal && (view !== 'production' || draftReveal.projectId !== openProject || draftReveal.sessionId !== activeWorkbenchSessionId)) {
+    setDraftReveal(null)
+  }
   // 动效只留一份文本摘要和起点。工作台消费交接时可以立即上传、发送，不必等动画。
   const [arrival, setArrival] = useState<HomeArrival | null>(null)
   const finishArrival = useCallback(() => setArrival(null), [])
@@ -309,9 +324,15 @@ function AppContent() {
   }
   // 离开工作台时清掉未消费的首页交接，防止跨视图残留后回到工作台误自动发送。
   if (view !== 'production' && homeTransfer) setHomeTransfer(null)
+  else if (homeTransfer?.agentTextVersion != null && (homeTransfer.projectId !== openProject || homeTransfer.sessionId !== activeWorkbenchSessionId)) {
+    setHomeTransfer(null)
+  }
   const [botProject, setBotProject] = useState<string | null>(null)
   const [crewDestination, setCrewDestination] = useState<CrewDestination>()
   if (view !== 'production' && crewDestination) setCrewDestination(undefined)
+  // 跨页面点名只切换初始对话，不创建成员或提交委托。
+  const [initialPartner, setInitialPartner] = useState<string>()
+  if (view !== 'bots' && initialPartner) setInitialPartner(undefined)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
@@ -323,13 +344,21 @@ function AppContent() {
   const [settingsMounted, setSettingsMounted] = useState(false)
   /* 设置弹窗不是由 DialogTrigger 打开的，关闭后焦点会掉到 body：记下打开前的焦点，关闭时还回去 */
   const settingsReturnFocus = useRef<HTMLElement | null>(null)
+  const [botSettings, setBotSettings] = useState<BotSettingsTarget>()
+  const [showUpdates, setShowUpdates] = useState(false)
   const openSettings = () => {
     settingsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSettingsMounted(true)
     setSettingsOpen(true)
   }
+  const openBotSettings = (target: BotSettingsTarget) => {
+    setBotSettings(target)
+    openSettings()
+  }
   const closeSettings = useCallback(() => {
     setSettingsOpen(false)
+    setBotSettings(undefined)
+    setShowUpdates(false)
     const el = settingsReturnFocus.current
     settingsReturnFocus.current = null
     /* 弹窗有退场动画，卸载后 Radix 才把焦点交给 body：等弹窗真正离开 DOM 再还焦点（最多等 600ms） */
@@ -344,7 +373,10 @@ function AppContent() {
     }
     window.requestAnimationFrame(tick)
   }, [])
-  const [settings, applySettings] = useState<Settings>(loadSettings)
+  const [settings, applySettings] = useState<Settings>(() => {
+    const settings = loadSettings()
+    return { ...settings, theme: launchTheme(settings, matchMedia('(prefers-color-scheme: dark)').matches) }
+  })
   const [settingsPersisted, setSettingsPersisted] = useState(true)
   const setSettings = useCallback((next: Settings) => {
     applySettings(next)
@@ -355,12 +387,6 @@ function AppContent() {
      否则更新检查等于没做（主进程早就发状态，但此前没人接收）。 */
   const [updateStatus, setUpdateStatus] = useState<string | null>(null)
   const chat = useChat()
-  /**
-   * 壳注入后端地址的完成信号。
-   * 引擎探测等依赖 API 客户端的视图要等它就绪，否则会用默认地址发第一个请求。
-   */
-  const [, setApiBaseReady] = useState(0)
-
   /** 切视图**不清**项目上下文：项目管理组的子视图（素材/交付）都挂在
       当前项目上；要回列表就走 openList()（项目条上的「全部项目」或总览的返回）。 */
   const go = (v: string) => {
@@ -381,9 +407,13 @@ function AppContent() {
   const inWorkbench = view === 'production'
   const compactNavQuery = inWorkbench ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
   const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'
-  /** 导航守卫用：创建期间的异步回调读到的 view / openProject 可能是旧渲染的快照，以 ref 为准。 */
-  const locationRef = useRef({ view, openProject })
-  useLayoutEffect(() => { locationRef.current = { view, openProject } }, [view, openProject])
+  const activeProject = view === 'bots' ? botProject ?? current?.id : current?.id
+  const directorSession = activeProject === openProject ? activeWorkbenchSessionId : sessionForProject(activeProject ?? null)
+  /** 项目相同也可能已经切换对话。每次导航或换会话均使旧的异步交接失效。 */
+  const locationRef = useRef({ view, openProject, activeProject, directorSession })
+  useLayoutEffect(() => {
+    locationRef.current = { view, openProject, activeProject, directorSession }
+  }, [view, openProject, activeProject, directorSession])
   /**
    * 侧栏「新建创作」与项目列表「新建项目」共用的创建流程（#12 / #24）：
    * 同步锁保证至多一个在途创建；项目建好但会话失败时保留 projectId 供重试；
@@ -471,13 +501,7 @@ function AppContent() {
     return () => mq.removeEventListener('change', sync)
   }, [settings.followSystemTheme])
 
-  /**
-   * paba 的真实做法（源码 HM["select"]）：
-   *   body.classList.toggle('studio-shell', ['home','video','image','audio','objects'].includes(view))
-   *
-   * ⚠️ 侧栏与主区的大量尺寸规则挂在 `body.studio-shell` 下；
-   *    首页纸片样式挂在 `body.homeon` 下。不加这两个类，布局会塌。
-   */
+  // studio-shell 控制侧栏与主区尺寸，homeon 控制首页纸片样式。
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme)
     document.body.classList.add('studio-shell')   // 本产品所有视图都在 shell 内
@@ -612,19 +636,16 @@ function AppContent() {
     })
   }, [settings, setSettings])
 
-  /**
-   * 桌面壳初始化：把壳运行时才知道的后端地址注入 API 客户端。
-   *
-   * 必须在任何数据请求之前完成，否则第一个请求会用默认的 8080 地址发出去。
-   * 浏览器里跑时是空操作。
-   */
+  const [entering, setEntering] = useState(Boolean(onReady))
   useEffect(() => {
-    let cancelled = false
-    void initDesktopApiBase().then(() => {
-      if (!cancelled) setApiBaseReady((n) => n + 1)
+    if (!entering || projects.loading) return
+    const frame = requestAnimationFrame(() => {
+      setEntering(false)
+      onReady?.()
     })
-    return () => { cancelled = true }
-  }, [])
+    return () => cancelAnimationFrame(frame)
+  }, [entering, onReady, projects.loading])
+
   /**
    * 订阅桌面壳的更新状态。
    *
@@ -680,7 +701,7 @@ function AppContent() {
       setView('bots')
     })
   }
-  const openActivity = ({ projectId, sessionId, messageId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
+  const openActivity = ({ projectId, sessionId, messageId, approvalId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
     if (repository || (destination === 'methods' && !workflowId)) {
       navigation.request(() => {
         setWorkflowLaunch({ projectId: projectId ?? '', skills: true, repository })
@@ -713,13 +734,93 @@ function AppContent() {
         setOpenProject(projectId)
         threads.setActiveId(own ? sessionId : sessionForProject(projectId))
         if (own) rememberWorkbenchSession(projectId, sessionId)
-        setActivityRound(own && messageId ? { projectId, sessionId, messageId } : null)
+        if (approvalId && sessionId) {
+          setActivityRound({ projectId, sessionId, messageId: 'approval:' + approvalId })
+        } else setActivityRound(own && messageId ? { projectId, sessionId, messageId } : null)
         setView('production')
       }
     })
   }
 
+  const checkLeave = () => {
+    if (navigation.hasUnsaved() || navigation.getSnapshot()) throw new Error('当前编辑还没有保存，请先保存或放弃更改。')
+  }
+  const adapter: Adapter = {
+    scope: { view, projectId: activeProject, sessionId: directorSession, projects: projects.list.map(({ id, name }) => ({ id, name })),
+      theme: settings.theme, followSystemTheme: settings.followSystemTheme },
+    theme: (theme, follow) => {
+      if (follow) setSettings({ ...settings, theme, followSystemTheme: true })
+      else changeTheme(theme)
+    },
+    navigate: (next, id, focus) => {
+      checkLeave()
+      if (id && next === 'production') { openCreation(id); return }
+      if (id) setOpenProject(id)
+      if (focus === 'environment' && id) setBotLaunch({ view: 'crew', projectId: id, registryId: 'environment' })
+      go(next)
+    },
+    openBotSettings,
+    settings: updates => {
+      setShowUpdates(updates)
+      openSettings()
+    },
+    create: async (name, step) => {
+      checkLeave()
+      if (!creationGate.tryAcquire()) throw new Error('正在创建项目，请稍后再试。')
+      const origin = locationRef.current
+      try {
+        step('1 / 2　创建项目')
+        if (botCreation.current?.name !== name) botCreation.current = { name, key: newIdempotencyKey() }
+        const project = await projects.createBlank(name, undefined, botCreation.current.key)
+        botCreation.current = null
+        step('2 / 2　准备工作台会话')
+        const result = await threads.create({ projectId: project.id, projectSetup: 'create' })
+        if (result.error || !result.session || result.session.origin !== 'server' || result.session.projectId !== project.id) {
+          throw new Error('项目已建好，会话未能创建。请从「我的创作」打开它。')
+        }
+        const sessionId = result.session.id
+        setSessionDraft(project.id, sessionId, { intentAction: 'modify' })
+        rememberWorkbenchSession(project.id, sessionId)
+        if (locationRef.current !== origin || navigation.hasUnsaved()) return '已创建，保留当前页面'
+        setBotReturnSession(null)
+        setOpenProject(project.id)
+        threads.setActiveId(sessionId)
+        setView('production')
+        return '已创建并打开'
+      } finally { creationGate.release() }
+    },
+    compose: async (projectId, text, send, step) => {
+      const origin = locationRef.current
+      const checkCurrent = () => {
+        checkLeave()
+        if (locationRef.current !== origin || projectId !== origin.activeProject) {
+          throw new Error('页面、项目或会话已变化，未交给导演。')
+        }
+      }
+      checkCurrent()
+      const transfer = send ? await prepareDirectorStart(projectId, text, { create: threads.create, checkCurrent, step }) : null
+      checkCurrent()
+      const sessionId = transfer?.sessionId ?? origin.directorSession
+      step(transfer ? '交给项目导演' : '追加到草稿')
+      if (transfer) {
+        setHomeTransfer(transfer)
+      } else {
+        const target = { projectId, sessionId }
+        appendDirectorDraft(target, text)
+        setDraftReveal(target)
+      }
+      if (window.matchMedia(WORKBENCH_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+      setOpenProject(projectId)
+      setBotReturnSession(sessionId ? null : { projectId, sessionId })
+      threads.setActiveId(sessionId)
+      if (sessionId) rememberWorkbenchSession(projectId, sessionId)
+      setView('production')
+      return send ? '已交给工作台，发送与制作状态见导演区' : '已预填，尚未发送'
+    },
+  }
+
   return (
+    <AgentProvider adapter={adapter}>
     <TooltipProvider delayDuration={180} skipDelayDuration={260}>
       <AppShell view={view as ViewId} onNavigate={go}
                 onOpenLibrary={() => go(lastLibraryView)}
@@ -742,12 +843,17 @@ function AppContent() {
                 onActivitySettled={() => void projects.refresh()}
                 memberProjectId={view === 'bots' ? botProject : view === 'production' ? openProject : undefined}
                 onOpenMember={openMember}
+                onOpenPartner={id => navigation.request(() => {
+                  if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+                  setInitialPartner(id)
+                  setView('bots')
+                })}
                 onNewProject={openNewProject}>
 
         {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，统一进入工作台并在就绪后自动发送一次。 */}
         {view === 'home' && (
           <div id="pane-home">
-            <Home projects={projects.list}
+            <Home projects={projects.list} skipEntrance={entering}
                   onStart={async (payload: StartPayload) => {
               if (homeStarting.current) return false
               homeStarting.current = true
@@ -854,17 +960,26 @@ function AppContent() {
                        sessionPinned={pinnedBotReturn !== null}
                        onSelectSession={isFlow ? handleSelectWorkbenchSession : undefined}
                        crewDestination={crewDestination} onCrewLocated={() => setCrewDestination(undefined)}
-                       onOpenBots={(target) => navigation.request(() => {
+                       onOpenBots={(target) => {
                          if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
-                         setBotLaunch(target)
-                         setView('bots')
-                       })}
+                         if (target.view === 'crew' && target.configure) {
+                           openBotSettings({ domain: target.registryId === 'environment' ? 'environment' : 'studio', memberId: target.registryId })
+                           return
+                         }
+                         navigation.request(() => {
+                           if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
+                           setBotLaunch(target)
+                           setView('bots')
+                         })
+                       }}
                        onOpenWorkflow={(target) => {
                          setWorkflowLaunch(target)
                          setView('methods')
                        }}
                        homeTransfer={homeTransfer}
-                       onHomeTransferConsumed={() => setHomeTransfer(null)}
+                       onHomeTransferConsumed={() => setHomeTransfer(value => value === homeTransfer ? null : value)}
+                       draftReveal={draftReveal}
+                       onDraftRevealed={() => setDraftReveal(value => value === draftReveal ? null : value)}
                        onNavigate={(next) => {
                          if (next === 'conversation' && activeWorkbenchSessionId) {
                            threads.setActiveId(activeWorkbenchSessionId)
@@ -911,35 +1026,39 @@ function AppContent() {
                             action={{ label: '去我的创作', onClick: openList }}
                             secondary={{ label: '回首页新建', onClick: () => go('home') }} />
               )}
-              {/* 创作资产是例外：既可作为项目内的上下文视图，
-                  也可作为不带项目过滤的全局入口 */}
-              {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
-              {isSub && view === 'assets' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载素材库" />}>
-                  <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
-                          projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
-                          onSwitchLibrary={(id) => go(id)}
-                          onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                          backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
-                </Suspense>
-              )}
               {isSub && current && view === 'render' && (
                 <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
-              {view === 'knowledge' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
-                  <FxLibrary projects={projects}
-                             onSwitchLibrary={(id) => go(id)}
-                             onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                             backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
-                </Suspense>
-              )}
-              {view === 'reference' && (
-                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
-                  <RefLibrary onSwitchLibrary={(id) => go(id)}
+              {(view === 'assets' || view === 'knowledge' || view === 'reference') && (
+                <LibraryPages>
+                  {/* 创作资产是例外：既可作为项目内的上下文视图，
+                      也可作为不带项目过滤的全局入口 */}
+                  {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
+                  {isSub && view === 'assets' && (
+                    <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载素材库" />}>
+                      <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
+                              projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
+                              onSwitchLibrary={(id) => go(id)}
                               onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
                               backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
-                </Suspense>
+                    </Suspense>
+                  )}
+                  {view === 'knowledge' && (
+                    <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
+                      <FxLibrary projects={projects}
+                                 onSwitchLibrary={(id) => go(id)}
+                                 onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                                 backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                    </Suspense>
+                  )}
+                  {view === 'reference' && (
+                    <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
+                      <RefLibrary onSwitchLibrary={(id) => go(id)}
+                                  onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                                  backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                    </Suspense>
+                  )}
+                </LibraryPages>
               )}
               {view === 'methods' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作流" />}>
@@ -960,7 +1079,7 @@ function AppContent() {
               )}
               {view === 'bots' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
-                  <Bots projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
+                  <Bots initialPartner={initialPartner} currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
                         onSkills={packageId => navigation.request(() => {
                           setWorkflowLaunch({ projectId: botProject ?? '', skills: true, packageId })
                           setView('methods')
@@ -979,7 +1098,6 @@ function AppContent() {
                         workbench={returnLocation?.view === 'production' && returnLocation.project && returnToCreation
                           ? { projectId: returnLocation.project, onReturn: returnToCreation.onReturn } : undefined}
                         onRetryProjects={() => void projects.refresh()} onHome={() => go('home')}
-                        onOpenSettings={openSettings}
                         onSessionCreated={(projectId) => { void refreshSessionsForProjects([projectId], { force: true }) }}
                         onOpenRun={(projectId, sessionId) => {
                           /* 打开某个 Bot 运行记录对应的工作台会话：以它为准，不再沿用此前「返回工作台」钉住的会话 */
@@ -1002,7 +1120,7 @@ function AppContent() {
         {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），首次打开时按需加载 */}
         {settingsMounted && (
           <Suspense fallback={null}>
-            <SettingsScreen open={settingsOpen} onClose={closeSettings}
+            <SettingsScreen botSettings={botSettings} updates={showUpdates} open={settingsOpen} onClose={closeSettings}
                             playback={<IslandPlayback onReturn={id => { closeSettings(); if (!isFlow) openCreation(id) }} />}
                             settings={settings} onChange={setSettings}
                             persistenceError={!settingsPersisted}
@@ -1022,5 +1140,6 @@ function AppContent() {
       </AppShell>
       <GlobalTooltipBridge />
     </TooltipProvider>
+    </AgentProvider>
   )
 }

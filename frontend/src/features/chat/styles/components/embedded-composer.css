@@ -1,0 +1,273 @@
+/* 嵌入式输入框的宿主容器。
+   组件在 Shadow DOM 内自带全部样式与阴影，这里只保证：
+   · 宽度撑满
+   · 不设高度、不设背景 —— 写死高度会把官方那圈内边距裁掉，
+     露出宿主自己的底色，看起来像输入框外面多了一个白框 */
+
+/* 注册在主文档中，供 Shadow DOM 内的胶囊边缘动画插值使用。 */
+@property --lbx-model-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.lbx-host {
+  /* 圆钮用绝对定位贴到工具条那一格，宿主必须成为它的定位基准 */
+  position: relative;
+  width: 100%;
+  /* 高度完全交给内部内容；官方根节点自带 600px 的 min-height
+     会在挂载后由 JS 置零（见组件注释）。 */
+  height: auto;
+  background: transparent;
+}
+
+/* 加载占位：官方脚本 2.7MB，首帧前宿主是空的。
+   给一个与输入框等高（132px）的圆角占位，避免「空白 → 突然出现」的跳变。
+   visibility 由 JS 在压平完成后恢复，见组件注释。 */
+.lbx-host:empty {
+  min-height: 132px;
+  box-sizing: border-box;
+  /* 与挂载后的输入框同圆角、同面、同细线：脚本加载完替换时看不出换了一块 */
+  border: .5px solid var(--cv-line, var(--line));
+  border-radius: var(--lbx-composer-radius, 24px);
+  background: var(--cv-raised, var(--surf));
+  box-shadow: var(--cv-shadow, none);
+}
+
+/* 圆钮跟随工具栏真实位置。用量卡对齐输入框，窄窗时随侧栏宽度收窄。 */
+.lbx-ctxwrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 21;
+  visibility: hidden;
+}
+.lbx-host[data-context-anchored] .lbx-ctxwrap { visibility: visible; }
+.lbx-ctxring {
+  position: absolute;
+  left: var(--lbx-context-left, 0px);
+  top: var(--lbx-context-top, 0px);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
+}
+.lbx-ctxring:hover, .lbx-ctxring[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.lbx-ctxring > svg { width: 29px; height: 29px; transition: scale var(--fm-dur-micro) var(--fm-ease); }
+.lbx-ctxring:active > svg { scale: .95; }
+.lbx-ctxring-trail { stroke: color-mix(in srgb, var(--fg) 25%, transparent); }
+.lbx-ctxring-path { stroke: var(--brand-blue); transition: stroke-dashoffset var(--fm-dur-panel) var(--fm-ease); }
+.lbx-ctxpop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: min(309px, 100%);
+  max-height: min(52vh, 340px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  border-radius: 14px;
+  outline: 1px solid var(--line);
+  box-shadow: var(--fm-shadow-float);
+  background: var(--surf);
+  transform-origin: 78% bottom;
+  animation: lbx-open var(--fm-dur-panel) var(--fm-ease);
+}
+.lbx-ctxpop > .ctx {
+  width: 100%;
+  padding: 15px;
+  --k-chat: var(--brand-blue);
+  --k-files: color-mix(in srgb, var(--brand-blue) 46%, var(--surf));
+}
+.lbx-ctxpop .ctx-title { font-size: 13px; font-weight: 600; }
+.lbx-ctxpop .ctx-figure { margin: 8px 0 10px; flex-wrap: wrap; }
+.lbx-ctxpop .ctx-of { font-size: 12px; color: var(--dim); }
+.lbx-ctxpop .lbx-ctx-close {
+  position: absolute; top: 10px; right: 10px;
+  width: 28px; height: 28px; color: var(--dim);
+}
+.lbx-ctxpop .lbx-ctx-close:hover { color: var(--fg); background: var(--hole); }
+.lbx-ctxpop .ctx-bar { height: 8px; gap: 2px; }
+.lbx-ctxpop .ctx-num { font-size: 23px; }
+.lbx-ctxring[aria-busy="true"] .lbx-ctxring-path { stroke: var(--acc-fg, var(--acc)); }
+@media (prefers-reduced-motion: no-preference) {
+  .lbx-ctxring[aria-busy="true"] > svg, .ctx-act[aria-busy="true"] svg { animation: lbx-rotate 1s linear infinite; }
+}
+@keyframes lbx-rotate { to { transform: rotate(360deg); } }
+@keyframes lbx-open {
+  from { opacity: 0; transform: translateY(4px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ── 自建「+」菜单（R5 F4-1）──────────────────────────────
+   盖在官方「+」（已 visibility:hidden、保留占位）的原位，尺寸与外观沿用官方：
+   32×32 圆形、浅色底、次要文字色。坐标由 JS 量官方按钮后写入行内 left/top。 */
+.lbx-addwrap {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  z-index: 20;
+}
+.lbx-addbtn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: color-mix(in srgb, var(--fg) 62%, transparent);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.lbx-addbtn:hover { background: color-mix(in srgb, var(--fg) 11%, transparent); color: var(--fg); }
+.lbx-addbtn:focus-visible { outline: 2px solid var(--acc, var(--fg)); outline-offset: 2px; }
+.lbx-host[data-locked-by-task] .lbx-addwrap { pointer-events: none; opacity: .4; }
+
+/* 共享 React 模型选择器槽位：贴合官方模型触发钮坐标，不修改预打包产物 */
+.lbx-modelwrap {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  z-index: 20;
+}
+.lbx-modelwrap--pill {
+  max-width: min(240px, calc(100% - 96px));
+}
+.lbx-modelwrap--square {
+  justify-content: center;
+}
+.lbx-host[data-locked-by-task] .lbx-modelwrap {
+  pointer-events: none;
+  opacity: .4;
+}
+
+/* 「+」扩展动作菜单：统一影棚浮层质感，单行主标 + 轻副标 + 语义分隔 */
+.lbx-addmenu[data-slot="dropdown-menu-content"] {
+  width: min(252px, calc(100vw - 24px));
+  padding: 6px;
+  border-radius: 13px;
+  border: 1px solid var(--line2);
+  background: var(--surf);
+  color: var(--fg);
+  box-shadow: var(--fm-shadow-float);
+}
+html[data-theme="tactile"] .lbx-addmenu[data-slot="dropdown-menu-content"] {
+  border: 1.5px solid var(--line2);
+  box-shadow: 4px 4px 0 var(--line2);
+}
+.lbx-addgroup { display: contents; }
+.lbx-addsep[data-slot="dropdown-menu-separator"] {
+  margin: 5px 4px;
+  background: var(--line);
+}
+.lbx-additem[data-slot="dropdown-menu-item"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+  color: var(--fg);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.lbx-additem[data-slot="dropdown-menu-item"]:focus,
+.lbx-additem[data-slot="dropdown-menu-item"][data-highlighted] {
+  background: var(--hm-hover, var(--soft));
+  color: var(--fg);
+}
+.lbx-additem-ico {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--hole);
+  color: var(--dim);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.lbx-additem[data-highlighted] .lbx-additem-ico {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+.lbx-additem-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.lbx-additem-label {
+  font-size: 12.5px;
+  font-weight: 540;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lbx-additem-hint {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lbx-additem[data-tone="danger"]:not([data-disabled]):focus,
+.lbx-additem[data-tone="danger"]:not([data-disabled])[data-highlighted] {
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+  color: var(--bad);
+}
+.lbx-additem[data-tone="danger"]:not([data-disabled])[data-highlighted] .lbx-additem-ico {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: var(--bad);
+}
+.lbx-additem[data-tone="danger"]:not([data-disabled])[data-highlighted] .lbx-additem-hint {
+  color: color-mix(in srgb, var(--bad) 75%, var(--dim));
+}
+.lbx-additem[data-disabled] {
+  opacity: .44;
+  cursor: default;
+}
+
+/* 占用环明确为容量数值，避免静止圆环被理解为一直在加载。 */
+.lbx-ctx-value { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; line-height: 1; }
+/* 用量数字仅在可读时入环，悬停或打开面板时切换为压缩图标。 */
+.lbx-ctx-value > * { grid-area: 1 / 1; }
+.lbx-ctx-value > svg { color: var(--acc-fg, var(--acc)); }
+.lbx-ctx-value > svg:has(+ span) { opacity: 0; }
+.lbx-ctxring:is(:hover, :focus-visible, [aria-expanded="true"]) .lbx-ctx-value > svg { opacity: 1; }
+.lbx-ctxring:is(:hover, :focus-visible, [aria-expanded="true"]) .lbx-ctx-value > svg + span { opacity: 0; }
+.lbx-ctxring:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .lbx-ctx-value > * { transition: opacity var(--fm-dur-micro) var(--fm-ease); }
+}
+html[data-motion="reduce"] :is(.lbx-ctxring, .ctx-act)[aria-busy="true"] > svg { animation: none; }
+
+/* 脚本加载失败时仍占用输入框原有高度，重试时也不移动对话内容。 */
+.lbx-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px;
+  min-height: 110px;
+  border: 1px solid var(--line);
+  background: var(--surf);
+  border-radius: var(--fm-radius-panel);
+  color: var(--fg);
+  font-size: 12px;
+}
+.lbx-load-error > svg { flex-shrink: 0; color: var(--warn); }
+.lbx-load-error > span { min-width: 0; overflow-wrap: anywhere; }
+.lbx-load-error > button { min-height: 30px; }

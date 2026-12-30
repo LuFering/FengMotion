@@ -1,4 +1,5 @@
 import { Button } from '@/shared/ui/button'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
 /** 历史雪碧图名 → 统一 UiIcon（SettingsAi / SettingsAppearance 共用） */
@@ -14,15 +15,17 @@ export function Icon({ name, className = 'ui-icon' }: { name: string; className?
   )
 }
 
-/** 分段选择：复用 paba 全局的 .ch-tabs（bg hole + 按下 surf） */
+/** 单选组沿用原来的焦点顺序和方向键交互。 */
 export function Seg({ value, options, onChange, ariaLabel }: {
   value: string
   options: Array<{ value: string; label: string }>
   onChange: (v: string) => void
   ariaLabel: string
 }) {
+  const ref = useSlidingIndicator({ activeKey: value, deps: [options] })
   return (
-    <div className="ch-tabs" role="radiogroup" aria-label={ariaLabel}>
+    <div ref={ref} className="ch-tabs fm-slide fm-slide-track" role="radiogroup" aria-label={ariaLabel}>
+      <span className="fm-slide-thumb" aria-hidden="true" />
       {options.map((o) => (
         <Button variant="ghost" key={o.value} type="button" role="radio"
                 aria-checked={value === o.value}

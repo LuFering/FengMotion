@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS, type StatusIconKey } from '@/shared/icons/UiIcon'
 import { type ProjectSummary } from './model/projects'
@@ -402,6 +403,9 @@ export function ProjectsHome({
     () => recentSorted.filter((p) => p.stage === 'done').length,
     [recentSorted],
   )
+  const panelRef = useSlidingIndicator({ activeKey: panel })
+  const viewRef = useSlidingIndicator({ activeKey: viewMode })
+  const chipsRef = useSlidingIndicator({ activeKey: streamChip, deps: [streamAttentionCount, streamRunningCount, streamDoneCount] })
   const streamItems = useMemo(() => {
     const pool = recentSorted.filter((p) => {
       if (streamChip === 'attention') return isAwaitingJob(states[p.id]?.job) || isFailedJob(states[p.id]?.job)
@@ -667,7 +671,8 @@ export function ProjectsHome({
           {statusWarning}
 
           {hasBothPanels && (
-            <div className="pj-panel-switch pj-seg" role="group" aria-label="创作首页视图">
+            <div ref={panelRef} className="pj-panel-switch pj-seg fm-slide fm-slide-track" role="group" aria-label="创作首页视图">
+              <span className="fm-slide-thumb" aria-hidden="true" />
               <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'works'}
                 onClick={() => setPanel('works')}>近期作品</Button>
               <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'insights'}
@@ -815,7 +820,8 @@ export function ProjectsHome({
 
               <section className="pj-stream" aria-label="近期创作脉络">
                 <div className="pj-stream-head">
-                  <div className="pj-chips" role="group" aria-label="脉络状态快筛">
+                  <div ref={chipsRef} className="pj-chips fm-slide" role="group" aria-label="脉络状态快筛">
+                    <span className="fm-slide-thumb" aria-hidden="true" />
                     <button
                       type="button"
                       className="pj-chip"
@@ -1033,7 +1039,8 @@ export function ProjectsHome({
                 >
                   <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'ico-spin' : undefined} />
                 </Button>
-                <div className="pj-view" role="group" aria-label="项目展示方式">
+                <div ref={viewRef} className="pj-view fm-slide fm-slide-track" role="group" aria-label="项目展示方式">
+                  <span className="fm-slide-thumb" aria-hidden="true" />
                   {(['gallery', 'list'] as const).map((mode) => {
                     const label = mode === 'gallery' ? '画廊视图' : '列表视图'
                     return (

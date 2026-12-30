@@ -1,0 +1,45 @@
+/* 设置层为 80，共享菜单为 210，审批卡仍可在项目对话框上方操作。 */
+[data-slot="dialog-overlay"]:has(+ .bt-presets) { z-index: 100; }
+.bt-presets[data-slot="dialog-content"] {
+  z-index: 101;
+  width: min(432px, calc(100vw - 32px));
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--fm-radius-panel);
+  background: var(--fm-island);
+  box-shadow: var(--fm-shadow-float);
+  color: var(--fg);
+  font-size: var(--fm-text-body);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bt-presets [data-slot="dialog-header"] { padding-right: 24px; }
+.bt-presets fieldset { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bt-presets .fm-seg { width: 100%; margin-bottom: 4px; }
+.bt-preset-row { display: grid; grid-template-columns: 1fr minmax(0, 60%); gap: 8px; align-items: center; }
+.bt-preset-row :is(input, .fm-menubtn) { width: 100%; min-width: 0; font-size: var(--fm-text-body); }
+.bt-preset-row + label { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bt-presets p { margin: 0; font-size: var(--fm-text-sub); line-height: 1.6; color: var(--dim); }
+.bt-presets [role="alert"] { color: var(--warn); }
+.bt-presets footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.bt-presets footer p { margin-right: auto; }
+.bt-preset-preview { margin: 0; }
+.bt-preset-preview > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bt-preset-preview dd { margin: 0; }
+.bt-preset-preview dd:last-child { color: var(--dim); font-size: var(--fm-text-meta); }

@@ -83,7 +83,7 @@ test('inline code stays inside its paragraph', () => {
   const html = render(h(Markdown, { text: '另有 `remotion-scenes-Effect*` 和 `visual-encoding.ts` 骨架\n', streaming: true }))
   /* React 会把文件标签里图片的 preload 提到最前面，所以不锚定开头 */
   assert.match(html, /<div class="md" data-streaming=""><p>另有 <code class="md-inline-code">remotion-scenes-Effect\*<\/code>/)
-  assert.match(html, /<button[^>]*class="md-file"[\s\S]*<\/button> 骨架<\/p><\/div>$/)
+  assert.match(html, /<button[^>]*class="[^"]*\bmd-file\b[^"]*"[\s\S]*<\/button> 骨架<\/p><\/div>$/)
   assert.doesNotMatch(html, /md-reveal/)
 })
 

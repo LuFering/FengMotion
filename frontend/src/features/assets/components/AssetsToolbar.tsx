@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import type * as React from 'react'
 import { Icon } from './AssetIcon'
 import { MEDIA_LABEL, type MediaType } from '../model/myAssets'
@@ -32,6 +33,8 @@ interface Props {
 export function AssetsToolbar(p: Props) {
   const countUnknown = p.countsState === 'loading' || p.countsState === 'unknown'
   const types = TYPE_IDS.filter((t) => countUnknown || p.typeCounts[t] > 0 || p.typeFilter === t)
+  const typesRef = useSlidingIndicator({ activeKey: p.typeFilter, deps: [types.length, p.typeCounts] })
+  const viewRef = useSlidingIndicator({ activeKey: p.viewMode })
   return (
     <div className="mya-browser-tools mya-v2-tools">
       <div className="mya-scope-wrap">
@@ -66,7 +69,8 @@ export function AssetsToolbar(p: Props) {
       </div>
 
       {types.length > 1 || p.typeFilter !== 'all' ? (
-        <div className="mya-types" role="group" aria-label="按素材类型筛选">
+        <div ref={typesRef} className="mya-types fm-slide fm-slide-track" role="group" aria-label="按素材类型筛选">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           <button type="button" aria-pressed={p.typeFilter === 'all'} onClick={() => p.setTypeFilter('all')}>
             全部
           </button>
@@ -101,7 +105,8 @@ export function AssetsToolbar(p: Props) {
           onChange={(v) => p.setSortKey(v as SortKey)}
           options={(Object.keys(SORT_LABEL) as SortKey[]).map((key) => ({ value: key, label: SORT_LABEL[key] }))}
         />
-        <div className="mya-seg" role="group" aria-label="素材视图">
+        <div ref={viewRef} className="mya-seg fm-slide fm-slide-track" role="group" aria-label="素材视图">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {(['grid', 'list'] as const).map((mode) => (
             <button
               key={mode}

@@ -40,9 +40,9 @@ import {
  * @param to 目标目录
  */
 /** 复制工程时跳过的目录名。 */
-/* .fengmotion 是后端的源码快照与元数据，工程源码不引用，且每个版本都会变；
-   复制进副本只会让打包缓存键无谓失效。 */
-const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git', '.fengmotion'])
+/* .fengmotion 是后端的源码快照与元数据，environment 是只读外部环境上下文快照，工程源码不引用，
+   复制进副本只会让打包缓存键无谓失效并拖慢渲染拷贝。 */
+const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git', '.fengmotion', 'environment'])
 
 /** 向系统要一个当前空闲的本机端口（监听 0 号端口后立即释放）。 */
 export function freePort() {
@@ -1019,9 +1019,28 @@ export async function renderProject(options) {
   }
 }
 
-/** 编码器与 Chromium GL 后端独立。自动模式允许 Remotion 在设备不支持时回退。 */
-export function renderAcceleration(value = process.env.FENGMOTION_HARDWARE_ENCODING) {
-  return value === 'auto' ? 'if-possible' : 'disable'
+function defaultLinuxNvencAvailable() {
+  try {
+    accessSync('/dev/nvidiactl', fsConstants.R_OK | fsConstants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 编码器与 Chromium GL 后端独立。自动模式在 Linux 仅在存在 NVIDIA 设备节点时启用 if-possible，
+ *  因为 Remotion 预编译 Linux ffmpeg 仅编入 h264_nvenc，无 CUDA 驱动时不会自动回退而是直接 EPIPE 崩溃。 */
+export function renderAcceleration(
+  value = process.env.FENGMOTION_HARDWARE_ENCODING,
+  platform = process.platform,
+  linuxNvencAvailable = defaultLinuxNvencAvailable,
+) {
+  if (value !== 'auto') return 'disable'
+  if (platform === 'linux') {
+    const ok = typeof linuxNvencAvailable === 'function' ? linuxNvencAvailable() : Boolean(linuxNvencAvailable)
+    return ok ? 'if-possible' : 'disable'
+  }
+  return 'if-possible'
 }
 
 export function renderConcurrency(value = process.env.FENGMOTION_RENDER_CONCURRENCY) {

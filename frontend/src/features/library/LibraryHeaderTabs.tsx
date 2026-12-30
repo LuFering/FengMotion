@@ -1,3 +1,6 @@
+import { useContext, useLayoutEffect, useState } from 'react'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
+import { LibraryTabHistory } from './libraryTabHistory'
 import type { ViewId } from '@/shared/navigation/views'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
@@ -13,22 +16,32 @@ const TABS = [
 
 /** 导入目标取自当前分区。窄窗收起次级动作的文字，保留名称与待发送数量。 */
 export function LibraryHeaderTabs({
-  active, onSwitch, importAction, onBack, backLabel = '返回首页',
+  active, onSwitch, importAction, specialist, onBack, backLabel = '返回首页',
 }: {
   active: typeof TABS[number]['id']
   onSwitch?: (id: ViewId) => void
   importAction?: { label: string; onClick: () => void; disabled?: boolean; title?: string }
+  specialist?: React.ReactNode
   onBack?: () => void
   backLabel?: string
 }) {
+  const history = useContext(LibraryTabHistory)
+  const [from] = useState(history?.previous)
+  const tabsRef = useSlidingIndicator({
+    activeKey: active,
+    initialSelector: from && from !== active ? `[data-library-tab="${from}"]` : undefined,
+  })
+  const remember = history?.remember
+  useLayoutEffect(() => { remember?.(active) }, [active, remember])
   const openPending = usePendingDrawer()
   const { items: pendingItems } = usePendingAssets()
   return (
     <header className="lib-top">
       <h1>资源库</h1>
-      <nav className="lib-tabs" aria-label="资源库分区">
+      <nav ref={tabsRef} className="lib-tabs fm-slide fm-slide-track" aria-label="资源库分区">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {TABS.map((tab) => (
-          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab"
+          <Button variant="ghost" size="sm" key={tab.id} type="button" className="lib-tab" data-library-tab={tab.id}
             aria-current={active === tab.id ? 'page' : undefined}
             onClick={() => { if (tab.id !== active) onSwitch?.(tab.id) }}>
             <UiIcon icon={tab.icon} size="sm" />
@@ -44,6 +57,7 @@ export function LibraryHeaderTabs({
             <span>{backLabel}</span>
           </Button>
         )}
+        {specialist}
         {openPending && (
           <Button variant="ghost" size="sm" type="button" className="lib-pending-btn" onClick={openPending}
             aria-label={pendingItems.length > 0 ? `待发送，${pendingItems.length} 个素材` : '待发送'}

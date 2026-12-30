@@ -8,7 +8,7 @@ import { uploadRefLabel } from '@/features/workbench/hooks/rightpanel/useWorkben
 /* ── 输入框工具行的引用入口：只列参考素材与上下文引用 ───────────────────
    R5 F3-2：修改目标只有一处 —— 目标胶囊（与提交同源）。这里**永远不再列出 role=target 的引用**，
    否则会出现「目标胶囊 + 『目标 整片工程修改 ×』芯片」两个目标并存（排版审查 P0）。
-   R5 F4-1：「引用资源」「清空」已并进输入框内左下的「+」（LeiBoxComposer addMenu），
+   R5 F4-1：「引用资源」「清空」已并进输入框内左下的「+」（EmbeddedComposer addMenu），
    这里不再画自己的「+」；没有可列的引用时整条不渲染，不空占一行。 */
 interface ReferenceChipsProps {
     references: AgentReference[]

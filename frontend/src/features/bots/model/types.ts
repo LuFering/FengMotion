@@ -219,7 +219,6 @@ export interface BotsPageProps {
   onHome: () => void
   /** 打开某次运行对应的项目会话（进入工作台） */
   onOpenRun: (projectId: string, sessionId: string) => void
-  onOpenSettings: () => void
   /** Bot 在项目下新建会话后通知 App 刷新该项目的会话列表 */
   onSessionCreated: (projectId: string) => void
 }

@@ -20,7 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 项目内创作 Agent 原生会话绑定存储（{@code .fengmotion/agent-sessions.json}）。
  *
- * <p>对齐 T3 Code 的持久会话模型：同一项目的同一个对话（{@code chatSessionId}）在同引擎、
+ * <p>持久会话模型：同一项目的同一个对话（{@code chatSessionId}）在同引擎、
  * 同工作目录（{@code cwd}）下持续复用底层引擎（DSH / Claude Code / Codex）的原生会话 ID，
  * 让多轮对话（例如回「继续」「按推荐方案做」「改一下背景」）由有完整上下文记忆的 Agent 自主推进，
  * 不再每轮新建失忆进程再靠多层 Markdown 外壳模拟记忆。</p>

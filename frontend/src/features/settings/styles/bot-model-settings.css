@@ -1,0 +1,6 @@
+.set-modal .set-bot-model .set-row-control > :is(.wc-model-trigger, .fm-menubtn) {
+  max-width: min(224px, 100%);
+  border-radius: var(--fm-radius-ctl);
+  box-shadow: none;
+}
+.set-bot-model .wc-model-ring { display: none; }

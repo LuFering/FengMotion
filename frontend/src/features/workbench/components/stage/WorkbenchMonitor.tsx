@@ -36,6 +36,7 @@ import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import { MonitorStatusLine, type MonitorStatus } from '@/features/workbench/components/stage/MonitorStatusLine'
+import { formatRenderErrorDetail } from '@/features/workbench/model/monitorStatus'
 import { MonitorVisual } from '@/features/workbench/components/stage/MonitorVisual'
 import { MonitorTransport } from '@/features/workbench/components/stage/MonitorTransport'
 import { Button } from '@/shared/ui/button'
@@ -538,7 +539,7 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
   const monitorStatus: MonitorStatus | null = runningLabel
     ? { kind: 'running', label: runningLabel, stopping: (!liveTask && creation?.cancelling) || (!!cancelStatus && !cancelStatus.error) || renderStopping, stopError: creation?.cancelling ? undefined : cancelStatus?.error, startedAt: statusStartedAt, onStop: stopRunning, steps: creation?.liveActivity?.toolCount ?? null }
     : filmRenderError
-      ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
+      ? { kind: 'failed', label: '出片失败', detail: formatRenderErrorDetail(filmRenderError), onDismiss: () => setFilmRenderError('') }
       : null
   const toggleFilmMute = () => {
     const media = previewMediaRef.current

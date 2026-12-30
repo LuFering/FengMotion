@@ -51,7 +51,15 @@ class DshLauncherTest {
         Path argsFile1 = temp.resolve("args1.txt");
         Path argsFile2 = temp.resolve("args2.txt");
         Path bin = temp.resolve("sdk-dsh.sh");
-        Files.writeString(bin, "#!/bin/sh\nif [ ! -f \"" + argsFile1 + "\" ]; then printf '%s\\n' \"$@\" > \"" + argsFile1 + "\"; else printf '%s\\n' \"$@\" > \"" + argsFile2 + "\"; fi\nsleep 30\n");
+        // 先完整写入，再改名通知读取方，避免读取刚被重定向创建的空文件。
+        Files.writeString(bin, """
+                #!/bin/sh
+                set -e
+                if [ -f args1.txt ]; then target=args2.txt; else target=args1.txt; fi
+                printf '%s\\n' "$@" > args.tmp
+                mv args.tmp "$target"
+                sleep 30
+                """);
         bin.toFile().setExecutable(true);
 
         HarnessProperties props = new HarnessProperties();

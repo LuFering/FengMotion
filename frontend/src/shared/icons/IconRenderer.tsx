@@ -10,7 +10,7 @@ export interface UiIconProps {
   label?: string
   /** 激活态：微增光学线宽并点亮定制图标内部柔和双色微光 */
   active?: boolean
-  /** T3 Code 静默态（用于已完成工具步骤等非禁用弱提示） */
+  /** 静默态（用于已完成工具步骤等非禁用弱提示） */
   muted?: boolean
   /** 极少数场景覆盖默认光学线宽 */
   strokeWidth?: number

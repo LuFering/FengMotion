@@ -1,6 +1,10 @@
+import { TaskPreviewProvider } from '@/features/bots/components/TaskPreview'
+import { BotTitleSlot, PartnerContext } from '@/features/bots/agents/context'
+import { BotContacts } from '@/features/bots/components/BotContacts'
 import type { MemberTarget } from '@/features/bots/model/members'
 import type { Activity, IslandTarget } from './islandActivity'
 import { useIslandActivities } from './useIslandActivities'
+import { partnerSignals } from './islandFeed'
 import { resolveProjectStatus, sortProjectsByActivity } from '@/features/project/model/projectLiveStatus'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavigationDivider } from './NavigationDivider'
@@ -17,6 +21,7 @@ import type { ProjectSummary } from '@/features/project/model/projects'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { QuickSearch } from '@/app/QuickSearch'
 import { ProjectThumb } from '@/app/ProjectThumb'
 import { formatRecentTime, type QuickPage } from '@/app/quickSearchModel'
@@ -109,7 +114,7 @@ function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProper
 }
 
 /**
- * MailX 风格 L 型一体画布外壳：
+ * L 型一体画布外壳：
  *   #app.fm-shell-root
  *   ├── <AppTitleBar>                 全宽 40px 顶栏（品牌/折叠 | 中上侧 Agent 实时状态中枢 | 搜索/主题）
  *   └── <div.fm-shell-body>
@@ -121,7 +126,7 @@ export function AppShell({
   view, onNavigate, onOpenLibrary, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
-  activities = [], onOpenActivity, onActivitySettled, memberProjectId, onOpenMember,
+  activities = [], onOpenActivity, onActivitySettled, memberProjectId, onOpenMember, onOpenPartner,
   children,
 }: {
   view: ViewId
@@ -145,11 +150,13 @@ export function AppShell({
   activities?: Activity[]
   onActivitySettled?: () => void
   memberProjectId?: string | null
+  onOpenPartner: (id?: string) => void
   onOpenMember?: (target: MemberTarget, excerpt?: string) => void
   onOpenActivity?: (target: IslandTarget) => void
   children: ReactNode
 }) {
   const pending = usePendingAssets()
+  const [botTitle, setBotTitle] = useState<HTMLDivElement | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -180,6 +187,10 @@ export function AppShell({
   }, [updateScrollFade, projects.length])
 
   const feed = useIslandActivities(activities)
+  const inspector = useRef<((id: string) => void) | null>(null)
+  const partnerView = useMemo(() => ({
+    signals: partnerSignals(feed.all), reportStage: feed.reportStage, inspect: (id: string) => inspector.current?.(id), reading: feed.setReadingPartners,
+  }), [feed.all, feed.reportStage, feed.setReadingPartners])
   const liveActivities = feed.items
   const settleTimer = useRef<number | undefined>(undefined)
   const refreshSettled = useEffectEvent(() => onActivitySettled?.())
@@ -208,6 +219,12 @@ export function AppShell({
     () => sortProjectsByActivity(projects, liveActivities).slice(0, 12),
     [projects, liveActivities],
   )
+  const currentProject = view === 'production' || view === 'render' ? openProject : null
+  const recentRef = useSlidingIndicator({
+    activeKey: currentProject,
+    selector: '.hm-rail-recent-item[aria-current="page"]',
+    deps: [navCollapsed, recentProjects],
+  })
 
   const quickPages = useMemo<QuickPage[]>(() => {
     const owner = navOwnerOf(view)
@@ -220,7 +237,7 @@ export function AppShell({
           : n.id === 'conversation'
             ? '创作汇总与项目目录'
             : n.id === 'bots'
-              ? '自动化创作 Bot 与运行状态'
+              ? '全局 Bot、子 Bot 与项目授权'
               : '制作方案与编排画布',
         current: owner === n.id,
         run: () => onNavigate(n.id as ViewId),
@@ -318,14 +335,18 @@ export function AppShell({
 
   return (
     <PendingDrawerContext.Provider value={openPendingDrawer}>
+      <TaskPreviewProvider><PartnerContext value={partnerView}>
       <div id="app" className="fm-shell-root">
         <AppTitleBar
           navCollapsed={navCollapsed}
           onToggleNav={onToggleNav}
           theme={theme}
           onChangeTheme={onChangeTheme}
+          partners={<div className="fm-tb-partners" ref={setBotTitle}>
+            {view !== 'bots' && <BotContacts choose={bot => onOpenPartner(bot?.id)} />}
+          </div>}
           island={{
-            feed, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
+            feed, inspector, projects, onOpenActivity, onNewProject, memberProjectId, onOpenMember,
             recent: recentProjects.filter(p => view !== 'production' || p.id !== openProject),
             onOpenSearch: () => setSearchOpen(true),
             blocked: searchOpen || settingsOpen,
@@ -349,7 +370,7 @@ export function AppShell({
                 <span className="hm-nav-text">FengMotion</span>
               </Button>
 
-              <HintTooltip label="收起导航栏" kbd={['Ctrl', 'B']}>
+              <HintTooltip enabled={!navCollapsed} label="收起导航栏" kbd={['Ctrl', 'B']}>
                 <Button
                   variant="ghost"
                   type="button"
@@ -412,7 +433,8 @@ export function AppShell({
                   </span>
                 </div>
 
-                <ul className="hm-rail-recent-list" aria-label="最近创作项目">
+                <ul ref={recentRef} className="hm-rail-recent-list fm-slide" aria-label="最近创作项目">
+                  <li className="fm-slide-thumb" aria-hidden="true" />
                   {recentProjects.length === 0 ? (
                     <li className="hm-rail-recent-empty">
                       <span role="status">{projectStatus === 'loading' ? '正在读取项目…' : projectStatus === 'failed' ? '暂时读不到项目' : '还没有创作项目'}</span>
@@ -424,7 +446,7 @@ export function AppShell({
                     </li>
                   ) : (
                     recentProjects.map((project) => {
-                      const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
+                      const isSelected = project.id === currentProject
                       const status = resolveProjectStatus(project, liveActivities)
                       return (
                         <li key={project.id}>
@@ -489,7 +511,7 @@ export function AppShell({
           <NavigationDivider workbench={view === 'production'} folded={navCollapsed} onToggle={onToggleNav} />
 
           <div className="hm-sheet-viewport" data-slot="island">
-            {children}
+            <BotTitleSlot value={botTitle}>{children}</BotTitleSlot>
           </div>
         </div>
 
@@ -537,8 +559,9 @@ export function AppShell({
           }}
         />
 
-        <AppToast />
+        <AppToast settingsOpen={settingsOpen} />
       </div>
+      </PartnerContext></TaskPreviewProvider>
     </PendingDrawerContext.Provider>
   )
 }

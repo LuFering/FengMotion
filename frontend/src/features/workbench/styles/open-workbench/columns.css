@@ -244,6 +244,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   #pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within { border-color: var(--tx3); }
 }
 .wb-console-rail {
+  --fm-slide-radius: 8px;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   grid-column: 3; grid-row: 1; justify-self: end; width: 48px; z-index: 11;
   /* 镜像左侧 48px 图标轨：左 8px 槽 + 40px 居中图标列 + 外壳右 8px = 图标距画布与屏边各 12px。 */
@@ -257,14 +258,15 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 .wb-console-rail button {
   width: 32px; height: 32px;
   border-radius: 8px; color: var(--tx2);
-  transition: background-color .14s ease, color .14s ease, transform .12s ease;
+  background: transparent; transition: color 150ms ease-out;
 }
-.wb-console-rail button:first-child { position: relative; margin-bottom: 14px; }
-.wb-console-rail button:first-child::after {
+.wb-console-rail .wb-console-toggle { margin-bottom: 14px; }
+.wb-console-rail .wb-console-toggle::after {
   content: ''; position: absolute; bottom: -10px; width: 20px; height: 1px; background: var(--line2);
 }
-.wb-console-rail button:hover { background: var(--fm-rail-hover, var(--hm-hover)); color: var(--tx); }
-.wb-console-rail button[aria-current] { background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); }
+.wb-console-rail button:not([aria-current]):hover { background: var(--fm-rail-hover, var(--hm-hover)); color: var(--tx); }
+.wb-console-rail > .fm-slide-thumb { background: var(--fm-nav-active-bg); }
+.wb-console-rail button[aria-current] { color: var(--fm-nav-active-fg); }
 .wb-console-rail button:focus-visible, .wb-console-head button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 .wb-console-rail button:active,
 .wb-console-toggle-btn:active { transform: translateY(1px); }
@@ -274,7 +276,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 .wb-console-toggle-btn:hover { background: var(--fm-rail-hover, var(--hm-hover)); color: var(--fg, var(--tx)); }
 html[data-theme='tactile'] .wb-console-toggle-btn:hover,
-html[data-theme='tactile'] .wb-console-rail button:hover {
+html[data-theme='tactile'] .wb-console-rail button:not([aria-current]):hover {
   background: var(--fm-island);
   box-shadow: inset 0 0 0 1.5px var(--line2), 0 2px 0 var(--line2);
 }

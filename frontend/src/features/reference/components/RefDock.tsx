@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import type * as React from 'react'
 import { Icon } from '@/features/reference/components/RefIcon'
 import { formatClock, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
@@ -48,6 +49,8 @@ export interface RefDockProps {
 export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRef, hasVideo, loopSeg, onResize, rate, setLoopSeg, setRate, playableFilms, playing, pos, seekTo, segment, segmentIndex, segments, selectFilm, selectSegment, setPlaying, setPos, stepSegment, videoRef, videos }: RefDockProps) {
   const total = film.durationMs / 1000
   const hasSeg = segmentIndex >= 0
+  const rateRef = useSlidingIndicator({ activeKey: rate })
+  const filmRef = useSlidingIndicator({ activeKey: film.id, containerRef: filmsRef, deps: [videos] })
   return (
     <div className="rfc-dock">
       <div className="rfc-transport">
@@ -90,7 +93,8 @@ export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRe
                 title={loopSeg ? '停止循环当前片段' : '循环播放当前片段'}>
           <Icon name="refresh-cw" /> 循环片段
         </button>
-        <div className="rfc-rate" role="radiogroup" aria-label="播放速度">
+        <div ref={rateRef} className="rfc-rate fm-slide" role="radiogroup" aria-label="播放速度">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {[1, 0.5, 0.25].map((r) => (
             <button key={r} type="button" role="radio" aria-checked={rate === r} data-on={rate === r || undefined}
                     disabled={!hasVideo} onClick={() => setRate(r)} title={`${r}× 速度`}>
@@ -117,7 +121,8 @@ export function RefDock({ advanceFilm, cutSegmentAt, film, filmSegments, filmsRe
         playing={playing && hasVideo}
       />
 
-      <div className="rfc-films" ref={filmsRef}>
+      <div className="rfc-films fm-slide" ref={filmRef}>
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {videos.map((v) => {
           const ss = segmentsOf(segments, v.id)
           return (

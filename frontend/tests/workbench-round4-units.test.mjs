@@ -55,6 +55,10 @@ test('SceneVersionPanel：当前版本与历史版本均暴露操作菜单入口
     onCompare() {},
   })))
   assert.match(html, /2 个版本/)
+  assert.match(html, /成片版本/)
+  assert.match(html, /执行日志/)
+  assert.match(html, /工作稿有未出片改动/)
+  assert.match(html, /查看对话改动/)
   assert.match(html, /勾选两版对比/)
   assert.match(html, /v2 更多操作/, '当前版本也应提供更多菜单以直接下载该版')
   assert.match(html, /v1 更多操作/)

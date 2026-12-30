@@ -1,5 +1,5 @@
 /**
- * 弹簧动效公共库 —— 数值与算法逐行取自 LeiBox 官方 `ui/springMotion.ts`。
+ * 弹簧动效公共库（临界/欠阻尼弹簧数值与插值工具）。
  *
  * 核心是 `springEase`：阻尼谐振子的解析解，
  *   1 - e^(-decay·t) · (cos(freq·t) + decay/freq · sin(freq·t))

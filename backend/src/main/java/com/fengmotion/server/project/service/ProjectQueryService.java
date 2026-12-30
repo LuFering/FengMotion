@@ -5,6 +5,7 @@ import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.common.Pagination;
 import com.fengmotion.server.project.api.dto.ProjectDetail;
 import com.fengmotion.server.project.domain.ProjectScene;
+import com.fengmotion.server.project.domain.ProjectMediaSummary;
 import com.fengmotion.server.project.store.LocalStateStore;
 import com.fengmotion.server.project.store.ProjectDataRepository;
 import com.fengmotion.server.project.store.ProjectDataRepository.ProjectData;
@@ -38,9 +39,12 @@ public class ProjectQueryService {
     private final ProjectDataRepository repository;
     private final ProjectSceneRepository scenes;
     private final LocalStateStore documents;
+    private final ProjectMediaSummary media;
 
     @Autowired
-    public ProjectQueryService(ProjectDataRepository repository, ProjectSceneRepository scenes, LocalStateStore documents) {
+    public ProjectQueryService(ProjectDataRepository repository, ProjectSceneRepository scenes, LocalStateStore documents,
+                               ProjectMediaSummary media) {
+        this.media = media;
         this.repository = repository;
         this.scenes = scenes;
         this.documents = documents;
@@ -48,7 +52,7 @@ public class ProjectQueryService {
 
     /** 兼容仅注入项目与场景仓储的单测构造器。 */
     public ProjectQueryService(ProjectDataRepository repository, ProjectSceneRepository scenes) {
-        this(repository, scenes, null);
+        this(repository, scenes, null, (items, verify) -> Map.of());
     }
 
     /**
@@ -64,7 +68,8 @@ public class ProjectQueryService {
         var scene = scenes.find(id).orElse(null);
         var docs = documents == null ? Map.<String, LocalStateStore.Document>of()
                 : documents.findLatestByProjects(WORK_STATE_NAMESPACES, List.of(id)).getOrDefault(id, Map.of());
-        return map(data, scene, docs);
+        var counts = scene == null ? Map.<String, ProjectMediaSummary.Counts>of() : media.current(Map.of(id, scene), true);
+        return map(data, scene, docs, counts);
     }
 
     /**
@@ -97,18 +102,20 @@ public class ProjectQueryService {
         var sceneMap = scenes.findCurrentSummaries(ids);
         var docsByProject = documents == null ? Map.<String, Map<String, LocalStateStore.Document>>of()
                 : documents.findLatestByProjects(WORK_STATE_NAMESPACES, ids);
+        var counts = media.current(sceneMap, false);
         List<ProjectDetail> rows = data.stream()
-                .map(item -> map(item, sceneMap.get(item.id()), docsByProject.getOrDefault(item.id(), Map.of())))
+                .map(item -> map(item, sceneMap.get(item.id()), docsByProject.getOrDefault(item.id(), Map.of()), counts))
                 .toList();
         boolean more = rows.size() > limit;
         String next = more ? Pagination.encodeCursor(offset + limit) : null;
         return new Page(more ? rows.subList(0, limit) : rows, next);
     }
 
-    private ProjectDetail map(ProjectData data, ProjectScene scene, Map<String, LocalStateStore.Document> docs) {
+    private ProjectDetail map(ProjectData data, ProjectScene scene, Map<String, LocalStateStore.Document> docs,
+                              Map<String, ProjectMediaSummary.Counts> counts) {
         JsonNode film = scene == null ? null : scene.film();
         Long target = data.targetDurationMs();
-        var summary = ProjectContentSummary.from(film);
+        var summary = ProjectContentSummary.from(film, counts.getOrDefault(data.id(), ProjectMediaSummary.Counts.EMPTY));
         int width = data.width() != null && data.width() > 0 ? data.width() : summary.width();
         int height = data.height() != null && data.height() > 0 ? data.height() : summary.height();
         double fps = data.fps() != null && Double.isFinite(data.fps()) && data.fps() >= 1 && data.fps() <= 240

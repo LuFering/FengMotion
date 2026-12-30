@@ -11,20 +11,20 @@ import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { compactSession, fetchSessionContextUsage, steerCreationJob, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
 import { isApiError, userMessageForError } from '@/api/errors'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
-import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
+import { outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
+import { ChecklistDrawer } from '@/features/chat/components/motion-blocks/Checklist'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
 import { WorkbenchComposer } from './rightpanel/WorkbenchComposer'
-import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
+import { ContextMeter, type Kind } from '@/features/chat/components/motion-blocks/ContextMeter'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { getSkillChoice, moveSkillChoice, workbenchProjectSkillKey } from '@/features/skills/model/skillChoice'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
 import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
-import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
 import { dismissToast, toast } from '@/shared/lib/toast'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { AgentReference, AgentTask, ModificationConstraints, TaskRequest } from '@/api/studioApi'
@@ -47,6 +47,7 @@ import { HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
 import {
   clearDraftForAutoSendIfUnedited,
   currentFieldVersions,
+  draftKey,
   getSessionDraft,
   hasDraftTextChangedSince,
   markDraftSent,
@@ -113,8 +114,8 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   onOpenSettings, references, onRemoveReference,
   onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onOpenResourcePicker,
   onOpenReview, keepNotes, onResumeRequest,
-  realModifyBusy, renderStartedAt = null, realModifyError, onClearRealModifyError,
-  adjustPendingConfirm, canConfirmWholeProject, onConfirmWholeProject,
+  realModifyBusy, renderStartedAt = null, realModifyError: _realModifyError, onClearRealModifyError,
+  adjustPendingConfirm, canConfirmWholeProject: _canConfirmWholeProject, onConfirmWholeProject,
   executionPhase = '', unsavedReplies = [], onRetrySaveReply, onRetrySaveAllReplies,
   getRoundOutcome, onClearRoundOutcome,
   homeTransfer = null, onHomeTransferConsumed,
@@ -202,16 +203,17 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
      （`/api/harnesses/{id}/models`），本地 harness.models 只是产品侧写的名字，
      与 DSH 实际路由的模型对不上。 */
   const { probe, resolved, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, setSelection, setMode } =
-    useComposerEngine(projectId, currentSession?.id)
+    useComposerEngine(projectId, currentSession?.id, sessionDraft.draft.permissionMode)
 
-  // 首次发送、排队、重试与首页交接各自保留提交时的完整选择。
+  // 排队保留入队时的权限。重试沿用原模型，权限取当前输入框，避免沿用旧的完全访问。
   const onSubmit = useCallback((text: string, options?: WorkbenchSubmitOptions) => {
     // 失效模型不会出现在规范载荷里，线程提问也须在覆盖全局选择前拦截。
     if (!options?.engine && resolved.blockReason) {
       onNotice?.(resolved.blockReason)
       return Promise.resolve(false)
     }
-    const engine = options?.engine ?? resolved.submission
+    const selected = options?.engine ?? resolved.submission
+    const engine = { ...selected, permissionMode: selected.permissionMode ?? resolved.submission.permissionMode }
     return submitWorkbench(text, { ...options, engine })
   }, [submitWorkbench, resolved.blockReason, resolved.submission, onNotice])
 
@@ -315,7 +317,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   const [steering, setSteering] = useState(false)
 
   /* 发送意图：目标快照里的优先，其次草稿级（判定函数是显示与提交的唯一来源）。 */
-  const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
+  const composeMode = sessionDraft.draft.permissionMode === 'plan' ? 'ask' : selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
   const discussing = composeMode === 'ask'
   const [mention, setMention] = useState<{ key: string; id: string }>()
   const mentionedBotId = !discussing && mention?.key === sessionDraft.key ? mention.id : undefined
@@ -365,7 +367,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     setQueueState((prev) => (prev.sessionId === activeSidKey ? { ...prev, pausedByStop: false } : prev))
   }, [activeSidKey])
 
-  /* 立即插话（对齐 T3 Code / 原对话页 steer）：直接送进正在执行的引擎回合；未送达或异常时自动退回排队，不丢用户输入。 */
+  /* 立即插话（steer）：直接送进正在执行的引擎回合；未送达或异常时自动退回排队，不丢用户输入。 */
   const steerPrompt = useCallback(async (raw: string) => {
     const clean = raw.trim()
     if (!clean || !runningCreation || runningCreation.queued || steering) return
@@ -441,11 +443,12 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
       return
     }
     setFollowSignal((n) => n + 1)
-    const engine = turnOf(lastUser.id)?.selection
-    if (!engine) {
+    const previous = turnOf(lastUser.id)?.selection
+    if (!previous) {
       onNotice?.('这轮没有可恢复的模型记录。请复制原话，确认当前模型后发送新一轮。')
       return
     }
+    const engine = { ...previous, permissionMode: resolved.submission.permissionMode }
     const prompt = lastUser.text.trim()
     const restore = activeSidKey ? takeRetryDraftText(projectId, activeSidKey, prompt) : null
     if (restore) {
@@ -456,7 +459,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     void Promise.resolve().then(() => onSubmit(prompt, { engine })).catch(() => false).then(ok => {
       if (!ok) restore?.()
     })
-  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf, activeSidKey, projectId, chat])
+  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf, activeSidKey, projectId, chat, resolved.submission.permissionMode])
 
   const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
   const drainingQueueRef = useRef(false)
@@ -534,25 +537,46 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     cancelled: boolean
   } | null>(null)
   const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<PendingWorkbenchHomeAutoSend | null>(null)
+  /* 最近一轮已停止或失败且当前空闲时，在输入框原发送按钮位置直接显示重试图标。 */
+  const canRetryLastRound = useMemo(() => {
+    if (isTurnRunning || sendingQuestion || stopping || creationStopping || pendingHomeAutoSend) return false
+    const lastMsg = messages[messages.length - 1]
+    if (!lastMsg || lastMsg.role !== 'ai') return false
+    const prevUser = [...messages].slice(0, -1).reverse().find((m) => m.role === 'user' && m.text.trim())
+    if (!prevUser) return false
+    const lastOutcome = creation.outcomeOf(prevUser.id)
+      ?? (lastMsg.taskId ? creation.outcomeOf(lastMsg.taskId) : null)
+      ?? outcomeFromStoredRender(lastMsg.render)
+    return Boolean(lastMsg.stopped || lastMsg.failed || lastOutcome?.kind === 'failed')
+  }, [messages, isTurnRunning, sendingQuestion, stopping, creationStopping, pendingHomeAutoSend, creation])
   const pickingNote = useContext(AnnotationItemsContext)?.picking
   const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
-  const changeMode = (intentAction: 'modify' | 'query', text: string) => {
+  const changeMode = (intentAction: 'modify' | 'query', text: string, permissionMode: import('@/api/harnesses').PermissionMode = 'plan') => {
     if (intentAction === 'query') setMention(undefined)
     if (!canChangeMode) return
     if (activeHomeTransferRef.current) activeHomeTransferRef.current.cancelled = true
     onClearRealModifyError()
     const target = sessionDraft.draft.targetSnapshot
-    sessionDraft.updateDraft({ intentAction, targetSnapshot: target ? { ...target, intentAction } : null })
+    sessionDraft.updateDraft({ intentAction, permissionMode, targetSnapshot: target ? { ...target, intentAction } : null })
     onStartBrief(text)
   }
   // 交接身份由项目和会话决定；只在处理交接时读取最新的草稿写入器与上传器。
   const acceptTransfer = useEffectEvent(() => {
     if (!homeTransfer || homeTransfer.projectId !== projectId) return
-    if (currentSession?.id !== homeTransfer.sessionId) return
+    if (currentSession?.id !== homeTransfer.sessionId || sessionDraft.key !== draftKey(projectId, homeTransfer.sessionId)) return
     if (consumedTransferRef.current === homeTransfer.sessionId) return
     consumedTransferRef.current = homeTransfer.sessionId
     const transfer = homeTransfer
-    sessionDraft.updateDraft({ text: transfer.draft, intentAction: transfer.intent === 'create' ? 'modify' : 'query' })
+    if (transfer.agentTextVersion != null) {
+      if (currentSession.origin !== 'server' || sessionDraft.draft.permissionMode !== 'approval_required' ||
+        hasDraftTextChangedSince(projectId, transfer.sessionId, { text: transfer.draft, textVersion: transfer.agentTextVersion })) {
+        onHomeTransferConsumed?.()
+        onNotice?.('会话、审批权限或草稿已变化，未自动发送。')
+        return
+      }
+    } else {
+      sessionDraft.updateDraft({ text: transfer.draft, intentAction: transfer.intent === 'create' ? 'modify' : 'query' })
+    }
     const baselineText = transfer.draft
     const baselineTextVersion = currentFieldVersions(projectId, transfer.sessionId).text
     activeHomeTransferRef.current = {
@@ -595,6 +619,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
         baselineTextVersion,
         expectedIds: ids,
         engine: transfer.engine,
+        cancelOnSwitch: transfer.agentTextVersion != null,
       })
     }).catch(() => {
       if (activeHomeTransferRef.current?.sessionId === transfer.sessionId) {
@@ -606,7 +631,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   })
   useEffect(() => {
     acceptTransfer()
-  }, [homeTransfer, projectId, currentSession?.id])
+  }, [homeTransfer, projectId, currentSession?.id, sessionDraft.key])
 
   useEffect(() => {
     const decision = decideWorkbenchHomeAutoSend({
@@ -831,8 +856,8 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   }, [messages, backendModels, effectiveModel, activeSessionUsage, turnOf, resolved.harnessId, supportsCompact, handleCompact, compacting, compactStartedAt, canCompact, blockedReason, result, projectId, currentSession?.id, usageFailed])
 
   return (
-    <aside className="fw-panel" aria-label="AI 对话" data-session-id={currentSession?.id} hidden={sideTab === 'sheet'}>
-      {/* 标题与页签栏已上移到底座（ConsoleChrome）：创作单打开时保留对话、草稿和追问队列，
+    <aside className="fw-panel" aria-label="AI 对话" data-session-id={currentSession?.id} hidden={sideTab === 'sheet' || sideTab === 'files' || sideTab === 'versions' || sideTab === 'task' || sideTab === 'review'}>
+      {/* 标题与页签栏已上移到底座（ConsoleChrome）：资料页打开时保留对话、草稿和追问队列，
           否则切到「场景版本」时整条页签会跟着旧面板一起消失。
           打开「项目要求」弹窗（brief / settings / scene）时弹窗浮在上方，对话区与输入框始终保持挂载不卸载。 */}
       <RightPanelThread
@@ -1000,7 +1025,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
             </div>
             {discussing && !resolved.readOnlyPlan && (
               <div className="wb-discussion-mode" role="status">
-                {resolved.brand.short} 不支持只读讨论，请切换模型或选择「可制作」。
+                {resolved.brand.short} 不支持只读讨论，请切换模型或选择可用权限。
               </div>
             )}
             {!discussing && <CrewMention draft={sessionDraft.draft.text} change={text => sessionDraft.updateDraft({ text })}
@@ -1016,8 +1041,9 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               blockReason={resolved.blockReason || (discussing ? resolved.readOnlyPlanReason : null)}
               discussing={discussing}
               canChangeMode={canChangeMode && !compacting}
-              readOnlyPlan={resolved.readOnlyPlan}
-              onMode={readOnly => changeMode(readOnly ? 'query' : 'modify', sessionDraft.draft.text)}
+              permissionMode={runningCreation?.selection?.permissionMode ?? sessionDraft.draft.permissionMode}
+              permissionModes={resolved.permissionModes}
+              onMode={mode => changeMode(mode === 'plan' ? 'query' : 'modify', sessionDraft.draft.text, mode)}
               focusRequestKey={focusChatKey}
               addMenu={[
                 {
@@ -1037,7 +1063,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
                 }] : []),
                 ...(!discussing ? [{
                   id: 'discuss',
-                  label: '只讨论',
+                  label: '规划（只读）',
                   hint: resolved.readOnlyPlan ? '询问或规划，不修改工程' : `${resolved.brand.short} 暂不支持只读模式`,
                   icon: SemIcons.chat,
                   disabled: !canChangeMode || compacting || !resolved.readOnlyPlan,
@@ -1077,6 +1103,9 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               busy={sendingQuestion || isTurnRunning || stopping || creationStopping}
               /* 会话回复流或创作回合在跑时都给真实停止键；纯渲染等不可由聊天停止的工程任务仍保持锁定。 */
               canStop={canStopCurrent}
+              canRetry={canRetryLastRound}
+              onRetry={handleRetryLastRound}
+              retryLabel="继续这一轮"
               stopping={stopping || creationStopping}
               onStop={() => {
                 if (queuedPrompts.length > 0) {
@@ -1257,9 +1286,6 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               }}
             />
             </div>
-            {realModifyError ? (
-              <ComposeErrorBar adjustPendingConfirm={adjustPendingConfirm} canConfirmWholeProject={canConfirmWholeProject} onClearRealModifyError={onClearRealModifyError} onConfirmWholeProject={onConfirmWholeProject} realModifyError={realModifyError} />
-            ) : null}
           </div>
     </aside>
   )

@@ -68,8 +68,8 @@ test('结构：独立对话页与 sendToServerSteps 已随收敛工作台移除'
   assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
 })
 
-test('结构：LeiBox 卸载清理 flush 用挂载时记下的 textarea，不读可能已置空的 ref', () => {
-  const s = src('features/chat/components/leibox/useLeiBoxMount.ts')
+test('结构：嵌入式输入框卸载清理 flush 用挂载时记下的 textarea，不读可能已置空的 ref', () => {
+  const s = src('features/chat/components/embedded-composer/useComposerMount.ts')
   const cleanup = s.slice(s.lastIndexOf('return () => {'))
   assert.match(s, /const flushText = useEffectEvent\(\(value: string\) => flushRef\.current\?\.\(value\)\)/)
   assert.match(cleanup, /flushText\(boundTextarea\.value\)/)

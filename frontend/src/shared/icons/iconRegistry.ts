@@ -2,7 +2,7 @@
  * FengMotion 统一图标层 —— 全站图标的唯一入口。
  *
  * 设计体系（「影棚圆角几何 / Cinema Squircle」）：
- *   1. 基础底座：采用 MailX 同款 @hugeicons/core-free-icons 圆角几何线条，
+ *   1. 基础底座：采用 @hugeicons/core-free-icons 圆角几何线条，
  *      搭配 5 档尺寸逆向光学线宽补偿（12px 1.95 → 24px 1.5），小尺寸清晰锐利、大尺寸轻盈克制；
  *   2. 品牌定制：核心影棚/AI/状态语义使用 src/shared/icons/studioGlyphs.tsx 自绘 24×24 图标，
  *      通过 .ico-tint 在激活时以 15% 当前色填充轮廓；
@@ -179,7 +179,7 @@ export const ICON_SIZE = {
   xl: 24,
 } as const
 
-/** 逆向光学线宽阶梯 —— 对齐 MailX 16px 纤细锐利质感，暗底与反白胶囊下皆通透利落 */
+/** 逆向光学线宽阶梯 —— 保持 16px 纤细锐利质感，暗底与反白胶囊下皆通透利落 */
 export const ICON_STROKE: Record<IconSize, number> = {
   xs: 1.75,
   sm: 1.65,
@@ -209,7 +209,7 @@ export const TONE_CLASS: Record<IconTone, string> = {
 }
 
 /**
- * T3 Code 风格精密状态微标表（与 status.ts 五态键一一对应）。
+ * 精密状态微标表（与 status.ts 五态键一一对应）。
  */
 export const STATUS_ICONS = {
   done: FmStatusDoneIcon,
@@ -223,7 +223,7 @@ export type StatusIconKey = keyof typeof STATUS_ICONS
 
 /**
  * 语义图标表 —— 全站同一含义只允许一个图标。
- * 核心影棚领域图标采用 FengMotion 自绘 studioGlyphs，通用 UI 图标采用 MailX 同源 Hugeicons。
+ * 核心影棚领域图标采用 FengMotion 自绘 studioGlyphs，通用 UI 图标采用 Hugeicons。
  */
 export const SemIcons = {
   /* ── 导航与外壳（100% 同源 Hugeicons 统一光学网格与笔触张力）── */
@@ -301,7 +301,7 @@ export const SemIcons = {
   expand: ArrowRight01Icon,
   collapse: ArrowDown01Icon,
 
-  /* ── 播放与影棚监看（MotionHarness 风格）── */
+  /* ── 播放与影棚监看 ── */
   play: FmPlaySolidIcon,
   pause: FmPauseSolidIcon,
   stop: FmStopSolidIcon,
@@ -323,7 +323,7 @@ export const SemIcons = {
   listView: ListViewIcon,
   queue: CheckListIcon,
 
-  /* ── AI / 对话 / 工具轨迹（T3 Code 风格）── */
+  /* ── AI / 对话 / 工具轨迹 ── */
   aiSpark: FmAiSparkIcon,
   sparkles: SparklesIcon,
   chat: Message01Icon,

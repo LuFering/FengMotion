@@ -124,35 +124,6 @@
   min-height: 32px;
 }
 
-/* 右栏页签：胶囊分段（A2 §8.6） */
-#pane-flow .wb-a2 .fm-seg {
-  height: 30px;
-  padding: 2px;
-  gap: 2px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel2);
-}
-#pane-flow .wb-a2 .fm-seg-thumb {
-  display: block;
-  top: 2px; bottom: 2px; left: 2px;
-  border: 0; border-radius: 999px;
-  background: var(--raised);
-  box-shadow: var(--shadow-control);
-}
-#pane-flow .wb-a2 .fm-seg-item {
-  position: relative;
-  height: 24px; padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px; font-weight: 450; color: var(--tx2);
-  transition: color 160ms var(--eo);
-}
-#pane-flow .wb-a2 .fm-seg-item:hover { color: var(--tx); background: transparent; }
-#pane-flow .wb-a2 .fm-seg-item[aria-selected="true"] {
-  background: transparent; color: var(--tx); font-weight: 600; border-radius: 999px;
-}
-#pane-flow .wb-a2 .fm-seg-item[aria-selected="true"]::after { display: none; }
-
 /* ── 右栏：对话（A2 同语言，不做卡片阵列）────────────────── */
 #pane-flow .wb-a2 .fw-ctx {
   margin: 0 0 11px;
@@ -199,7 +170,7 @@
    状态一律用文字（执行了 N 步 / 正在执行 / N 步失败），不靠颜色判断。 */
 
 #pane-flow .wb-a2 .fw-compose { padding: 4px 12px 6px; border-top: 1px solid var(--line); }
-/* 输入框换成对话界面同一个官方组件（LeiBoxComposer）后，这一栏只有 300 多像素：
+/* 输入框复用对话界面同一个封装组件（EmbeddedComposer）后，这一栏只有 300 多像素：
    官方输入框自带 600px 画布的残留高度与较宽的内边距都在 Shadow DOM 里，
    外面只能用宿主容器兜住宽度，避免横向溢出把整列顶出滚动条。 */
 #pane-flow .wb-a2 .fw-compose .lbx-host { width: 100%; max-width: 100%; }

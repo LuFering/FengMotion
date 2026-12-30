@@ -1,4 +1,4 @@
-import { DEFAULT_HARNESS_ID, normalizeHarnessId } from '@/features/harness/model/harnesses'
+import { DEFAULT_HARNESS_ID, normalizeHarnessId, permissionOptions, type PermissionMode } from '@/features/harness/model/harnesses'
 
 /** 只持久化全局偏好。旧版导入文件也走同一白名单。 */
 export type ThemeId = 'dark' | 'light' | 'tactile'
@@ -23,6 +23,7 @@ export interface Settings {
   startup: Startup
 
   /* ── AI 与模型 ── */
+  defaultPermissionMode: PermissionMode
   harness: string
   model: string
   reasoningEffort: string
@@ -42,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
   startup: 'home',
 
+  defaultPermissionMode: 'full_access',
   harness: DEFAULT_HARNESS_ID,
   model: '',
   reasoningEffort: '',
@@ -109,6 +111,7 @@ export function normalizeSettings(input: Partial<Settings>): Settings {
     notifyOnComplete,
     notificationSound: input.notificationSound !== false,
     startup: input.startup === 'projects' || input.startup === 'last' ? input.startup : 'home',
+    defaultPermissionMode: permissionOptions.find(option => option.value === input.defaultPermissionMode)?.value ?? DEFAULT_SETTINGS.defaultPermissionMode,
     harness,
     model,
     reasoningEffort,

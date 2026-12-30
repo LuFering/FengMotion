@@ -10,7 +10,7 @@
 import { useEffect } from 'react'
 import type { HarnessDescriptor, HarnessModel } from '@/api/harnesses'
 import {
-  DEFAULT_HARNESS_ID,
+  DEFAULT_HARNESS_ID, supportedPermissions, type PermissionMode,
   formatEffortLabel,
   normalizeHarnessId,
   resolveHarnessBrand,
@@ -47,6 +47,7 @@ export interface ResolvedEngineSelection {
   /** 是否为 ACP 协议引擎 */
   isAcp: boolean
   /** 是否支持只读计划 / 只讨论模式（仅显式 false 时禁用） */
+  permissionModes: PermissionMode[]
   readOnlyPlan: boolean
   /** 不支持只读模式时的提示 */
   readOnlyPlanReason: string | null
@@ -94,7 +95,8 @@ export function resolveEngineSelection(
   const availability = availabilityOf(probe, harnessId)
   const catalog = modelsOf(probe, harnessId)
   const isAcp = descriptor?.kind === 'acp'
-  const readOnlyPlan = descriptor?.capabilities?.readOnlyPlan !== false
+  const permissionModes = supportedPermissions(descriptor?.capabilities)
+  const readOnlyPlan = permissionModes.includes('plan')
   const readOnlyPlanReason = readOnlyPlan
     ? null
     : `${brand.name} 暂不支持只读模式（只讨论 / ask），请切换到制作或改用其他引擎。`
@@ -163,7 +165,11 @@ export function resolveEngineSelection(
     else blockReason = isAcp ? '正在确认所选思考强度，请稍候。' : '无法确认所选思考强度，请重新检测或改用默认强度。'
   }
 
+  if (!blockReason && selection.permissionMode && !permissionModes.includes(selection.permissionMode)) {
+    blockReason = '当前引擎不支持所选权限，请切换权限或引擎。'
+  }
   const submission: HarnessSelection = {
+    ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
     harness: harnessId,
     ...(requestModel ? { model: requestModel } : {}),
     ...(effectiveEffort && selection.executionMode !== 'ultracode' ? { reasoningEffort: effectiveEffort } : {}),
@@ -177,6 +183,7 @@ export function resolveEngineSelection(
     availability,
     catalog,
     isAcp,
+    permissionModes,
     readOnlyPlan,
     readOnlyPlanReason,
     explicitModel,
@@ -249,7 +256,7 @@ export function formatSelectionSummary(
   return [resolved.brand.short, modelPart, effortPart].filter(Boolean).join(' · ')
 }
 
-/** 组装 LeiBoxComposer 的 harnesses 列表：未知品牌走中性图标，不回落 DeepSeek。 */
+/** 组装 EmbeddedComposer 的 harnesses 列表：未知品牌走中性图标，不回落 DeepSeek。 */
 export function toComposerHarnesses(probe: HarnessProbe) {
   return probe.harnesses.map((h) => {
     const brand = resolveHarnessBrand(h.id, h.name)

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { ExecutionMode, HarnessModel } from '@/api/harnesses'
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
@@ -56,6 +57,7 @@ function IconAction({ label, icon, onClick, busy }: {
 
 function ModelControls({ resolved, probe, onModeChange, onSelect, bot }: Props) {
   const mode = onModeChange ? resolved.submission.executionMode : undefined
+  const modesRef = useSlidingIndicator({ activeKey: mode, deps: [resolved.matchedModel?.executionModes] })
   const { harnessId, modelId, matchedModel, availableEfforts, optionState, effectiveEffort } = resolved
   if (!matchedModel || resolved.availability.state !== 'available' || resolved.catalog.state !== 'ready') return null
   const options = matchedModel.executionModes ?? []
@@ -69,7 +71,8 @@ function ModelControls({ resolved, probe, onModeChange, onSelect, bot }: Props) 
       {onModeChange && options.length > 1 && (
         <div className="wc-model-modes" role="group" aria-label="运行模式">
           <span>运行模式<small>仅当前会话</small></span>
-          <div>
+          <div ref={modesRef} className="fm-slide fm-slide-track">
+            <span className="fm-slide-thumb" aria-hidden="true" />
             {options.map(option => (
               <Button key={option} type="button" variant="ghost" size="xs"
                 aria-pressed={mode === option} onClick={() => onModeChange(option)}>

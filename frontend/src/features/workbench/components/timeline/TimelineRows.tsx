@@ -3,6 +3,7 @@ import { TrackCrew } from '@/features/bots/components/TrackCrew'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
 import { preferredClipForTrack } from './multitrackUpgrade'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type * as React from 'react'
@@ -18,6 +19,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
 import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 
 export interface TimelineRowsProps {
+  previewTrack?: string
   review?: TimelineReview
   onSeek?: (seconds: number) => void
   groups: TrackGroup[]
@@ -333,7 +335,7 @@ export function TimelineRows(props: TimelineRowsProps) {
 
         {groups.length === 0 && !hasMainFilm && !unavailable && (
           <div className="wb-tl-empty" role="status">
-            <span title={trackStatus}>当前仅有整片</span> · 拖动画面条选择时间范围
+            <span title={trackStatus}>当前仅有整片</span>拖动画面条选择时间范围
           </div>
         )}
 
@@ -342,13 +344,17 @@ export function TimelineRows(props: TimelineRowsProps) {
             <span><UiIcon icon={SemIcons.chat} size="sm" />对话定位</span>
             <div>
               {comments.map(cue => (
-                <Button key={cue.messageId + cue.time} className="wb-tl-comment" variant="ghost" size="sm" type="button"
-                  title={cue.text} aria-label={cue.round ? `查看第 ${cue.round} 轮对话，${cue.text}` : `定位并放入草稿，${cue.text}`}
-                  onClick={() => { onSeek(Math.max(cue.time, viewStart)); review.onReveal(cue.messageId) }}>
-                  <b>{cue.end != null ? formatTenthsRange(cue.time, cue.end) : formatTenths(cue.time)}</b>
-                  <span>{cue.text || `第 ${cue.round} 轮`}</span>
-                  <UiIcon icon={SemIcons.chevronRight} size="xs" />
-                </Button>
+                <HintTooltip key={cue.messageId + cue.time} label={cue.text || `第 ${cue.round} 轮`}>
+                  <Button className="wb-tl-comment" variant="ghost" size="sm" type="button"
+                    aria-expanded={cue.reviewPin ? review.openedPin === cue.messageId : undefined}
+                    aria-label={cue.reviewPin ? `查看审片标记，${cue.text}`
+                      : cue.round ? `查看第 ${cue.round} 轮对话，${cue.text}` : `定位并放入草稿，${cue.text}`}
+                    onClick={() => { onSeek(Math.max(cue.time, viewStart)); review.onReveal(cue.messageId) }}>
+                    <b>{cue.end != null ? formatTenthsRange(cue.time, cue.end) : formatTenths(cue.time)}</b>
+                    <span>{cue.text || `第 ${cue.round} 轮`}</span>
+                    <UiIcon icon={SemIcons.chevronRight} size="xs" />
+                  </Button>
+                </HintTooltip>
               ))}
             </div>
           </div>
@@ -378,14 +384,17 @@ export function TimelineRows(props: TimelineRowsProps) {
               data-expanded={!collapsed && !single || undefined}
               data-active={active || undefined}
             >
-              <div className="wb-tl-group-head-row" data-live={(!collapsed || single) && trackLive(firstTrack) || undefined}
+              <div className="wb-tl-group-head-row"
+                data-partner-preview={!!props.previewTrack && (collapsed ? group.tracks.some(t => t.id === props.previewTrack) : firstTrack.id === props.previewTrack) || undefined}
+                data-live={(!collapsed || single) && trackLive(firstTrack) || undefined}
                 data-off={(!collapsed || single) && firstTrack.hidden || undefined}
                 data-solo-dimmed={(!collapsed || single) && Boolean(soloTrackId && soloTrackId !== firstTrack.id && group.category !== 'audio') || undefined}
                 data-locked={(!collapsed || single) && Boolean(firstTrack.locked || lockedTrackIds?.has(firstTrack.id)) || undefined}>
-                <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed ? `${group.label} · ${countText}` : firstTrack.name}>
+                <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed && !single ? `${group.label} · ${countText}` : firstTrack.name}>
                   {collapsed && !single ? <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
                   </span> : <TrackCrew id={firstTrack.id} name={firstTrack.name} disabled={unavailable}
+                      locked={Boolean(firstTrack.locked || lockedTrackIds?.has(firstTrack.id))}
                       text={firstTrack.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
                       role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
                       selection={{ atSeconds: currentTime, clipId: firstTrack.clips.find(c => clipKey(firstTrack.id, c.id) === pickedId)?.id }}
@@ -433,12 +442,13 @@ export function TimelineRows(props: TimelineRowsProps) {
                 </div>
               </div>
               {!single && !collapsed && group.tracks.slice(1).map((track, subIdx) => (
-                <div className="wb-tl-lane-row" key={track.id} data-last={subIdx === group.tracks.length - 2 || undefined}
+                <div className="wb-tl-lane-row" key={track.id} data-partner-preview={props.previewTrack === track.id || undefined} data-last={subIdx === group.tracks.length - 2 || undefined}
                   data-live={trackLive(track) || undefined} data-off={track.hidden || undefined}
                   data-solo-dimmed={Boolean(soloTrackId && soloTrackId !== track.id && group.category !== 'audio') || undefined}
                   data-locked={Boolean(track.locked || lockedTrackIds?.has(track.id)) || undefined}>
                   <div className="wb-tl-lane-label" title={track.name}>
                     <TrackCrew id={track.id} name={track.name} disabled={unavailable}
+                      locked={Boolean(track.locked || lockedTrackIds?.has(track.id))}
                       text={track.clips.map(c => c.text).filter(Boolean).join('\n').slice(0, 8000)}
                       role={group.category === 'text' ? 'subtitle' : group.category === 'media' ? 'visual' : group.category === 'audio' ? 'polish' : 'review'}
                       selection={{ atSeconds: currentTime, clipId: track.clips.find(c => clipKey(track.id, c.id) === pickedId)?.id }}

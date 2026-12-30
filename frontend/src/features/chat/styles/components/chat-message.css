@@ -267,7 +267,7 @@
   margin-left: 0;
 }
 
-/* 停止标记：对照 T3 Code 去掉灰底胶囊框，改成安静的单行内联状态字 */
+/* 停止标记：去掉灰底胶囊框，改成安静的单行内联状态字 */
 .cm-stopped {
   display: inline-flex;
   align-items: center;

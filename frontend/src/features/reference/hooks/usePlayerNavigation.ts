@@ -46,7 +46,7 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
     const first = segmentsOf(segments, id)[0]
     setPlaying(!!videos.find((v) => v.id === id)?.fileUrl)
     setFilmId(id)
-    if (first) setSegmentId(first.id)
+    setSegmentId(first?.id ?? '')
     setPos(0)
   }
 
@@ -95,7 +95,7 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       /* 下拉菜单打开时方向键与 Esc 归菜单，不切片段、不顺手关掉片库 */
-      if (t.closest('input, select, textarea, [role="menu"], [role="slider"]')) return
+      if (e.defaultPrevented || t.closest('input, select, textarea, [role="dialog"], [role="menu"], [role="slider"], [data-specialist]')) return
       if (e.key === 'Escape') {
         if (browseOpen) setBrowseOpen(false)
         else if (collMenuOpen) setCollMenuOpen(false)

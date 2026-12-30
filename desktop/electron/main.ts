@@ -26,7 +26,7 @@ import { HARNESS_CLIS, planHarnessLaunch } from './harness-cli'
 import { backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
   type Credential, type DesktopPreferences, type Executable } from './preferences'
 import { pathToFileURL } from 'node:url'
-import { startBackend, type BackendHandle } from './backend'
+import { BackendSession, relaunchOptions, showOnFirstPaint } from './launch'
 import { downloadUpdate, initUpdater, quitAndInstall } from './updater'
 import {
   getWindowChrome,
@@ -63,17 +63,7 @@ const SCHEME = 'fengmotion'
 const APP_NAME = process.env.FENGMOTION_APP_NAME || 'FengMotion'
 const DESKTOP_NAME = process.env.FENGMOTION_DESKTOP_NAME || 'fengmotion.desktop'
 
-/**
- * 后端基址。
- *
- * 优先用 FENGMOTION_API_BASE（例如想连自己起的后端）。否则由随包后端决定：
- * `startBackend()` 会挑一个空闲端口并返回实际地址 —— 8080 被占用时会换端口，
- * 所以这里不能写死。后端没起来时退回默认值，前端会显示「Agent 不可用」而不是崩掉。
- */
-let API_BASE = process.env.FENGMOTION_API_BASE ?? 'http://127.0.0.1:8080/api'
-
-/** 随包启动的后端句柄；未启动时为 null。 */
-let backendHandle: BackendHandle | null = null
+const backend = new BackendSession()
 
 /**
  * 定位 dist 根目录。
@@ -258,10 +248,10 @@ async function configureDesktop() {
   }
   ipcMain.handle('fengmotion:asr', async (event, action: unknown) => {
     trusted(event)
-    if (!managed || !backendHandle?.alive() || !['status', 'download', 'delete'].includes(String(action)) || typeof action !== 'string') {
+    if (!managed || !backend.managedAlive || !['status', 'download', 'delete'].includes(String(action)) || typeof action !== 'string') {
       throw new Error('转写服务不可用')
     }
-    const response = await fetch(backendHandle.apiBase + '/desktop/asr/' + action, {
+    const response = await fetch(backend.apiBase + '/desktop/asr/' + action, {
       method: 'POST', headers: { 'X-FengMotion-Desktop': control }, redirect: 'error', signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) throw new Error(response.status === 409 ? '模型正在使用' : '无法管理转写模型')
@@ -471,7 +461,7 @@ function createWindow(): BrowserWindowType {
     event.preventDefault()
     win.hide()
   })
-  win.once('ready-to-show', () => win.show())
+  showOnFirstPaint(win)
 
   if (process.env.FENGMOTION_DEVTOOLS === '1') {
     win.webContents.openDevTools({ mode: 'detach' })
@@ -562,12 +552,8 @@ if (!gotLock) {
 
   void app.whenReady().then(async () => {
     DIST_ROOT = resolveDistRoot()
-    const launch = await configureDesktop()
-
-    /* 先起后端再建窗口：前端首屏就会探测 /api/capabilities 与 /api/harnesses，
-       后端没起来的话用户会看到「Agent 不可用」闪一下，还得手动刷新。
-       后端启动失败不阻止开窗 —— 前端仍可浏览，只是没有 Agent。 */
-    if (!process.env.FENGMOTION_API_BASE) {
+    // 首帧与偏好准备、素材迁移和后端启动并行。仅运行时地址的读取等待健康检查。
+    const startup = configureDesktop().then(launch => {
       /* 打包态用 resources；开发态指向后端仓库根 —— backend.ts 会在其下找
          remotion/，而 backend/target 里没有那个工程（那里只有 jar）。
 
@@ -585,7 +571,7 @@ if (!gotLock) {
         : existsSync(path.join(installedRoot, 'backend'))
           ? installedRoot
           : path.resolve(__dirname, '..', '..', '..', 'backend')
-      const backendOptions = {
+      return backend.start({
         launch,
         resourcesRoot,
         /* 数据目录必须与后端 application.yml 的 fengmotion.data-dir 默认值一致
@@ -594,44 +580,9 @@ if (!gotLock) {
         dataDir: path.join(app.getPath('userData'), 'data'),
         logFile: path.join(app.getPath('userData'), 'backend.log'),
         packaged: app.isPackaged,
-      }
-      let restartTimestamps: number[] = []
-      let restarting = false
-      const launchBackend = async (): Promise<BackendHandle | null> => {
-        const handle = await startBackend({
-          ...backendOptions,
-          onUnexpectedExit: (code, signal) => {
-            if (backendStopping || restarting) return
-            const now = Date.now()
-            restartTimestamps = restartTimestamps.filter((t) => now - t < 60_000)
-            if (restartTimestamps.length >= 3) {
-              console.error(`[backend] 60 秒内异常退出达 3 次，停止自动重启（code=${code} signal=${signal}）`)
-              return
-            }
-            restartTimestamps.push(now)
-            restarting = true
-            const delayMs = restartTimestamps.length * 1500
-            console.warn(`[backend] 意外退出（code=${code} signal=${signal}），${delayMs}ms 后自动重启…`)
-            setTimeout(() => {
-              void launchBackend().then((next) => {
-                if (next) {
-                  backendHandle = next
-                  API_BASE = next.apiBase
-                }
-              }).finally(() => { restarting = false })
-            }, delayMs)
-          },
-        }).catch((error: unknown) => {
-          console.error('[backend] 启动失败', error)
-          return null
-        })
-        return handle
-      }
-      backendHandle = await launchBackend()
-      if (backendHandle) API_BASE = backendHandle.apiBase
-    }
-    // Linux 下 WM_CLASS 由这个字段决定，要和 .desktop 的 StartupWMClass 对上，
-    // 否则任务栏会把图标和窗口当成两个不同应用。
+      }, process.env.FENGMOTION_API_BASE)
+    }).catch(() => { console.error('[desktop] 启动配置失败') })
+
     /**
      * 移除 Electron 的默认应用菜单（File / Edit / View / Window）。
      *
@@ -646,14 +597,29 @@ if (!gotLock) {
     }
     registerAppProtocol()
 
-    // 渲染进程查询运行时配置用：后端地址、是否打包。
-    ipcMain.handle('fengmotion:runtime-config', () => ({
-      apiBaseUrl: API_BASE,
-      packaged: app.isPackaged,
-      platform: process.platform,
-      arch: process.arch,
-      distRoot: DIST_ROOT,
-    }))
+    ipcMain.handle('fengmotion:runtime-config', async event => {
+      trusted(event)
+      await startup
+      const apiBaseUrl = backend.apiBase
+      return {
+        apiBaseUrl,
+        startupFailed: !apiBaseUrl,
+        packaged: app.isPackaged,
+        platform: process.platform,
+        arch: process.arch,
+        distRoot: DIST_ROOT,
+      }
+    })
+    ipcMain.handle('fengmotion:restart-startup', event => {
+      trusted(event)
+      if (quitting) return
+      app.relaunch(relaunchOptions(app.isPackaged, process.platform, process.env))
+      app.quit()
+    })
+    ipcMain.handle('fengmotion:quit-startup', event => {
+      trusted(event)
+      app.quit()
+    })
 
     // 桌面端专属能力：选目录（浏览器 webkitdirectory 拿不到绝对路径）。
     // 对应 docs/contracts/asset.md §3.3 的 POST /assets/import 按绝对路径导入。
@@ -704,6 +670,14 @@ if (!gotLock) {
 
     createWindow()
 
+    app.on('activate', () => {
+      // macOS：点 dock 图标时若无窗口则重建
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      else restoreWindow()
+    })
+
+    await startup
+    if (quitting) return
     /* 打包态检查更新。状态只写日志与通知，不阻塞窗口 ——
        更新是后台行为，用户正在创作时不该被打断。 */
     if (preferences.updates) initUpdater((message) => {
@@ -711,31 +685,20 @@ if (!gotLock) {
       const win = BrowserWindow.getAllWindows()[0]
       win?.webContents.send('fengmotion:update-status', message)
     }, session => configureNetwork(session, preferences.proxyMode, preferences.proxy, false))
-
-    app.on('activate', () => {
-      // macOS：点 dock 图标时若无窗口则重建
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
-      else restoreWindow()
-    })
   })
 }
 
 /** 退出前收掉后端：应用关了不该留一个占着端口的 Java 进程。 */
-let backendStopping = false
-async function stopBackendOnce(): Promise<void> {
-  if (backendStopping) return
-  backendStopping = true
-  await backendHandle?.stop()
-  backendHandle = null
-}
-
-app.on('before-quit', (event) => {
-  quitting = true
-  if (backendHandle === null || backendStopping) return
-  /* 阻止这次退出，先优雅停后端再重新 quit。
-     不这样做的话，SIGTERM 还没发出去进程就没了，后端会成为孤儿。 */
+let backendStopped = false
+app.on('before-quit', event => {
+  if (backendStopped) return
   event.preventDefault()
-  void stopBackendOnce().finally(() => app.quit())
+  if (quitting) return
+  quitting = true
+  void backend.stop().finally(() => {
+    backendStopped = true
+    app.quit()
+  })
 })
 
 app.on('window-all-closed', () => {
@@ -744,7 +707,5 @@ app.on('window-all-closed', () => {
 
 // 捕获系统终止信号，确保退出前按进程组清理后端与其衍生子进程
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(sig, () => {
-    void stopBackendOnce().finally(() => app.quit())
-  })
+  process.on(sig, () => app.quit())
 }

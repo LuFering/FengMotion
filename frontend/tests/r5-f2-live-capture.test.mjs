@@ -46,3 +46,14 @@ test('both film and live reference the playhead frame and attach image + structu
   assert.match(read('src/features/workbench/components/stage/ElementInspectorPopover.tsx'), /<AnnotationBar/)
   assert.match(wb, /setComparisonAt\(\{ timeSeconds: liveFrameReady \? live\.time : previewTime \}\)/)
 })
+
+test('pure live draft (viewedPreview=null) stays eligible for capture, capability, and submit', () => {
+  const cap = read('src/features/workbench/hooks/stage/useFrameCapture.ts')
+  assert.match(cap, /if \(!viewedPreview && !live\) return null/)
+  assert.match(cap, /if \(!viewedPreview && c\.source !== 'live'\) return/)
+  assert.match(cap, /liveVisualId\(args\.projectId\)/)
+  const manifest = read('src/features/workbench/hooks/modify-target/useTimelineManifest.ts')
+  assert.equal((manifest.match(/hasPreview: Boolean\(viewedPreview \|\| liveTimeline\)/g) ?? []).length, 2)
+  const realModify = read('src/features/workbench/hooks/submit/useRealModify.ts')
+  assert.match(realModify, /scopeHint\?\.annotationBase\?\.live/)
+})

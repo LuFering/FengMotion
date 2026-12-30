@@ -9,7 +9,7 @@ before(async () => {
   server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   plan = await server.ssrLoadModule('/src/features/chat/model/sendPlan.ts')
   ev = await server.ssrLoadModule('/src/features/workbench/services/workbenchTargetEvaluator.ts')
-  ovr = await server.ssrLoadModule('/src/features/chat/components/leibox/leiboxOverrides.ts')
+  ovr = await server.ssrLoadModule('/src/features/chat/components/embedded-composer/composerOverrides.ts')
 })
 after(async () => { await server?.close() })
 
@@ -348,4 +348,100 @@ test('多区域草稿保持图片归属，大图不会绕过草稿容量限制',
     if (storage === undefined) delete globalThis.localStorage
     else globalThis.localStorage = storage
   }
+})
+
+test('纯实时草稿 v0 的 region 与 frame 支持 buildCreationScope，非 live 仍拒绝 v0', () => {
+  const liveBase = { version: 0, sourceHash: 'h0', live: true }
+  const region = ev.buildCreationScope({
+    kind: 'region',
+    baseVersion: 0,
+    atSeconds: 31.4,
+    regionPx: { x: 100, y: 80, width: 400, height: 220 },
+    frameWidth: 1920,
+    frameHeight: 1080,
+    annotationBase: liveBase,
+  })
+  assert.equal(region.ok, true)
+  assert.equal(region.scope.baseVersion, 0)
+  assert.deepEqual(region.scope.region, { x: 100, y: 80, width: 400, height: 220 })
+  const frame = ev.buildCreationScope({
+    kind: 'frame',
+    baseVersion: 0,
+    atSeconds: 12.5,
+    frameWidth: 1920,
+    frameHeight: 1080,
+    annotationBase: liveBase,
+  })
+  assert.equal(frame.ok, true)
+  assert.equal(frame.scope.baseVersion, 0)
+  assert.equal(ev.buildCreationScope({
+    kind: 'region',
+    baseVersion: 0,
+    atSeconds: 31.4,
+    regionPx: { x: 100, y: 80, width: 400, height: 220 },
+    frameWidth: 1920,
+    frameHeight: 1080,
+  }).ok, false)
+  assert.equal(ev.buildCreationScope({
+    kind: 'frame',
+    baseVersion: 0,
+    atSeconds: 12.5,
+    frameWidth: 1920,
+    frameHeight: 1080,
+  }).ok, false)
+})
+
+test('纯实时草稿 v0（viewedPreview=null）框选批注与无批注单帧均可评估通过，版本或哈希变化则拦截', () => {
+  const projectId = 'p-live'
+  const visualId = ev.liveVisualId(projectId)
+  const image = 'data:image/jpeg;base64,LIVE'
+  const live = { version: 0, sourceHash: 'h0', duration: 60, tracks: [] }
+  const entry = {
+    id: `preview:${visualId}:live:31400:100,80,400,220`,
+    role: 'target',
+    kind: 'preview',
+    source: { projectId, visualId, revision: 0, media: 'video', file: '' },
+    timeSeconds: 31.4,
+    bbox: { x: 100 / 1920, y: 80 / 1080, w: 400 / 1920, h: 220 / 1080 },
+    label: '工作稿 · 0:31.4 · 框选区域',
+    capture: { kind: 'region', source: 'live', atMs: 31400, frameWidth: 1920, frameHeight: 1080, region: { x: 100, y: 80, width: 400, height: 220 } },
+  }
+  const noteSnap = {
+    version: 0,
+    scope: 'selection',
+    pinned: true,
+    timelineNotes: { sourceHash: 'h0', entries: [entry] },
+    noteImages: { [entry.id]: image },
+    previewImage: image,
+    references: [entry],
+  }
+  const noteResult = ev.evaluateExecutableLocalTarget([entry], null, { id: entry.id, image }, 60, null, {
+    projectId, snapshot: noteSnap, sourceHash: null, live,
+  })
+  assert.equal(noteResult.status, 'valid_frame')
+  assert.deepEqual(noteResult.annotationBase, { version: 0, sourceHash: 'h0', live: true })
+  assert.equal(ev.evaluateExecutableLocalTarget([entry], null, { id: entry.id, image }, 60, null, {
+    projectId, snapshot: noteSnap, sourceHash: null, live: { ...live, sourceHash: 'moved' },
+  }).status, 'unsupported_target')
+
+  const frameRef = {
+    id: `preview:${visualId}:live:12500:`,
+    role: 'target',
+    kind: 'preview',
+    source: { projectId, visualId, revision: 0, media: 'video', file: '' },
+    timeSeconds: 12.5,
+    label: '工作稿 · 0:12.5',
+  }
+  const frameSnap = { version: 0, scope: 'scene', pinned: true, previewImage: image, references: [frameRef] }
+  const frameResult = ev.evaluateExecutableLocalTarget([frameRef], null, { id: frameRef.id, image }, 60, null, {
+    projectId, snapshot: frameSnap, sourceHash: null, live,
+  })
+  assert.equal(frameResult.status, 'valid_frame')
+  assert.deepEqual(frameResult.annotationBase, { version: 0, sourceHash: 'h0', live: true })
+  assert.equal(ev.evaluateExecutableLocalTarget([frameRef], null, { id: 'other', image }, 60, null, {
+    projectId, snapshot: frameSnap, sourceHash: null, live,
+  }).status, 'unsupported_target')
+  assert.equal(ev.evaluateExecutableLocalTarget([frameRef], null, { id: frameRef.id, image }, 60, null, {
+    projectId, snapshot: frameSnap, sourceHash: null, live: { ...live, version: 1 },
+  }).status, 'unsupported_target')
 })

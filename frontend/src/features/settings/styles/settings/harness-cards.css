@@ -1,15 +1,15 @@
 /* 引擎列表复用设置页分组。默认行置顶，模型和强度共用列起点。 */
-.set-mailx .set-ai .set-group-wrap > .set-group {
+.set-modal .set-ai .set-group-wrap > .set-group {
   box-shadow: none;
   border: 1px solid var(--set-card-ring);
   border-radius: 8px;
 }
 
-.set-mailx .set-engine-group .set-group-legend {
+.set-modal .set-engine-group .set-group-legend {
   min-height: 26px;
   padding-right: 0;
 }
-.set-mailx .set-engine-group .set-group-legend-badge {
+.set-modal .set-engine-group .set-group-legend-badge {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -38,8 +38,8 @@
   container: set-engines / inline-size;
   min-width: 0;
 }
-.set-mailx .set-engine-group .set-group > .set-hcards { padding-block: 0; }
-.set-mailx .set-engine-group .set-group > .set-agent-more { padding-block: 6px; }
+.set-modal .set-engine-group .set-group > .set-hcards { padding-block: 0; }
+.set-modal .set-engine-group .set-group > .set-agent-more { padding-block: 6px; }
 .set-hcard {
   display: grid;
   grid-template-columns: 22px minmax(125px, .8fr) minmax(0, 1.6fr) 66px 58px;

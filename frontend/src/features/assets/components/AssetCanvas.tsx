@@ -230,7 +230,7 @@ const AssetFileRow = memo(function AssetFileRow({
   ].filter(Boolean).join(' · ')
   return (
     <div
-      className="mya-file-row"
+      className="mya-file-row" data-agent-object={a.id}
       data-on={isDetail || undefined}
       data-picked={isSelected || undefined}
       data-pending={inPending || undefined}
@@ -327,7 +327,7 @@ const AssetMediaCard = memo(function AssetMediaCard({
       : undefined
   return (
     <div
-      className="mya-card"
+      className="mya-card" data-agent-object={a.id}
       style={style}
       data-media={a.mediaType}
       data-alpha={mayHaveAlpha(a) || undefined}
@@ -777,7 +777,7 @@ export function AssetCanvas({
               return (
                 <div
                   key={a.id}
-                  className="mya-row"
+                  className="mya-row" data-agent-object={a.id}
                   data-on={detailId === a.id || undefined}
                   data-picked={selected.has(a.id) || undefined}
                   data-pending={inPending || undefined}

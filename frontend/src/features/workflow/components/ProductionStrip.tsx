@@ -1,10 +1,9 @@
+import { useExtractProduction } from '../hooks/useExtractProduction'
 import { reportWorkflow } from '../services/workflowSignals'
 import { PRODUCTION_NAMES } from '../model/production'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Button } from '@/shared/ui/button'
 import { MenuSelect } from '@/shared/components/MenuSelect'
-import { toast } from '@/shared/lib/toast'
-import { errorMessage } from '@/shared/lib/errorMessage'
 import { statusOf } from '@/shared/lib/status'
 import type { SkillWorkflowState } from '@/api/skillWorkflow'
 import type { ProjectBotTask } from '@/features/bots/model/projectTasks'
@@ -13,7 +12,6 @@ import type { WorkflowLaunch } from '../Workflow'
 import type { ProductionStation, WorkflowDef } from '../model/workflowTypes'
 import { productionProgress, resolveProduction } from '../model/production'
 import { useProductionFacts } from '../hooks/useProduction'
-import { extractProduction } from '../services/extractProduction'
 import { ProductionFace } from '../model/productionMembers'
 import '../styles/production-strip.css'
 
@@ -26,24 +24,14 @@ interface ProductionProps {
 
 export function ProductionActions({ projectId, workflows, bindingId, chosen, onChoose, onOpen, version, busy }:
   Omit<ProductionProps, 'ledger' | 'tasks' | 'revision'>) {
-  const [saving, setSaving] = useState(false)
+  const { saving, save } = useExtractProduction(projectId, onOpen)
   const wf = resolveProduction(workflows, projectId, bindingId, chosen)
   const available = workflows.filter(w => w.projectId === projectId && w.path !== 'structured' && (!w.sourceSkillId || w.id === bindingId))
-  const save = async () => {
-    if (saving || !version) return
-    setSaving(true)
-    try {
-      const template = await extractProduction(projectId, version)
-      toast('已存为可复用的工作流，原项目保持不变')
-      onOpen({ projectId, templateId: template.id })
-    } catch (cause) { toast(errorMessage(cause, '工作流提炼失败，请重试。')) }
-    finally { setSaving(false) }
-  }
   return <>
     {available.length && (available.length > 1 || !wf) ? <MenuSelect label="" ariaLabel="查看制片线" value={wf?.id ?? ''} onChange={onChoose}
       options={[...(!wf ? [{ value: '', label: '选择制片线' }] : []), ...available.map(w => ({ value: w.id, label: w.name }))]} /> : wf && <Button size="xs" variant="ghost" title={wf.name}
         onClick={() => onOpen({ projectId, workflowId: wf.id })}>制片线</Button>}
-    {version > 0 && <Button variant="ghost" size="xs" disabled={saving || busy} title="析木只提炼需求结构、素材槽位、技能和成员分工。保留当前项目。" onClick={() => void save()}>{saving ? '正在提炼…' : '存为工作流'}</Button>}
+    {version > 0 && <Button variant="ghost" size="xs" disabled={saving || busy} title="析木只提炼需求结构、素材槽位、技能和成员分工。保留当前项目。" onClick={() => void save(version)}>{saving ? '正在提炼…' : '存为工作流'}</Button>}
   </>
 }
 
@@ -64,7 +52,9 @@ export function ProductionStrip(props: ProductionProps) {
   const runningMember = (nodeId: string) => {
     const active = tasks.find(t => t.projectId === projectId && t.selection?.workflowId === wf.id
       && t.selection.nodeId === nodeId && projectTaskState(t).s === 'running')
-    return active ? { role: roleFor(active), name: active.botName } : undefined
+    if (!active) return
+    const role = roleFor(active)
+    return role === 'environment' || role === 'architect' ? undefined : { role, name: active.botName }
   }
   const cells = [
     ...stations.filter(s => s.side === 'before').map(node),

@@ -1,46 +1,67 @@
-import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
+import { useState } from 'react'
+import { useCrew } from '@/features/bots/components/crewContext'
+import { useBotStore } from '@/features/bots/model/botStore'
+import { logFilters, mergeExecutionLog, type LogFilter } from '../../model/executionLog'
+import type { WorkbenchConsoleProps } from './WorkbenchConsole'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
-import { HistoryHeader, HistoryLoading } from '../ConsoleChrome'
-import { useConsoleRecords } from '@/features/workbench/hooks/rightpanel/useConsoleRecords'
+import { HistoryLoading } from '../ConsoleChrome'
+import type { useConsoleRecords } from '@/features/workbench/hooks/rightpanel/useConsoleRecords'
 import { recordDuration, recordTime, type RecordItem } from '@/features/workbench/components/console/consoleRecords'
 import '@/features/workbench/components/console/console.css'
 
-/**
- * 控制台「记录」页签：每次创作任务或出片任务一行（后端真实列表），只陈述任务事实 ——
- * 状态、耗时、产出的版本、失败原因。失败且留有用户原话的任务可把原话放回输入框重新编辑；
- * 出了版本的从这里跳到「版本」页签，播放、下载、恢复都在那里。
- */
-export function RecordPanel({ projectId, renderBusy = false, messages, activeSessionId = null, onRevealRound, onRetry, onOpenVersions, onNotice }: {
-  projectId: string
-  renderBusy?: boolean
-  messages: readonly ChatMessage[]
-  activeSessionId?: string | null
+export function RecordPanel({ projectId, records, projectRuns, onOpenBots, onOpenWorkflow, onRevealRound, onRetry, onOpenVersions }: Pick<WorkbenchConsoleProps,
+  'projectId' | 'projectRuns' | 'onOpenBots' | 'onOpenWorkflow'> & {
+  records: ReturnType<typeof useConsoleRecords>
   onRevealRound?: (roundId: string, sessionId?: string | null) => void
   /** 把用户原话放回输入框，等用户编辑或发送。 */
   onRetry?: (item: RecordItem) => void
   /** 跳到「版本」页签并定位到这一版 */
   onOpenVersions?: (version: number) => void
-  onNotice?: (message: string) => void
 }) {
-  const { items, loaded, error, retry, cancelRecord, stoppingIds } = useConsoleRecords(projectId, messages, activeSessionId, onNotice, renderBusy)
+  const { items, loaded, error, retry, cancelRecord, stoppingIds } = records
+  const crew = useCrew()
+  const { bots, runs } = useBotStore()
+  const [filter, setFilter] = useState<LogFilter>('全部')
+  const filterRef = useSlidingIndicator({ activeKey: filter })
+  const entries = mergeExecutionLog(projectId, items, crew?.items ?? [], bots, runs, projectRuns, filter)
+  const includeJobs = filter === '全部' || filter === '创作与出片'
   return (
-    <div className="fw-scroll wb-side-page wb-rec" role="tabpanel" aria-label="记录" tabIndex={0}>
-      <HistoryHeader title="制作记录">
-        {items.length > 0 && <span>共 {items.length} 条</span>}
-      </HistoryHeader>
-      {error ? <NoticeBanner className="wb-rec-error" tone="error" title="执行记录读取失败" body={error}
+    <>
+      <div ref={filterRef} className="wb-filter-row fm-slide fm-slide-track" role="group" aria-label="日志分类">
+        <span className="fm-slide-thumb" aria-hidden="true" />
+        {logFilters.map(value => <Button key={value} size="xs" variant="ghost" type="button"
+          aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</Button>)}
+      </div>
+      {crew?.error && (filter === '全部' || filter === 'Bot') && <NoticeBanner tone="warn" title="Bot 任务正在重连"
+        action={{ label: '重试', onClick: crew.reload }} />}
+      {includeJobs && error ? <NoticeBanner className="wb-rec-error" tone="error" title="执行记录读取失败" body={error}
         action={{ label: '重试', icon: 'refresh', onClick: retry }} /> : null}
-      {!loaded && !error ? (
+      {includeJobs && !loaded && !error && !entries.length ? (
         <HistoryLoading label="正在读取制作记录" />
-      ) : items.length === 0 ? (
-        error ? null : <EmptyState icon="history" title="还没有执行记录" body="开始制作后，可在这里查看每次任务的结果和对应的成片版本。" />
+      ) : entries.length === 0 ? (
+        includeJobs && error ? null : <EmptyState icon="history" title="还没有执行记录" body="开始制作后，可在这里查看每次任务的结果和对应的成片版本。" />
       ) : (
         <ol className="wb-rec-list">
-          {items.map((it) => {
+          {entries.map((it) => {
+            if (it.kind === 'bot' || it.kind === 'workflow') {
+              return <li key={it.id} className="wb-rec-item">
+                <div className="wb-rec-meta">
+                  <span className="wb-rec-status"><i className="fm-dot" data-s={it.status.s} />{it.status.label}</span>
+                  <time dateTime={it.at}>{recordTime(it.at)}</time>
+                </div>
+                <Button size="xs" variant="ghost" className="wb-rec-target"
+                  disabled={it.kind === 'bot' ? !onOpenBots : !onOpenWorkflow}
+                  onClick={() => it.kind === 'bot' ? onOpenBots?.(it.target) : onOpenWorkflow?.({ projectId, workflowId: it.workflowId })}>
+                  <span>{it.kind === 'bot' ? 'Bot' : '工作流'} · {it.title}</span><UiIcon icon={SemIcons.external} size="xs" />
+                </Button>
+                {it.detail && <p className="wb-rec-detail">{it.detail}</p>}
+              </li>
+            }
             const canReveal = Boolean(it.userMessageId && onRevealRound)
             const running = it.status.s === 'running'
             const stopping = Boolean(stoppingIds[it.id])
@@ -50,7 +71,7 @@ export function RecordPanel({ projectId, renderBusy = false, messages, activeSes
             const failureText = it.failure?.text ?? it.detail
             const failureTitle = it.failure?.raw && it.failure.raw !== failureText ? it.failure.raw : undefined
             return (
-              <li key={it.id} className="wb-rec-item">
+              <li key={it.id} className="wb-rec-item" data-tone={it.status.s}>
                 <div className="wb-rec-meta">
                   <span className="wb-rec-status">
                     <span className="fm-dot" data-s={it.status.s} aria-hidden="true" />
@@ -93,6 +114,6 @@ export function RecordPanel({ projectId, renderBusy = false, messages, activeSes
           })}
         </ol>
       )}
-    </div>
+    </>
   )
 }

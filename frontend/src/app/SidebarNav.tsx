@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, navOwnerOf, type NavNode, type ViewId } from '@/shared/navigation/views'
 import { NavChevron, NavGlyph } from '@/shared/icons/NavGlyph'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { toast } from '@/shared/lib/toast'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -26,6 +27,7 @@ export function SidebarNav({
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED))
   const owner = navOwnerOf(current)
+  const navRef = useSlidingIndicator({ activeKey: owner, deps: [collapsed, expanded] })
 
   const toggle = (label: string) =>
     setExpanded((prev) => {
@@ -36,7 +38,8 @@ export function SidebarNav({
     })
 
   return (
-    <nav className="hm-nav" id="hm-sidebar-nav" aria-label="主导航">
+    <nav ref={navRef} className="hm-nav fm-slide" id="hm-sidebar-nav" aria-label="主导航">
+      <span className="fm-slide-thumb" aria-hidden="true" />
       {NAV.map((node) => {
         if (node.children) {
           return (

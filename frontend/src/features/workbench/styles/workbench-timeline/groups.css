@@ -23,11 +23,11 @@
 #pane-flow .wb-a2 :is(.wb-tl-group-label, .wb-tl-lane-label, .wb-tl-film-gutter, .wb-tl-mix-head) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 3px;
   min-width: 0;
   min-height: var(--wb-tl-lane-h);
   margin-right: 9px;
-  padding: 0 7px 0 8px;
+  padding: 0 5px 0 4px; /* 右侧让出把手的半宽，保留眼睛按钮的完整热区。 */
   overflow: hidden;
   border-radius: var(--fm-radius-ctl) 0 0 var(--fm-radius-ctl);
   transition: background-color 120ms ease;
@@ -47,11 +47,11 @@
   color: var(--track-ink, var(--tx2));
 }
 .wb-tl-gutter-icon svg { width: 16px; height: 16px; }
-.wb-tl-gutter-icon.is-sub { margin-left: 10px; }
+.wb-tl-gutter-icon.is-sub { margin-left: 3px; }
 .wb-tl-head-text {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
 }
@@ -71,18 +71,21 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-@container (width < 685px) {
-  .wb-tl-head-count { display: none; }
-  .wb-tl-gutter-icon.is-sub { margin-left: 0; }
-  #pane-flow .wb-a2 .wb-tl-group[data-cat='audio'] :is(.wb-tl-group-label, .wb-tl-lane-label) {
-    padding-inline: 1px;
-    gap: 2px;
-    margin-right: 7px;
-  }
-  .wb-tl-head-text { gap: 3px; }
-  #pane-flow .wb-a2 .wb-tl-head-text .wb-tl-track-fold { margin-inline: -4px -3px; }
-  #pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl { width: 21px; }
-  #pane-flow .wb-a2 :is(.wb-tl-group-label, .wb-tl-lane-label, .wb-tl-film-gutter, .wb-tl-mix-head) { gap: 6px; padding-inline: 4px; }
+.wb-tl-group-label, .wb-tl-lane-label { position: relative; container: tl-label / inline-size; }
+/* 徽标和改动提示同时出现时，给名称及折叠箭头保留空间。
+   极窄时将控制组整体移至下一行，右侧片段仍随同一网格行等高。 */
+#pane-flow .wb-a2 .wb-tl-group-label { flex-wrap: wrap; row-gap: 0; }
+.wb-tl-group-label .wb-tl-head-text { min-width: 56px; }
+.wb-tl[data-gutter-compact] .wb-tl-group-label .wb-tl-head-text { min-width: 46px; }
+@container tl-label (width < 130px) {
+  :is(.wb-tl-group-label, .wb-tl-lane-label) > .wb-tl-gutter-icon { display: none; }
+  #pane-flow .wb-a2 .wb-tl[data-gutter-compact] .wb-tl-track-ctl { width: 18px; }
+}
+.wb-tl[data-gutter-compact] .wb-tl-head-count { display: none; }
+.wb-tl[data-gutter-compact] .wb-tl-gutter-icon.is-sub { margin-left: 0; }
+#pane-flow .wb-a2 .wb-tl[data-gutter-compact] :is(.wb-tl-group-label, .wb-tl-lane-label, .wb-tl-film-gutter, .wb-tl-mix-head) {
+  padding-left: 1px;
+  gap: 2px;
 }
 #pane-flow .wb-a2 .wb-tl-head-text .wb-tl-track-fold {
   flex: none;
@@ -129,7 +132,7 @@
   order: 8;
 }
 #pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl {
-  width: 24px;
+  width: 20px;
   height: 22px;
   border-radius: 5px;
   color: var(--tx3);
@@ -151,7 +154,6 @@
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0;
-  width: 20px;
 }
 #pane-flow .wb-a2 .wb-tl-track-ctls .wb-tl-track-ctl[data-kind='solo'][data-on] {
   color: #fff;
@@ -178,6 +180,7 @@
 #pane-flow .wb-a2 .wb-tl-track-ctls[data-static] .wb-tl-track-flag { width: 22px; height: 22px; color: var(--tx3); }
 
 /* 命中 / 改动微标 */
+.wb-tl[data-gutter-compact] .wb-tl-group-hits { display: none; }
 .wb-tl-group-hits {
   flex: none;
   min-width: 15px;
@@ -215,6 +218,10 @@
   height: 5px;
   border-radius: 50%;
   background: var(--acc);
+}
+@container tl-label (width < 210px) {
+  .wb-tl-change-badge { padding-inline: 4px; }
+  .wb-tl-change-badge::before { display: none; }
 }
 .wb-tl-change-badge:hover { border-color: var(--acc); }
 
@@ -811,11 +818,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
   .wb-tl-tip,
   .wb-tl-more-pop,
   .wb-tl-span-pop { animation: none; }
-}
-
-@container (max-width: 560px) {
-  .wb-tl-group-label .wb-tl-group-hits,
-  .wb-tl-focus-pill .wb-tl-focus-label { display: none; }
 }
 
 /* ── 时间线插槽高度、根焦点与监看分隔条 ─────────────────────── */

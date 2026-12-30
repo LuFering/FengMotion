@@ -1,5 +1,17 @@
 # 后端架构与目录归属
 
+## 环境勘景与透明回执（2026-12-29）
+
+`project/service/ProjectEnvironmentService` 绑定私有授权、快照与抓拍，`EnvironmentSource` 处理限额和路径，`EnvironmentFacts` 生成事实文件。`creation/service/EnvironmentTools` 供父回合和析境共用。`BotArchitecture` 执行只读架构任务，`BotReceipt` 投影新旧账本，`common/LocalPrivacy` 处理宿主信息。抓拍桥在 `remotion/env-live-capture.mjs`。
+
+## 2026-12-29 · 产物与项目统计
+
+`common.ManagedPaths` 校验项目和数据目录下的受管路径。`render.service.RenderScratch` 管理本次渲染的私有副本，`project.service.ArtifactMaintenance` 对照 SQLite 检查恢复标记及超时暂存文件。`project.domain.ProjectMediaSummary` 由 `creation.service.CurrentMediaSummary` 实现，复用审片及轨道校验，保持项目模块单向依赖。
+
+## 工作台权限（2026-12-29）
+
+harness/domain/PermissionMode 定义线上的档位。harness/client/ToolPermissions 在各协议适配器内检查结构化操作，用 ApprovalHandler 请求表决。creation/store/PendingApprovalStore 实现该接口并绑定 ActiveProcessRegistry 的取消通知。creation/api/CreationController 提交表决，ApprovalInboxController 提供跨项目定位。harness 不依赖 creation。
+
 ## 长片制作（2026-12-28）
 
 创作模块的 StillsBudgetController 只扣减活跃轮次额度。SourceDraftService 和 SourceTargetService 负责轮次释放。PreviewRenderController、PreviewRenderService 属于 render，复用 ProjectFilmRenderer 与项目操作锁，缓存不写版本。场景仓储在工作稿写回后更新阶段，正式 MP4 与版本快照在同一事务提交。

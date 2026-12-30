@@ -1,5 +1,17 @@
 # 契约 · 设置界面与现有后端
 
+## 2026-12-30 · Bot 与权限
+
+- 从设置分区或「打开 Bot 设置」进入总览。专员设置按界面域定位，任务成员用既有注册标识定位。打开设置不切换项目、不新建成员、不发起制作。检查更新仍定位「关于与诊断」。
+- 全局 Bot 六类动作与五位专员的权限、专员说明和 Harness 调用开关读取同一个 ActionRegistry。原有本机键、授权范围、项目绿灯和审计摘要保持独立，通用设置的导入及恢复默认不授予 Bot 权限。修改权限会使旧审批失效。
+- 模型、解读偏好和默认轨道方案使用[原成员与方案接口](bots-ui.md)。预览成员首次保存时沿用同一标识。全局方案只在设置中写入，项目中按已有修订预览、选择和应用。普通项目指派仍在 Bot 协作页。
+
+## 2026-12-29 · 默认权限和能力探测
+
+AI 设置保存本机偏好 defaultPermissionMode，默认 full_access。历史草稿 query 迁移到 plan，modify 采用默认权限。显式选择按草稿保留，切换引擎不自动扩大授权。
+
+`GET /api/harnesses` 的 capabilities 保留 readOnlyPlan，新增 permissionModes 字符串数组和 interactiveApproval 布尔值。Codex、Claude Code、OpenCode 支持[五档权限](agent.md)，交互审批面向协议上报的请求。DSH 只声明 plan、full_access 和 interactiveApproval=false。旧后端缺少声明时只提供完全访问和 readOnlyPlan 允许的规划。
+
 ## 2026-12-28 · 渲染并发
 
 桌面偏好 concurrency 允许 0（自动）或 1–4（显式上限）。桥接调用 set 传数值。自动模式启动后端时清空 FENGMOTION_RENDER_CONCURRENCY，普通渲染沿用单页，长片代理按剩余资源分配 1–3 页。已有值优先保留，切换需重启。

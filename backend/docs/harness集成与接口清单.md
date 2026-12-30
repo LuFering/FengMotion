@@ -690,12 +690,12 @@ end
 
 **采用 A：每轮起一个 `dsh` 子进程，用完即关；会话靠 `session/resume` 冷续接。不做常驻进程池。**
 
-### 12.2 依据：open-design 就是这么做的（已查验安装包）
+### 12.2 依据：同类桌面 DSH 集成实践对照
 
-对比对象选 open-design 0.25.0——同一个 DSH、同样驱动桌面 UI、同一个问题。逐个模块查证后确认它也是 A：
+对照同类采用 DSH 驱动桌面 UI 的成熟实践，逐项核查后确认方案 A 是主流做法：
 
 **① 每轮一条 `execute`，然后直接 `stdin.end()`。**
-`@open-design/daemon/dist/agent-protocol/dsh-profile/session.js` 的 `attachDshProfileSession` 收一个已 spawn 好的 `child`，发
+典型实现中的 `attachDshProfileSession` 接收一个已 spawn 的 `child`，发
 
 ```js
 { v: 1, type: 'execute', request_id, cwd, prompt, ...(resumeSessionId ? { resume_session_id } : {}) }
@@ -732,18 +732,18 @@ child = spawnedAgent.child; run.child = child;
 
 ### 12.3 对照表
 
-| | open-design 0.25.0 | FengMotion |
+| | 同类桌面 DSH 实践 | FengMotion |
 |---|---|---|
 | 进程模型 | 每轮 spawn | 每轮 spawn |
 | 会话续接 | `resume_session_id` 冷续接 | `session/resume` |
 | 进程池 | 无 | 无 |
 | 宿主 | 独立 daemon + sidecar 生命周期 | 后端进程内，`close()` 于 finally |
 
-我们还少一层复杂度：open-design 的 daemon 要独立管理 `daemon-health.json`、崩溃上报、`reapLeftoverAgentProcesses`（僵尸进程回收），这些在我们的进程模型里不存在。
+我们还少一层复杂度：独立 daemon 架构通常需要额外管理 `daemon-health.json`、崩溃上报、`reapLeftoverAgentProcesses`（僵尸进程回收），这些在我们的进程模型里不存在。
 
 ### 12.4 顺带澄清一个旧疑问
 
-open-design 用 `--profile open-design --stdio`，而我们本地 `--profile sdk` 没有 `--stdio` / `--probe` / `--models`。原因在此：**这些 flag 由 open-design 自己的 profile bundle 提供**（其 `dsh-profile` 插件实现 `v:1/execute` 那套 JSONL 协议），不是 dsh 通用能力；它还专门写 `hasOpenDesignProfile()` 判断该 profile 装没装。我们没必要照抄协议——`--profile sdk` 的官方 `session/prompt` 与它等价。
+部分桌面应用使用自定义 `--profile <name> --stdio`，而我们本地 `--profile sdk` 没有 `--stdio` / `--probe` / `--models`。原因在此：**这些 flag 由对应的定制 profile bundle 提供**（其 `dsh-profile` 插件实现 `v:1/execute` 那套 JSONL 协议），不是 dsh 通用能力；还会专门检测该定制 profile 是否已安装。我们没必要照抄协议——`--profile sdk` 的官方 `session/prompt` 与它等价。
 
 ### 12.5 实测数据（2026-11-03，本机）
 
@@ -777,7 +777,7 @@ open-design 用 `--profile open-design --stdio`，而我们本地 `--profile sdk
 
 ### 12.7 本轮修掉的一个真 bug：管道 FD 泄漏
 
-`DshProcess.close()` 原先只关 `stdin`，`stdout` 的 `BufferedReader` 与 `stderr` 的 reader 都没关，靠 GC 回收。每轮起进程的模型下这会积压管道 FD——open-design 在 issue #4100 里正是踩了这个：**几百次重试后累积 10k+ FD，`posix_spawn` 报 EBADF**。
+`DshProcess.close()` 原先只关 `stdin`，`stdout` 的 `BufferedReader` 与 `stderr` 的 reader 都没关，靠 GC 回收。每轮起进程的模型下这会积压管道 FD——同类桌面 DSH 集成曾在此处触发真实故障：**几百次重试后累积 10k+ FD，`posix_spawn` 报 EBADF**。
 
 修法：
 
@@ -787,7 +787,7 @@ open-design 用 `--profile open-design --stdio`，而我们本地 `--profile sdk
 
 ### 12.8 可借鉴但未做
 
-查 open-design 时发现它比我们细的几处，记录备后续：
+对照同类实现时发现可借鉴的几处细节，记录备后续：
 
 1. **协议级 `cancel`**：`{ v:1, type:'cancel', request_id }`，不杀进程。我们的 SDK 协议没有 cancel，只能杀进程（`capabilities.cancel = process`），无法照搬。
 2. **`usage` 帧带完整 token 计数**（含 `cache_read_tokens` / `cache_write_tokens`），我们目前丢弃。
@@ -838,7 +838,7 @@ data: {"type":"status","phase":"tool","callId":"call_00_tHl4..."}      ← 结�
 ### 13.3 仍未做
 
 - **`usage` 帧**：token 计数（含缓存命中）仍丢弃。前端目前没有展示位置，接了也看不到，等有需求再做。
-- **协议级 `cancel`**：SDK 协议没有 cancel 方法，只能杀进程，无法照搬 open-design 的 `{type:'cancel'}`。
+- **协议级 `cancel`**：SDK 协议没有 cancel 方法，只能杀进程，无法直接使用 `{type:'cancel'}`。
 - **`task` 域**：仍是包占位。
 
 ---

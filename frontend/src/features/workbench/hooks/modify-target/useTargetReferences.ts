@@ -1,4 +1,5 @@
 import { removeDraftReferences } from '@/features/workbench/model/draftReferences'
+import { liveVisualId } from '@/features/workbench/services/workbenchTargetEvaluator'
 import type * as React from 'react'
 import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
@@ -148,6 +149,11 @@ export function useTargetReferences({ onLocateScene, aiModifyTargetCapability, b
   const locateReference = (ref: AgentReference) => {
     if (ref.kind === 'preview') {
       setComparison(null); setEditMode(false)
+      if (ref.source.visualId === liveVisualId(project.id)) {
+        setSelectedVisual(null)
+        setPreviewLocation({ visualId: ref.source.visualId, timeSeconds: ref.timeSeconds, bbox: ref.bbox })
+        return
+      }
       const visual = stage.visuals.find((v) => v.id === ref.source.visualId)
       if (!visual) { setNotice('这条意见对应的预览已不可用。'); return }
       setSelectedVisual(visual.id === stageLead?.id ? null : { id: `stage:${visual.id}`, name: visual.name, kind: 'testfilm', mediaType: visual.media, filePath: visual.file })

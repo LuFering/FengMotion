@@ -1,78 +1,187 @@
 .bt-crew-card, .bt-crew-form, .bt-crew-panel[data-slot] {
-  min-width: 0; font-size: 13px; line-height: 1.55; color: var(--tx); overflow-wrap: anywhere;
+  min-width: 0; font-size: 13px; line-height: 1.55; color: var(--fg); overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums; text-align: left;
 }
 .bt-crew-panel[data-slot] {
-  width: min(316px, calc(100vw - 24px)); padding: 14px; overflow: auto;
+  width: min(312px, calc(100vw - 24px)); padding: 12px; overflow: auto; overscroll-behavior: contain;
+  box-shadow: var(--fm-shadow-float);
   max-height: min(540px, var(--radix-popover-content-available-height)); background: var(--fm-island);
-  border: 1px solid var(--line); border-radius: var(--fm-radius-panel, 14px);
+  border: 1px solid var(--line); border-radius: var(--fm-radius-panel);
+}
+/* 最窄工作台也要露出居中的播放按钮，并给右下审批卡留出间隔。 */
+@media (max-width: 760px) {
+  .bt-crew-panel[data-slot] { width: min(284px, calc(100vw - 24px)); padding-inline: 8px; }
 }
 .bt-crew-form > * + * { margin-top: 8px; }
 .bt-crew-form > :is(small, label, strong) { display: block; }
-.bt-crew-form label { display: flex; align-items: center; justify-content: space-between; }
-.bt-crew-form label input { width: 90px; }
 .bt-crew-form :is(input, textarea) { font-size: 13px; }
 .bt-crew-form textarea { max-height: 140px; }
 .bt-crew-card {
-  display: grid; gap: 6px; padding: 11px 12px; margin: 8px 0; border: 1px solid var(--line);
-  border-radius: var(--fm-radius-ctl, 9px); background: var(--fm-island);
+  display: grid; gap: 6px; padding: 12px; margin: 8px 0; border: 1px solid var(--line);
+  border-radius: var(--fm-radius-card); background: var(--fm-island);
 }
 .bt-crew-line, .bt-crew-actions, .bt-crew-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .bt-crew-card .bt-crew-actions:empty { display: none; }
 .bt-crew-state { margin-left: auto; }
 .bt-crew-card p { margin: 0; white-space: pre-wrap; }
-.bt-crew-card summary, .bt-crew-form summary { cursor: pointer; color: var(--acc-fg, var(--acc)); }
-.bt-crew-card small, .bt-crew-form small, .bt-crew-state { font-size: 11px; color: var(--tx2); }
+.bt-crew-card small, .bt-crew-form small, .bt-crew-state { font-size: 11px; color: var(--dim); }
 .bt-crew-diff { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; white-space: pre-wrap; margin-block: 6px; }
-.bt-crew-diff span { color: var(--tx2); }
+.bt-crew-diff span { color: var(--dim); }
 .bt-crew-actions button { max-width: 100%; height: auto; min-height: 26px; white-space: normal; }
 .bt-crew-trigger[data-slot] { display: inline-flex; position: relative; flex: none; height: 26px; padding: 0 2px; gap: 5px; }
-.bt-crew-trigger .fm-dot { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 1px var(--fm-island); }
+.bt-crew-trigger .fm-dot { position: absolute; top: 0; right: 0; outline: 1px solid var(--fm-island); }
 .bt-crew-trigger .bt-member-face { width: 22px; height: 22px; }
 .bt-crew-card [role="alert"], .bt-crew-form [role="alert"] { color: var(--warn); }
 .bt-crew-images { display: flex; align-items: center; gap: 4px; }
-.bt-crew-images img { min-width: 0; max-width: 100%; flex: 1; border-radius: 4px; }
-.bt-crew-form[open] { padding-block: 8px; }
+.bt-crew-images img { min-width: 0; max-width: 100%; flex: 1; border-radius: var(--fm-radius-mark); }
 .bt-crew-actions .bt-crew-trigger[data-slot] { padding-inline: 6px; }
 .bt-crew-preflight { display: flex; align-items: center; justify-content: space-between; margin: 10px 4px; font-size: 12px; }
 
 /* 轨道图标独立保留，只有明确指派或连接时才组成胶囊。 */
 .bt-crew-trigger[data-slot][data-link] {
   display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 2px 3px 2px 5px;
-  color: var(--tx2); border: 1px solid var(--line); border-radius: 99px; background: var(--fm-island);
+  color: var(--dim); border: 1px solid var(--line); border-radius: var(--fm-radius-pill); background: var(--fm-island);
 }
 .bt-crew-trigger[data-link] .wb-tl-gutter-icon.is-sub { margin-left: 0; }
 .bt-crew-trigger[data-link] :is(.bt-member-face, .bt-avatar) { width: 20px; height: 20px; }
-#pane-flow .wb-a2 :is(.wb-tl-group-label, .wb-tl-lane-label):has(.bt-crew-trigger[data-link]) {
-  gap: 4px; padding-inline: 4px;
+/* 轨头较窄时保留连接标记与成员头像，给名称和计数留空间。 */
+@container tl-label (width < 210px) {
+  .bt-crew-trigger[data-link] .wb-tl-gutter-icon { display: none; }
+  .wb-tl-group-label:has(.wb-tl-change-badge) .bt-crew-trigger[data-link]:has(.bt-member-face) .bt-link-symbol { display: none; }
 }
-.wb-tl:has(.bt-crew-trigger[data-link]) { --wb-tl-gutter: clamp(176px, 19cqi, 198px); }
-@container (width < 530px) {
-  .wb-tl:has(.bt-crew-trigger[data-link]) { --wb-tl-gutter: 148px; }
+@container tl-label (width < 175px) {
+  .bt-crew-trigger[data-link]:has(.bt-member-face) .bt-link-symbol { display: none; }
+  .bt-crew-trigger[data-slot][data-link] { padding-inline: 1px; }
 }
-.bt-crew-trigger[data-link] .bt-link-symbol { width: 13px; height: 13px; color: var(--tx3); }
+.bt-crew-trigger[data-link] .bt-link-symbol { width: 13px; height: 13px; color: var(--hint); }
 .bt-crew-trigger[data-link] .fm-dot { width: 7px; height: 7px; top: -1px; right: 0; }
 .bt-crew-trigger[data-link="running"] .bt-link-symbol { color: var(--acc-fg, var(--acc)); }
 .bt-crew-trigger[data-link="waiting"] .fm-dot { background: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-reduce-motion="true"]) .bt-crew-trigger[data-link="running"] .bt-link-symbol {
+  html:not([data-motion="reduce"]) .bt-crew-trigger[data-link="running"] .bt-link-symbol {
     animation: bt-link-pulse 1.6s ease-in-out infinite;
   }
 }
 @keyframes bt-link-pulse { 50% { opacity: .44; transform: scale(.9); } }
-.bt-connection { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.bt-connection small { display: block; color: var(--tx2); }
-.bt-connection + .bt-crew-form { margin-top: 12px; }
-.bt-linked-count[data-slot], .bt-connect-track[data-slot] { color: var(--tx2); min-width: 0; gap: 2px; padding-inline: 3px; }
-.bt-connect-track[data-slot] { width: 0; opacity: 0; padding: 0; margin-right: -8px; overflow: hidden; }
+.bt-crew-policy {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  color: var(--dim); font-size: var(--fm-text-meta); font-weight: 400; white-space: nowrap;
+}
+.bt-crew-policy > span { margin-right: 4px; font-size: var(--fm-text-body); font-weight: 600; color: var(--fg); }
+/* 轨头和顶栏实况共用同一层轻选中状态，不写入时间线的实际选择。 */
+#pane-flow .wb-a2 :is(.wb-tl-group-head-row, .wb-tl-lane-row):is([data-partner-preview="true"], :has(.bt-crew-trigger[aria-expanded="true"])) {
+  & > :is(.wb-tl-group-label, .wb-tl-lane-label) {
+    background: var(--sel);
+    box-shadow: inset 2px 0 var(--acc-fg, var(--acc));
+  }
+  & > .wb-tl-lane {
+    background: var(--soft);
+    outline: 1px solid var(--line2);
+    outline-offset: -1px;
+  }
+}
+.bt-connection, .bt-order-time, .bt-order-member, .bt-order-flow, .bt-order-flow > span, .bt-order-actions {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.bt-connection { min-height: 24px; margin-bottom: 4px; }
+.bt-connection strong, .bt-order-flow small, .bt-caption-sample > span:nth-child(2) {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bt-connection strong { font-weight: 600; }
+.bt-connected small, .bt-crew-panel > small, .bt-mention small, .bt-order-time {
+  color: var(--dim); font-size: var(--fm-text-meta);
+}
+.bt-connection button { margin-left: auto; color: var(--dim); }
+.bt-order-time { flex: none; gap: 4px; }
+.bt-order-member, .bt-connected { justify-content: space-between; }
+.bt-order-member .bt-crew-policy > span, .bt-connected .bt-crew-policy > span { display: none; }
+.bt-order-member .fm-menubtn.is-quiet {
+  flex: 0 1 auto; min-width: 0; height: 32px; margin-left: -4px; padding-inline: 3px 6px;
+}
+.bt-order-member .fm-menubtn.is-quiet .fm-menubtn-value {
+  max-width: none; color: var(--fg); font-weight: 600; font-size: var(--fm-text-body);
+}
+.bt-order-flow {
+  color: var(--dim); font-size: var(--fm-text-meta); line-height: var(--fm-leading-meta); gap: 6px;
+}
+.bt-order-flow > span { flex: none; gap: 4px; }
+.bt-order-flow [data-auto], .bt-caption-sample em { color: var(--acc-fg, var(--acc)); font-weight: 600; }
+.bt-caption-width {
+  --bt-caption-empty: var(--line2);
+  padding: 6px 8px; background: var(--soft); border-radius: var(--fm-radius-ctl);
+  font-size: var(--fm-text-meta); color: var(--dim);
+}
+html[data-theme="tactile"] .bt-caption-width { --bt-caption-empty: var(--line); }
+.bt-caption-scale, .bt-caption-sample { display: flex; align-items: center; gap: 8px; }
+.bt-caption-scale [data-slot="slider"] { width: auto; flex: 1; min-width: 0; height: 24px; cursor: pointer; }
+.bt-caption-scale [data-slot="slider-track"] { height: 4px; background: var(--bt-caption-empty); }
+.bt-caption-scale [data-slot="slider-range"] { background: var(--acc-fg, var(--acc)); }
+.bt-caption-scale [data-slot="slider-thumb"] {
+  width: 12px; height: 12px; border: 2px solid var(--acc-fg, var(--acc)); background: var(--fm-island); cursor: grab;
+}
+.bt-caption-scale [data-slot="slider-thumb"]:active { cursor: grabbing; }
+.bt-caption-scale input { width: 52px; height: 26px; padding: 2px 4px; color: var(--fg); background: var(--fm-island); font-variant-numeric: tabular-nums; }
+.bt-caption-sample { margin-top: 4px; }
+.bt-caption-sample > span:nth-child(2) { flex: 1; color: var(--fg); }
+.bt-caption-ticks { display: flex; width: 80px; height: 8px; gap: 1px; }
+.bt-caption-ticks:has(i:nth-child(41)) { gap: 0; }
+.bt-caption-ticks i { flex: 1; background: var(--bt-caption-empty); border-radius: var(--fm-radius-mark); }
+.bt-caption-ticks i[data-used] { background: var(--acc-fg, var(--acc)); }
+.bt-caption-sample[data-over] .bt-caption-ticks i { background: var(--warn); }
+.bt-caption-sample em { text-decoration: underline; text-underline-offset: 2px; font-style: normal; }
+.bt-caption-sample[data-over] > span:last-child { color: var(--warn); }
+.bt-order-options:not([hidden]) { display: grid; gap: 8px; min-width: 0; }
+.bt-order-options fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
+.bt-order-options .fm-seg { width: 100%; }
+.bt-order-options .fm-seg-item { min-width: 0; padding-inline: 4px; font-size: var(--fm-text-sub); }
+.bt-order-actions { justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.bt-order-actions [aria-controls] { margin-right: auto; margin-left: -4px; color: var(--dim); }
+.bt-order-actions [aria-expanded="true"] { color: var(--fg); background: var(--soft); }
+.bt-order-actions [data-slot="button"] { min-height: 28px; font-size: var(--fm-text-sub); }
+.bt-crew-form .bt-order-warning { color: var(--warn); }
+.bt-order-instruction { max-height: 72px; overflow: auto; white-space: pre-wrap; }
+html[data-theme="tactile"] .bt-crew-panel[data-slot] { border-color: var(--line2); }
+
+.bt-linked-count[data-slot], .bt-connect-track[data-slot] { color: var(--dim); min-width: 0; gap: 2px; padding-inline: 3px; }
+/* 连接入口复用类型图标的位置，悬停不会推挤名称或使轨头换行。 */
+.bt-connect-track[data-slot] {
+  position: absolute;
+  left: 0;
+  width: 20px;
+  padding: 0;
+  opacity: 0;
+}
 :is(.wb-tl-group-head-row, .wb-tl-lane-row):is(:hover, :focus-within) .bt-connect-track[data-slot],
-.bt-connect-track[data-slot][data-state="open"] { width: 22px; margin-right: -2px; opacity: 1; }
-:is(.wb-tl-group-label, .wb-tl-lane-label):has(.bt-crew-trigger[data-link]) .wb-tl-head-count { display: none; }
-@media (hover: none) { .bt-connect-track[data-slot] { width: 22px; opacity: 1; margin-right: -2px; } }
+.bt-connect-track[data-slot][data-state="open"] { opacity: 1; }
+:is(.wb-tl-group-head-row, .wb-tl-lane-row):is(:hover, :focus-within) .wb-tl-gutter-icon:has(+ .bt-connect-track),
+.wb-tl-gutter-icon:has(+ .bt-connect-track[data-state="open"]) { visibility: hidden; }
+@media (hover: none) {
+  .bt-connect-track[data-slot] { opacity: 1; }
+  .wb-tl-gutter-icon:has(+ .bt-connect-track) { visibility: hidden; }
+}
+@container tl-label (width < 130px) {
+  .bt-connect-track[data-slot] { position: relative; opacity: 1; }
+}
 .bt-mention { max-height: 116px; overflow: auto; padding: 4px 8px; }
 .bt-mention [data-slot="button"] { max-width: 100%; }
 .bt-mention [data-slot="button"] > span { overflow: hidden; text-overflow: ellipsis; }
-.bt-preview-text { max-height: 132px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tx); }
+.bt-preview-text { max-height: 132px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
 .bt-crew-card > * { min-width: 0; }
 .bt-crew-card .bt-copy-body { max-width: 100%; overflow: auto; }
 .bt-crew-card .bt-copy-body[data-folded] { overflow-y: hidden; }
+.bt-receipt { min-width: 0; font-size: 11px; }
+.bt-disclosure .bt-disclosure-trigger {
+  display: flex; align-items: center; gap: 4px; max-width: 100%; height: auto; min-height: 24px; white-space: normal;
+  padding-inline: 4px 8px; margin-left: -4px; font-size: var(--fm-text-sub); color: var(--dim);
+}
+.bt-disclosure .bt-disclosure-trigger:is(:hover, [aria-expanded="true"]) { color: var(--fg); }
+.bt-disclosure-trigger svg { transition: transform var(--fm-dur-micro) var(--fm-ease); }
+.bt-disclosure-trigger[aria-expanded="true"] svg { transform: rotate(90deg); }
+.bt-receipt { border-top: 1px solid var(--line); padding-top: 8px; }
+.bt-receipt [data-authority] {
+  display: inline-block; border: 1px solid var(--line); border-radius: var(--fm-radius-mark);
+  padding: 1px 6px; margin-right: 4px; color: var(--acc-fg, var(--acc));
+}
+.bt-receipt dl { max-height: 204px; overflow: auto; margin: 8px 0; padding-left: 12px; border-left: 1px solid var(--line2); }
+.bt-receipt dt { color: var(--fg); font-weight: 600; }
+.bt-receipt dd { margin: 2px 0 6px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -167,17 +167,12 @@
 }
 
 .rfc .rfc-dock .rfc-film { width: 160px; border-radius: 8px; }
-.rfc .rfc-dock .rfc-film.is-on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
 .rfc .rfc-dock .rfc-film:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .rfc .rfc-dock .rfc-film-m { font-variant-numeric: tabular-nums; }
 
 /* ═══ 片库覆层 ═══ */
 .rfc .rfc-browse-head { gap: 16px; padding: 16px 18px 12px; }
 .rfc .rfc-browse-title { margin: 0; font-size: 18px; font-weight: 600; }
-.rfc .rfc-browse .rfc-tabs { gap: 2px; padding: 0; background: none; border: 0; }
-.rfc .rfc-browse .rfc-tab { padding: 5px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 550; color: var(--tx3); transition: color .15s, background .15s; }
-.rfc .rfc-browse .rfc-tab:hover { color: var(--tx); background: var(--hover); }
-.rfc .rfc-browse .rfc-tab.is-on { background: var(--sel); color: var(--acc-tx); }
 .rfc .rfc-browse-headacts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .rfc .rfc-browse-head .rfc-gbtn { margin-left: 0; height: 30px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; font-weight: 550; }
 

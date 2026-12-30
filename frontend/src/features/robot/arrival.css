@@ -1,0 +1,207 @@
+/* 固定落点，飞行期间也保留原来的标题和气泡行高。 */
+.agent-space .agent-mark.fm-robot-dock {
+  position: relative;
+  flex: none;
+  width: 88px;
+  height: 88px;
+  margin-top: 0;
+  display: grid;
+  place-items: center;
+}
+.agent-space .fm-robot-dock[data-kind="reply"] { width: 24px; height: 24px; margin: 0; }
+.fm-robot-arrival { position: relative; display: grid; place-items: center; }
+.fm-robot-arrival .fm-robot-stage { transform: translate(-50%, -50%) scale(calc(88 / 30)); }
+.agent-space .agent-hello .agent-mark button.fm-robot-hello[data-slot] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.agent-mark button.fm-robot-hello:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: 4px; }
+.fm-robot-landing {
+  position: absolute;
+  inset: 12px 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-block-color: color-mix(in srgb, var(--fg) 34%, transparent);
+  animation: fm-landing 1.46s ease-out both;
+}
+.fm-robot-landing::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 10px;
+  border-radius: inherit;
+  border: 3px solid transparent;
+  border-inline-color: var(--acc-fg, var(--acc));
+}
+@keyframes fm-landing {
+  0% { transform: scale(.25) rotate(-40deg); opacity: 0; }
+  32% { transform: scale(.7) rotate(-10deg); opacity: .74; }
+  76% { transform: scale(1) rotate(140deg); opacity: 1; }
+  100% { transform: scale(.43) rotate(235deg); opacity: .5; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .fm-robot-arrival[data-reduced="false"] {
+    &[data-landing="true"] .fm-robot-arrival-disc { animation: fm-land .69s ease-out both; }
+    &[data-mood="listening"] .fm-robot-arrival-disc { animation: fm-listen .36s ease-out both; }
+    &[data-mood="approval"] .fm-robot-arrival-disc { animation: fm-tilt .46s ease-out both; }
+    &[data-mood="running"] .fm-robot-arrival-disc { animation: fm-read 1.6s ease-in-out infinite; }
+    &[data-mood="done"] .fm-robot-arrival-disc { animation: fm-nod .64s ease-out; }
+    &[data-greeting="bashful"] .fm-robot-arrival-disc { animation: fm-shy .98s ease-in-out; }
+    &[data-greeting="starry"] .fm-robot-arrival-disc { animation: fm-hop .84s ease-in-out; }
+    &[data-greeting="delighted"] .fm-robot-arrival-disc { animation: fm-nod .46s ease-in-out 2; }
+    &[data-greeting="wink"] .fm-robot-arrival-disc { animation: fm-wink .78s ease-out; }
+  }
+}
+/* 落地的冲击沿两侧散开，留出头像与标题间的间隙。 */
+.fm-robot-arrival[data-landing="true"]::before,
+.fm-robot-arrival[data-landing="true"]::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: auto 12px 2px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--fg) 42%, transparent);
+  border-radius: 50%;
+  animation: fm-impact .46s ease-out .16s both;
+}
+.fm-robot-arrival[data-landing="true"]::after { animation-delay: .24s; }
+@keyframes fm-impact {
+  from { transform: scale(.7, .45); opacity: 0; }
+  28% { opacity: .86; }
+  to { transform: scale(2.3, 1.5); opacity: 0; }
+}
+@keyframes fm-land {
+  0% { transform: translateY(-4px) rotate(34deg) scale(.39); }
+  36% { transform: translateY(6px) rotate(7deg) scale(1.12, .84); }
+  58% { transform: translateY(-8px) rotate(-5deg) scale(.96, 1.06); }
+  78% { transform: translateY(2px) rotate(2deg) scale(1.04, .96); }
+  100% { transform: none; }
+}
+@keyframes fm-listen {
+  55% { transform: translateY(4%) scale(1.03, .96); }
+  100% { transform: translateY(2%) rotate(-5deg); }
+}
+@keyframes fm-tilt {
+  45% { transform: rotate(18deg); }
+  100% { transform: rotate(9deg); }
+}
+@keyframes fm-read { 50% { transform: translateX(7%) rotate(6deg); } }
+@keyframes fm-shy {
+  30%, 72% { transform: translateY(5%) rotate(-14deg) scale(.95); }
+  50% { transform: translateY(8%) rotate(-8deg) scale(.93, .9); }
+}
+@keyframes fm-hop {
+  18%, 64% { transform: translateY(6%) scale(1.1, .86); }
+  41% { transform: translateY(-23%) rotate(11deg) scale(.97, 1.05); }
+  80% { transform: translateY(-4%) rotate(-4deg); }
+}
+@keyframes fm-nod {
+  28% { transform: translateY(6%) scale(1.07, .88); }
+  65% { transform: translateY(-7%) scale(.97, 1.04); }
+}
+@keyframes fm-wink {
+  26%, 66% { transform: translateX(4%) rotate(15deg); }
+  80% { transform: rotate(-3deg); }
+}
+
+/* 只移动可见圆盘，按钮命中范围与文字位置不动。 */
+.fm-robot-hello { touch-action: none; cursor: grab; }
+.fm-robot-hello:active { cursor: grabbing; }
+.fm-robot-affection {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: color-mix(in srgb, var(--bad) 72%, var(--fg));
+}
+html[data-theme="tactile"] .fm-robot-affection { fill: var(--acc-fg, var(--acc)); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) .fm-robot-arrival[data-reduced="false"] {
+    &[data-gesture="press"] .fm-robot-arrival-disc { animation: fm-press .52s ease-in-out both; }
+    &[data-gesture="pull"] .fm-robot-arrival-disc {
+      animation: none;
+      transform: translate(var(--pull-x), var(--pull-y)) rotate(var(--pull-turn)) scale(1.04, .95);
+    }
+    &[data-gesture="rebound"] .fm-robot-arrival-disc { animation: fm-release .84s ease-out; }
+    &[data-greeting="hearts"] .fm-robot-arrival-disc { animation: fm-hop .8s ease-out; }
+    & .fm-robot-affection path {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: fm-love .89s ease-out both;
+    }
+    & .fm-robot-affection path + path { animation-delay: .14s; }
+  }
+}
+@keyframes fm-press {
+  0% { transform: none; }
+  28% { transform: translateY(6%) scale(1.1, .84); }
+  100% { transform: translateY(4%) scale(1.06, .92); }
+}
+@keyframes fm-release {
+  0% { transform: translate(var(--pull-x), var(--pull-y)) rotate(var(--pull-turn)) scale(1.04, .95); }
+  24% { transform: translate(calc(var(--pull-x) * -.43), calc(var(--pull-y) * -.36)) rotate(calc(var(--pull-turn) * -.84)) scale(.89, 1.09); }
+  45% { transform: translate(calc(var(--pull-x) * .2), calc(var(--pull-y) * .21)) rotate(calc(var(--pull-turn) * .52)) scale(1.07, .93); }
+  67% { transform: translateX(calc(var(--pull-x) * -.09)) rotate(calc(var(--pull-turn) * -.21)); }
+  83% { transform: rotate(calc(var(--pull-turn) * .09)); }
+  100% { transform: none; }
+}
+@keyframes fm-love {
+  0% { opacity: 0; transform: translateY(12px) scale(.4); }
+  26% { opacity: 1; transform: translateY(1px) rotate(-9deg) scale(1.14); }
+  75% { opacity: 1; transform: translateY(-9px) rotate(9deg); }
+  100% { opacity: 0; transform: translateY(-18px) scale(.5); }
+}
+
+/* 同一条回执在岛内和对话旁使用同样的姿态，等待确认时只抬头一次。 */
+.fm-robot-puzzle {
+  position: absolute;
+  width: 20px;
+  height: 24px;
+  top: -4px;
+  right: -17px;
+  fill: none;
+  stroke: var(--acc-fg, var(--acc));
+  stroke-linecap: round;
+  stroke-width: 3;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) {
+    & .fm-robot-puzzle { animation: fm-puzzle .58s ease-out both; }
+    & .fm-robot-arrival[data-mood="confused"] .fm-robot-arrival-disc { animation: fm-tilt .55s ease-out both; }
+    & .fm-island[data-presence="present"] [data-mood="done"] .fm-robot-body { animation: fm-nod .64s ease-out; }
+    & .fm-island[data-presence="present"] [data-mood="listening"] .fm-robot-body { animation: fm-listen .36s ease-out; }
+    & .fm-island[data-presence="present"] [data-mood="undone"] .fm-robot-body,
+    & .fm-robot-arrival[data-mood="undone"] .fm-robot-arrival-disc { animation: fm-rewind .66s ease-out; }
+    & .fm-island[data-presence="present"] [data-mood="rejected"] .fm-robot-body,
+    & .fm-robot-arrival[data-mood="rejected"] .fm-robot-arrival-disc { animation: fm-acknowledge .65s ease-in-out; }
+    & .fm-island[data-presence="present"] [data-mood="failed"] .fm-robot-body,
+    & .fm-robot-arrival[data-mood="failed"] .fm-robot-arrival-disc { animation: fm-flinch .5s ease-out; }
+  }
+}
+@keyframes fm-puzzle {
+  0% { transform: translate(-6px, 8px) rotate(-24deg) scale(.35); opacity: 0; }
+  54% { transform: translateY(-4px) rotate(18deg) scale(1.08); }
+  100% { transform: rotate(9deg); opacity: 1; }
+}
+@keyframes fm-rewind {
+  23% { transform: translateX(-9%) rotate(-38deg); }
+  60% { transform: translateX(4%) rotate(13deg); }
+  84% { transform: rotate(-5deg); }
+}
+@keyframes fm-acknowledge {
+  32%, 54% { transform: translateY(6%) scale(1.03, .9); }
+  81% { transform: translateY(-2%); }
+}
+@keyframes fm-flinch {
+  18% { transform: rotate(-11deg) translateX(-6%); }
+  40% { transform: rotate(9deg) translateX(5%); }
+  70% { transform: rotate(-3deg); }
+}

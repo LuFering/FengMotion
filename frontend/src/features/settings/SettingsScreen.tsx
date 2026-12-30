@@ -1,6 +1,7 @@
 import { DesktopSettings, ServicesSection, UpdatePreference } from './components/DesktopSettings'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useIsMobile } from '@/shared/hooks/use-mobile'
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { isDesktopShell } from '@/shared/lib/desktopBridge'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
@@ -20,6 +21,8 @@ import { Row, SettingsGroup } from '@/features/settings/components/SettingsParts
 import { SettingsGeneralSection } from '@/features/settings/components/SettingsGeneralSection'
 import { SettingsAppearanceSection } from '@/features/settings/components/SettingsAppearanceSection'
 import { SettingsDiagnostics } from './components/SettingsDiagnostics'
+import { SettingsBotSection } from './components/SettingsBotSection'
+import type { BotSettingsTarget } from '@/features/bots/agents/catalog'
 import { SettingsAiSection } from '@/features/settings/components/SettingsAiSection'
 import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
 
@@ -27,12 +30,13 @@ const APP_VERSION = pkg.version
 
 export type { Settings, ThemeId } from '@/features/settings/model/settings-model'
 
-type SectionId = 'general' | 'appearance' | 'ai' | 'services' | 'data' | 'about'
+type SectionId = 'general' | 'appearance' | 'ai' | 'bots' | 'services' | 'data' | 'about'
 
 const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
   { id: 'general', label: '通用', keywords: '关闭 窗口 托盘 启动 首页 我的创作 上次项目 发送 回车 enter ctrl 插话 排队 队列 通知 提醒 提示音 审片' },
   { id: 'appearance', label: '外观', keywords: '主题 深色 浅色 纸感 跟随系统 字号 字体 大小 紧凑 舒适 动效 动画' },
   { id: 'ai', label: 'AI 引擎', keywords: '节奏 首版 方向 样帧 dsh_home codex_home 超时 CLI 路径 模型 deepseek dsh claude codex opencode acp 默认引擎 思考强度 推理 思考过程 工具 重新检测' },
+  { id: 'bots', label: 'Bot 与权限', keywords: 'bot 设置 bot设置 机器人 全局 Bot 助手 子 Bot 专员 授权 审批 绿灯 禁用 Harness 指派 职责 模型 轨道编排 默认方案 环境勘景 素材整理 参考拉片 流程检查 工作流 析木 解读偏好 析境' },
   { id: 'services', label: '能力服务与渲染', keywords: '网络 代理 直连 http socks5 硬件 加速 编码 软件 导出 目录 文件 并发 chrome ffmpeg asr 转写 语音 离线 模型 下载 外部 密钥 github dashscope 语义检索' },
   { id: 'data', label: '存储与数据', keywords: '迁移 目录 路径 工程 缓存 清理 磁盘 占用 素材 偏好 导出 导入 恢复默认 重置' },
   { id: 'about', label: '关于与诊断', keywords: '版本 更新 下载 反馈 github issue 仓库 后端 服务 地址 超时 连接 能力 体检 状态 日志 目录 草稿 清理 索引' },
@@ -47,6 +51,8 @@ export function SettingsScreen({
   onThemeChange,
   persistenceError = false,
   onRetrySave,
+  botSettings,
+  updates = false,
   updateStatus = null,
 }: {
   open: boolean
@@ -58,12 +64,15 @@ export function SettingsScreen({
   onThemeChange: (theme: ThemeId) => void
   persistenceError?: boolean
   onRetrySave?: () => void
+  botSettings?: BotSettingsTarget
+  updates?: boolean
   /** 桌面壳主进程推送的更新状态文案 */
   updateStatus?: string | null
 }) {
   const compact = useIsMobile()
   const desktop = isDesktopShell()
-  const [section, setSection] = useState<SectionId>('general')
+  const [section, setSection] = useState<SectionId>(botSettings ? 'bots' : updates ? 'about' : 'general')
+  const [botTarget, setBotTarget] = useState<BotSettingsTarget>(botSettings ?? { domain: 'global' })
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmWipe, setConfirmWipe] = useState(false)
@@ -76,6 +85,9 @@ export function SettingsScreen({
     let cancelled = false
     void Promise.resolve().then(() => {
       if (cancelled) return
+      if (updates) setSection('about')
+      else if (botSettings) setSection('bots')
+      setBotTarget(botSettings ?? { domain: 'global' })
       setQuery('')
       setNotice('')
       setConfirmWipe(false)
@@ -83,7 +95,7 @@ export function SettingsScreen({
     return () => {
       cancelled = true
     }
-  }, [open])
+  }, [open, updates, botSettings])
 
   const onWipeLibrary = async () => {
     setNotice('正在清理旧版浏览器素材索引…')
@@ -169,8 +181,10 @@ export function SettingsScreen({
         ),
       ).filter((item) => item.offsetParent !== null || item === document.activeElement)
     const onKeyDown = (e: KeyboardEvent) => {
+      // 内层编辑器及其选择菜单拥有自己的焦点循环，Esc 只关闭最上层。
+      if (document.querySelector('.bt-presets[data-state="open"]')) return
       if (e.key === 'Tab') {
-        if (document.querySelector('[data-radix-popper-content-wrapper] .set-pick')) return
+        if (document.querySelector('[data-radix-popper-content-wrapper] :is(.set-pick, .wc-model-dialog, [role="menu"])')) return
         const container = dialogRef.current
         if (!container) return
         const items = focusableIn(container)
@@ -201,6 +215,17 @@ export function SettingsScreen({
 
   const [fade, setFade] = useState({ top: false, bottom: false })
   const navScrollRef = useRef<HTMLElement>(null)
+  const q = query.trim().toLocaleLowerCase()
+  const showBrand = !compact && !q
+  // 宽屏的分区与底部版本卡共用一条轨道。导航独立滚动时，分区滑块随内容滚动，
+  // 版本卡仍留在固定区，不需要监听滚动逐帧修正坐标。
+  const scrollTrack = compact || ((fade.top || fade.bottom) && !(showBrand && section === 'about'))
+  const indicator = useSlidingIndicator({
+    containerRef: scrollTrack ? navScrollRef : undefined,
+    activeKey: section,
+    selector: '.set-nav-item[data-on]',
+    deps: [open, q, compact],
+  })
 
   const updateNavFade = () => {
     const el = navScrollRef.current
@@ -223,28 +248,44 @@ export function SettingsScreen({
     revealCurrent()
     const observer = new ResizeObserver(revealCurrent)
     observer.observe(el)
-    for (const child of el.children) observer.observe(child)
+    const inner = el.querySelector('.set-nav-inner')
+    if (inner) observer.observe(inner)
     return () => observer.disconnect()
   }, [open, query, section, compact])
 
   if (!open) return null
 
-  const q = query.trim().toLocaleLowerCase()
   const filteredSections = SECTIONS.filter(s => s.id !== 'services' || window.fengmotion?.desktopSettings).filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
-  const showBrand = !compact && !q
   const navSections = filteredSections.filter((s) => !showBrand || s.id !== 'about')
   const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
   const activeSection = SECTIONS.find((s) => s.id === visibleSection)
   const selectSection = (id: SectionId) => {
     setSection(id)
+    setBotTarget(id === 'bots' && ['析木', '解读偏好'].includes(q)
+      ? { domain: 'studio', memberId: 'architect' }
+      : { domain: 'global' })
     setNotice('')
     setConfirmWipe(false)
     setPickOpen(null)
+  }
+  const selectBotTarget = (next: BotSettingsTarget) => {
+    setBotTarget(next)
+    requestAnimationFrame(() => {
+      const panel = dialogRef.current?.querySelector<HTMLElement>('.set-panel')
+      if (!panel) return
+      if (next.domain === 'global') {
+        panel.querySelector<HTMLElement>(`[data-bot-target="${botTarget.domain}"]`)?.focus()
+      } else {
+        panel.scrollTop = 0
+        panel.querySelector<HTMLElement>('.set-bot-crumb button')?.focus({ preventScroll: true })
+      }
+    })
   }
   const navIcons = {
     general: SemIcons.sliders,
     appearance: SemIcons.palette,
     ai: SemIcons.cpu,
+    bots: SemIcons.bot,
     services: SemIcons.film,
     data: SemIcons.database,
     about: SemIcons.help,
@@ -258,6 +299,7 @@ export function SettingsScreen({
     })()
 
   const canDownloadUpdate = Boolean(updateStatus && /发现新版本/.test(updateStatus) && typeof window !== 'undefined' && window.fengmotion?.downloadUpdate)
+  const navThumb = <span className="fm-slide-thumb" aria-hidden="true" />
 
   return createPortal(
     <div
@@ -276,9 +318,9 @@ export function SettingsScreen({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div ref={dialogRef} className="set-dlg set-mailx set-refined" role="dialog" aria-modal="true" aria-label="设置">
-        <div className="set-mailx-grid">
-          <aside className="set-sidebar" onKeyDown={(event) => {
+      <div ref={dialogRef} className="set-dlg set-modal set-refined" role="dialog" aria-modal="true" aria-label="设置">
+        <div className="set-modal-grid">
+          <aside ref={scrollTrack ? undefined : indicator} className={scrollTrack ? 'set-sidebar' : 'set-sidebar fm-slide'} onKeyDown={(event) => {
             if (!(event.target instanceof Element) || !event.target.closest('.set-nav-item')) return
             const keys = compact ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
             if (![...keys, 'Home', 'End'].includes(event.key)) return
@@ -290,6 +332,7 @@ export function SettingsScreen({
             items[next]?.focus()
             items[next]?.click()
           }}>
+            {!scrollTrack && navThumb}
             <div className="set-sidebar-head">
               <h1 className="set-dlg-title">设置</h1>
               <div className="set-nav-search">
@@ -319,12 +362,13 @@ export function SettingsScreen({
             </div>
 
             <nav
-              ref={navScrollRef}
-              className="set-nav"
+              ref={scrollTrack ? indicator : navScrollRef}
+              className={scrollTrack ? 'set-nav fm-slide' : 'set-nav'}
               aria-label="设置分区"
               onScroll={updateNavFade}
               style={navFadeStyle}
             >
+              {scrollTrack && navThumb}
               <div className="set-nav-inner">
                 <div className="set-nav-group-items">
                   {navSections.map((s) => {
@@ -447,6 +491,8 @@ export function SettingsScreen({
                   />
                 )}
 
+                {visibleSection === 'bots' && <SettingsBotSection target={botTarget} select={selectBotTarget} />}
+
                 {visibleSection === 'services' && <ServicesSection />}
 
                 {visibleSection === 'data' && (
@@ -468,6 +514,7 @@ export function SettingsScreen({
                       </div>
                     </div>
 
+                    {updates && !desktop && !updateStatus && <p>软件更新由桌面版在启动时检查。浏览器中仅显示当前版本。</p>}
                     {(desktop || updateStatus) && (
                       <SettingsGroup title="软件更新">
                         <UpdatePreference />

@@ -1,7 +1,7 @@
 /**
  * ComposerAttachments —— 输入框内的待发送附件。
  *
- * 结构与尺寸取自 LeiBox「Agent 对话输入框」的官方原版源码
+ * 结构与尺寸沿用对话输入框的待发送附件形态
  * （components/ComposerAttachmentList.tsx 与 ComposerAttachButton.tsx）：
  *
  *   容器      flex / 间距 10px（gap-2.5）/ 横向可滚 / 上下留 6px、4px

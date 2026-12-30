@@ -1,3 +1,4 @@
+import { permissionOptions, type PermissionMode } from '@/features/harness/model/harnesses'
 import { StyleReferences } from '@/features/creation/StyleReferences'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
@@ -33,6 +34,9 @@ type Props = {
   onStop: () => void
   onFiles?: (files: File[]) => void
   canStop: boolean
+  canRetry?: boolean
+  onRetry?: () => void
+  retryLabel?: string
   stopping: boolean
   busy: boolean
   uploading: boolean
@@ -44,8 +48,9 @@ type Props = {
   modelPicker: ReactNode
   discussing: boolean
   canChangeMode: boolean
-  readOnlyPlan: boolean
-  onMode: (readOnly: boolean) => void
+  permissionMode: PermissionMode
+  permissionModes: PermissionMode[]
+  onMode: (mode: PermissionMode) => void
   contextPanel: ReactNode
   tokens?: number
   windowSize?: number
@@ -58,12 +63,15 @@ type Props = {
 /** 文字、按钮和面板都跟随同一张输入卡排版。草稿由当前项目会话持有。 */
 export function WorkbenchComposer(props: Props) {
   const { draft, focusRequestKey, canStop, stopping, locked, onFiles, discussing, onMode, compacting } = props
+  const permission = permissionOptions.find(option => option.value === props.permissionMode)!
   const field = useRef<HTMLTextAreaElement>(null)
   const { compositionProps, onSendKeyDown, shortcut } = useSendShortcut()
   const [dragOver, setDragOver] = useState(false)
+  const showRetry = !canStop && !draft.trim() && Boolean(props.canRetry && props.onRetry)
+  const retryDisabled = compacting || locked || props.uploading || !!props.blockReason || props.busy
   const blocked = compacting || locked || props.uploading || !draft.trim() || !!props.blockReason || (props.busy && !canStop)
   const send = () => { if (!blocked) props.onSubmit({ text: draft }) }
-  const action = stopping ? '正在停止' : canStop ? '停止生成' : compacting ? '正在压缩上下文' : props.uploading ? '附件上传中' : '发送'
+  const action = stopping ? '正在停止' : canStop ? '停止生成' : compacting ? '正在压缩上下文' : props.uploading ? '附件上传中' : showRetry ? (props.retryLabel || '继续这一轮') : '发送'
   const percentage = props.tokens != null && props.tokens > 0 && props.windowSize
     ? Math.round(100 * props.tokens / props.windowSize) : null
   const contextLabel = percentage != null ? `上下文占用 ${percentage}%` : '上下文用量'
@@ -137,25 +145,26 @@ export function WorkbenchComposer(props: Props) {
         {props.skillPicker}
         <ProjectFiles key={props.projectId} projectId={props.projectId} onInsert={locked ? undefined : insertPath} />
         <DropdownMenu>
-          <HintTooltip label={discussing ? '只讨论，不修改工程' : '制作权限与只读讨论'} side="top">
+          <HintTooltip label={props.canChangeMode ? permission.label + ' · ' + permission.hint : '当前任务结束后可切换权限'} side="top">
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" className="wc-permission" aria-label={`执行权限：${discussing ? '只讨论' : '可制作'}`}>
-                <UiIcon icon={discussing ? SemIcons.lock : SemIcons.shield} size="sm" />
-                <span>{discussing ? '只讨论' : '可制作'}</span><UiIcon icon={SemIcons.chevronDown} size="xs" />
+              <Button type="button" variant="ghost" className="wc-permission" data-mode={permission.value} aria-label={`执行权限：${permission.label}`}>
+                <UiIcon icon={SemIcons[permission.icon]} size="sm" />
+                <span>{permission.label}</span><UiIcon icon={SemIcons.chevronDown} size="xs" />
               </Button>
             </DropdownMenuTrigger>
           </HintTooltip>
-          <DropdownMenuContent className="wc-menu" side="top" align="center" sideOffset={8} collisionPadding={10}>
-            {[false, true].map(readOnly => (
-              <DropdownMenuItem key={String(readOnly)} disabled={!props.canChangeMode || (readOnly && !props.readOnlyPlan)}
-                onSelect={() => { if (discussing !== readOnly) onMode(readOnly) }}>
-                <UiIcon icon={readOnly ? SemIcons.lock : SemIcons.shield} size="sm" />
-                <span>{readOnly ? '只讨论' : '可制作'}
-                  <small>{readOnly ? props.readOnlyPlan ? '只读分析和规划，不修改工程' : '当前引擎不支持只读讨论' : '允许引擎调用工具、执行命令并修改工程'}</small>
-                </span>
-                {discussing === readOnly && <UiIcon icon={SemIcons.check} size="sm" />}
+          <DropdownMenuContent className="wc-menu wc-permissions" side="top" align="center" sideOffset={8} collisionPadding={10}>
+            {permissionOptions.map(option => {
+              const supported = props.permissionModes.includes(option.value)
+              const reason = option.value === 'plan' ? '当前引擎不支持只读规划'
+                : option.value === 'full_access' ? '当前引擎不支持完全访问' : '当前引擎暂不支持运行中审批'
+              return <DropdownMenuItem key={option.value} data-mode={option.value}
+                disabled={!props.canChangeMode || !supported} onSelect={() => onMode(option.value)}>
+                <UiIcon icon={SemIcons[option.icon]} size="sm" />
+                <span>{option.label}<small>{supported ? option.hint : reason}</small></span>
+                {permission.value === option.value && <UiIcon icon={SemIcons.check} size="sm" />}
               </DropdownMenuItem>
-            ))}
+            })}
             {!props.canChangeMode && <small>当前任务结束后可切换权限</small>}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -187,12 +196,15 @@ export function WorkbenchComposer(props: Props) {
           </PopoverContent>
         </Popover>
         {props.modelPicker}
-        <HintTooltip label={canStop ? action : props.blockReason || props.engineStatusLabel || action} side="top"
-          kbd={!canStop && !blocked ? shortcut : undefined}>
+        <HintTooltip label={canStop || showRetry ? action : props.blockReason || props.engineStatusLabel || action} side="top"
+          kbd={!canStop && !showRetry && !blocked ? shortcut : undefined}>
           <span className="wc-send-wrap">
             <Button className="wc-send" variant="default" size="icon-sm" type="button" aria-label={action}
-              disabled={canStop ? stopping : blocked} onClick={canStop ? props.onStop : send}>
-              <UiIcon icon={stopping || (!canStop && props.uploading) ? SemIcons.loading : canStop ? SemIcons.stop : SemIcons.arrowUp} size="md" />
+              data-running={canStop ? 'true' : undefined}
+              data-paused={showRetry ? 'true' : undefined}
+              disabled={canStop ? stopping : showRetry ? retryDisabled : blocked}
+              onClick={canStop ? props.onStop : showRetry ? props.onRetry : send}>
+              <UiIcon icon={stopping || (!canStop && props.uploading) ? SemIcons.loading : canStop ? SemIcons.pause : showRetry ? SemIcons.play : SemIcons.arrowUp} size="md" />
             </Button>
           </span>
         </HintTooltip>

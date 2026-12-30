@@ -17,6 +17,9 @@
  * 所以这是「改动量」的量级参考，不是精确的 diff 行号。
  * 界面明确标注这一点，不让人误以为是完整 diff。
  */
+import { useProjectFilePreview } from './FilePreviewContext'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import { Button } from '@/shared/ui/button'
 import { useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
@@ -33,7 +36,7 @@ function baseName(p: string): string {
  * 去掉这批文件共同的上级目录：最后一级共同目录（通常是项目目录）作为根，在卡头写一次；
  * 行内只显示根以下的相对目录。
  *
- * <p>Agent 报的是绝对路径（/home/…/项目/src/a.ts）。原先每行都重复「项目/」，
+ * <p>Agent 可能返回完整路径。原先每行都重复「项目/」，
  * 文件一多就是一列相同的前缀（打磨方案 §3.3）。完整路径仍在悬停提示里。</p>
  */
 function splitDirs(paths: string[]): { root: string; rootFull: string; dirs: Map<string, string> } {
@@ -69,31 +72,41 @@ function DiffLine({ text, sign, lineNo }: { text: string; sign?: '+' | '−'; li
 
 function FileRow({ change, dir }: { change: FileChange; dir: string }) {
   const [open, setOpen] = useState(false)
+  const openProjectFile = useProjectFilePreview()
   const expandable = change.hunks.length > 0
   const name = baseName(change.path)
   return (
     <li className="fc-row" data-open={open || undefined}>
-      <button
-        type="button"
-        className="fc-head"
-        onClick={() => expandable && setOpen((o) => !o)}
-        aria-expanded={expandable ? open : undefined}
-        disabled={!expandable}
-        title={change.path}
-      >
-        <FileKindIcon name={name} size="sm" />
-        <span className="fc-path-line">
-          {dir ? <span className="fc-dir">{dir}</span> : null}
-          <span className="fc-name">{name}</span>
-        </span>
-        {change.kind === 'write' ? <span className="fc-kind">新建</span> : null}
-        <span className="fc-stat num">
-          {change.added > 0 && <span className="fc-add">+{change.added}</span>}
-          {change.deleted > 0 && <span className="fc-del">−{change.deleted}</span>}
-          {change.added === 0 && change.deleted === 0 && <span className="fc-none">无行变更</span>}
-        </span>
-        <UiIcon icon={SemIcons.expand} size="xs" className="fc-caret" aria-hidden="true" />
-      </button>
+      <div className="fc-entry">
+        <HintTooltip side="top" label={openProjectFile ? '预览文件 · ' + change.path : change.path}>
+          <Button variant="ghost" size="sm"
+            type="button"
+            className="fc-head"
+            onClick={() => openProjectFile ? openProjectFile(change.path) : setOpen(!open)}
+            aria-expanded={!openProjectFile && expandable ? open : undefined}
+            disabled={!openProjectFile && !expandable}
+          >
+            <FileKindIcon name={name} size="sm" />
+            <span className="fc-path-line">
+              {dir ? <span className="fc-dir">{dir}</span> : null}
+              <span className="fc-name">{name}</span>
+            </span>
+            {change.kind === 'write' ? <span className="fc-kind">新建</span> : null}
+            <span className="fc-stat num">
+              {change.added > 0 && <span className="fc-add">+{change.added}</span>}
+              {change.deleted > 0 && <span className="fc-del">−{change.deleted}</span>}
+              {change.added === 0 && change.deleted === 0 && <span className="fc-none">无行变更</span>}
+            </span>
+            {!openProjectFile && <UiIcon icon={SemIcons.expand} size="xs" className="fc-caret" aria-hidden="true" />}
+          </Button>
+        </HintTooltip>
+        {openProjectFile && expandable && <HintTooltip label="查看改动片段" side="top">
+          <Button type="button" variant="ghost" size="icon-xs" aria-label={'查看改动片段 ' + name}
+            aria-expanded={open} onClick={() => setOpen(!open)}>
+            <UiIcon icon={open ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" />
+          </Button>
+        </HintTooltip>}
+      </div>
       {open && (
         <div className="fc-detail">
           {change.hunks.map((h, i) => (
@@ -164,9 +177,9 @@ export function FileChanges({ changes }: { changes: FileChange[] }) {
         ))}
       </ul>
       {changes.length > COLLAPSED_ROWS && (
-        <button type="button" className="fc-more" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
+        <Button variant="ghost" size="sm" type="button" className="fc-more" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
           {showAll ? '收起' : `全部 ${changes.length} 个文件`}
-        </button>
+        </Button>
       )}
     </section>
   )

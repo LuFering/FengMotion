@@ -1,10 +1,4 @@
-/**
- * 项目条 —— 项目下的子视图（素材 / 交付）共用的一行导航。
- *
- * 原先这里还有「项目指挥中心」（callour-studio v2 复刻页整包 iframe 挂载），
- * 作者看过之后判定没用，已删除；项目列表也移进了创作对话的左栏。
- * 现在项目条只保留：回我的创作 / 当前项目名与阶段 / 子视图切换 / Agent 状态 / 进工作台。
- */
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { PROJECT_SUBVIEWS, STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
 import { useHarnesses, availabilityOf, AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
 import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
@@ -32,6 +26,7 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
   onOpenWorkbench: () => void
 }) {
   /* 按当前选中引擎的真实探测显示状态，不再硬编码 deepseek。 */
+  const navRef = useSlidingIndicator({ activeKey: view })
   const probe = useHarnesses()
   const selection = useHarnessSelection()
   const agentState = availabilityOf(probe, selection.harness).state
@@ -46,7 +41,8 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
       <span className="pj-bar-name" title={p.name}>{p.name}</span>
       {view !== 'render' && <span className="pj-stage" data-s={p.stage}>{STAGE_LABEL[p.stage]}</span>}
       <span className="spacer" />
-      <nav className="pj-tabs" aria-label="项目子视图">
+      <nav ref={navRef} className="pj-tabs fm-slide fm-slide-track" aria-label="项目子视图">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {PROJECT_SUBVIEWS.map((v) => (
           <button key={v.id} type="button" aria-pressed={view === v.id}
                   onClick={() => onNav(v.id)}>

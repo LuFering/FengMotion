@@ -18,7 +18,8 @@ interface Source extends Preview {
 // 只有一个工作台。前台登记正在播放的来源，跨页后才发布控件，暂停时保留同一来源。
 let owner: Source | null = null
 let playback: Preview | null = null
-let session: Pick<Preview, 'projectId' | 'projectName'> | null = null
+// 灵动岛机器人只关心播放与暂停。时间码仍由播放器控件单独订阅。
+let session: Pick<Preview, 'projectId' | 'projectName' | 'playing'> | null = null
 const listeners = new Set<() => void>()
 
 function subscribe(listener: () => void) {
@@ -31,8 +32,8 @@ function update(next: Source | null) {
   owner = next
   const visible = next?.background ? next : null
   const seconds = visible ? Math.round(visible.seconds * 10) / 10 : 0
-  if (session?.projectId !== visible?.projectId || session?.projectName !== visible?.projectName) {
-    session = visible && { projectId: visible.projectId, projectName: visible.projectName }
+  if (session?.projectId !== visible?.projectId || session?.projectName !== visible?.projectName || session?.playing !== visible?.playing) {
+    session = visible && { projectId: visible.projectId, projectName: visible.projectName, playing: visible.playing }
   } else if (previousProject === next?.projectId && playback?.playing === visible?.playing &&
       (playback?.seconds ?? 0) === seconds) return
   playback = visible && {

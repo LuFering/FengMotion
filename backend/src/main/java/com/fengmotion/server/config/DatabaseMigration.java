@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DependsOnDatabaseInitialization
 public class DatabaseMigration {
     public DatabaseMigration(JdbcTemplate jdbc, TransactionTemplate transactions) {
-        // journal_mode=WAL 必须在事务外设置；对标 T3 Code，确保读写并发不互斥、等锁不瞬爆
+        // journal_mode=WAL 必须在事务外设置；确保读写并发不互斥、等锁不瞬爆
         configureSqlitePragmas(jdbc);
         transactions.executeWithoutResult(status -> migrate(jdbc));
     }

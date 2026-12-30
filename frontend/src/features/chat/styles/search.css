@@ -1,13 +1,13 @@
 /* ══ Search ═════════════════════════════════════════════════
-   Vendored from Bencho (bencho.dev), MIT licence.
+   Third-party license details: see THIRD_PARTY_NOTICES.md in repo root.
 
    ── TOKEN MAPPING ─────────────────────────────────────────
-   Bencho's skin reads 13 design tokens it does not define.
+   The skin reads 13 design tokens it does not define.
    None of them is redefined globally here: each is mapped to
    the variable this project already uses for the same job, on
    the component's own root, so nothing leaks out.
 
-   Bencho            this project                    why
+   original          this project                    why
    ─────────────────────────────────────────────────────────────
    --ink             --fg            primary text / icon
    --ink-2           --fg            the lens DARKENS while
@@ -70,7 +70,7 @@
    the border wherever the two meet, and Stroke governs the
    drawn line that flat surfaces would otherwise have.
 
-   Bencho lists its other blocks here (.lab / .gcard / .gpane /
+   Original stylesheet lists other blocks here (.lab / .gcard / .gpane /
    .gnav / .gdock / .esc-btn / .slo-track); they do not exist
    in this project, so only the one selector that has a target
    is kept — the rule and its reason are unchanged. */
@@ -230,7 +230,7 @@ html[data-theme="tactile"] .sek { --ink-rgb: 34, 35, 31; }
    written as `.sek[data-press] .sek-skin` they were one class
    short, and a pointer still over the button — which is where
    a pointer is when it clicks — kept the hover's 1.045 and the
-   squeeze never showed. Reported in cabralorenzo/bencho#5. */
+   squeeze never showed. */
 .sek:not([data-open="true"]) .sek-skin:active,
 .sek:not([data-open="true"])[data-press="true"] .sek-skin {
   --sk: 0.93;

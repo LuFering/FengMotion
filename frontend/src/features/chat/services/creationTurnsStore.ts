@@ -22,6 +22,7 @@ import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/feat
  */
 
 export interface CreationProgressLive {
+  pendingApprovals?: CreationProgressSnapshot['pendingApprovals']
   requestId: string
   text: string
   toolCalls: NonNullable<CreationProgressSnapshot['toolCalls']>
@@ -70,20 +71,22 @@ interface Entry {
 const entries = new Map<string, Entry>()
 const announced = new Set<string>()
 /** 最近已结束/刚停止任务的实时过程快照缓存（上限 16 条）：防止停止瞬间在 loadMessages 返回前过程闪烁蒸发。 */
-const lastLiveByRequest = new Map<string, CreationProgressLive>()
+const lastLiveByTurn = new Map<string, CreationProgressLive>()
 
-function rememberLiveProgress(live: CreationProgressLive | null | undefined): void {
+function rememberLiveProgress(projectId: string, sessionId: string, live: CreationProgressLive | null | undefined): void {
   if (!live?.requestId) return
-  if (lastLiveByRequest.size >= 16 && !lastLiveByRequest.has(live.requestId)) {
-    const oldest = lastLiveByRequest.keys().next().value
-    if (oldest) lastLiveByRequest.delete(oldest)
+  const key = JSON.stringify([projectId, sessionId, live.requestId])
+  if (lastLiveByTurn.size >= 16 && !lastLiveByTurn.has(key)) {
+    const oldest = lastLiveByTurn.keys().next().value
+    if (oldest) lastLiveByTurn.delete(oldest)
   }
-  lastLiveByRequest.set(live.requestId, live)
+  // Historical progress may outlive the turn. Approval controls must never come from this cache.
+  lastLiveByTurn.set(key, live.pendingApprovals?.length ? { ...live, pendingApprovals: [] } : live)
 }
 
-export function lastLiveProgressOf(requestId: string | null | undefined): CreationProgressLive | null {
-  if (!requestId) return null
-  return lastLiveByRequest.get(requestId) ?? null
+export function lastLiveProgressOf(projectId: string | null | undefined, sessionId: string | null | undefined, requestId: string): CreationProgressLive | null {
+  if (!projectId || !sessionId || !requestId) return null
+  return lastLiveByTurn.get(JSON.stringify([projectId, sessionId, requestId])) ?? null
 }
 
 export function announceRendered(projectId: string, requestId: string, version?: number | null): void {
@@ -137,10 +140,12 @@ function toProgressLive(p: CreationProgressSnapshot | null | undefined): Creatio
   const toolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : []
   const reasoningSegments = Array.isArray(p.reasoningSegments) ? p.reasoningSegments : []
   const diagnostics = normalizeDiagnostics(p.diagnostics)
-  const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || diagnostics.length > 0 || Boolean(p.activeActivity)
+  const pendingApprovals = p.pendingApprovals?.filter(item => item.requestId === p.requestId) ?? []
+  const hasAny = pendingApprovals.length > 0 || Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || diagnostics.length > 0 || Boolean(p.activeActivity)
   if (!hasAny) return null
   return {
     requestId: p.requestId,
+    ...(pendingApprovals.length ? { pendingApprovals } : {}),
     text: p.text ?? '',
     toolCalls,
     reasoningSegments,
@@ -231,7 +236,7 @@ export function applyProgressStreamEvent(
     }
   }
   if (ev.type === 'done') {
-    return { ...base, activeActivity: null, activeToolName: null, activeToolArgs: null, activeDiagnosticKind: null, activeDiagnosticDetail: null }
+    return { ...base, ...(base.pendingApprovals ? { pendingApprovals: [] } : {}), activeActivity: null, activeToolName: null, activeToolArgs: null, activeDiagnosticKind: null, activeDiagnosticDetail: null }
   }
   return base
 }
@@ -288,7 +293,7 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           const nextLive = applyProgressStreamEvent(prevLive, ev)
           if (nextLive !== prevLive) {
             if (nextLive) {
-              rememberLiveProgress(nextLive)
+              rememberLiveProgress(projectId, sid, nextLive)
               if (ev.type === 'diagnostic') publishDiagnostic(projectId, nextLive.requestId, ev.diagnosticKind, ev.diagnosticDetail)
               else if (ev.type === 'snapshot') publishNewDiagnostic(projectId, nextLive, prevLive)
               if (nextLive.toolCalls !== prevLive?.toolCalls) publishBotProgress(projectId, sid, nextLive)
@@ -352,7 +357,7 @@ function progressSummary(progress: CreationSnapshot['progress']): string {
   if (keys.length === 0) return ''
   return keys.sort().map((k) => {
     const p = progress[k]
-    return `${k}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}:${p.diagnostics?.length ?? 0}:${p.activeDiagnosticDetail ?? ''}`
+    return `${k}:${p.pendingApprovals?.map(a => a.approvalId).join(',') ?? ''}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}:${p.diagnostics?.length ?? 0}:${p.activeDiagnosticDetail ?? ''}`
   }).join('|')
 }
 
@@ -415,10 +420,12 @@ async function tick(projectId: string): Promise<void> {
       }
       if (!shouldStream) continue
       try {
+        const before = e.snap.progress[sid]
         const p = await studioHttpApi().workflowContext.creationProgress(projectId, sid)
-        const live = toProgressLive(p)
+        // A slow fallback GET cannot restore a card that SSE has already settled.
+        const live = before === e.snap.progress[sid] ? toProgressLive(p) : e.snap.progress[sid]
         if (live) {
-          rememberLiveProgress(live)
+          rememberLiveProgress(projectId, sid, live)
           progress[sid] = live
         }
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
@@ -461,7 +468,7 @@ function schedule(projectId: string): void {
   // 允许后台完成通知时只轮询任务列表，不保留隐藏页面的进度流。
   if (pageHidden() && !loadSettings().notifyOnComplete) return
   const running = e.snap.jobs.some((j) => isRunningState(j.state))
-  /* 对标 T3 Code：空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
+  /* 空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
      运行中若实时 SSE 已连通则放宽列表心跳至 3.5s，未连通时保持 2s 兜底。 */
   if (!running) return
   const hasOpenStream = [...e.streams.values()].some((s) => s.open)

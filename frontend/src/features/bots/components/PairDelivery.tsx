@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -24,6 +25,7 @@ export function PairShots({ pair, run, shots }: {
     if (jump) selected.current?.scrollIntoView({ block: 'center' })
   }, [jump])
   const { index, original } = selection
+  const scenesRef = useSlidingIndicator({ activeKey: index, deps: [shots] })
   const name = identity(pair.partner).name
   const result = pair.results.get(shotKey(run.id, index))
   const target = result?.run
@@ -36,7 +38,8 @@ export function PairShots({ pair, run, shots }: {
         </Button>
       </header>
       {!original && <>
-        <div role="group" aria-label="选择镜头">
+        <div ref={scenesRef} className="fm-slide" role="group" aria-label="选择镜头">
+          <span className="fm-slide-thumb" aria-hidden="true" />
           {shots.map((shot, i) => (
             <Button type="button" variant="ghost" key={i} className="bt-scene" ref={index === i ? selected : null}
               aria-pressed={index === i} onClick={() => setSelection({ ...selection, index: i })}>

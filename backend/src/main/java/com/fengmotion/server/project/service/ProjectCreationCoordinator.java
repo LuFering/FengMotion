@@ -45,8 +45,9 @@ public class ProjectCreationCoordinator {
      * @return 新创建的项目，或幂等记录关联的现有项目
      * @throws ApiException 幂等键无效、请求冲突或项目创建失败时抛出
      */
-    // synchronized 使同一协调器实例内的创建请求串行执行。Java对象锁
-    public synchronized Project create(CreateProjectRequest request, String key) {
+    // 串行创建，等待数据库时允许虚拟线程卸载。
+    @lombok.Locked
+    public Project create(CreateProjectRequest request, String key) {
 
         if (key != null && (key.isBlank() || key.length() > 255)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "幂等键无效");

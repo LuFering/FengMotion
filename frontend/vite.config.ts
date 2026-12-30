@@ -20,7 +20,9 @@ import { defineConfig, loadEnv } from 'vite'
  * <p>注意：桌面壳运行时会通过 IPC 注入后端地址（`initDesktopApiBase`），
  * 优先级高于这里 —— 打包应用不受本配置影响。</p>
  */
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
+  // node --test 的模块测试按文件启动独立 SSR 服务，无需反复监听工作树、预构建浏览器入口。
+  const moduleTest = command === 'serve' && !!process.env.NODE_TEST_CONTEXT
   const env = loadEnv(mode, import.meta.dirname, 'VITE_')
   const apiBase = env.VITE_FENGMOTION_API_BASE
   /* 开发版专用：后端还没有实时预览接口时，直接连手动起的预览服务（见 frontend/live-preview） */
@@ -66,7 +68,8 @@ export default defineConfig(({ mode }) => {
        不提前声明的话，第一次悬停才发现 remotion / google-fonts，dev 服务会在运行中重新预构建，
        已发出的旧哈希请求一律 504，204 个 remotion 场景全部显示「原始画面加载失败」。
        @remotion/web-renderer 同理：只在场景编辑器「导出当前帧 / 生成试片视频」时动态导入。 */
-    optimizeDeps: {
+    server: moduleTest ? { watch: null } : undefined,
+    optimizeDeps: moduleTest ? { noDiscovery: true, include: [] } : {
       entries: ['index.html'],
       include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter', '@remotion/web-renderer'],
     },

@@ -82,7 +82,7 @@ body.wb-fullscreen-active .fm-titlebar {
   z-index: 4;
 }
 
-/* ── macOS 风格三色窗口控制栏（参考 MailX traffic lights 补丁）── */
+/* ── macOS 风格三色窗口控制栏（窗口交通灯按钮布局）── */
 .fm-traffic-lights {
   display: inline-flex;
   align-items: center;
@@ -527,7 +527,7 @@ html[data-theme="tactile"] .fm-island {
 .fm-island button.fm-island-dismiss { color: var(--quiet); }
 .fm-island[data-expanded="false"] .fm-island-eq i { animation: none; }
 @media (max-width: 760px) {
-  .fm-island { --island-limit: calc(100vw - 250px); }
+  .fm-island { --island-limit: calc(100vw - 320px); }
 }
 @media (max-width: 500px) {
   .fm-tb-social, .fm-tb-trailing .fm-tb-sep { display: none; }
@@ -690,9 +690,8 @@ html[data-theme="tactile"] .fm-island {
 .fm-crew-caption span { min-width: 0; overflow: hidden; color: var(--quiet); text-overflow: ellipsis; }
 .fm-island[data-dropping="true"] .fm-island-core { box-shadow: var(--island-shadow), inset 0 0 0 2px var(--brand-sky); }
 .fm-island[data-dropping="true"] .fm-crew-rail { --signal: var(--brand-sky); }
-.fm-island .fm-island-team { display: flex; align-items: center; width: 42px; min-width: 42px; height: 26px; padding: 2px 4px; margin-inline: 2px; gap: 0; }
-.fm-island-team .bt-member-face, .fm-island-team .bt-avatar { width: 21px; height: 21px; margin-left: -6px; box-shadow: 0 0 0 1.5px var(--base); }
-.fm-island-team .bt-member-face:first-child, .fm-island-team .bt-avatar:first-child { margin-left: 0; }
+.fm-island .fm-island-team { color: var(--quiet); }
+
 @container island-crew (width < 352px) {
   .fm-crew-caption { flex-basis: 84px; }
   .fm-island-crew { gap: 4px; }
@@ -743,6 +742,7 @@ html[data-theme="tactile"] .fm-island {
 }
 .fm-live-track { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
 .fm-island-rail:focus { outline: none; }
+.fm-island-rail[data-commission="true"] { container: live-task / inline-size; }
 .fm-live-row { gap: 5px; font-size: var(--fm-text-sub); }
 .fm-live-row img { width: 34px; height: 22px; object-fit: contain; border-radius: 5px; }
 .fm-live-row button:not(.fm-live-info) { background: var(--wash); flex: none; padding-inline: 8px; }
@@ -755,6 +755,19 @@ html[data-theme="tactile"] .fm-island {
 .fm-live-row > :is(img, time, .bt-member-face, .bt-avatar) { flex: none; }
 .fm-live-row time, .fm-island button.fm-island-details { color: var(--quiet); }
 .fm-live-row small { color: var(--bad); }
+/* 先给问题与选项留足空间。极窄时保留下一条和机器人返回入口，方向键与 Esc 仍可用。 */
+@container live-task (width < 350px) {
+  .fm-live-row { gap: 3px; }
+  .fm-live-row[data-local-task="true"] .fm-live-info b,
+  .fm-live-row[data-local-task="false"] .fm-live-info span { display: none; }
+  .fm-live-row[data-local-task="false"] .fm-live-info b { max-width: 100%; color: var(--island-ink); }
+  .fm-live-row button:not(.fm-live-info) { padding-inline: 5px; font-size: var(--fm-text-meta); }
+  .fm-live-prev { display: none; }
+}
+@container live-task (width < 285px) {
+  .fm-live-exit, .fm-live-count, .fm-live-row > :is(.bt-member-face, .bt-avatar) { display: none; }
+  .fm-live-row button.fm-live-info { min-width: 64px; font-size: var(--fm-text-meta); }
+}
 @container island-list (width < 128px) {
   .fm-island-dismiss, .fm-island-recent ~ .fm-island-details { display: none; }
 }
@@ -767,9 +780,6 @@ html[data-theme="tactile"] .fm-island {
 @keyframes fm-island-orbit { to { rotate: 270deg; } }
 .fm-island .fm-island-playback button.fm-playback-name { display: block; min-width: 0; padding-inline: 3px; }
 .fm-island[data-state="waiting"] .eyt-ball { rotate: -12deg; }
-.fm-island[data-state="done"] .eyt-eye { opacity: 0; }
-.fm-island[data-reduced="false"][data-state="done"] .eyt-eye { animation: fm-island-relax .15s 1.2s forwards; }
-.fm-island[data-reduced="false"] .eyt-smile { animation: fm-island-relax .15s 1.2s reverse forwards; }
 .fm-island[data-reduced="false"][data-state="waiting"] .eyt-ball { animation: fm-island-nod .72s ease-out; }
 .fm-island[data-reduced="false"][data-state="failed"] .eyt-ball { animation: fm-island-alert .32s ease-out; }
 .fm-island[data-reduced="false"][data-working="true"] .eyt-ball { animation: fm-island-scan 4s ease-in-out infinite; }
@@ -783,9 +793,63 @@ html[data-theme="tactile"] .fm-island {
   animation: fm-island-hold .33s ease-out;
 }
 @keyframes fm-island-hold { from { scale: .7; opacity: .15; } }
-@keyframes fm-island-relax { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fm-island-nod { 0%, 55% { rotate: 0deg; } 35%, 100% { rotate: -12deg; } }
 @keyframes fm-island-alert { 30% { translate: -2px; } 65% { translate: 2px; } }
 @keyframes fm-island-scan { 0%, 50%, 100% { translate: 0; } 25% { translate: -1.5px; } 75% { translate: 1.5px; } }
 @keyframes fm-island-breathe { from { opacity: .35; } to { opacity: 1; } }
 .fm-island[data-reduced="true"] .fm-island-trigger::before, .fm-island[data-reduced="true"] .fm-island-trigger::after { animation: none; }
+
+/* 与实况共用一条 30px 主岛。指令打开时，编辑器和预览不重新排版。 */
+.fm-island .fm-island-line[data-bot] { max-width: var(--island-limit); padding-right: 6px; gap: 4px; }
+.fm-island .fm-island-line[data-bot="listening"] { width: min(432px, var(--island-limit)); }
+.fm-island-line[data-bot] .fm-island-content { padding-inline: 4px 8px; }
+.fm-island-line[data-bot] .fm-island-eq { margin-inline-start: 4px; color: var(--signal); }
+.fm-island-command { display: flex; width: 100%; align-items: center; gap: 4px; min-width: 0; }
+.fm-island-command input[data-slot] {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  height: 26px;
+  color: var(--island-ink);
+  caret-color: var(--island-ink);
+  background: transparent;
+  font-size: var(--fm-text-body);
+  user-select: text;
+  box-shadow: none;
+  border: 0;
+  outline: none;
+}
+.fm-island-command input::placeholder, .fm-island-command .fm-menubtn { color: var(--quiet); }
+.fm-island-command .fm-menubtn { border: 0; background: var(--wash); padding-inline: 8px; }
+.fm-island-command button.agent-submit { background: var(--island-ink); color: var(--base); height: 22px; min-width: 22px; }
+.fm-island .fm-island-command button.agent-submit:not(:disabled):hover { background: var(--quiet); }
+.fm-island button[data-mood="approval"] .eyt { --fill-on: var(--signal); }
+/* Windows 的三个窗口按钮在右侧。随可用空间依次收起文案、仓库链接。 */
+@media (max-width: 1300px) {
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-social-note { display: none; }
+}
+@media (max-width: 1140px) {
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] :is(.fm-tb-social, .fm-tb-sep) { display: none; }
+  .fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-island { --island-limit: min(444px, 100vw - 476px); }
+}
+.fm-island .fm-island-command .fm-menubtn.is-quiet { color: var(--island-ink); }
+
+/* 对齐主面板左缘，同时给中线两侧的岛和原生窗口控制留出拖拽空白。 */
+.fm-tb-partners {
+  position: absolute;
+  left: clamp(112px, var(--hm-rail-w) + 8px, 50% - 408px);
+  display: flex;
+  align-items: center;
+}
+.fm-tb-partners:has([data-live="true"]) { left: clamp(112px, var(--hm-rail-w) + 8px, 50% - 432px); }
+@media (max-width: 1023px) {
+  .fm-tb-partners, .fm-tb-partners:has([data-live="true"]) { left: 104px; }
+}
+@media (min-width: 501px) and (max-width: 760px) {
+  :where(.fm-tb-partners:has([data-live="true"])) ~ .fm-tb-center .fm-island {
+    --island-limit: calc(100vw - 376px);
+  }
+}
+@media (max-width: 500px) {
+  .fm-tb-partners { display: none; }
+}

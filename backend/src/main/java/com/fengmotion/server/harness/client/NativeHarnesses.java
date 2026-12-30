@@ -1,5 +1,6 @@
 package com.fengmotion.server.harness.client;
 
+import java.util.concurrent.locks.ReentrantLock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -8,6 +9,7 @@ import com.fengmotion.server.harness.config.HarnessProperties;
 import com.fengmotion.server.harness.domain.HarnessCapabilities;
 import com.fengmotion.server.harness.domain.HarnessDescriptor;
 import com.fengmotion.server.harness.domain.HarnessEngine;
+import com.fengmotion.server.harness.domain.PermissionMode;
 import com.fengmotion.server.harness.service.HarnessService;
 import com.fengmotion.server.harness.service.HarnessService.ModelEntry;
 import lombok.extern.slf4j.Slf4j;
@@ -31,10 +33,10 @@ public class NativeHarnesses {
     private final LocalApiUrl apiUrl;
     private final String configuredFfmpeg;
     private final Map<String, Probe> cache = new ConcurrentHashMap<>();
-    private final Map<String, Object> probeLocks = new ConcurrentHashMap<>();
+    private final Map<String, ReentrantLock> probeLocks = new ConcurrentHashMap<>();
     /** Codex / Claude 长连接热进程池（按 cwd + model + effort + session + 权限模式严格隔离复用，空闲自动回收，退出统一释放）。 */
-    private record CodexPoolKey(String cwd, String model, String effort, String threadId, boolean creationNetwork, boolean readOnlyPlan) { }
-    private record ClaudePoolKey(String cwd, String model, String effort, String mode, String sessionId, boolean creationNetwork, boolean readOnlyPlan) { }
+    private record CodexPoolKey(String cwd, String model, String effort, String threadId, boolean creationNetwork, PermissionMode permissionMode) { }
+    private record ClaudePoolKey(String cwd, String model, String effort, String mode, String sessionId, boolean creationNetwork, PermissionMode permissionMode) { }
 
     public NativeHarnesses(ObjectMapper json, HarnessProperties properties, LocalApiUrl apiUrl) {
         this(json, properties, apiUrl, "");
@@ -117,7 +119,10 @@ public class NativeHarnesses {
             if (pool.remove(oldest.getKey(), oldest.getValue())) oldest.getValue().channel.close();
         }
     }
-    public record Selection(String harness, String model, String reasoningEffort, String executionMode) {
+    public record Selection(String harness, String model, String reasoningEffort, String executionMode, PermissionMode permissionMode) {
+        public Selection(String harness, String model, String effort, String executionMode) {
+            this(harness, model, effort, executionMode, null);
+        }
         public Selection(String harness, String model, String reasoningEffort) {
             this(harness, model, reasoningEffort, null);
         }
@@ -150,7 +155,9 @@ public class NativeHarnesses {
         Probe cached = cache.get(id);
         if (cached != null && cached.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return cached;
         // 按引擎细粒度加锁，探测 Claude 时不阻塞 Codex
-        synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
+        var probeLock = probeLocks.computeIfAbsent(id, ignored -> new ReentrantLock());
+        probeLock.lock();
+        try {
             Probe old = cache.get(id);
             if (old != null && old.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return old;
             Probe value = engine.acp() ? acp.probe(engine, properties.opencodeProbeBudgetMs()) : probeNative(id);
@@ -159,7 +166,7 @@ public class NativeHarnesses {
             }
             cache.put(id, value);
             return value;
-        }
+        } finally { probeLock.unlock(); }
     }
 
     // 只消费当前 CLI 公开的能力，模型名、厂商别名和账号套餐均不作为推断依据。
@@ -231,10 +238,12 @@ public class NativeHarnesses {
 
     public void refresh(String id) {
         if (!supports(id)) throw new IllegalArgumentException("未知引擎");
-        synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
+        var probeLock = probeLocks.computeIfAbsent(id, ignored -> new ReentrantLock());
+        probeLock.lock();
+        try {
             cache.computeIfPresent(id, (key, previous) -> new Probe(previous.descriptor(),
                     previous.models(), Instant.EPOCH, previous.reasonCode(), true));
-        }
+        } finally { probeLock.unlock(); }
     }
     public void refresh() { cache.keySet().forEach(this::refresh); }
     private Probe result(String id, HarnessDescriptor.Status status, String note, List<ModelEntry> models) {
@@ -308,20 +317,29 @@ public class NativeHarnesses {
                                             List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                             Duration budget, Consumer<DshProcess> registered, String resumeSessionId,
                                             String cancelKey, boolean readOnlyPlan) throws IOException {
-        boolean creationNetwork = !readOnlyPlan;
+        return runCreationSessionLazy(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered,
+                resumeSessionId, cancelKey, readOnlyPlan ? PermissionMode.PLAN : PermissionMode.FULL_ACCESS, null);
+    }
+
+    public RunResult runCreationSessionLazy(Selection s, Path cwd, String prompt,
+                                            java.util.function.Supplier<String> fallbackPromptSupplier,
+                                            List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
+                                            Duration budget, Consumer<DshProcess> registered, String resumeSessionId,
+                                            String cancelKey, PermissionMode mode, ApprovalHandler handler) throws IOException {
+        boolean creationNetwork = mode != PermissionMode.PLAN;
         boolean hasResume = resumeSessionId != null && !resumeSessionId.isBlank();
         if (!hasResume) {
             String fallbackPrompt = fallbackPromptSupplier == null ? null : fallbackPromptSupplier.get();
             String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
-            return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, creationNetwork, readOnlyPlan, null, cancelKey);
+            return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, creationNetwork, mode, handler, null, cancelKey);
         }
         if ("claude".equals(s.harness())) {
             try {
-                return runDetailed(s, cwd, prompt, null, images, listener, budget, registered, creationNetwork, readOnlyPlan, resumeSessionId, cancelKey);
+                return runDetailed(s, cwd, prompt, null, images, listener, budget, registered, creationNetwork, mode, handler, resumeSessionId, cancelKey);
             } catch (CancelledIOException cancelled) {
                 throw cancelled;
             } catch (IOException resumeFailure) {
-                // 对齐 T3 Code：只有「续接的会话本身不可用」才降级新会话；轮内失败（上游报错、进程退出、空回复）如实报错，
+                // 只有「续接的会话本身不可用」才降级新会话；轮内失败（上游报错、进程退出、空回复）如实报错，
                 // 不再带着首轮完整包装把整轮重做一遍（会丢掉此前确认的画风/角色上下文，且工作量翻倍）。
                 if (Thread.currentThread().isInterrupted()) throw resumeFailure;
                 if (!isClaudeResumeUnavailable(resumeFailure.getMessage())) throw resumeFailure;
@@ -329,14 +347,14 @@ public class NativeHarnesses {
                 listener.onDiagnostic("session_reset", "上一段对话的引擎会话已失效，本轮重新开始会话并附上项目上下文。");
                 String fallbackPrompt = fallbackPromptSupplier == null ? null : fallbackPromptSupplier.get();
                 String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
-                return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, creationNetwork, readOnlyPlan, null, cancelKey);
+                return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, creationNetwork, mode, handler, null, cancelKey);
             }
         }
-        return runDetailed(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered, creationNetwork, readOnlyPlan, resumeSessionId, cancelKey);
+        return runDetailed(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered, creationNetwork, mode, handler, resumeSessionId, cancelKey);
     }
 
     /**
-     * 续接 Codex 线程，按 T3 Code 的分类处理失败：已归档先 {@code thread/unarchive} 再续接；正在关闭（上一轮刚被中断）
+     * 续接 Codex 线程，按错误类别处理失败：已归档先 {@code thread/unarchive} 再续接；正在关闭（上一轮刚被中断）
      * 等待最多 10 秒后重试；被其他客户端占用直接报错（不偷偷开新线程）；线程确实不存在时返回 null，由调用方降级新线程并在界面提示。
      */
     private String resumeCodexThread(Channel ch, String threadId, ObjectNode params, long until,
@@ -345,7 +363,7 @@ public class NativeHarnesses {
         boolean unarchived = false;
         while (true) {
             try {
-                return ch.rpc("thread/resume", params, until).path("result").path("thread").path("id").asText();
+                return ch.openThread("thread/resume", params, until);
             } catch (IOException failure) {
                 CodexResumeError kind = classifyCodexResumeError(failure.getMessage());
                 if (kind == CodexResumeError.ARCHIVED && !unarchived) {
@@ -370,7 +388,7 @@ public class NativeHarnesses {
     private RunResult runDetailed(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
                                   DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, String resumeSessionId) throws IOException {
-        return runDetailed(s, cwd, prompt, (java.util.function.Supplier<String>) null, images, listener, budget, registered, creationNetwork, false, resumeSessionId, null);
+        return runDetailed(s, cwd, prompt, (java.util.function.Supplier<String>) null, images, listener, budget, registered, creationNetwork, PermissionMode.FULL_ACCESS, null, resumeSessionId, null);
     }
 
     private static final class TextListener extends NoopListener {
@@ -389,7 +407,7 @@ public class NativeHarnesses {
         Path scratch = Files.createTempDirectory("fm-analysis-");
         try {
             return runDetailed(selection, scratch, prompt, null, images, new TextListener(output), budget,
-                    ignored -> {}, false, true, null, cancelKey).answer();
+                    ignored -> {}, false, PermissionMode.PLAN, null, null, cancelKey).answer();
         } finally {
             org.springframework.util.FileSystemUtils.deleteRecursively(scratch);
         }
@@ -398,14 +416,17 @@ public class NativeHarnesses {
     private RunResult runDetailed(Selection s, Path cwd, String prompt, java.util.function.Supplier<String> fallbackPromptSupplier,
                                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                   Duration budget, Consumer<DshProcess> registered,
-                                  boolean creationNetwork, boolean readOnlyPlan, String resumeSessionId, String cancelKey) throws IOException {
+                                  boolean creationNetwork, PermissionMode permission, ApprovalHandler handler,
+                                  String resumeSessionId, String cancelKey) throws IOException {
+        boolean readOnlyPlan = permission == PermissionMode.PLAN;
+        var permissions = new ToolPermissions(cwd, permission, handler);
         validate(s);
         boolean textOnly = listener instanceof TextListener;
         if (textOnly && HarnessEngine.selected(s.harness()).acp())
             return acp.readText(s, cwd, prompt, listener, budget, cancelKey);
         if (HarnessEngine.selected(s.harness()).acp()) {
             return acp.run(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered,
-                    resumeSessionId, cancelKey, creationNetwork, readOnlyPlan);
+                    resumeSessionId, cancelKey, creationNetwork, permission, handler);
         }
         boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
         long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
@@ -420,13 +441,13 @@ public class NativeHarnesses {
         Channel ch = null;
         if (resumeSessionId != null && !resumeSessionId.isBlank()) {
             if ("codex".equals(s.harness())) {
-                WarmChannel warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, effortKey, resumeSessionId, creationNetwork, readOnlyPlan));
+                WarmChannel warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, effortKey, resumeSessionId, creationNetwork, permission));
                 if (warm != null) {
                     if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
                     else warm.channel.close();
                 }
             } else if ("claude".equals(s.harness())) {
-                WarmChannel warm = claudePool.remove(new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), resumeSessionId, creationNetwork, readOnlyPlan));
+                WarmChannel warm = claudePool.remove(new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), resumeSessionId, creationNetwork, permission));
                 if (warm != null) {
                     if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
                     else warm.channel.close();
@@ -434,7 +455,7 @@ public class NativeHarnesses {
             }
         }
         if (ch == null) {
-            ch = open(s.harness(), cwd, s, resumeSessionId, creationNetwork, readOnlyPlan, textOnly);
+            ch = open(s.harness(), cwd, s, resumeSessionId, creationNetwork, permission, textOnly);
         } else {
             // 重新激活热进程接收新一轮事件并清掉空闲态残帧
             ch.markIdle(false);
@@ -463,14 +484,13 @@ public class NativeHarnesses {
                     resumed = true;
                 } else {
                     activeChannel.codexInit(initUntil);
-                    // 对标 T3 Code：创作执行态使用 danger-full-access 以允许无头 Chromium / Puppeteer / ffmpeg 正常启动，
-                    // 只提问（Plan）严格使用 read-only，普通对话沿用 workspace-write。
-                    String codexSandbox = readOnlyPlan ? "read-only" : (creationNetwork ? "danger-full-access" : "workspace-write");
+                    // 创作按回合权限选择沙箱，普通对话沿用 workspace-write。
+                    String codexSandbox = creationNetwork || readOnlyPlan ? permission.sandbox() : "workspace-write";
                     if (resumeSessionId != null && !resumeSessionId.isBlank()) {
                         ObjectNode resumeParams = json.createObjectNode()
                                 .put("threadId", resumeSessionId)
                                 .put("cwd", cwd.toString())
-                                .put("approvalPolicy", "never")
+                                .put("approvalPolicy", permission.policy())
                                 .put("sandbox", codexSandbox);
                         if (s.model() != null) resumeParams.put("model", s.model());
                         resumeParams.put("excludeTurns", true);
@@ -482,11 +502,11 @@ public class NativeHarnesses {
                         }
                     }
                     if (thread == null || thread.isBlank()) {
-                        ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", codexSandbox);
+                        ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", permission.policy()).put("sandbox", codexSandbox);
                         if (s.model() != null) params.put("model", s.model());
                         if (tools != null) params.set("dynamicTools", tools.definitions());
                         if (textOnly) params.put("ephemeral", true);
-                        thread = activeChannel.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
+                        thread = activeChannel.openThread("thread/start", params, initUntil);
                         if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                     }
                 }
@@ -509,7 +529,7 @@ public class NativeHarnesses {
                     activeChannel.close();
                     if (tools != null) tools.close();
                 });
-                // 对齐 T3 Code CodexAdapterV2.steerTurn：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
+                // Codex turn/steer：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
                 if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
                     String tid = activeTurnId.get();
                     if (tid == null || tid.isBlank()) throw new IOException("本轮还没开始执行，请稍后再插话");
@@ -527,20 +547,28 @@ public class NativeHarnesses {
                 if (s.executionMode() != null) {
                     turn.put("serviceTierForTurn", "fast".equals(s.executionMode()) ? "priority" : "default");
                 }
+                turn.put("approvalPolicy", permission.policy());
                 if (readOnlyPlan) {
-                    turn.putObject("sandboxPolicy").put("type", "readOnly");
+                    turn.putObject("sandboxPolicy").put("type", "readOnly").put("networkAccess", false);
+                } else if (permission.interactive()) {
+                    turn.putObject("sandboxPolicy").put("type", "workspaceWrite").put("networkAccess", false)
+                            .put("excludeTmpdirEnvVar", true).put("excludeSlashTmp", true)
+                            .putArray("writableRoots").add(normCwd);
                 } else if (creationNetwork) {
                     turn.putObject("sandboxPolicy").put("type", "dangerFullAccess");
                 }
-                // 对齐 T3 Code buildCodexTurnStartParams：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
-                // collaborationMode.settings.model 为必填，未选模型时不下发，沿用线程默认。
-                if (!textOnly && s.model() != null) turn.set("collaborationMode", collaborationMode(readOnlyPlan, s.model(), selectedEffort));
+                // 构建 Codex turn/start 参数：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
+                // 未显式选模型时取 thread/start 或 thread/resume 的实际模型。旧协议可能不回传。
+                String collaborationModel = s.model() == null ? activeChannel.threadModel : s.model();
+                if (!textOnly && collaborationModel != null && !collaborationModel.isBlank())
+                    turn.set("collaborationMode", collaborationMode(readOnlyPlan, collaborationModel, selectedEffort));
                 var input = turn.putArray("input");
                 input.addObject().put("type", "text").put("text", effectivePrompt);
                 for (var image : images) input.addObject().put("type", "image").put("url", "data:" + image.mimeType() + ";base64," + image.base64());
                 if (selectedEffort != null) turn.put("effort", selectedEffort);
                 long turnStartReqId = activeChannel.seq.incrementAndGet();
                 activeChannel.send(json.createObjectNode().put("id", turnStartReqId).put("method", "turn/start").set("params", turn));
+                Map<String, JsonNode> changes = new HashMap<>();
                 Map<String, String> texts = new LinkedHashMap<>();
                 Map<String, String> finalTexts = new LinkedHashMap<>();
                 boolean askedUserQuestion = false;
@@ -550,7 +578,7 @@ public class NativeHarnesses {
                 int capacityAttempts = 0;
                 while (true) {
                     if (retryStartedAt != 0L && System.nanoTime() - retryStartedAt > TimeUnit.MILLISECONDS.toNanos(PROVIDER_RETRY_BUDGET_MS)) {
-                        // 对齐 T3 Code failStalledProviderRetry：重试预算耗尽，协议中断本轮并如实报错
+                        // 上游断流重试预算耗尽：重试预算耗尽，协议中断本轮并如实报错
                         try {
                             ObjectNode ip = json.createObjectNode().put("threadId", activeThreadId);
                             String tid = activeTurnId.get();
@@ -574,7 +602,12 @@ public class NativeHarnesses {
                         if ("item/tool/call".equals(method)) {
                             var response = json.createObjectNode();
                             response.set("id", frame.get("id"));
-                            response.set("result", CodexTurnTools.respond(cancelledByRegistry.get() ? null : tools,
+                            long before = System.nanoTime();
+                            boolean approved = !cancelledByRegistry.get()
+                                    && CodexTurnTools.accepts(tools, activeThreadId, activeTurnId.get(), p)
+                                    && permissions.dynamicTool(p.path("tool").asText()).allowed();
+                            if (!unlimited) until += System.nanoTime() - before;
+                            response.set("result", CodexTurnTools.respond(approved && !cancelledByRegistry.get() ? tools : null,
                                     activeThreadId, activeTurnId.get(), p, listener));
                             activeChannel.send(response);
                         } else if (isUserQuestionMethod(method)) {
@@ -600,12 +633,20 @@ public class NativeHarnesses {
                         } else if (isCodexApprovalMethod(method)) {
                             ObjectNode resp = json.createObjectNode();
                             resp.set("id", frame.get("id"));
-                            String decision = readOnlyPlan
-                                    ? "decline"
-                                    : (creationNetwork
-                                        ? (method.startsWith("item/") ? "acceptForSession" : "accept")
-                                        : "decline");
-                            resp.putObject("result").put("decision", decision);
+                            long before = System.nanoTime();
+                            String turnId = p.path("turnId").asText("");
+                            boolean current = !foreignThread && (turnId.isEmpty() || activeTurnId.get() == null || turnId.equals(activeTurnId.get()))
+                                    && activeThreadId.equals(p.path("conversationId").asText(activeThreadId));
+                            var vote = current && creationNetwork && !cancelledByRegistry.get()
+                                    ? permissions.codex(method, p, changes.getOrDefault(p.path("itemId").asText(), json.createObjectNode()))
+                                    : ApprovalHandler.Decision.deny("只读或回合已结束");
+                            if (!unlimited) until += System.nanoTime() - before;
+                            boolean allow = vote.allowed() && !cancelledByRegistry.get();
+                            var result = resp.putObject("result");
+                            if (method.startsWith("item/")) result.put("decision", allow ? "accept" : "decline");
+                            else if (allow) result.put("decision", "approved");
+                            else result.putObject("decision").putObject("denied").put("rejection",
+                                    Objects.requireNonNullElse(vote.reason(), "用户拒绝了本次操作"));
                             activeChannel.send(resp);
                         } else {
                             activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持该交互请求：" + method)));
@@ -659,6 +700,10 @@ public class NativeHarnesses {
                     }
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
+                        if ("fileChange".equals(type)) {
+                            if ("item/started".equals(method)) changes.put(itemId, item);
+                            else changes.remove(itemId);
+                        }
                         // 线程注册可跨轮保留。即使本轮未授权，也不能从原生通知把委托正文抄入活动流。
                         if (type.equals("dynamicToolCall") && item.path("tool").asText().startsWith("fm_bot_")) continue;
                         if (type.equals("contextCompaction")) {
@@ -674,7 +719,7 @@ public class NativeHarnesses {
                             if ("final_answer".equals(item.path("phase").asText())) finalTexts.put(itemId, item.path("text").asText());
                         }
                         else if (CODEX_TOOL_ITEMS.contains(type)) {
-                            if (method.equals("item/started")) listener.onToolCall(itemId, type, extractCodexToolArgs(item));
+                            if (method.equals("item/started")) listener.onToolCall(itemId, type, permissions.display(extractCodexToolArgs(item)));
                             else listener.onToolResult(itemId, extractCodexToolResult(item), "failed".equals(item.path("status").asText()));
                         }
                     }
@@ -691,7 +736,7 @@ public class NativeHarnesses {
                             String code = codexErrorCode(turnError.path("codexErrorInfo"));
                             if (code.isEmpty()) code = lastErrorCode;
                             String message = turnError.path("message").asText("Codex 任务未完成：" + status);
-                            // 对齐 T3 Code retryCapacityFailure：上游容量不足时整轮退避重试（2s 起，指数翻倍，封顶 30s，最多 5 次）
+                            // 上游容量不足退避重试：上游容量不足时整轮退避重试（2s 起，指数翻倍，封顶 30s，最多 5 次）
                             if ("failed".equals(status) && "serverOverloaded".equals(code) && !cancelledByRegistry.get()
                                     && capacityAttempts < CODEX_CAPACITY_MAX_RETRIES) {
                                 capacityAttempts++;
@@ -721,7 +766,7 @@ public class NativeHarnesses {
                 }
                 if ((creationNetwork || readOnlyPlan) && !thread.isBlank()) {
                     keepCodexWarm = true;
-                    finalCodexKey = new CodexPoolKey(normCwd, modelKey, effortKey, thread, creationNetwork, readOnlyPlan);
+                    finalCodexKey = new CodexPoolKey(normCwd, modelKey, effortKey, thread, creationNetwork, permission);
                 }
             } else {
                 if (!warmHit) {
@@ -736,7 +781,7 @@ public class NativeHarnesses {
                     cancelledByRegistry.set(true);
                     activeChannel.close();
                 });
-                // 对齐 T3 Code ClaudeAdapterV2.steerTurn：往运行中的进程写一条 priority=next 的用户消息
+                // Claude 实时插话：往运行中的进程写一条 priority=next 的用户消息
                 if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
                     ObjectNode steerMsg = json.createObjectNode().put("type", "user").put("priority", "next");
                     steerMsg.putNull("parent_tool_use_id");
@@ -789,7 +834,9 @@ public class NativeHarnesses {
                             if (block.path("type").asText().equals("tool_use")) {
                                 String toolName = block.path("name").asText();
                                 if (isUserQuestionMethod(toolName)) askedUserQuestion = true;
-                                listener.onToolCall(block.path("id").asText(), toolName, block.path("input").toString());
+                                String input = block.path("input").toString();
+                                listener.onToolCall(block.path("id").asText(), toolName,
+                                        isUserQuestionMethod(toolName) ? input : permissions.display(input));
                             }
                         }
                     }
@@ -811,25 +858,24 @@ public class NativeHarnesses {
                                             .put("request_id", frame.path("request_id").asText())
                                             .set("response", json.createObjectNode().put("behavior", "deny")
                                                     .put("message", "结构化问题已直接呈现在用户界面，请简短总结并结束本轮等待用户在下一轮作答。"))));
-                        } else if (readOnlyPlan) {
-                            // 只提问（Plan）只读模式：禁止模型借工具修改文件或执行写命令
-                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response",
-                                    json.createObjectNode().put("subtype", "success")
-                                            .put("request_id", frame.path("request_id").asText())
-                                            .set("response", json.createObjectNode().put("behavior", "deny")
-                                                    .put("message", "当前为只提问（Plan）只读模式，仅允许调查与回答，禁止修改文件或执行写操作。"))));
-                        } else if (creationNetwork) {
-                            // 创作执行态对齐 T3 Code Full Access：放行脚本/工具调用，不再一刀切 deny 捆住 Claude Code
-                            ObjectNode allow = json.createObjectNode().put("behavior", "allow");
-                            if (!req.path("input").isMissingNode() && !req.path("input").isNull()) {
-                                allow.set("updatedInput", req.path("input"));
-                            }
-                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response",
-                                    json.createObjectNode().put("subtype", "success")
-                                            .put("request_id", frame.path("request_id").asText())
-                                            .set("response", allow)));
                         } else {
-                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "需要用户在本机引擎配置中批准此操作"))));
+                            long before = System.nanoTime();
+                            var vote = (creationNetwork || readOnlyPlan) && !textOnly && !cancelledByRegistry.get()
+                                    && "can_use_tool".equals(req.path("subtype").asText("can_use_tool"))
+                                    ? permissions.claude(toolName, req.path("input"))
+                                    : ApprovalHandler.Decision.deny("当前会话不允许此操作");
+                            if (!unlimited) until += System.nanoTime() - before;
+                            var reply = json.createObjectNode().put("type", "control_response");
+                            var response = reply.putObject("response").put("subtype", "success");
+                            response.set("request_id", frame.get("request_id"));
+                            var result = response.putObject("response");
+                            if (vote.allowed() && !cancelledByRegistry.get()) {
+                                result.put("behavior", "allow").set("updatedInput", req.hasNonNull("input") ? req.get("input") : json.createObjectNode());
+                            } else {
+                                result.put("behavior", "deny").put("message", vote.reason() == null || vote.reason().isBlank()
+                                        ? "用户拒绝了本次操作" : vote.reason());
+                            }
+                            activeChannel.send(reply);
                         }
                     }
                     if (type.equals("system") && frame.path("subtype").asText().equals("api_retry")) {
@@ -855,7 +901,7 @@ public class NativeHarnesses {
                 }
                 if ((creationNetwork || readOnlyPlan) && activeSessionId != null && !activeSessionId.isBlank()) {
                     keepClaudeWarm = true;
-                    finalClaudeKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), activeSessionId, creationNetwork, readOnlyPlan);
+                    finalClaudeKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), activeSessionId, creationNetwork, permission);
                 }
             }
             if (answer.isBlank()) throw new IOException("引擎结束但没有返回回复");
@@ -889,16 +935,16 @@ public class NativeHarnesses {
                 || lower.contains("request_user_input");
     }
     /**
-     * Codex app-server 启动参数。对齐 T3 Code（CodexManagedRuntime）：关闭 Codex 自带的主动多代理委派，
+     * Codex app-server 启动参数。关闭 Codex 自带的主动多代理委派，
      * 否则它会注入「Proactive multi-agent delegation」开发者消息，按完整历史 + 同档推理强度 fork 子代理，
      * 一张样图就成倍放大耗时与上下文（实测一轮 4 个子代理）。
      */
     /**
-     * 对齐 T3 Code（PROVIDER_RETRY_BUDGET_MS）：上游连续断流重试超过这个时长仍没恢复，就中断本轮并如实报错，
+     * 重试总预算（PROVIDER_RETRY_BUDGET_MS）：上游连续断流重试超过这个时长仍没恢复，就中断本轮并如实报错，
      * 不再让界面无限停在「进行中」（实测一轮 28 分钟纯在断流重试）。
      */
     static final long PROVIDER_RETRY_BUDGET_MS = 600_000L;
-    /** 对齐 T3 Code（CODEX_CAPACITY_MAX_RETRIES）：上游容量不足（serverOverloaded）时整轮自动退避重试的次数上限。 */
+    /** 上游容量不足自动退避重试上限（CODEX_CAPACITY_MAX_RETRIES）：上游容量不足（serverOverloaded）时整轮自动退避重试的次数上限。 */
     static final int CODEX_CAPACITY_MAX_RETRIES = 5;
 
     /** 续接旧会话本身失败（会话不存在 / 已失效 / 被占用）：只有这种情况才允许降级开新会话。 */
@@ -916,7 +962,7 @@ public class NativeHarnesses {
         CapacityFailureException(String message) { super(message); }
     }
 
-    /** Codex 续接失败的错误分类（对齐 T3 Code resumeNativeThread / isCodexActiveWriterError / isCodexThreadNotFoundError）。 */
+    /** Codex 续接失败的错误分类（区分已归档、正在关闭/活跃写入与线程不存在）。 */
     enum CodexResumeError { ARCHIVED, CLOSING, ACTIVE_WRITER, NOT_FOUND, OTHER }
 
     static CodexResumeError classifyCodexResumeError(String message) {
@@ -950,18 +996,19 @@ public class NativeHarnesses {
 
     private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null, false, false); }
     private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork, boolean readOnlyPlan) throws IOException {
-        return open(id, cwd, selection, resumeSessionId, creationNetwork, readOnlyPlan, false);
+        return open(id, cwd, selection, resumeSessionId, creationNetwork, readOnlyPlan ? PermissionMode.PLAN : PermissionMode.FULL_ACCESS, false);
     }
     private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork,
-                         boolean readOnlyPlan, boolean textOnly) throws IOException {
+                         PermissionMode permission, boolean textOnly) throws IOException {
         List<String> command = new ArrayList<>(command(id));
-        String claudePermissionMode = readOnlyPlan ? "plan" : (creationNetwork ? "bypassPermissions" : "acceptEdits");
+        String claudePermissionMode = creationNetwork || permission == PermissionMode.PLAN ? permission.claude : "acceptEdits";
         if (id.equals("codex")) command.addAll(CODEX_APP_SERVER_ARGS);
         else Collections.addAll(command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", claudePermissionMode);
         if (textOnly && id.equals("codex")) Collections.addAll(command,
                 "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.js_repl=false",
                 "-c", "mcp_servers={}", "-c", "web_search=\"disabled\"", "-c", "features.hooks=false");
         if (id.equals("claude")) {
+            if (permission.interactive()) Collections.addAll(command, "--permission-prompt-tool", "stdio");
             if (textOnly) Collections.addAll(command, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
                     "--settings", "{\"disableAllHooks\":true}");
             if (resumeSessionId != null && !resumeSessionId.isBlank()) {
@@ -1081,7 +1128,7 @@ public class NativeHarnesses {
         long cacheWrite = Math.max(0L, breakdown.path("cacheWriteInputTokens").asLong(0L));
         long output = breakdown.path("outputTokens").asLong(-1L);
         long total = breakdown.path("totalTokens").asLong(-1L);
-        // 对齐 T3 Code codexProviderTurnTokenUsage：
+        // 解析 Codex 回合 token 用量：
         // - 正常回合 Codex 的 inputTokens 已含 cachedInputTokens，拆成未命中部分以免下游 prompt = input + cacheRead 重复计入；
         // - 上下文压缩后 Codex 上报 inputTokens=0、cachedInputTokens=0、totalTokens=<压缩后新上下文长度>，用 totalTokens 承接新水位。
         long nonCachedInput;
@@ -1181,7 +1228,7 @@ public class NativeHarnesses {
                             prompt = inp;
                             cached = Math.max(0L, cache);
                         } else if (total > 0) {
-                            // 对齐 T3 Code：压缩后 Codex 写入 input_tokens=0、total_tokens=<新上下文长度>
+                            // 压缩后 Codex 写入 input_tokens=0、total_tokens=<新上下文长度>
                             prompt = total;
                             cached = 0L;
                         }
@@ -1219,7 +1266,7 @@ public class NativeHarnesses {
             Channel ch = null;
             CodexPoolKey matchedKey = null;
             for (var key : new ArrayList<>(codexPool.keySet())) {
-                if (nativeSessionId.equals(key.threadId()) && normCwd.equals(key.cwd())
+                if (key.permissionMode() == PermissionMode.FULL_ACCESS && nativeSessionId.equals(key.threadId()) && normCwd.equals(key.cwd())
                         && modelKey.equals(key.model()) && effortKey.equals(key.effort())) {
                     WarmChannel warm = codexPool.remove(key);
                     if (warm != null && warm.channel.process.isAlive()) {
@@ -1234,7 +1281,7 @@ public class NativeHarnesses {
             boolean warmHit = ch != null;
             if (ch == null) {
                 ch = open("codex", cwd, s, nativeSessionId, true, false);
-                matchedKey = new CodexPoolKey(normCwd, modelKey, effortKey, nativeSessionId, true, false);
+                matchedKey = new CodexPoolKey(normCwd, modelKey, effortKey, nativeSessionId, true, PermissionMode.FULL_ACCESS);
             } else {
                 ch.markIdle(false);
             }
@@ -1334,7 +1381,7 @@ public class NativeHarnesses {
         ClaudePoolKey matchedKey = null;
         for (var key : new ArrayList<>(claudePool.keySet())) {
             if (!Objects.equals(key.mode(), s.executionMode())) continue;
-            if (nativeSessionId.equals(key.sessionId()) && normCwd.equals(key.cwd())
+            if (key.permissionMode() == PermissionMode.FULL_ACCESS && nativeSessionId.equals(key.sessionId()) && normCwd.equals(key.cwd())
                     && modelKey.equals(key.model()) && effortKey.equals(key.effort())) {
                 WarmChannel warm = claudePool.remove(key);
                 if (warm != null && warm.channel.process.isAlive()) {
@@ -1348,7 +1395,7 @@ public class NativeHarnesses {
         }
         if (ch == null) {
             ch = open("claude", cwd, s, nativeSessionId, true, false);
-            matchedKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), nativeSessionId, true, false);
+            matchedKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), nativeSessionId, true, PermissionMode.FULL_ACCESS);
         } else {
             ch.markIdle(false);
         }
@@ -1508,6 +1555,13 @@ public class NativeHarnesses {
                 throw new IOException("引擎响应超时");
             } catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new IOException("操作中断", ex); }
         }
+        private String threadModel;
+        String openThread(String method, JsonNode params, long until) throws IOException {
+            var result = rpc(method, params, until).path("result");
+            threadModel = result.path("model").textValue();
+            return result.path("thread").path("id").asText();
+        }
+
         JsonNode rpc(String method, JsonNode params, long until) throws IOException {
             long id = seq.incrementAndGet(); send(json.createObjectNode().put("id", id).put("method", method).set("params", params));
             while (true) { JsonNode f = next(until); if (f.path("id").asLong(-1) == id) { if (f.has("error")) throw new IOException(f.path("error").path("message").asText()); return f; } }

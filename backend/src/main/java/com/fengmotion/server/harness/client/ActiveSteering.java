@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 运行中插话（steer）的登记表：引擎回合开始时把「往当前回合追加一条用户消息」的入口按 requestId 登记，结束时注销。
  *
- * <p>对齐 T3 Code {@code steerTurn}：Codex 用 {@code turn/steer}（带 {@code expectedTurnId} 前提），Claude Code 往运行中的
+ * <p>{@code steerTurn} 语义：Codex 用 {@code turn/steer}（带 {@code expectedTurnId} 前提），Claude Code 往运行中的
  * 进程写一条 {@code priority: next} 的用户消息。用户不必等一两个小时的回合跑完，才能说「别磨样图了，先给我看」。</p>
  */
 public final class ActiveSteering {

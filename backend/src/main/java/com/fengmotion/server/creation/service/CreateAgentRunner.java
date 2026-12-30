@@ -1,7 +1,11 @@
 package com.fengmotion.server.creation.service;
 
 import com.fengmotion.server.creation.store.CreationProgressStore;
+import com.fengmotion.server.harness.client.ApprovalHandler;
+import com.fengmotion.server.harness.client.DshDirectTextModel;
+import com.fengmotion.server.harness.domain.PermissionMode;
 import com.fengmotion.server.harness.client.CodexTurnTools;
+import com.fengmotion.server.project.service.ProjectEnvironmentService;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
 import com.fengmotion.server.project.service.ProjectSourceFingerprint;
 
@@ -83,7 +87,7 @@ public class CreateAgentRunner {
         public PersistentSession(Path root, String sessionId, String prompt) { this(root, sessionId, prompt, null); }
     }
 
-    /** 在本线程执行期间启用或关闭只读 Plan 模式（对标 T3 Code interactionMode=plan）。 */
+    /** 在本线程执行期间启用或关闭只读 Plan 模式（interactionMode=plan）。 */
     public <T> T withReadOnly(boolean readOnly, java.util.function.Supplier<T> body) {
         readOnlyTurn.set(readOnly);
         try {
@@ -121,6 +125,7 @@ public class CreateAgentRunner {
     }
 
     interface ActivitySink {
+        default ApprovalHandler approvals() { return null; }
         void onThinking(String text);
         void onToolCall(String callId, String name, String arguments);
         void onToolResult(String callId, boolean isError);
@@ -246,10 +251,15 @@ public class CreateAgentRunner {
         /* 对比上一轮 resources-in-use.md，判断本轮资源清单是否未变（供原生持久会话续轮去重，不再每轮重倒 7KB 节拍/歌词）。 */
         boolean resourcesUnchanged = isResourceBriefUnchanged(projectRoot, resources);
 
-        /* 资源清单同时写进项目目录：agent 在会话里能读到，
+        /* 资源清单与已注入环境摘要同时写进项目目录：agent 在会话里能读到，
            下一个人接手（或换个会话再来）也还能看到用户当初指定了什么。
            只塞进这一轮的 prompt，等于这些信息随会话消失。只提问模式不落盘写入项目目录。 */
         if (!readOnly) writeResourceBrief(projectRoot, resources);
+        String envBrief = ProjectEnvironmentService.buildPromptBrief(projectRoot);
+        boolean envUnchanged = isEnvBriefUnchanged(projectRoot, envBrief);
+        if (!readOnly) {
+            ProjectEnvironmentService.syncBriefFile(projectRoot);
+        }
 
         /* 动手之前先留一份源码指纹，用来判断这一轮到底有没有改到画面。 */
         String beforeHash = ProjectSourceFingerprint.compute(projectRoot);
@@ -270,7 +280,8 @@ public class CreateAgentRunner {
                     String resourceBlock = resources != null && resources.available()
                             ? "\n\n用户本轮指定的参考资源：\n" + resources.description()
                             : "";
-                    cachedFull[0] = (intent == null || intent.isBlank() ? "请回答用户的问题。" : intent) + resourceBlock;
+                    String envBlock = envBrief.isBlank() ? "" : "\n\n" + envBrief.strip();
+                    cachedFull[0] = (intent == null || intent.isBlank() ? "请回答用户的问题。" : intent) + resourceBlock + envBlock;
                 } else {
                     // 命中显式外部技能工作流（如 music-mv）时跳过外围语义检索，避免把无关 Remotion/软件宣传片风格塞进提示词串味。
                     String candidates;
@@ -281,6 +292,9 @@ public class CreateAgentRunner {
                         candidates = references.resolveCandidates(projectRoot, intent, Boolean.TRUE.equals(skillsOffTurn.get()));
                     }
                     String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
+                    if (!envBrief.isBlank()) {
+                        built = built + "\n\n" + envBrief.strip();
+                    }
                     // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
                     if (!shotTimeline && !hasSkillGuide && !externalSkillFlow && firstRound(projectRoot, intent)) {
                         built = """
@@ -295,8 +309,9 @@ public class CreateAgentRunner {
             }
             return cachedFull[0];
         };
-        // 续轮只发干净的用户原话与本轮新增/变更资源，未变化的续带资源只给一行索引，不再每轮重倒数千字
-        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
+        // 续轮只发干净的用户原话与本轮新增/变更资源；环境上下文首次注入或发生变化时下发完整指引，未变化时仅保留单行索引
+        String baseResumed = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
+        String resumedInstruction = appendEnvToResumedInstruction(baseResumed, envBrief, envUnchanged);
         Instant startedAt = Instant.now();
         var session = persistentSession.get();
         String reply;
@@ -304,10 +319,13 @@ public class CreateAgentRunner {
             reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
         } else {
             boolean codex = "codex".equals(selection.get() == null ? null : selection.get().harness());
+            String envAccess = !envBrief.isBlank() && session.tools().supports("env_read")
+                    ? "\n可用 env_list(envId,subdir?,maxEntries?)、env_read(envId,relativePath,startLine?,endLine?)、"
+                    + "env_search(envId,query,subdir?,maxHits?) 直接核验原件。任务回执附上游需求与证据，建议仅作参考。\n" : "";
             reply = BotToolAdapter.run(json, session.tools(), codex, (instructions, feedback) ->
-                    ask(projectRoot, () -> fullInstructionSupplier.get() + instructions + feedback,
-                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + instructions
-                                    : feedback + instructions,
+                    ask(projectRoot, () -> fullInstructionSupplier.get() + envAccess + instructions + feedback,
+                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + envAccess + instructions
+                                    : feedback + envAccess + instructions,
                             feedback.isEmpty() ? images : java.util.List.of(), onProgress), activitySink.get());
         }
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
@@ -496,6 +514,27 @@ public class CreateAgentRunner {
                 """ + resources.description() + "\n";
     }
 
+    static boolean isEnvBriefUnchanged(Path projectRoot, String envBrief) {
+        if (projectRoot == null || envBrief == null || envBrief.isBlank()) return false;
+        Path file = projectRoot.resolve(ProjectEnvironmentService.BRIEF_FILE);
+        if (!Files.isRegularFile(file)) return false;
+        try {
+            return Files.readString(file, java.nio.charset.StandardCharsets.UTF_8).equals(envBrief);
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    static String appendEnvToResumedInstruction(String baseResumed, String envBrief, boolean envUnchanged) {
+        if (baseResumed == null) return null;
+        if (envBrief == null || envBrief.isBlank()) return baseResumed;
+        if (envUnchanged) {
+            return baseResumed + "\n\n（项目已注入只读外部环境上下文，清单见根目录 `"
+                    + ProjectEnvironmentService.BRIEF_FILE + "`。）";
+        }
+        return baseResumed + "\n\n" + envBrief.strip();
+    }
+
     static boolean isResourceBriefUnchanged(Path projectRoot, ResourceContextBuilder.ResourceContext resources) {
         if (projectRoot == null || resources == null || !resources.available()) return false;
         Path file = projectRoot.resolve("resources-in-use.md");
@@ -555,7 +594,7 @@ public class CreateAgentRunner {
     }
 
     /**
-     * 续接原生持久会话时的精简续轮指令（对标 T3 Code）：
+     * 续接原生持久会话时的精简续轮指令：
      * Agent 本身已保留前序完整上下文、技能说明书与已产出文件记忆，不再重复灌入历史套壳与首轮模板。
      */
     static String buildResumedInstruction(PersistentSession session, ResourceContextBuilder.ResourceContext resources, String candidates) {
@@ -595,6 +634,9 @@ public class CreateAgentRunner {
             try {
                 String reqId = currentRequestId.get();
                 boolean readOnly = Boolean.TRUE.equals(readOnlyTurn.get());
+                PermissionMode permission = readOnly ? PermissionMode.PLAN
+                        : selected.permissionMode() == null ? PermissionMode.FULL_ACCESS : selected.permissionMode();
+                ApprovalHandler approvals = activitySink.get() == null ? null : activitySink.get().approvals();
                 if (ps != null) {
                     String resumeId = existingBinding.map(CreationAgentSessionStore.Binding::nativeSessionId).orElse(null);
                     boolean useResumed = resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank();
@@ -602,10 +644,10 @@ public class CreateAgentRunner {
                     var listener = new ProgressListener(onProgress, phaseSink.get(), activitySink.get());
                     listener.tools = ps.tools();
                     /* 拿到会话 ID 立即保存绑定，不等本轮成功：首轮失败或被停止后，下一轮仍续接同一段上下文，
-                       不会重新收到一整份首轮大包装（对齐 T3 Code 线程一建立就持久化）。 */
+                       不会重新收到一整份首轮大包装（线程一建立就持久化）。 */
                     listener.onSessionId(id -> CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, id));
                     var result = nativeHarnesses.runCreationSessionLazy(selected, workdir, primaryPrompt, fullInstructionSupplier, images,
-                            listener, agentTimeout(), ignored -> { }, resumeId, reqId, readOnly);
+                            listener, agentTimeout(), ignored -> { }, resumeId, reqId, permission, approvals);
                     if (result.sessionId() != null && !result.sessionId().isBlank()) {
                         CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, result.sessionId());
                     }
@@ -615,9 +657,26 @@ public class CreateAgentRunner {
                 }
                 return nativeHarnesses.runCreationSessionLazy(selected, workdir, fullInstructionSupplier.get(), fullInstructionSupplier, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
-                        agentTimeout(), ignored -> { }, null, reqId, readOnly).answer();
+                        agentTimeout(), ignored -> { }, null, reqId, permission, approvals).answer();
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
+                throw AgentFailure.from(failure, true, timeoutSeconds);
+            }
+        }
+        if (Boolean.TRUE.equals(readOnlyTurn.get())) {
+            // DSH SDK lacks a permission callback. Never launch its write-capable Agent for plan.
+            if (!images.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "capability_unavailable", "DSH 只读规划仅支持文本，请切换引擎查看图片");
+            try {
+                String model = selected == null || selected.model() == null ? properties.getModel() : selected.model();
+                var result = new DshDirectTextModel(properties, json).generate(new DshDirectTextModel.Request(
+                        properties.getProvider(), model, "仅根据提供的上下文进行只读规划，不能调用工具。",
+                        fullInstructionSupplier.get(), 8192, Math.min(600000L, timeoutSeconds > 0 ? timeoutSeconds * 1000L : 600000L)));
+                onProgress.accept(result.text());
+                return result.text();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new ApiException(HttpStatus.CONFLICT, "cancelled", "规划已取消");
+            } catch (IOException failure) {
                 throw AgentFailure.from(failure, true, timeoutSeconds);
             }
         }
@@ -854,6 +913,7 @@ public class CreateAgentRunner {
             return null;
         }
         return new ActivitySink() {
+            @Override public ApprovalHandler approvals() { return progressStore.approvals(projectId, requestId); }
             @Override public void onThinking(String text) { progressStore.appendThinking(projectId, requestId, text); }
             @Override public void onToolCall(String callId, String name, String arguments) {
                 progressStore.recordToolCall(projectId, requestId, callId, name, arguments);

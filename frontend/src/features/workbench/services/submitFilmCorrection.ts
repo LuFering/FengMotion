@@ -1,4 +1,5 @@
 import type { ProjectBotTask } from '@/features/bots/model/projectTasks'
+import { verifyDelegation } from '@/features/bots/model/crewDelegation'
 import { projectPath } from '@/features/bots/services/projectTasks'
 import { readWorktreeState } from './worktreeClient'
 import { correctionRecordKey, noteTargetedCorrection } from './correctionRecordGuard'
@@ -147,15 +148,35 @@ export interface FilmCorrectionBase {
  *
  * <p>从 submitRealModify 原样拆出：每条分支都会返回，异常在这里就地处理。</p>
  */
-export async function submitFilmCorrection(
+export async function submitFilmCorrection(args: UseRealModifyArgs, input: RealModifyInput & FilmCorrectionBase): Promise<boolean> {
+  const { mentionedBotId, prompt, selection, target, span } = input
+  if (!mentionedBotId) return runFilmCorrection(args, input)
+  const scope = [selection?.clip && clipTargetLabel(selection.clip.trackName, selection.clip.clipName),
+    span && formatSelectionRange(span.start, span.end), target?.annotationLabel].filter(Boolean).join(' · ')
+  // 点名先审批，再重新核对工作稿、锁定轨道与会话。审批被拒时不创建会话，不写消息。
+  if (!args.delegateMention) throw new Error('无法核对专员授权，未派出任务。')
+  return args.delegateMention(mentionedBotId, scope || (input.previewImage ? '画面批注' : '当前工作稿'), prompt, async text => {
+    let failure = ''
+    const ok = await runFilmCorrection({ ...args, setRealModifyError: message => {
+      if (typeof message === 'string') failure = message
+      args.setRealModifyError(message)
+    } }, input, text)
+    if (!ok) throw new Error(failure || '未派出任务，请核对工作台提示。')
+    return true
+  }, selection?.clip?.trackId ?? input.batch?.scope.items?.[0]?.scope.clip?.trackId, args.submissionEngine?.permissionMode)
+}
+
+async function runFilmCorrection(
   { onDraftEdited, buildRequest, capturedPreview, chat, constraints, correctionAttempt, ensureBoundSession, pendingSubmissionRef, projectId, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyError, setSelectedVisual, setUnsavedReplies, setUsedResources, submissionEngine, tasks, threads, updatePendingSubmission }: UseRealModifyArgs,
   { prompt, mentionedBotId, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText }: RealModifyInput & FilmCorrectionBase,
+  mentionText?: string,
 ): Promise<boolean> {
   try {
     /* R5 F3-4：工作台的所有修改（整片 / 时间段 / 框选 / 引用帧 / 元素）一律先进工作稿：
        outputMode:'draft' + baseVersion + sourceHash。不再直接出片，也就不会把未出片的改动一起打包。 */
     const draftOnly = true
     const state = !target ? await readWorktreeState(projectId) : null
+    if (mentionedBotId && state && state.projectId !== projectId) throw new Error('工作稿不属于当前项目，请重新选择。')
     const draftBaseline = target ? { projectId: target.projectId, baseVersion: target.baseVersion, sourceHash: target.sourceHash } : (state ? { projectId, baseVersion: state.version, sourceHash: state.sourceHash } : null)
     if (!draftBaseline) throw new Error('无法读取工作稿状态，未提交修改')
     if (draftBaseline.projectId !== projectId) throw new Error('源码目标不属于当前项目')
@@ -195,6 +216,8 @@ export async function submitFilmCorrection(
       }
     }
     const lockGuard = lockedTracksConstraint(lockedTracks)
+    const delegatedText = mentionedBotId && lockGuard ? `${mentionText}\n\n${lockGuard}` : mentionText
+    if (mentionedBotId && (!delegatedText || delegatedText.length > 8000)) throw new Error('委托和轨道保护要求合计不能超过 8000 字。')
     // 确保有绑定的服务端会话，若无则自动为当前项目创建；失败则明确报错阻断
     const sessionResult = await ensureBoundSession(prompt)
     if (sessionResult.error || !sessionResult.sessionId) {
@@ -218,13 +241,20 @@ export async function submitFilmCorrection(
     const scopedRequestReferences = filterReferencesForSession(request.references ?? [], projectId, effectiveSid)
       .filter((ref) => !(ref.kind === 'reference' && isSyntheticReferenceSegment(ref.segmentId)))
     const sentUploadIds = scopedRequestReferences.filter((ref) => ref.kind === 'upload').map((ref) => ref.id)
+    const targetLabel = batch
+      ? `${batch.scope.items?.length} 处${previewImage ? '' : '轨道'}批注`
+      : selection?.clip && span
+        ? `${clipTargetLabel(selection.clip.trackName, selection.clip.clipName)}（${formatSelectionRange(span.start, span.end)}）`
+        : span
+          ? `时间段修改（${formatSelectionRange(span.start, span.end)}）`
+          : target?.annotationLabel ?? (previewImage ? scopedRequestReferences.find(ref => ref.role === 'target')?.label : null) ?? ''
     const targetRef: NonNullable<ContractMessage['references']>[number] = {
       id: `ref-target-${projectId}`,
       role: 'target',
       kind: 'project',
       projectId,
-      /* 工作台统一读数 m:ss.s（R5 F4-2）；精确毫秒在结构化 scope.timeRange 里 */
-      label: batch ? `${batch.scope.items?.length} 处${previewImage ? '' : '轨道'}批注` : selection?.clip && span ? `${clipTargetLabel(selection.clip.trackName, selection.clip.clipName)}（${formatSelectionRange(span.start, span.end)}）` : span ? `时间段修改（${formatSelectionRange(span.start, span.end)}）` : target?.annotationLabel ?? (previewImage ? scopedRequestReferences.find(ref => ref.role === 'target')?.label : null) ?? '工作台创作修改',
+      /* 工作台统一读数 m:ss.s（R5 F4-2）；精确毫秒在结构化 scope.timeRange 里；无具体局部目标时留空字符串（气泡侧隐藏） */
+      label: targetLabel,
       action: 'workflow_modify',
     }
     const creationReferences: NonNullable<ContractMessage['references']> = [targetRef,...libraryReferences(scopedRequestReferences)] as NonNullable<ContractMessage['references']>
@@ -233,7 +263,7 @@ export async function submitFilmCorrection(
     // 幂等键会暂存到本地，只保留位置与指纹，避免把 JSX 存入草稿。
     const targetKey = (target?.sourceTargets?.map(note => note.target) ?? (target?.target ? [target.target] : []))
       .map(({ file, line, column, fileHash }) => [file, line, column, fileHash])
-    const promptKey = JSON.stringify([effectiveSid,projectId,userPromptText,scopedRequestReferences,request.constraints,previewImage,baseline.scene?.version,submissionEngine,draftOnly,draftBaseline,targetKey,scope,...(mentionedBotId ? [mentionedBotId] : [])])
+    const promptKey = JSON.stringify([effectiveSid,projectId,userPromptText,scopedRequestReferences,request.constraints,previewImage,baseline.scene?.version,submissionEngine,draftOnly,draftBaseline,targetKey,scope,...(mentionedBotId ? [mentionedBotId, delegatedText] : [])])
     const isRetrySamePrompt = pendingSubmissionRef.current?.promptKey === promptKey
     let userMessageId = isRetrySamePrompt && pendingSubmissionRef.current?.userMessageId ? pendingSubmissionRef.current.userMessageId : null
     const idempotencyKey = isRetrySamePrompt && pendingSubmissionRef.current?.idempotencyKey ? pendingSubmissionRef.current.idempotencyKey : crypto.randomUUID()
@@ -282,14 +312,15 @@ export async function submitFilmCorrection(
     if (mentionedBotId) {
       const selected = scope?.items?.[0]?.scope ?? scope
       const result = await studioHttpApi().http.post<ProjectBotTask>(projectPath(projectId), {
-        key: idempotencyKey, botId: mentionedBotId, mentionedBotId, sessionId: effectiveSid, userMessageId, text: lockGuard ? `${prompt}\n\n${lockGuard}` : prompt,
+        key: idempotencyKey, botId: mentionedBotId, mentionedBotId, sessionId: effectiveSid, userMessageId, text: delegatedText,
         harness: submissionEngine?.harness, model: submissionEngine?.model, reasoningEffort: submissionEngine?.reasoningEffort,
         trackId: selected?.clip?.trackId,
         selection: { sourceHash: draftBaseline.sourceHash, clipId: selected?.clip?.clipId, timeRange: selected?.timeRange,
           atSeconds: selected?.atMs == null ? undefined : selected.atMs / 1000,
           advisory: target || previewImage ? true : undefined },
       })
-      if (!result?.taskId || result.botId !== mentionedBotId || result.sessionId !== effectiveSid || result.userMessageId !== userMessageId)
+      verifyDelegation(result, projectId, { botId: mentionedBotId, trackId: mentionedBotId === 'environment' ? undefined : selected?.clip?.trackId })
+      if (result.sessionId !== effectiveSid || result.userMessageId !== userMessageId)
         throw new Error('未收到对应成员的委托回执，请在顶栏核对后重试')
       updatePendingSubmission(null)
       setNotice('已委托' + (result.botName || '成员') + '，可在本轮消息和顶栏查看进度。')
@@ -435,7 +466,7 @@ export async function submitFilmCorrection(
 
     setAgentReply(result.reply)
     if (result.reply) {
-      // 单一写作者（对标 T3 Code）：后端创作完成时已原子落库助手回复（含完整思考段与工具调用轨迹），
+      // 单一写作者：后端创作完成时已原子落库助手回复（含完整思考段与工具调用轨迹），
       // 前端优先读取服务端权威消息并展示，不再无条件 POST role:'assistant' 抢写或塞 localStorage 补丁。
       let serverAiId = result.assistantMessageId ?? `m-ai-${userMessageId}`
       let replyText = result.reply

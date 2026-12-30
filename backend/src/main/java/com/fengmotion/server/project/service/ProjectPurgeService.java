@@ -1,5 +1,6 @@
 package com.fengmotion.server.project.service;
 
+import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -95,7 +96,7 @@ public class ProjectPurgeService {
         try {
             deleteTree(target);
         } catch (ApiException cleanupFailed) {
-            log.warn("项目数据已删除，但目录清理失败（{}）：{}", id, target, cleanupFailed);
+            log.warn("项目数据已删除，但目录清理失败（{}）", id);
         }
     }
 
@@ -127,7 +128,7 @@ public class ProjectPurgeService {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable",
                     "项目目录路径无效，未删除：" + invalid.getMessage());
         }
-        if (Files.isSymbolicLink(target)) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "项目根目录不能通过符号链接删除");
+        if (target.getParent() == null || Files.isSymbolicLink(target)) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "项目根目录不能通过符号链接删除");
 
         /* 目录已经不在了（用户手工删过）：数据库那边照删，
            否则项目会永远卡在「删不掉」的状态。 */
@@ -140,6 +141,9 @@ public class ProjectPurgeService {
         Path real;
         try {
             real = target.toRealPath();
+            if (!ManagedPaths.safe(target.getParent(), target)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "项目目录不能经过链接删除");
+            }
         } catch (IOException unreadable) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable",
                     "无法读取项目目录，未删除：" + unreadable.getMessage());
@@ -187,6 +191,7 @@ public class ProjectPurgeService {
                     try {
                         Files.deleteIfExists(file);
                     } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                        if (attrs.isSymbolicLink()) throw winReadOnly;
                         file.toFile().setWritable(true);
                         Files.deleteIfExists(file);
                     }

@@ -31,7 +31,7 @@
 ## 3. 对外接口（签名冻结）
 
 ### 3.1 S1 → S2（工作台右栏直接复用对话组件）
-- 组件 Props：`chat/components/LeiBoxComposer`、`chat/components` 桶导出的 `ChatMessage` / `ChatSkeleton`、`AssistantTurnContent`、`MarkdownText`、`StreamedText`、~~`ProcessDrawer`~~（第四轮删除）、`conversation/ProcessToggle`、`conversation/LiveRunStatus`、~~`CreationProgress`~~（第四轮删除）、`RenderCard`、`bencho/ContextMeter`、`TargetSummaryPill`。
+- 组件 Props：`chat/components/EmbeddedComposer`、`chat/components` 桶导出的 `ChatMessage` / `ChatSkeleton`、`AssistantTurnContent`、`MarkdownText`、`StreamedText`、~~`ProcessDrawer`~~（第四轮删除）、`conversation/ProcessToggle`、`conversation/LiveRunStatus`、~~`CreationProgress`~~（第四轮删除）、`RenderCard`、`motion-blocks/ContextMeter`、`TargetSummaryPill`。
 - Hook / 类型：`useSessionDraft`（`chat/hooks/useDraftStore`）、`SessionsState` / `Session`（`chat/hooks/useSessions`）、`ChatState`（`chat/hooks/useChat`）、`useScrollFollow`、`chat/model/draft/draftTypes` 全部导出（`DraftAttachment`、`TargetSnapshot`、`SessionDraft`）。
 - 服务 / 模型：`chatStreamManager`、`chat/model/roundOutcomes`、`chat/services/roundOutcomeBackfill`、`chat/model/sendPlan`、`chat/model/sessionMapping`、`chat/model/sessionDisplay`、`chat/model/processSummary`、`project/projectRenderEvents`、`project` 的 `ProjectSummary` 与 `PROJECTS`。
 - `creation/services/creationResources` 的导出（S2 有 3 处引用）。
@@ -70,8 +70,8 @@
 
 | 类名 | 所属组件（所有者） | 覆盖方 |
 |---|---|---|
-| `.ctx-*` | `bencho/ContextMeter`（S1） | `workbench-a2/right-island.css`（S2） |
-| `.lbx-host` | `LeiBoxComposer`（S1） | `workbench-a2/right-island.css`（S2） |
+| `.ctx-*` | `motion-blocks/ContextMeter`（S1） | `workbench-a2/right-island.css`（S2） |
+| `.lbx-host` | `EmbeddedComposer`（S1） | `workbench-a2/right-island.css`（S2） |
 | `.wb-target-pill-wrap`、`.tp-hint`、`.wb-target-*` | `TargetSummaryPill`（S1） | `open-workbench/columns.css`（S2） |
 | `.se-workspace`、`.se-body`、`.se-console`、`.se-main`、`.se-header` | scene-editor（S3） | `open-workbench/edit-mode.css`、`workbench-studio.css`（S2） |
 | `#pane-flow .wb-a2`、`.open-workbench-layout[data-editor]`、`.wb-top-actions` | 工作台（S2） | `scene-editor/styles/scene-editor/refinements.css`、`header.css`（S3） |
@@ -144,7 +144,7 @@
 
 - **下线**：快速开始自动运行链（`StartCreation`、`pendingLaunch`、`handleLaunch`、`RailProgress`），`WorkbenchProps` 删除 `launch`、`onDismissLaunch`、`onOpenWorkflowEditor`；`workflowRunning` 从各 hook 入参移除（含 `useRealModify`，第三轮一并删除，测试夹具已同步）。
 - **新增**：`features/workbench/model/stepBackVersion.ts`（「回到上一版」判定，与版本面板 `canRestore` 同规则）；`features/scene-editor/LazySceneEditorWorkspace.tsx`（与 `SceneEditorWorkspace` 同 Props 的按需加载包装，工作台改用它）。
-- **可选字段**：`LeiBoxComposer.engineStatusLabel?`、`ConversationProps.onOpenSettings?`（App 已接）；`SceneEditorWorkspace.consoleHeader?` 保留定义但调用方不再传。
+- **可选字段**：`EmbeddedComposer.engineStatusLabel?`、`ConversationProps.onOpenSettings?`（App 已接）；`SceneEditorWorkspace.consoleHeader?` 保留定义但调用方不再传。
 - **类型改名**：`chat/components/ComposerAttachments.tsx` 的展示类型改名 `ComposerAttachmentView`（契约 §7 第 2 条已解决）。
 - **共享层**：`UnitStatus` 定义移至 `shared/lib/status.ts`（`demo/productionData` 反向转出），通用层不再依赖演示数据。
 
@@ -170,7 +170,7 @@
 - **A2 追加（工作台与对话页同一套发送）**：
   - 回复流唯一实现 `chat/services/serverReplyStream.ts` 的 `startReplyStream(input)`。对话页 `useServerReply` 注入本页状态（`sinks`），工作台提问分支只接提示；工作台原先自写的 `chat.stream` 处理已删除。
   - 工作台提问引用改由 `workbench/model/queryReferences.ts` 的 `queryReferencesFor(references, projectId, targetLabel?)` 生成：全部转为 `context`，`workflow_modify` 改为 `workflow_query`，按 kind 加标签去重，缺工程引用时才补一条。发出后不再提示「已就……发起提问」。
-  - 输入框：`LeiBoxComposer` 因 `canStop` 翻转重建时，受控模式下以 `draft` 为准，不再读 textarea 残留。工作台以 `onUserInput` 作为「用户在输入」的唯一依据，程序化写入不再让守卫失效。
+  - 输入框：`EmbeddedComposer` 因 `canStop` 翻转重建时，受控模式下以 `draft` 为准，不再读 textarea 残留。工作台以 `onUserInput` 作为「用户在输入」的唯一依据，程序化写入不再让守卫失效。
   - 工作台线程删除消息流中间的 `wb-ctxmeter` 用量条，用量只出现在 AI 回合操作条（与对话页一致）。`useThreadMessages` 只返回 `messages`。
   - 会话标题：`sessionMapping` 新增 `isWrappedPromptTitle`、`usableServerTitle`（`useSessionMeta` 改为转出），列表与详情同步遇到包装语标题时按「未命名对话」显示。
   - 消息 `render` 字段：契约类型 `ChatMessageRender`（`state: rendered|edited|failed|skipped`、`version?`、`artifactPath?`、`message?`、`elapsedMs?` 本轮耗时毫秒）由 `toViewMessage` 读入，`skipped` 不带。两处线程在实时结论缺失时用 `creationTurn.outcomeFromStoredRender` 兜底挂成片卡。
@@ -266,7 +266,7 @@
 ### 12.4 前端实现说明（F3，2026-11-26）
 
 - **两态判定唯一来源** `chat/model/sendPlan.ts`：`resolveSendPlan` 返回 `ask | modify | blocked`，无显式选择即 `modify`；`selectedComposeMode`（胶囊高亮）、`messageModeFor`（请求体 `mode`）、`composerPlaceholderFor`（占位词）同源。对话页 `useSendMessage` 与工作台 `useWorkbenchSubmit` 都只调它。会话层 `sendMessage(..., { mode })` 透传到 `ChatMessageCreateRequest.mode`。
-- **请求批准 / 占位词**：官方输入框包没有对应挂载参数（权限可见性在挂载桥里写死三项全开，`placeholder` 未透传），由包装层 `chat/components/leibox/leiboxOverrides.ts` 在 Shadow DOM 内隐藏权限下拉、替换占位词；官方包未改。
+- **请求批准 / 占位词**：官方输入框包没有对应挂载参数（权限可见性在挂载桥里写死三项全开，`placeholder` 未透传），由包装层 `chat/components/embedded-composer/composerOverrides.ts` 在 Shadow DOM 内隐藏权限下拉、替换占位词；官方包未改。
 - **单一目标源**：输入区只显示目标快照（`draft.targetSnapshot`）这一颗胶囊，无快照即「vN 整片」；提交时无快照一律按整片（不认只存在于引用列表里的目标）。引用条不再列 `role=target`，「引用资源 / 清空引用」并入「+」菜单。发送后保留目标快照。
 - **全部走草稿**：`submitFilmCorrection` 恒 `outputMode:'draft'` + 工作稿 `baseVersion` + `sourceHash`（读 `GET /projects/{pid}/source/state`，元素目标沿用其自带值）；读不到工作稿状态即拦下。
 - **scope 组装** `workbench/services/workbenchTargetEvaluator.ts` 的 `buildCreationScope`：时间段 → `timeRange` 毫秒；帧 / 框选优先取 F2 截帧登记 `model/frameCapture.ts` 的 `frameCaptureFor(target.id)`（`atMs`、视频像素 `region`、`frameWidth/Height`，与 `previewImage` 同一帧）；查不到登记时退回引用的 `timeSeconds` + 归一化 `bbox` × 视频 `videoWidth/Height`。缺必填字段明确报错，不发残缺范围。

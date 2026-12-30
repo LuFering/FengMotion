@@ -4,6 +4,7 @@
  * <p>拖动 / 滑动时只调 onInput（画面即时预览，不写源码），松手、回车或失焦才调 onCommit。
  * 逐帧、擦洗这类高频操作不加过渡（规范 §7）。</p>
  */
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/shared/ui/button'
 
@@ -162,8 +163,10 @@ export function Slider({ value, min, max, step, onInput, onCommit, onCancel, dis
 export function Segmented<T extends string | number>({ options, value, onChange, disabled, label }: {
   options: { value: T; label: ReactNode; title?: string }[]; value: T | null; onChange: (v: T) => void; disabled?: boolean; label: string
 }) {
+  const groupRef = useSlidingIndicator({ activeKey: value, deps: [options.length] })
   return (
-    <div className="lve-seg" role="radiogroup" aria-label={label} data-disabled={disabled || undefined}>
+    <div ref={groupRef} className="lve-seg fm-slide fm-slide-track" role="radiogroup" aria-label={label} data-disabled={disabled || undefined}>
+      <span className="fm-slide-thumb" aria-hidden="true" />
       {options.map((o) => (
         <Button key={String(o.value)} type="button" variant="ghost" size="xs" role="radio" aria-checked={o.value === value} title={o.title}
                 disabled={disabled} onClick={() => onChange(o.value)}>

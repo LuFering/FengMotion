@@ -67,7 +67,7 @@ function defaultDeps(): DirectorWorkflowDispatchDeps {
 }
 
 /**
- * 同步项目技能工作流绑定（对标 T3 Code：自然持久会话 + Agent 自主驱动 Skill，不劫持聊天、不造假工作流文档）：
+ * 同步项目技能工作流绑定（自然持久会话 + Agent 自主驱动 Skill，不劫持聊天、不造假工作流文档）：
  *
  * 1. 显式选择「自动 / 不用技能」→ 仅在存在旧技能绑定时解绑，直接返回 `{ routed: false }`；
  * 2. 显式选择某个技能 → 同步绑定该技能工作流并透传引用，由持久 Agent 会话自主响应；

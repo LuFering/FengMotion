@@ -324,6 +324,27 @@ export function evaluateExecutableLocalTarget(
 
   // 1. 检查是否为画面单帧/框选区域修改
   if (target.kind === 'preview' && target.endTimeSeconds === undefined && (target.timeSeconds !== undefined || target.bbox || target.id.endsWith(':image:'))) {
+    const isLiveFrame = Boolean(
+      persisted?.live &&
+      target.source?.projectId === persisted.projectId &&
+      target.source.visualId === liveVisualId(persisted.projectId),
+    )
+    if (isLiveFrame) {
+      const live = persisted!.live!
+      const snapshotVersion = persisted?.snapshot?.version
+      if (target.source?.revision !== live.version || (snapshotVersion != null && snapshotVersion !== live.version)) {
+        return { status: 'unsupported_target', target, reason: '引用画面已不可用或已切换版本，请重新在当前画面中选择或框选。' }
+      }
+      if (!capturedPreviewCurrent?.image || capturedPreviewCurrent.id !== target.id) {
+        return { status: 'unsupported_target', target, reason: '所引用画面未提取到有效图像快照，请重新选择或框选画面。' }
+      }
+      return {
+        status: 'valid_frame',
+        target,
+        image: capturedPreviewCurrent.image,
+        annotationBase: { version: live.version, sourceHash: live.sourceHash, live: true },
+      }
+    }
     if (!viewedPreview || target.source?.visualId !== viewedPreview.id) {
       return { status: 'unsupported_target', target, reason: '引用画面已不可用或已切换版本，请重新在当前画面中选择或框选。' }
     }
@@ -434,7 +455,7 @@ const ms = (seconds: number) => Math.round(seconds * 1000)
 export function buildCreationScope(input: ScopeInput): ScopeBuild {
   const { kind, baseVersion, span, atSeconds, regionPx, bboxNorm, frameWidth, frameHeight } = input
   const liveRange = kind === 'timeRange' && input.liveDurationMs !== undefined
-  const liveTarget = liveRange || (kind === 'trackClip' && input.clip?.origin === 'live')
+  const liveTarget = liveRange || (kind === 'trackClip' && input.clip?.origin === 'live') || Boolean(input.annotationBase?.live)
   if (!Number.isSafeInteger(baseVersion) || baseVersion < (liveTarget ? 0 : 1)) return { ok: false, reason: '无法确认基准版本，请先切到当前版本后再选择目标。' }
   if (kind === 'trackClip' && !input.clip) return { ok: false, reason: '缺少轨道片段，请重新选择。' }
   if (kind === 'timeRange' || kind === 'trackClip') {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
@@ -29,6 +29,7 @@ const DEFAULT_STATE: WindowState = { maximized: false, fullscreen: false, focuse
 export interface AppTitleBarProps {
   navCollapsed?: boolean
   onToggleNav?: () => void
+  partners?: ReactNode
   island: DynamicIslandProps
   theme: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
@@ -184,13 +185,14 @@ function WindowControls({
 }
 
 /**
- * 全宽一体化桌面顶栏（40px，参考 MailX 无边框融合方案）：
+ * 全宽一体化桌面顶栏（40px，无边框融合方案）：
  * - 桌面端 Linux/Windows 隐藏系统标题栏，macOS 保留原生交通灯并预留 84px 安全区
  * - 中间的机器人与对话台共用 EyeTracker，创作动态只在顶栏内横向伸缩
  * - 右区：关注作者与 GitHub 源码入口 + 全局搜索 + 三主题快速切换图标簇（Windows 时最右置窗口按钮）
  */
 export function AppTitleBar({
   island,
+  partners,
   theme,
   onChangeTheme,
 }: AppTitleBarProps) {
@@ -243,6 +245,7 @@ export function AppTitleBar({
         <WindowControls platform={platform} buttons={leadingButtons} maximized={windowState.maximized} />
       </div>
 
+      {partners}
       <div className="fm-tb-center">
         <DynamicIsland {...island} />
       </div>

@@ -43,6 +43,12 @@ import '@/features/chat/styles/components/thread-shared.css'
 export interface AiMessageBlockProps {
   /** 执行过程由独立窗口呈现时，主对话仍保留交付、错误和可交互提问。 */
   answerOnly?: boolean
+  /** 让执行中的工具树随调用展开。单轮手动开合优先，结束后回到用户偏好。 */
+  expandLiveTools?: boolean
+  /** 宿主可为完整的最终正文提供专用阅读器，不替换过程片段、提问或样帧。 */
+  finalContent?: ReactNode
+  /** 同一操作行中排在复制、朗读之前的宿主操作。 */
+  actions?: ReactNode
   m: ChatMessage
   /** 是不是线程里最后一条（操作条常显、提问表单可交互） */
   isLast: boolean
@@ -110,7 +116,7 @@ const ToolTrace = memo(function ToolTrace({ calls, live, last, restored, stopped
 function readExpand() { return loadSettings().autoExpandThinking }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false, m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
+export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false, expandLiveTools, finalContent, actions, m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
   const chosenSketch = chosenSketchId(nextUserText)
@@ -145,7 +151,8 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
   }, [turn, creationRunning, m.text])
   const process = useMemo(() => processSummary(m), [m])
   const expand = useSyncExternalStore(subscribeSettings, readExpand, readExpand)
-  const processOpen = processManual?.open ?? (expand || Boolean(m.failed) || Boolean(m.stopped))
+  const showLiveTools = expandLiveTools && m.streaming && !!process?.tools
+  const processOpen = processManual?.open ?? (expand || !!showLiveTools || Boolean(m.failed) || Boolean(m.stopped))
   const hideProcess = answerOnly || ((process !== null || narration !== null) && !processOpen)
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false
@@ -232,7 +239,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
             restored={(processManual?.tools ?? 0) >= (m.executedTools?.length ?? 0)}
             stopped={m.stopped === true} failed={Boolean(m.failed)} />
         )}
-        renderText={(text, last) => <AnswerBody>
+        renderText={(text, last) => finalContent && !m.streaming && !asksUser && text === m.text ? finalContent : <AnswerBody>
           <StreamedText text={text} live={m.streaming === true} active={last}>{(visible, settled) => {
             if (!settled) return <MarkdownText text={visible} streaming projectId={projectId} onSeekTime={onSeekTime} />
             const segs = splitQuestionForms(text)
@@ -277,19 +284,12 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
         />
       ))}
 
-      {/* 失败 / 演示标记：必须可见，不能只靠别处说明 */}
+      {/* 失败 / 演示标记：必须可见，不能只靠别处说明；用户主动停止属于正常操作，不再在下方叠「你停止了这一轮」提示 */}
       {m.failed ? (
         <Notice tone="error" detail={m.failed}
           action={saveRetry ? { label: '重试补存', onClick: saveRetry } : undefined}>
           这条回复没有完成{m.failed.length <= 40 ? `：${m.failed}` : ''}
         </Notice>
-      ) : null}
-      {/* 用户中途停止：已有 outcome（停止/失败行）时不再在上方重复叠一枚「已停止」标记 */}
-      {m.stopped && !m.streaming && !m.failed && outcome?.kind !== 'failed' ? (
-        <p className="cm-stopped cm-stopped-turn">
-          <i className="fm-dot" data-s="idle" aria-hidden="true" />
-          <span>你停止了这一轮</span>
-        </p>
       ) : null}
       {m.demo && !m.streaming && !m.failed ? (
         <Notice role="note">演示回复，未连接 Agent</Notice>
@@ -307,8 +307,6 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
           {turn.speech.warning && <p>可在下一轮添加 .srt 字幕，或稍后重新提交。</p>}
         </details>
       )}
-      {/* 这一轮的过程诊断（压缩 / 截断 / 重试）：挂在所属回复下面，翻回前面几轮也看得到 */}
-      {!answerOnly && <DiagnosticsDivider diagnostics={m.diagnostics} />}
 
       {m.changes && m.changes.length > 0 && (
         <div className="cv3-changes">
@@ -378,8 +376,9 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
           数据仍随消息落库在 m.usage，需要时由开发者信息另行展示）。
           最后一条回复常显，其余悬停时出现。 */}
       {/* 没有正文也要出操作条：只调用了工具就失败的回复，重试和时间是唯一的出路 */}
-      {!m.streaming && (m.text || m.failed || m.stopped || m.executedTools?.length || m.thinking) ? (
+      {!m.streaming && (actions || m.text || m.failed || m.stopped || m.executedTools?.length || m.thinking) ? (
         <AnswerActions>
+          {actions}
           <MessageActions
             text={m.text}
             at={m.at}
@@ -387,6 +386,8 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
           />
         </AnswerActions>
       ) : null}
+      {/* 先收束本轮结果与操作，再展示上下文压缩等过程诊断。 */}
+      {!answerOnly && <DiagnosticsDivider diagnostics={m.diagnostics} />}
     </div>
   )
   /* 工作台左栏在回复左侧挂头像（跟随鼠标的眼睛机器人）；对话页不传，版式不变。 */

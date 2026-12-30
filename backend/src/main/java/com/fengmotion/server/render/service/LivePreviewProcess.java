@@ -105,7 +105,8 @@ class LivePreviewProcess {
         }
     }
 
-    synchronized void stop() {
+    @lombok.Locked
+    void stop() {
         if (stopped.compareAndSet(false, true)) stoppingChildren = process.descendants().toList();
         boolean interrupted = false;
         try {
@@ -164,7 +165,7 @@ class LivePreviewProcess {
     void logExit(String projectId) {
         process.onExit().thenRun(() -> {
             if (!stopped.get()) log.warn("实时预览进程退出 project={} exit={} stdout={} stderr={}",
-                    projectId, process.exitValue(), stdout, stderr);
+                    projectId, process.exitValue(), stdout.getFileName(), stderr.getFileName());
         });
     }
 

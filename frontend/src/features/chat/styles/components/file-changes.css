@@ -3,7 +3,7 @@
    增行淡绿底、删行淡红底，+ / − 单独占一格且等宽，
    行号右对齐 —— 读 diff 时眼睛沿「符号列」扫，不会被内容推歪。
 
-   外层折叠照 open-design 的 FileEditCard：默认收成一行。 */
+   外层折叠默认收成一行。 */
 
 .fc {
   max-width: 620px;
@@ -65,6 +65,8 @@
 .fc-row { min-width: 0; }
 
 /* 一行一个文件：类型图标 + 目录（淡）/ 文件名（实）+ 右侧增删行数 */
+.fc-entry { display: flex; align-items: center; gap: 2px; }
+.fc-entry .fc-head { flex: 1; min-width: 0; height: auto; }
 .fc-head {
   display: flex;
   width: 100%;

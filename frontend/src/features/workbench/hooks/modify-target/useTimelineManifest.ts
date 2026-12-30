@@ -183,7 +183,7 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
   })
 
   const aiModifyTargetCapability = evaluateAiModifyTargetCapability({
-    hasPreview: Boolean(viewedPreview),
+    hasPreview: Boolean(viewedPreview || liveTimeline),
     previewReady,
     isHistorical: isHistoricalVersion,
     modifyBlock,
@@ -193,7 +193,7 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
 
   /* 时间段修改不需要图像接收能力：单独评估，避免被画面能力缺失连坐。 */
   const spanModifyCapability = evaluateAiModifyTargetCapability({
-    hasPreview: Boolean(viewedPreview),
+    hasPreview: Boolean(viewedPreview || liveTimeline),
     previewReady,
     isHistorical: isHistoricalVersion,
     modifyBlock,

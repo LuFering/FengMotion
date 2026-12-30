@@ -1,9 +1,13 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { rememberTracks } from '@/features/bots/services/crewTracks'
+import { usePreviewTaskId } from '@/features/bots/components/taskPreviewContext'
+import { previewTarget } from '../model/reviewPreview'
 import { useCrew } from '@/features/bots/components/crewContext'
 import { quietSpans } from '../model/crewReview'
 import { frameAwareMaxZoom, isTimelineShortcutKey } from '@/features/workbench/model/timelineControls'
 import { TimelineFilmstrip } from './Filmstrip'
 import { useAudioPeaks } from '../hooks/useAudioPeaks'
+import { useTimelineGutter } from '../hooks/stage/useTimelineGutter'
 import { AudioWaveform } from './timeline/AudioWaveform'
 import type { TimelinePlayback } from '@/features/workbench/components/timeline/TimelineHead'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -22,6 +26,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { TimelineRows, TrackControls } from '@/features/workbench/components/timeline/TimelineRows'
 import { TimelineRuler, TimelineNotes } from '@/features/workbench/components/timeline/TimelineRuler'
+import { ReviewHandoff } from './timeline/ReviewHandoff'
 import { HoverFrame } from '@/features/workbench/components/timeline/HoverFrame'
 import {
   adjacentCut, categoryOf, cutPoints, defaultCollapsed, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
@@ -134,6 +139,7 @@ export function WorkbenchTimeline({
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
   const [dense, setDense] = usePlaybackPreference('dense')
+  const densityRef = useSlidingIndicator({ activeKey: dense })
   const track = useRef<HTMLDivElement>(null)
   const workspace = useRef<HTMLDivElement>(null)
   const panBar = useRef<HTMLDivElement>(null)
@@ -383,16 +389,38 @@ export function WorkbenchTimeline({
       clip: { origin, trackId: pickedTrack.id, trackName: pickedTrack.name, clipId: picked.id, clipName: picked.name } })
     return () => setCrewPick(undefined)
   }, [setCrewPick, sourceHash, version, origin, tracksVerified, picked, pickedTrack, filmMainSeq, trackClipCapability?.allowed])
+  const [openedPin, setOpenedPin] = useState<string>()
+  const [hoveredPin, setHoveredPin] = useState<string>()
+  const previewTaskId = usePreviewTaskId(crewProject)
+  const sourceTask = previewTaskId && crew?.items.find(t => t.taskId === previewTaskId && t.projectId === crewProject)
+  const target = tracksVerified && sourceTask ? previewTarget(sourceTask, sourceHash, version) : undefined
+  const partnerPin = target?.report && originalReview?.cues.find(cue =>
+    cue.reviewPin?.taskId === target.report && cue.reviewPin?.index === target.index)
+  const previewId = partnerPin ? partnerPin.messageId : hoveredPin
   const reviewCues = useMemo(() => {
     if (!originalReview) return undefined
     const cues = [...originalReview.cues, ...(originalReview.auditAudio ? quietSpans(audioPeaks) : [])]
-    return { cues, onReveal: (id: string) => {
+    return { cues, openedPin, previewId, onPreview: setHoveredPin, onReveal: (id: string) => {
       const issue = cues.find(cue => cue.messageId === id)
-      if (issue && id.startsWith('crew:') && crew?.append) {
+      if (issue?.reviewPin && crew) {
+        setHoveredPin(undefined)
+        setOpenedPin(id)
+      } else if (issue && id.startsWith('crew:') && crew?.append) {
         crew.append('请复核 ' + formatTenths(issue.time) + ' 的审片提示「' + issue.text + '」，修复后请 @白白 复验。')
       } else originalReview.onReveal(id)
     } }
-  }, [originalReview, audioPeaks, crew])
+  }, [originalReview, audioPeaks, crew, openedPin, previewId])
+  const pin = reviewCues?.cues.find(cue => cue.messageId === openedPin)?.reviewPin
+  const report = pin && crew?.items.find(task => task.taskId === pin.taskId && task.projectId === crewProject)
+  const previewCue = previewId ? reviewCues?.cues.find(cue => cue.messageId === previewId) : undefined
+  if (hoveredPin && !reviewCues?.cues.some(cue => cue.messageId === hoveredPin)) setHoveredPin(undefined)
+  const pinId = (index: number) => reviewCues?.cues.find(cue => cue.reviewPin?.taskId === report?.taskId && cue.reviewPin?.index === index)?.messageId
+  if (openedPin && !report) setOpenedPin(undefined)
+  const closeReview = () => {
+    workspace.current?.querySelector<HTMLElement>('[data-review-pin][aria-expanded="true"]')?.focus({ preventScroll: true })
+    setHoveredPin(undefined)
+    setOpenedPin(undefined)
+  }
   /* 搜索：命中的片段按时间排；有命中的抽屉自动展开 */
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
@@ -499,8 +527,11 @@ export function WorkbenchTimeline({
     setHover({ time: clamp(viewStart + ratio * width, 0, limit), ratio })
   }
 
+  const hasLinkedTrack = Boolean(crew?.roster && rowGroups.some(group =>
+    group.tracks.some(row => crew.links.has(row.id))))
+  const { containerRef: root, ...gutter } = useTimelineGutter(hasLinkedTrack)
+
   /* 轨道区宽度：刻度密度与标签避让都按它算 */
-  const root = useRef<HTMLElement>(null)
   const [laneWidth, setLaneWidth] = useState(0)
   useEffect(() => {
     const lane = track.current
@@ -638,10 +669,14 @@ export function WorkbenchTimeline({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [filmMediaRef, filmPlaying, viewStart, width, frameFps, limit, laneWidth])
+  }, [root, filmMediaRef, filmPlaying, viewStart, width, frameFps, limit, laneWidth])
   const playhead = playheadVisible ? <span className="wb-tl-playhead" style={{ left: `${pct(currentTime)}%` }} aria-hidden="true" /> : null
   const reply = !span && !unavailable && reviewCues?.cues.find(cue => cue.reply)
   const hoverGuide = <>
+    {!unavailable && previewCue?.end != null && previewCue.time < viewEnd && previewCue.end > viewStart && (
+      <span className="wb-tl-review-guide" aria-hidden="true"
+        style={{ left: Math.max(0, pct(previewCue.time)) + '%', right: Math.max(0, 100 - pct(previewCue.end)) + '%' }} />
+    )}
     {reply && reply.end != null && reply.time < viewEnd && reply.end > viewStart && (
       <span className="wb-tl-reply-guide" aria-hidden="true"
         style={{ left: `${Math.max(0, pct(reply.time))}%`, right: `${Math.max(0, 100 - pct(reply.end))}%` }} />
@@ -670,6 +705,9 @@ export function WorkbenchTimeline({
   return (
     <section
       className="wb-tl"
+      style={{ '--wb-tl-gutter': `${gutter.width}px` } as React.CSSProperties}
+      data-gutter-compact={gutter.width < 172 || undefined}
+      data-resizing-gutter={gutter.resizing || undefined}
       data-reel={compactFilm || undefined}
       data-compact={dense || undefined}
       data-whole={!tracks.length || undefined}
@@ -686,7 +724,7 @@ export function WorkbenchTimeline({
       onKeyDownCapture={(e) => {
         if (!unavailable) return
         const target = e.target as HTMLElement | null
-        if (target && (!e.currentTarget.contains(target) || target.closest('.fw-transport') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        if (target && (!e.currentTarget.contains(target) || target.closest('.fw-transport, [role="separator"]') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
         if (!isTimelineShortcutKey(e.key)) return
         e.preventDefault()
         e.stopPropagation()
@@ -713,6 +751,7 @@ export function WorkbenchTimeline({
         if (e.key !== 'Escape') return
         e.preventDefault()
         if (cancelDrag()) return
+        if (openedPin) { closeReview(); return }
         if (pickedId) { clearPick(); return }
         if (span) onClear()
       }}
@@ -748,7 +787,8 @@ export function WorkbenchTimeline({
           </Button>
         ) : <span className="wb-tl-title">时间线</span>}
         densityAction={rowGroups.length > 0 && !compactFilm ? (
-          <div className="wb-tl-well wb-tl-density-seg" role="group" aria-label="轨道高度">
+          <div ref={densityRef} className="wb-tl-well wb-tl-density-seg fm-slide fm-slide-track" role="group" aria-label="轨道高度">
+            <span className="fm-slide-thumb" aria-hidden="true" />
             <Button type="button" variant="ghost" size="xs" className="wb-tl-seg-btn" aria-pressed={!dense}
               title="标准轨高" onClick={() => setDense(false)}>
               <span>标准</span>
@@ -816,6 +856,20 @@ export function WorkbenchTimeline({
         viewWindow={effectiveZoom > 1.001 ? `${formatTenths(viewStart)}–${formatTenths(viewEnd)}` : undefined}
       />
 
+      <div
+        className="wb-tl-gutter-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整轨道名称栏宽度"
+        aria-valuemin={gutter.min}
+        aria-valuemax={gutter.max}
+        aria-valuenow={gutter.width}
+        aria-valuetext={`${gutter.width} 像素`}
+        tabIndex={0}
+        title={gutter.resizing ? '' : '拖动调整轨道名称栏宽度，双击恢复默认'}
+        {...gutter.separatorProps}
+      />
+
       {/* ── 2. 待确认修改浮层（若存在，浮在顶部通知，不挤压内容） ── */}
       {pending && (
         <div className="wb-tl-pending" role="status">
@@ -830,7 +884,30 @@ export function WorkbenchTimeline({
 
       {/* ── 3. 主工作区：通栏标尺、缩略帧带与轨道，纵向滚动时标尺和缩略帧带固定在顶部 ── */}
       <div className="wb-tl-workspace" ref={workspace} data-disabled={unavailable || undefined}>
+        {pin && report && crew && !unavailable && <ReviewHandoff key={report.taskId}
+          crew={crew} report={report} index={pin.index} disabled={editsDisabled} currentTime={currentTime}
+          previewIndex={previewCue?.reviewPin?.taskId === report.taskId ? previewCue.reviewPin.index : undefined}
+          preview={index => setHoveredPin(index == null ? undefined : pinId(index))}
+          seek={time => { reveal(time); onSeek(time) }} close={closeReview}
+          trackName={id => tracksVerified ? tracks.find(row => row.id === id)?.name : undefined}
+          openTrack={id => {
+            const group = rowGroups.find(item => item.tracks.some(track => track.id === id))
+            if (!group || !tracksVerified) return
+            if (isCollapsed(group)) setCollapsedFor(group.category, false)
+            requestAnimationFrame(() => {
+              const trigger = workspace.current?.querySelector<HTMLButtonElement>('[data-crew-track="' + CSS.escape(id) + '"]')
+              if (!trigger) return
+              trigger.scrollIntoView({ block: 'nearest' })
+              trigger.focus({ preventScroll: true })
+              trigger.click()
+            })
+          }}
+          selectPin={index => {
+            setHoveredPin(undefined)
+            setOpenedPin(pinId(index))
+          }} />}
         <TimelineRows
+          previewTrack={target?.trackId}
           header={(
             <>
               <TimelineRuler

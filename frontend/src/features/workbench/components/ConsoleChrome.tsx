@@ -1,31 +1,27 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
+import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel } from '@/shared/ui/dropdown-menu'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import { useRef, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
-import { type SideTab } from '@/features/workbench/model/workbenchConsole'
+import { consoleRoute, type ConsoleTab, type SideTab } from '@/features/workbench/model/workbenchConsole'
 
-/* 控制台页签：对话 / 创作单 / 版本 / 记录。
-   「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
-   会话切换在 trailing，回合菜单只导航当前会话。 */
-const CONSOLE_TABS: { id: 'chat' | 'sheet' | 'versions' | 'task'; label: string; icon: IconSource; hint: string }[] = [
+const CONSOLE_TABS: { id: ConsoleTab; label: string; icon: IconSource; hint: string }[] = [
   { id: 'chat', label: '对话', icon: SemIcons.chat, hint: '讨论想法或修改视频' },
-  { id: 'sheet', label: '创作单', icon: SemIcons.queue, hint: '查看工作流、要求和引用' },
-  { id: 'versions', label: '版本', icon: SemIcons.layers, hint: '回看或对比成片' },
-  { id: 'task', label: '记录', icon: SemIcons.clock, hint: '查看制作结果和原始对话' },
+  { id: 'sheet', label: '编排', icon: SemIcons.workflow, hint: '工作流、Bot、环境与项目要求' },
+  { id: 'files', label: '文件', icon: SemIcons.folderOpen, hint: '浏览、预览与引用项目文件' },
+  { id: 'versions', label: '版本', icon: SemIcons.layers, hint: '成片版本与执行日志' },
 ]
-
-function consoleTabOf(sideTab: SideTab): 'chat' | 'sheet' | 'versions' | 'task' {
-  if (sideTab === 'versions' || sideTab === 'sheet') return sideTab
-  if (sideTab === 'task' || sideTab === 'review') return 'task'
-  return 'chat'
-}
 
 /** 收起时保留上次视图入口，也可以直接进入其他页签。 */
 export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (tab?: SideTab) => void }) {
+  const current = consoleRoute(sideTab).tab
+  const railRef = useSlidingIndicator({ activeKey: current })
   return (
-    <aside className="wb-console-rail" aria-label="工作台侧栏">
+    <aside ref={railRef} className="wb-console-rail fm-slide" aria-label="工作台侧栏">
+      <span className="fm-slide-thumb" aria-hidden="true" />
       <HintTooltip label="展开控制台" side="left">
         <Button type="button" className="wb-console-toggle" variant="ghost" size="icon-sm"
           aria-label="展开控制台" onClick={() => onOpen()}>
@@ -36,7 +32,7 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
         <Tooltip key={tab.id}>
           <TooltipTrigger asChild>
             <Button type="button" variant="ghost" size="icon-sm" aria-label={`打开${tab.label}`}
-              aria-current={consoleTabOf(sideTab) === tab.id || undefined} onClick={() => onOpen(tab.id)}>
+              aria-current={current === tab.id || undefined} onClick={() => onOpen(tab.id)}>
               <UiIcon icon={tab.icon} size="md" />
             </Button>
           </TooltipTrigger>
@@ -48,22 +44,21 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
 }
 
 /** 控制台页签栏：四个常驻入口，任何子视图（含编辑态）下都在。 */
-export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
-  rounds: ChatMessage[]
-  onRevealRound: (id: string) => void
+export function ConsoleChrome({ sideTab, onChange, editing = false, trailing }: {
   sideTab: SideTab
   onChange: (v: SideTab) => void
   /** 正在编辑场景：左栏下方是编辑器的属性栏，不高亮任何页签，点任一页签即退出编辑并切过去 */
   editing?: boolean
   trailing?: ReactNode
 }) {
-  const current = consoleTabOf(sideTab)
-  const selectedRound = useRef<string | null>(null)
+  const current = consoleRoute(sideTab).tab
   const tabList = useRef<HTMLDivElement>(null)
+  const tabsRef = useSlidingIndicator({ activeKey: editing ? null : current, containerRef: tabList })
   const [tip, setTip] = useState<SideTab | null>(null)
   return (
     <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
-      <div ref={tabList} className="wb-console-tablist" role="tablist" aria-label="控制台视图">
+      <div ref={tabsRef} className="wb-console-tablist fm-slide fm-slide-track" role="tablist" aria-label="控制台视图">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {CONSOLE_TABS.map((t) => {
           const active = !editing && current === t.id
           return (
@@ -91,48 +86,56 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
                   <span className="wb-console-tab-text">{t.label}</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom" sideOffset={6}>{editing ? `退出编辑，打开${t.label}` : t.hint}</TooltipContent>
+              <TooltipContent side="bottom" sideOffset={6}>{editing ? `退出编辑，打开${t.label}` : t.label + " · " + t.hint}</TooltipContent>
             </Tooltip>
           )
         })}
-      </div>
-      <div className="wb-console-heading">
-        {!editing && current === 'chat' && rounds.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
-                <span>{rounds.length} 轮</span><UiIcon icon={SemIcons.collapse} size="xs" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
-              // 选择回合后把焦点交给原话。按 Escape 退出时保留菜单默认归焦。
-              const id = selectedRound.current
-              if (id == null) return
-              selectedRound.current = null
-              event.preventDefault()
-              onRevealRound(id)
-            }}>
-              <DropdownMenuLabel>跳转到对话</DropdownMenuLabel>
-              {rounds.map((round, index) => (
-                <DropdownMenuItem key={round.id} onSelect={() => { selectedRound.current = round.id }}>
-                  <span>第 {index + 1} 轮</span>
-                  <span className="truncate">{round.text || '附件'}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
       </div>
       {trailing}
     </div>
   )
 }
 
+export function RoundMenu({ rounds, onRevealRound }: { rounds: ChatMessage[]; onRevealRound: (id: string) => void }) {
+  const selectedRound = useRef<string | null>(null)
+  if (!rounds.length) return null
+  return (
+    <div className="wb-console-heading">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
+            <span>{rounds.length} 轮</span><UiIcon icon={SemIcons.collapse} size="xs" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
+          // 选择回合后把焦点交给原话。按 Escape 退出时保留菜单默认归焦。
+          const id = selectedRound.current
+          if (id == null) return
+          selectedRound.current = null
+          event.preventDefault()
+          onRevealRound(id)
+        }}>
+          <DropdownMenuLabel>跳转到对话</DropdownMenuLabel>
+          {rounds.map((round, index) => (
+            <DropdownMenuItem key={round.id} onSelect={() => { selectedRound.current = round.id }}>
+              <span>第 {index + 1} 轮</span>
+              <span className="truncate">{round.text || '附件'}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}
+
 /** 版本与记录复用标题层和加载态，切换页签时首行位置不变。 */
-export function HistoryHeader({ title, children }: { title: string; children?: ReactNode }) {
+export function HistoryHeader({ view, onChange, children }: {
+  view: 'versions' | 'task'; onChange: (view: 'versions' | 'task') => void; children?: ReactNode
+}) {
   return (
     <div className="wb-history-heading">
-      <h2>{title}</h2>
+      <SegmentedControl ariaLabel="版本视图" value={view} onChange={onChange}
+        options={[{ value: 'versions', label: '成片版本' }, { value: 'task', label: '执行日志' }]} />
       {children}
     </div>
   )

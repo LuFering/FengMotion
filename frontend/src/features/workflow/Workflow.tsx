@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { reportWorkflow } from './services/workflowSignals'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -24,6 +25,9 @@ import { displayWorkflowName, workflowDeleteWarning, workflowBrief, workflowProj
 import { promptFirstGraph, WF_PRESETS } from './model/workflowTemplates'
 import { refreshSkills } from '@/features/skills/model/skillChoice'
 import { ProductionFace } from './model/productionMembers'
+import { useAgents } from '@/features/bots/agents/context'
+import { LibraryAgent } from '@/features/bots/components/LibraryAgent'
+import { WorkflowSpecialist } from './components/WorkflowSpecialist'
 import { WorkflowOverview } from './components/WorkflowOverview'
 import { canvasDefinition, productionMember } from './model/production'
 import { navigateTabs } from './components/tabNavigation'
@@ -85,6 +89,13 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
   const [skillsTick, setSkillsTick] = useState(0)
   const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState<'library' | 'skills'>('library')
+  const tabsRef = useSlidingIndicator({ activeKey: tab })
+  const { focusDomain } = useAgents()
+  const [previousFocus, setPreviousFocus] = useState(focusDomain)
+  if (previousFocus !== focusDomain) {
+    setPreviousFocus(focusDomain)
+    if (focusDomain === 'workflow') setTab('library')
+  }
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const library = useMemo(() => ({
     ready: docState.ready,
@@ -156,9 +167,10 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
     <section className="production-library" aria-label="制片线工作室">
       <header className="production-library-header">
         <h1>工作流</h1>
-        <div className="production-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="制片线工作室">
+        <div ref={tabsRef} className="production-tabs fm-slide fm-slide-track" role="tablist" onKeyDown={navigateTabs} aria-label="制片线工作室">
           <Button variant="ghost" type="button" role="tab" id="production-tab-library" aria-controls="production-library-panel" aria-selected={tab === 'library'} tabIndex={tab === 'library' ? 0 : -1}
             onClick={() => setTab('library')}>我的工作流 <small>{library.workflows.filter(w => w.path !== 'structured').length}</small></Button>
+          <span className="fm-slide-thumb" aria-hidden="true" />
           <Button variant="ghost" type="button" role="tab" id="production-tab-skills" aria-controls="production-skills-panel" aria-selected={tab === 'skills'} tabIndex={tab === 'skills' ? 0 : -1}
             onClick={() => setTab('skills')}><UiIcon icon={SemIcons.github} size="sm" />技能与导入</Button>
         </div>
@@ -171,7 +183,7 @@ export function Workflow({ projects, onOpenProject, onOpenWorkbench, launch = nu
       <div id="production-library-panel" role="tabpanel" aria-labelledby="production-tab-library" hidden={tab !== 'library'}>
         {!library.ready && !library.workflows.length ? (library.error ? <NoticeBanner tone="error" title="工作流库暂时读不到" body={library.error}
           action={{ label: '重新读取', onClick: () => { void initializeDocuments().catch(() => {}); refresh() } }} /> : <LoadingState variant="list" label="正在读取工作流库" rows={3} />)
-          : <WorkflowLibrary workflows={library.workflows} projects={projects} onOpen={open} onChanged={refresh}
+          : <WorkflowLibrary active={tab === 'library'} workflows={library.workflows} projects={projects} onOpen={open} onChanged={refresh}
               picked={picked} onPick={setPicked} onWorkbench={onOpenWorkbench ?? onOpenProject} onImport={() => setTab('skills')}>
               <ActiveProductions workflows={library.workflows} runs={library.runs} projects={projects.list} revision={library.revision}
                 onOpen={open} onWorkbench={onOpenWorkbench ?? onOpenProject} />
@@ -276,8 +288,8 @@ const shortDate = (iso: string) => iso ? new Date(iso).toLocaleString('zh-CN', {
 
 const starters = WF_PRESETS.filter(p => p.status === 'ready')
 const starterText = (id: string) => id === 'general' ? '从一句创作需求开始，制作、审片并交付视频。' : '使用示例文稿和参考素材制作口播视频，可在画布中修改。'
-function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, picked, onPick, onWorkbench, children }: {
-  workflows: WorkflowDef[]; projects: WorkflowProps['projects']; onOpen: (id: string, nodeId?: string) => void
+function WorkflowLibrary({ active, workflows, projects, onOpen, onChanged, onImport, picked, onPick, onWorkbench, children }: {
+  active: boolean; workflows: WorkflowDef[]; projects: WorkflowProps['projects']; onOpen: (id: string, nodeId?: string) => void
   onChanged: () => void; onImport: () => void; picked?: string; onPick: (id: string) => void
   onWorkbench?: (id: string) => void; children: React.ReactNode
 }) {
@@ -331,6 +343,8 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
   const w = starterId && !filtered ? undefined : visible.find(row => row.id === picked) ?? visible[0]
   const preset = starters.find(p => p.id === starterId) ?? starters[0]
   const project = projects.list.find(p => p.id === w?.projectId)
+  const choicesRef = useSlidingIndicator({ activeKey: w?.id, deps: [query, filter, sort, workflows] })
+  const startersRef = useSlidingIndicator({ activeKey: w ? undefined : preset.id })
   const pick = (id: string) => { setStarterId(undefined); onPick(id) }
   const reset = () => { setFilter('all'); setQuery(''); setStarterId(undefined) }
   const duplicate = (item: WorkflowDef, enter: boolean) => {
@@ -360,7 +374,8 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
             options={[{ value: 'recent', label: '最近更新' }, { value: 'name', label: '按名称' }]} />
         </div>
       </div>
-      <div className="flow-choices" aria-label="工作流列表">
+      <div ref={choicesRef} className="flow-choices fm-slide" aria-label="工作流列表">
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {visible.map(row => <Button variant="ghost" key={row.id} className="flow-choice" data-kind={category(row)} aria-pressed={w?.id === row.id}
           onClick={() => pick(row.id)} onDoubleClick={() => onOpen(row.id)} onKeyDown={e => {
             if (e.key === 'Enter' && w?.id === row.id) { e.preventDefault(); onOpen(row.id) }
@@ -375,7 +390,8 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
         </Button>)}
         {!visible.length && <p className="flow-no-items">{filtered ? '没有匹配项' : '工作流库还空着'}</p>}
       </div>
-      {!filtered && <section className="flow-starters"><h2>从模板开始</h2>
+      {!filtered && <section ref={startersRef} className="flow-starters fm-slide"><h2>从模板开始</h2>
+        <span className="fm-slide-thumb" aria-hidden="true" />
         {starters.map(p => <Button key={p.id} variant="ghost" aria-pressed={!w && preset.id === p.id} onClick={() => setStarterId(p.id)}>
           <UiIcon icon={p.id === 'general' ? SemIcons.creations : SemIcons.waveform} size="md" />{p.name}<UiIcon icon={SemIcons.chevronRight} size="sm" />
         </Button>)}
@@ -391,10 +407,12 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
     </div>
     <div className="flow-detail">
       {children}
-      {w && graph ? <article key={w.id}>
+      {w && graph ? <article key={w.id} data-agent-view="">
         <div className="flow-heading">
           <span className="flow-kind" data-kind={category(w)}>{CATEGORY_NAME[category(w)]}</span>
           <div className="flow-actions">
+            {active && <WorkflowSpecialist name={w.name} scope={w} read={() => graph} skillRevision={w.sourceIntegrationRevision}
+              onLocate={nodeId => onOpen(w.id, nodeId)} />}
             <Button size="icon-sm" variant="ghost" title="复制工作流" aria-label={'复制 ' + title} onClick={() => duplicate(w, false)}><UiIcon icon={SemIcons.copy} size="sm" /></Button>
             <Button size="icon-sm" variant="ghost" title="删除工作流" aria-label={'删除 ' + title} onClick={event => { deleteOrigin.current = event.currentTarget; setError(''); setDeleting(w) }}><UiIcon icon={SemIcons.trash} size="sm" /></Button>
             <Button size="sm" className="wf-primary" aria-label={'打开 ' + title} onClick={() => onOpen(w.id)}>打开画布<UiIcon icon={SemIcons.forward} size="sm" /></Button>
@@ -402,6 +420,7 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
         </div>
         <h2>{title}</h2>
         <p className="flow-brief">{workflowBrief(w) || (w.sourceSkillId ? '使用技能提供的制作步骤。' : '打开画布，编辑创作需求和制作节点。')}</p>
+        <div data-agent-strip="" />
         <WorkflowOverview graph={graph} plan={w.production} onLocate={nodeId => onOpen(w.id, nodeId)} />
         <div className="flow-attributes">
           <div><small>关联项目</small><b>{projectLabel(w)}</b></div>
@@ -414,15 +433,21 @@ function WorkflowLibrary({ workflows, projects, onOpen, onChanged, onImport, pic
         </div>
       </article> : filtered ? <div className="production-empty">
         <UiIcon icon={SemIcons.search} size="lg" /><b>没有找到符合条件的工作流</b>
+        {active && <LibraryAgent domain="workflow" scope={[filter, query]} target="当前筛选 · 0 项"
+          unavailable="清除筛选，选择一份工作流或模板再检查。" />}
         <Button size="sm" variant="outline" onClick={reset}>清除筛选</Button>
-      </div> : <article key={preset.id}>
+      </div> : <article key={preset.id} data-agent-view="">
         <div className="flow-heading"><span className="flow-kind">内置模板</span>
-          <Button className="wf-primary" onClick={() => {
-            try { onOpen(workflowService.createFromPath('prompt-first', preset.id).id) }
-            catch (cause) { toast(errorMessage(cause, '无法从模板新建工作流。')) }
-          }}>使用模板<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+          <div className="flow-actions">
+            {active && <WorkflowSpecialist name={preset.name} scope={preset.id} read={() => promptFirstGraph(preset.id)} />}
+            <Button className="wf-primary" onClick={() => {
+              try { onOpen(workflowService.createFromPath('prompt-first', preset.id).id) }
+              catch (cause) { toast(errorMessage(cause, '无法从模板新建工作流。')) }
+            }}>使用模板<UiIcon icon={SemIcons.forward} size="sm" /></Button>
+          </div>
         </div>
         <h2>{preset.name}</h2><p className="flow-brief">{starterText(preset.id)}</p>
+        <div data-agent-strip="" />
         <WorkflowOverview graph={promptFirstGraph(preset.id)} />
       </article>}
     </div>

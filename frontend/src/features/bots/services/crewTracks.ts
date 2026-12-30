@@ -3,10 +3,10 @@ import { studioHttpApi } from '@/api'
 import { groupTracks, type TrackGroup } from '@/features/workbench/model/timelineGroups'
 import { parseSequenceManifest, type TrackCategory } from '@/features/workbench/model/sequenceManifest'
 
-export type CrewTrack = { id: string; name: string; category: TrackCategory }
+export type CrewTrack = { id: string; name: string; category: TrackCategory; locked?: boolean }
 const recent = new Map<string, { sourceHash?: string; tracks: CrewTrack[] }>()
 export function rememberTracks(project: string, groups: TrackGroup[], sourceHash?: string) {
-  const tracks = groups.flatMap(g => g.tracks.map(t => ({ id: t.id, name: t.name, category: g.category })))
+  const tracks = groups.flatMap(g => g.tracks.map(t => ({ id: t.id, name: t.name, category: g.category, locked: t.locked })))
   recent.set(project, { sourceHash, tracks })
   return tracks
 }
@@ -19,9 +19,9 @@ export function useCrewTracks(project?: string | null) {
     let current = true
     const api = studioHttpApi()
     async function read(id: string) {
-      const state = await api.http.get<{ sourceHash?: string; artifactPath?: string }>('/projects/' + encodeURIComponent(id) + '/source/state')
+      const state = await api.http.get<{ projectId: string; sourceHash?: string; artifactPath?: string }>('/projects/' + encodeURIComponent(id) + '/source/state')
       const known = recent.get(id)
-      if (!current || !state.sourceHash) return []
+      if (!current || state.projectId !== id || !state.sourceHash) return []
       if (known?.sourceHash === state.sourceHash) return known.tracks
       if (!state.artifactPath) return []
       const manifest = parseSequenceManifest(await api.artifacts.timeline(id, state.artifactPath))

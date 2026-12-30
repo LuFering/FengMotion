@@ -1,3 +1,5 @@
+import { CrewDisclosure } from './CrewDisclosure'
+import { TaskReceipt } from './TaskReceipt'
 import { CrewCard } from './CrewCards'
 import type { Crew } from './crewContext'
 import { useState } from 'react'
@@ -12,7 +14,7 @@ import { identity } from '../model/team'
 import { MemberFace } from './BotParts'
 import { fmtStamp } from './botFormat'
 
-const icons = { script: SemIcons.fileText, polish: SemIcons.text, subtitle: SemIcons.text, visual: SemIcons.image, review: SemIcons.film }
+const icons = { environment: SemIcons.scan, architect: SemIcons.terminal, script: SemIcons.fileText, polish: SemIcons.text, subtitle: SemIcons.text, visual: SemIcons.image, review: SemIcons.film }
 
 export function ProjectTaskLink({ task, onOpen, expanded, projectName }: {
   task: ProjectBotTask
@@ -89,6 +91,7 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
         {task.question && <div>{!waiting && <h3>原问题</h3>}<p>{task.question}</p>
           {!!task.choices?.length && <ul>{task.choices.map((choice, index) => <li key={index}>{choice}</li>)}</ul>}
         </div>}
+        <TaskReceipt task={task} />
         {task.error && task.error !== task.summary && <p className="bt-err">{task.error}</p>}
         {task.copy && <div><h3>成员稿件</h3><p>{task.copy}</p></div>}
         {task.track && <div><h3>原字幕轨</h3><p>{task.track}{!!task.maxChars && ' · 每行最多 ' + task.maxChars + ' 字'}</p></div>}
@@ -111,13 +114,12 @@ export function ProjectTaskDetails({ task, bot, projectName, onChange, onOpen, o
           </Button>
         </div>
         </>}
-        {(task.sourceHash || abbreviated.length > 0) && <details className="bt-fingerprints">
-          <summary>{abbreviated.length ? '文件路径和指纹' : '文件指纹'}<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
+        {(task.sourceHash || abbreviated.length > 0) && <CrewDisclosure className="bt-fingerprints" label={abbreviated.length ? '文件路径和指纹' : '文件指纹'}>
           {abbreviated.map((file) => <p key={file}><code>{file}</code></p>)}
           {task.sha256 && <p>图片 <code>{task.sha256}</code></p>}
           {task.sourceHash && <p>输入 <code>{task.sourceHash}</code></p>}
           {task.afterHash ? <p>应用后 <code>{task.afterHash}</code></p> : task.candidateHash && <p>交付 <code>{task.candidateHash}</code></p>}
-        </details>}
+        </CrewDisclosure>}
       </section>
       <Button size="sm" type="button" variant="ghost" className="bt-flow-toggle" onClick={onBack}>
         <UiIcon icon={SemIcons.history} size="sm" />全部任务记录

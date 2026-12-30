@@ -6,13 +6,15 @@ import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import type * as React from 'react'
 import { CreatorCue, CreatorSheet } from './CreatorSheet'
 import type { CreatorWorkflow } from '../../model/creatorSheet'
-import { ConsoleChrome } from '@/features/workbench/components/ConsoleChrome'
+import { ConsoleChrome, RoundMenu } from '@/features/workbench/components/ConsoleChrome'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTimeFull } from '@/features/chat/model/sessionDisplay'
 import { SceneVersionPanel } from '@/features/workbench/components/SceneVersionPanel'
 import { BriefDrawer } from '@/features/workbench/components/console/BriefDrawer'
-import { RecordPanel } from '@/features/workbench/components/console/RecordPanel'
-import { lazy, useRef, useState } from 'react'
+import { ProjectFilesPanel } from './ProjectFilesPanel'
+import { FilePreviewContext } from '@/features/chat/components/FilePreviewContext'
+import { consoleRoute } from '../../model/workbenchConsole'
+import { lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { clearRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useSubmitQueue } from '@/features/workbench/hooks/submit/useSubmitQueue'
@@ -90,6 +92,9 @@ export interface WorkbenchConsoleProps {
   projectRuns: WorkflowRun[]
   workflow: CreatorWorkflow
   onOpenWorkflow?: WorkbenchProps['onOpenWorkflow']
+  onOpenBots?: WorkbenchProps['onOpenBots']
+  onReferenceAdoption: (text: string, id: string, mode: 'full' | 'voice') => void
+  appendWorkbenchDraftText: (text: string) => void
   range: ReturnType<typeof useStageTimeRange>
   realModifyBusy: boolean
   realModifyError: string
@@ -100,7 +105,10 @@ export interface WorkbenchConsoleProps {
   onRevealRound: (roundId: string, sessionId?: string | null) => void
   currentFilm?: CurrentFilm
   frameAction?: FrameAction
-  draftRender?: { dirty: boolean | null; rendering: boolean; renderLabel?: string } | null
+  draftRender?: {
+    dirty: boolean | null; rendering: boolean; renderLabel?: string; busy: boolean
+    renderBlockedReason?: string | null; reconnect: boolean; onRender: () => void
+  } | null
   /** 当前工作稿是否有未出片改动（恢复版本前提示覆盖风险） */
   dirtyDraft?: boolean | null
   /** 从历史版本条或目标胶囊发起恢复时走统一二次确认弹窗 */
@@ -139,7 +147,7 @@ export interface WorkbenchConsoleProps {
   startQueued: ReturnType<typeof useSubmitQueue>['startQueued']
   submit: ReturnType<typeof useWorkbenchSubmit>['submit']
   targetEvaluation: ReturnType<typeof useTimelineManifest>['targetEvaluation']
-  /** 旧「任务」页签的返回目标；任务页签已并入「记录」，仅待 Workbench 停传后删除 */
+  /** 旧「任务」页签的返回目标；任务页签已并入「版本 → 执行日志」，仅待 Workbench 停传后删除 */
   taskReturnTab: SideTab
   threads: WorkbenchProps['threads']
   toggleReferenceRole: ReturnType<typeof useTargetReferences>['toggleReferenceRole']
@@ -148,36 +156,61 @@ export interface WorkbenchConsoleProps {
 }
 
 /**
- * 工作台右栏（控制台）：页签「对话 / 创作单 / 版本 / 记录」切换内容，「创作要求」是覆盖在控制台上的抽屉；
+ * 工作台右栏（控制台）：页签「对话 / 编排 / 文件 / 版本」切换内容，「创作要求」是覆盖在控制台上的抽屉；
  * 场景编辑态下只保留页签，内容区不再渲染（出口是编辑器的「返回工作台」或任一页签）。
  */
-export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, narrow, onCollapse, currentFilm, frameAction, draftRender = null, dirtyDraft = false, onRequestRestore, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onAddScopedReferences, onUpdateScopedReference, onNavigate, onSourceReverted, onOpenSettings, onSeekTime, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, projectRuns, workflow, onOpenWorkflow, range, realModifyBusy, realModifyError, realRenderBusy, renderStartedAt = null, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, onLeaveEdit, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedVisual, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
+export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, narrow, onCollapse, currentFilm, frameAction, draftRender = null, dirtyDraft = false, onRequestRestore, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onAddScopedReferences, onUpdateScopedReference, onNavigate, onSourceReverted, onOpenSettings, onSeekTime, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, projectRuns, workflow, onOpenWorkflow, onOpenBots, onReferenceAdoption, appendWorkbenchDraftText, range, realModifyBusy, realModifyError, realRenderBusy, renderStartedAt = null, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, onLeaveEdit, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedVisual, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, setSideTab, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
   const activeSession = projectSessions.find((s) => s.id === currentSession?.id) ?? projectSessions[0]
-  /* 从「记录」跳过来时，让版本页定位并高亮那一版；版本页读过一次后清掉，避免每次刷新列表都再闪。 */
+  /* 从执行日志跳过来时，让版本页定位并高亮那一版；版本页读过一次后清掉，避免每次刷新列表都再闪。 */
   const [revealVersion, setRevealVersion] = useState<number | null>(null)
   const consoleRef = useRef<HTMLDivElement>(null)
-  const [sheetBrief, setSheetBrief] = useState(false)
-  const inSheet = sideTab === 'sheet'
-  const openVersion = (version: number) => { setRevealVersion(version); selectSideTab('versions') }
-  const openSheet = () => {
-    selectSideTab('sheet')
-    requestAnimationFrame(() => consoleRef.current?.querySelector<HTMLElement>('.wb-creator-sheet')?.focus())
+  const route = consoleRoute(sideTab)
+  const [file, setFile] = useState<{ projectId: string; path: string } | null>(null)
+  const films = useMemo(() => new Set(sceneVersions.versions.flatMap(item => item.artifactPath ? [item.artifactPath] : [])), [sceneVersions.versions])
+  if (file && (sideTab !== 'files' || file.projectId !== projectId)) setFile(null)
+  if (revealVersion !== null && sideTab !== 'versions') setRevealVersion(null)
+  const openProjectFile = useCallback((path: string) => {
+    setFile({ projectId, path })
+    setSideTab('files')
+  }, [projectId, setSideTab])
+  const referenceFile = (path: string) => {
+    appendWorkbenchDraftText('【项目文件】' + path)
+    focusFeedback()
   }
+  const openVersion = (version: number) => { setRevealVersion(version); selectSideTab('versions') }
+  const openSheet = (section: 'workflow' | 'bots' = 'workflow') => {
+    selectSideTab('sheet')
+    requestAnimationFrame(() => {
+      const target = consoleRef.current?.querySelector<HTMLElement>('[data-section="' + section + '"]')
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: 'start' })
+    })
+  }
+  const showChanges = () => {
+    selectSideTab('chat')
+    requestAnimationFrame(() => {
+      const latest = consoleRef.current?.querySelector<HTMLElement>('.ckp[data-latest] .ckp-link')
+      if (!latest) { setNotice('当前对话暂无可定位的检查点。'); return }
+      if (latest.getAttribute('aria-expanded') !== 'true') latest.click()
+      latest.focus({ preventScroll: true })
+      latest.scrollIntoView({ block: 'center' })
+    })
+  }
+  const rounds = messages.filter(message => message.role === 'user')
   return (
+    <FilePreviewContext value={openProjectFile}>
     <div id="wb-console" ref={consoleRef} className="open-workbench-conversation" role={narrow && !editMode ? 'dialog' : 'region'} aria-label="工作台控制台" aria-hidden={collapsed || undefined} inert={collapsed || undefined} data-collapsed={collapsed || undefined} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || editMode
         || !narrow || !event.currentTarget.contains(event.target as Node)
         || event.currentTarget.querySelector('.tp-confirm, .tp-pop, [aria-expanded=true][aria-haspopup]')
-        || sheetBrief || sideTab === 'brief' || (sideTab as string) === 'settings') return
+        || sideTab === 'brief' || (sideTab as string) === 'settings') return
       event.stopPropagation()
       onCollapse()
     }}>
       {/* 标题与页签栏是这一列所有面板共用的底座：
-          对话 / 创作单 / 版本 / 记录 都在这条页签上，
+          对话 / 编排 / 文件 / 版本 都在这条页签上，
           切换时只换下面的内容区，导航本身在任何情况下（包括编辑态）均不消失。 */}
       <ConsoleChrome
-        rounds={messages.filter(message => message.role === 'user')}
-        onRevealRound={onRevealRound}
         sideTab={sideTab}
         editing={editMode}
         onChange={editMode ? onLeaveEdit : selectSideTab}
@@ -186,7 +219,7 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
             {projectSessions.length > 1 && activeSession && (
               <MenuSelect
                 className="wb-console-session-select"
-                icon={<UiIcon icon={SemIcons.history} size="sm" />}
+                icon={<UiIcon icon={SemIcons.swap} size="sm" />}
                 iconOnly
                 label=""
                 quiet
@@ -194,7 +227,7 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
                 align="end"
                 value={activeSession.id}
                 onChange={(v) => { setBoundSessionId(v); onSelectSession?.(v) }}
-                title={`${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`}
+                hint={`切换会话 · ${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`}
                 options={projectSessions.map((x) => ({ value: x.id, label: sessionOptionText(x), title: sessionOptionLabel(x, projectName) }))}
               />
             )}
@@ -208,21 +241,38 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
       />
       {/* 项目要求：项目菜单打开（sideTab 'brief' / 旧 'settings'），居中悬浮弹窗展示 */}
       <BriefDrawer projectId={projectId} review={review}
-        open={!editMode && (sheetBrief || sideTab === 'brief' || (sideTab as string) === 'settings')}
-        onClose={() => sheetBrief ? setSheetBrief(false) : selectSideTab('chat')} />
-      {!editMode && inSheet && (
+        open={!editMode && (sideTab === 'brief' || sideTab === 'settings')}
+        onClose={() => selectSideTab('chat')} />
+      {!editMode && sideTab === 'sheet' && (
         <CreatorSheet key={projectId} projectId={projectId} projectWorkflows={projectWorkflows} projectRuns={projectRuns}
-          workflow={workflow} references={references} projectVersion={projectVersion} draftRender={draftRender}
-          currentSceneState={currentSceneState} dirtyDraft={dirtyDraft} keepNotes={review.keepNotes}
+          workflow={workflow} projectVersion={projectVersion} draftRender={draftRender}
+          currentSceneState={currentSceneState} dirtyDraft={dirtyDraft} review={review}
           busy={realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy}
           onWorkflow={target => target && onOpenWorkflow ? onOpenWorkflow(target) : onNavigate('methods')}
-          onBrief={() => setSheetBrief(true)} onVersions={openVersion} onCompose={focusFeedback}
+          onOpenBots={onOpenBots} onReferenceAdoption={onReferenceAdoption}
+          onFiles={() => selectSideTab('files')} onReference={referenceFile}
+          onVersions={openVersion} onCompose={focusFeedback}
           onPick={() => { selectSideTab('chat'); setResourcePickerOpen(true) }} />
       )}
-      {!editMode && sideTab === 'chat' && <CreatorCue workflow={workflow} onOpen={openSheet} />}
-      {/* 编辑态：控制台只留上面的页签；场景对象与属性在右侧编辑器里，出口是编辑器的「返回工作台」或任一页签。 */}
-      {editMode ? null : sideTab === 'versions' ? (
+      {!editMode && sideTab === 'files' && (
+        <ProjectFilesPanel key={projectId} projectId={projectId} films={films} target={file?.projectId === projectId ? file.path : null}
+          onOpen={path => path ? openProjectFile(path) : setFile(null)} onReference={referenceFile} />
+      )}
+      {!editMode && sideTab === 'chat' && <div className="wb-chat-anchors">
+        <RoundMenu rounds={rounds} onRevealRound={onRevealRound} />
+        <CreatorCue projectId={projectId} workflow={workflow} onOpen={openSheet} />
+      </div>}
+      {!editMode && route.tab === 'versions' && (
         <SceneVersionPanel key={projectId} projectId={projectId} projectName={projectName} scene={currentSceneState} versions={sceneVersions}
+          history={route.history} onHistory={view => view === 'task' ? openTaskRecords() : selectSideTab('versions')}
+          messages={messages} activeSessionId={boundSessionId ?? currentSession?.id ?? null}
+          realRenderBusy={realRenderBusy} projectRuns={projectRuns} onOpenBots={onOpenBots} onOpenWorkflow={onOpenWorkflow}
+          draftRender={draftRender} onCheckpoints={showChanges} onOpenVersions={openVersion} onRevealRound={onRevealRound}
+          onRetryPrompt={prompt => {
+            setWorkbenchDraftText(prompt)
+            focusFeedback()
+            setNotice('已把原话放回输入框，确认后发送即可重试。')
+          }}
           viewedVersion={viewedPreview?.origin === 'scene' ? viewedPreview.revision : undefined}
           revealVersion={revealVersion ?? undefined} onRevealed={() => setRevealVersion(null)}
           dirtyDraft={dirtyDraft}
@@ -231,26 +281,13 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
           onView={(visual) => { showPreview(visual); if (narrow) onCollapse() }}
           onCompare={(left, right) => { setSelectedVisual(null); setComparison([left, right]); setComparisonAt(null); setTrayOpen(false) }}
           onClose={() => { selectSideTab('chat'); void sceneVersions.refresh(true) }}/>
-      ) : sideTab === 'task' || sideTab === 'review' ? (
-        /* 记录：创作任务 + 出片任务（后端真实列表）的任务事实；失败任务可原样重试，出了版本的跳到版本页 */
-        <RecordPanel key={projectId} projectId={projectId} renderBusy={realRenderBusy}
-          messages={messages}
-          activeSessionId={boundSessionId ?? currentSession?.id ?? null}
-          onRevealRound={onRevealRound}
-          onNotice={setNotice}
-          onRetry={(item) => {
-            /* 不替用户直接重发：原话放回输入框，按当前会话与目标由用户确认后再发送 */
-            setWorkbenchDraftText(item.prompt!)
-            focusFeedback()
-            setNotice('已把原话放回输入框，确认后发送即可重试。')
-          }}
-          onOpenVersions={openVersion} />
-      ) : (
+      )}
+      {!editMode && (
         <RightPanel onBrowseWorkflows={workflow.loading ? undefined : workflow.binding?.workflowId || workflow.error || projectWorkflows.length
-                      ? openSheet : () => onNavigate('methods')}
+                      ? () => openSheet() : () => onNavigate('methods')}
                    projectHasWorkflow={Boolean(workflow.binding?.workflowId || workflow.error || projectWorkflows.length)}
                    stepWorkflow={workflow.binding?.integrationRevision != null}
-                   sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || realRenderBusy || remoteCreationBusy} renderStartedAt={renderStartedAt} realModifyError={realModifyError}
+                   sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || remoteCreationBusy} renderStartedAt={renderStartedAt} realModifyError={realModifyError}
                    projectVersion={projectVersion}
                    projectVersionNumber={projectVersionNumber}
                    projectVersionAuthoritative={projectVersion.authoritative}
@@ -331,5 +368,6 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
         />
       )}
     </div>
+    </FilePreviewContext>
   )
 }

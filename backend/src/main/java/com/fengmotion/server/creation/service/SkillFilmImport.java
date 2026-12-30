@@ -1,6 +1,7 @@
 package com.fengmotion.server.creation.service;
 
 import java.io.IOException;
+import com.fengmotion.server.common.ManagedPaths;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -37,7 +38,7 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p><strong>为什么需要</strong>：技能用自己的 {@code render_frames} + ffmpeg + {@code finalize_audio} 已经交付了成片，
  * 平台再要求套一层 Remotion iframe 重渲一遍，既多一步让模型做的事，也可能让字体、笔刷与逐帧画面跟技能的结果不一样。
- * 对齐 T3 Code：agent 做出来的文件就是成果，平台只负责把它记进版本历史。</p>
+ * agent 做出来的文件就是成果，平台只负责把它记进版本历史。</p>
  *
  * <p><strong>边界</strong>：只由用户在界面上发起（模型不调用平台接口登记版本，这条不变）；文件必须在项目目录内、不是符号链接、
  * 是能被 ffprobe 读出规格的视频；复制到 {@code renders/} 再登记，之后技能改写原文件不影响已登记的版本。</p>
@@ -122,18 +123,18 @@ public class SkillFilmImport {
             }
             Spec spec = probe(source);
             Path renders = root.resolve("renders");
-            if (Files.isSymbolicLink(renders)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录不能是符号链接");
+            if (!ManagedPaths.safe(root, renders)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录不能是符号链接");
             String ext = relativePath.substring(relativePath.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             String fileName = "skill-" + Instant.now().toEpochMilli() + "-" + UUID.randomUUID() + "." + ext;
             Path output = renders.resolve(fileName);
             try {
                 Files.createDirectories(renders);
-                Path temp = Files.createTempFile(renders, ".skill-film-", ".tmp");
+                Path temp = Files.createTempFile(ManagedPaths.staging(root), ".skill-film-" + ProcessHandle.current().pid() + "-", ".tmp");
                 try {
                     Files.copy(source, temp, StandardCopyOption.REPLACE_EXISTING);
                     Files.move(temp, output, StandardCopyOption.ATOMIC_MOVE);
                 } finally {
-                    Files.deleteIfExists(temp);
+                    Files.deleteIfExists(ManagedPaths.child(root, temp));
                 }
                 String artifact = "renders/" + fileName;
                 int frames = Math.max(1, (int) Math.round(spec.durationSeconds() * spec.fps()));

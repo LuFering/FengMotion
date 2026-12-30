@@ -49,14 +49,16 @@ test('tokens.css：同时定义 html[data-motion="reduce"] 与 prefers-reduced-m
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
 })
 
-test('三个入口共用工作台模型弹层，空间不足时交给 Popover 避让视口', () => {
+test('首页、工作台和 Bot 设置共用模型弹层，空间不足时交给 Popover 避让视口', () => {
   const capsule = readRel('src/features/harness/components/ModelCapsule.tsx')
   assert.match(capsule, /<PopoverContent[\s\S]*collisionPadding=/)
   const css = readRel('src/features/harness/components/model-capsule.css')
   assert.match(css, /max-height: var\(--radix-popover-content-available-height\)/)
-  for (const entry of ['home/components/HomeComposer.tsx', 'workbench/components/RightPanel.tsx', 'bots/Bots.tsx']) {
+  for (const entry of ['home/components/HomeComposer.tsx', 'workbench/components/RightPanel.tsx', 'settings/components/BotModelSettings.tsx']) {
     assert.match(readRel('src/features/' + entry), /<ModelCapsule/)
   }
+  assert.doesNotMatch(readRel('src/features/bots/Bots.tsx'), /<ModelCapsule|<SpecialistEditor/)
+  assert.doesNotMatch(readRel('src/features/bots/components/ActionComposer.tsx'), /<Permissions|<SegmentedControl/)
 })
 
 test('模型胶囊禁用减弱动效下的边框、展开和滑轨动画', () => {
@@ -74,8 +76,10 @@ test('Home.tsx：发送与卸载释放 ObjectURL，保留草稿、发送守卫�
   const revokeCalls = code.match(/URL\.revokeObjectURL\(/g) ?? []
   assert.ok(revokeCalls.length >= 4, `应覆盖超限丢弃、单条移除、发送清空、卸载清理四处释放，实际 ${revokeCalls.length}`)
   assert.match(code, /clearHomeDraft\(\)[\s\S]*URL\.revokeObjectURL\(att\.previewUrl\)/)
-  assert.match(code, /phase === 'video' \? HERO_CYCLES\[cycle\]\.durationSec \* 1000/)
-  assert.match(code, /setCycle\(\(c\) => \(c \+ 1\) % HERO_CYCLES\.length\)/)
+  assert.match(code, /<HeroStage /)
+  const stage = readRel('src/features/home/components/HeroStage.tsx')
+  assert.match(stage, /phase === 'video' \? durationSec \* 1000/)
+  assert.match(stage, /setCycle\(\(c\) => \(c \+ 1\) % CYCLES\.length\)/)
   assert.match(code, /homeSendGate/)
   assert.match(code, /readHomeDraft/)
 })

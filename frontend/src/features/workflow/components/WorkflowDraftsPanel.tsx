@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
 import { navigateTabs } from './tabNavigation'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
@@ -128,6 +129,7 @@ function ProjectDrafts({ onClose, projectId, legacyDrafts, onClearLegacyDraft }:
   const [active, setActive] = useState<ProjectDraftName>(() =>
     !legacyDrafts?.lookdev?.trim() && legacyDrafts?.filmplan?.trim() ? 'film-plan' : 'lookdev-brief',
   )
+  const tabsRef = useSlidingIndicator({ activeKey: active })
   const [slots, setSlots] = useState<Record<ProjectDraftName, DraftSlotState>>({
     'lookdev-brief': { ...INITIAL_SLOT },
     'film-plan': { ...INITIAL_SLOT },
@@ -414,7 +416,8 @@ function ProjectDrafts({ onClose, projectId, legacyDrafts, onClearLegacyDraft }:
             </div>
           ) : (
             <>
-              <div className="wfe-drafts-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="工作稿文件">
+              <div ref={tabsRef} className="wfe-drafts-tabs fm-slide fm-slide-track" role="tablist" onKeyDown={navigateTabs} aria-label="工作稿文件">
+                <span className="fm-slide-thumb" aria-hidden="true" />
                 {DRAFT_NAMES.map((name) => {
                   const m = DRAFT_META[name]
                   const hasLeg = Boolean(m.legacyKey && legacyDrafts?.[m.legacyKey]?.trim())

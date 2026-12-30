@@ -25,7 +25,7 @@
   align-items: center;
   gap: 4px;
 }
-.lib-tabs { flex: none; }
+.lib-tabs { flex: none; gap: 2px; padding: 3px; border-radius: 999px; --fm-slide-radius: 999px; }
 .lib-top-right { margin-left: auto; min-width: 0; }
 .lib-top button:is(.lib-tab, .lib-back-btn, .lib-pending-btn, .lib-import-btn) {
   display: inline-flex;
@@ -45,11 +45,12 @@
 }
 .lib-top button:hover { color: var(--tx); background: var(--hover); }
 .lib-top button:focus-visible { outline: 2px solid var(--acc-fg, var(--tx)); outline-offset: 2px; }
-.lib-top button.lib-tab[aria-current] {
-  color: var(--fm-nav-active-fg);
-  background: var(--fm-nav-active-bg);
-  font-weight: 600;
+.lib-top button.lib-tab {
+  height: 28px;
+  background: transparent;
+  transition: color 150ms ease-out;
 }
+.lib-top button.lib-tab[aria-current] { color: var(--fm-slide-fg); font-weight: 600; }
 .lib-top button.lib-import-btn {
   margin-left: 6px;
   background: var(--raised);
@@ -66,7 +67,7 @@
   background: var(--panel2);
   color: var(--tx);
 }
-html[data-theme='tactile'] .lib-top :is(.lib-tab[aria-current], .lib-import-btn) {
+html[data-theme='tactile'] .lib-top .lib-import-btn {
   box-shadow: 0 0 0 1.5px var(--tx), 2px 2px var(--tx);
 }
 @container library-head (max-width: 800px) {
