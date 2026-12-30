@@ -11,7 +11,6 @@ import {
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
-import '@/styles/menu-select.css'
 
 export interface MenuOption {
   value: string
@@ -84,7 +83,7 @@ export function MenuSelect({ label, value, options, onChange, allValue, alwaysSh
           </Button>
         </DropdownMenuTrigger>
       </HintTooltip>
-      <DropdownMenuContent align={align} className={field ? 'fm-menu fm-menu-field w-auto' : 'fm-menu w-auto min-w-44'}>
+      <DropdownMenuContent align={align} className={field ? 'fm-menu fm-menu-field' : 'fm-menu min-w-44'}>
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
           {options.map((o, i) => (
             <Fragment key={o.value}>
