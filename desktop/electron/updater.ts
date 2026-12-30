@@ -8,7 +8,7 @@
 
 import electron from 'electron'
 import { execFile } from 'node:child_process'
-import { closeSync, openSync, chmodSync, existsSync, renameSync, unlinkSync, createWriteStream } from 'node:fs'
+import { closeSync, openSync, chmodSync, existsSync, readFileSync, renameSync, unlinkSync, createWriteStream } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import {
@@ -58,10 +58,28 @@ let macSignedResolved: boolean | null = null
 let lastProgressEmitAt = 0
 let lastProgressPercent = -1
 
+function resolveCurrentVersion(): string {
+  const appVer = normalizeVersion(app.getVersion())
+  if (app.isPackaged && appVer && !/^0\.0(?:\.0)?$/.test(appVer)) return appVer
+  // Electron 以单文件（如 electron app/main.cjs）启动时不会读取 package.json，getVersion() 会退回 0.0；
+  // 按直装目录 app/package.json 与仓库 desktop/package.json 顺序回退读取。
+  for (const pkgPath of [path.join(__dirname, 'package.json'), path.join(__dirname, '..', '..', 'package.json')]) {
+    if (!existsSync(pkgPath)) continue
+    try {
+      const raw = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: unknown }
+      if (typeof raw.version === 'string' && raw.version.trim()) {
+        const parsed = normalizeVersion(raw.version)
+        if (parsed && !/^0\.0(?:\.0)?$/.test(parsed)) return parsed
+      }
+    } catch { /* 忽略损坏或不可读的 package.json */ }
+  }
+  return appVer || '0.0.0'
+}
+
 let state: UpdateSnapshot = {
   phase: 'idle',
   source: null,
-  currentVersion: normalizeVersion(app.getVersion()),
+  currentVersion: resolveCurrentVersion(),
   channel: 'manual-download',
   channelReason: null,
   autoCheckEnabled: true,
@@ -217,7 +235,7 @@ function cleanupTempFile(filePath: string | null): void {
 /** 初始化更新管理器（始终允许手动检查，按开关决定是否启动自动定时检查）。 */
 export function initUpdater(options: UpdaterOptions): void {
   opts = options
-  state.currentVersion = normalizeVersion(app.getVersion())
+  state.currentVersion = resolveCurrentVersion()
   state.autoCheckEnabled = options.autoCheckEnabled
   const initialChannel = detectUpdateChannel({
     packaged: app.isPackaged,

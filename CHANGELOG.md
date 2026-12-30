@@ -4,7 +4,7 @@
 
 ## 未发布
 
-暂无未发布条目。
+- 修复非打包直装形态（以单文件方式启动 `electron app/main.cjs`）下 `app.getVersion()` 返回 `0.0` 导致更新器误判为 `v0.0 → v0.2.3` 的问题，新增 `app/package.json` / `desktop/package.json` 版本回退读取，并让 `install-desktop.mjs` 与 `deploy-desktop.mjs` 同步写入最小 `app/package.json`。
 
 ## 0.2.3 · 2026-12-31
 

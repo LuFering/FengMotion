@@ -1,5 +1,10 @@
 # 项目进度
 
+## 2026-12-31 · 修复直装桌面端更新器误判 `v0.0`
+
+- **源码已改**　`desktop/electron/updater.ts` 新增 `resolveCurrentVersion()`：非打包态或 `app.getVersion()` 返回 `0.0` / `0.0.0` 时（Electron 单文件启动 `electron app/main.cjs` 的行为），按 `app/package.json` → `desktop/package.json` 顺序回退读取真实版本号；同步在 `desktop/scripts/install-desktop.mjs` 与 `deploy-desktop.mjs` 中自动写入最小 `app/package.json`，并在 `preferences.test.mjs` 新增回归单测。
+- **已同步**　已重编译 `desktop/electron/build/*.cjs` 并原子覆盖至本机 `~/.local/opt/fengmotion-desktop-v0.2.0/app/`（`package.json` 保持 `0.2.3`）。
+
 ## 2026-12-31 · v0.2.3 封版与多平台打包发布
 
 - **源码已改**　统一 `frontend/package.json`、`desktop/package.json` 及对应 lockfile、`backend/pom.xml`、`NativeHarnesses` 握手 `clientInfo.version` 与 `backend/DEVELOPMENT.md` 示例 JAR 名至 `0.2.3`；封版 `CHANGELOG.md` 的 `0.2.3 · 2026-12-31` 章节，同步 `ROADMAP.md`、`README.md`、`README.en.md` 与 `docs/index.html` 的发布标签与下载链接（保留 `screenshots/v0.2.2/` 历史截图目录路径不变）。

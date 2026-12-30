@@ -8,14 +8,14 @@ import { test } from 'node:test'
 import ts from 'typescript'
 
 const nodeRequire = createRequire(import.meta.url)
-function load(name, overrides = {}, runtime = process) {
+function load(name, overrides = {}, runtime = process, dirname = import.meta.dirname) {
   const source = readFileSync(new URL('../electron/' + name + '.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   })
   const exports = {}
   new Function('exports', 'require', 'process', '__dirname', outputText)(
-    exports, id => overrides[id] ?? nodeRequire(id), runtime, import.meta.dirname,
+    exports, id => overrides[id] ?? nodeRequire(id), runtime, dirname,
   )
   return exports
 }
@@ -392,6 +392,29 @@ test('更新下载按真实整百分比去重，等待就绪事件才提示重�
   await downloading
   assert.equal(getUpdateState().phase, 'downloaded')
   assert.match(statuses.at(-1), /重启后生效/)
+})
+
+test('非打包直装形态下 app.getVersion() 返回 0.0 时回退读取 package.json 版本', t => {
+  const root = temp(t)
+  const expected = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+  put(path.join(root, 'package.json'), JSON.stringify({ name: 'fengmotion-desktop', version: expected }))
+  const { initUpdater, getUpdateState } = load('updater', {
+    './updater-core': load('updater-core'),
+    electron: {
+      app: { isPackaged: false, getVersion: () => '0.0', getPath: () => root },
+      session: { fromPartition: () => ({}) },
+      shell: { openExternal() {}, openPath: async () => '', showItemInFolder() {} },
+    },
+  }, process, root)
+  initUpdater({
+    autoCheckEnabled: false,
+    configureSession: async () => {},
+    getGithubToken: () => undefined,
+    onState() {},
+    onLegacyStatus() {},
+    onBeforeQuitInstall: async () => {},
+  })
+  assert.equal(getUpdateState().currentVersion, expected)
 })
 
 test('自动并发交由渲染器判断，显式单页上限和旧版本偏好保留', t => {

@@ -141,6 +141,13 @@ function install() {
     // .map 只在调试时有意义，装到用户目录里没必要占地方
     filter: (src) => !src.endsWith('.map'),
   })
+  // 写入最小 package.json，确保非打包直装形态下更新器能准确识别当前版本
+  const pkgVersion = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf-8')).version
+  writeFileSync(
+    path.join(appDir, 'package.json'),
+    JSON.stringify({ name: 'fengmotion-desktop', private: true, version: pkgVersion, main: 'main.cjs' }, null, 2) + '\n',
+    'utf-8',
+  )
   cpSync(DIST_SRC, path.join(appDir, 'dist'), { recursive: true })
   // 图标也放一份在 app 下：窗口图标由主进程从这里读（见 main.ts 的 resolveIconPath）
   cpSync(ICONS_SRC, path.join(appDir, 'build', 'icons'), { recursive: true })

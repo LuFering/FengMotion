@@ -14,7 +14,7 @@
  * Chromium 已加载的 JS 不会热替换，旧窗口会一直用旧代码。
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, statSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, statSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
@@ -77,7 +77,13 @@ if (doShell) {
   for (const file of shellFiles) {
     execFileSync('cp', ['-a', path.join(SHELL_SRC, file), path.join(APP_DIR, file)])
   }
-  console.log(`  ✓ 壳代码 → ${shellFiles.map((f) => `app/${f}`).join(', ')}`)
+  const pkgVersion = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf-8')).version
+  writeFileSync(
+    path.join(APP_DIR, 'package.json'),
+    JSON.stringify({ name: 'fengmotion-desktop', private: true, version: pkgVersion, main: 'main.cjs' }, null, 2) + '\n',
+    'utf-8',
+  )
+  console.log(`  ✓ 壳代码 → ${shellFiles.map((f) => `app/${f}`).join(', ')}, app/package.json (${pkgVersion})`)
 }
 
 // 图标只在内容变化时才同步（避免每次部署都动图标缓存）
