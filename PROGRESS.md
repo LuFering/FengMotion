@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-30 · v0.2.2 发版收口
+
+- **源码已改**　统一后端 `backend/pom.xml`、`NativeHarnesses` 握手 `clientInfo.version` 与 `backend/DEVELOPMENT.md` 示例 JAR 名至 `0.2.2`；修正 `backend/remotion/render-fx-preview.mjs` 与 `desktop/scripts/prepare-backend-resources.mjs` 对 `three-mock.ts`、`motion-blur-mock.ts` 垫片扩展名的引用；CI 环境（或 `FENGMOTION_ALLOW_MISSING_CAPABILITIES=1`）缺少仓库外 `capabilities/` 时跳过复制并由 `desktop/electron-builder.config.mjs` 动态省略对应 `extraResources` 条目；修复 `DshRpcTransportTest` 尾部 `idle` 通知异步竞态；封版 `CHANGELOG.md` 的 `0.2.2 · 2026-12-30` 章节。
+- **未改动**　按本次范围保持 `docs/index.html`、`README.md`、`README.en.md` 原样，留待后续独立打磨。
+- **待验证**　Maven 定向测试与打包、桌面壳构建与脚本单测、文档同步校验，以及 GitHub Actions `v0.2.2` 三平台 Release 打包产物核验。
+
 ## 2026-12-30 · 首页英雄彩蛋
 
 - **源码已改**　点击首页创作框上方的三角标，标志横掠擦去字标并消失。灵动岛机器人追视、惊觉，披红斗篷从 30px 起跳放大，接住标志，落在原品牌行中央。顶栏换成双眼盾徽，两个入口都可唤起全局 Bot。

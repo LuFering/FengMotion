@@ -123,7 +123,7 @@ node --test src/test/*.test.mjs
 
 ```bash
 mkdir -p target/smoke-data target/smoke-projects
-java -jar target/fengmotion-server-0.1.3.jar \
+java -jar target/fengmotion-server-0.2.2.jar \
   --server.port=18081 \
   --fengmotion.data-dir="$PWD/target/smoke-data" \
   --fengmotion.workspace-root="$PWD/target/smoke-projects" \

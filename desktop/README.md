@@ -1,5 +1,10 @@
 # FengMotion 桌面应用
 
+## 2026-12-30 · v0.2.2 打包收口
+
+- `prepare-backend-resources.mjs` 垫片校验路径修正为 `shims/three-mock.ts` 与 `shims/motion-blur-mock.ts`（与前端当前文件一致）。
+- CI 环境（`CI=true`）或显式设置 `FENGMOTION_ALLOW_MISSING_CAPABILITIES=1` 且缺少仓库外 `capabilities/` 原文目录时，打印降级提示并跳过复制；`electron-builder.config.mjs` 仅在 `electron/resources/capabilities` 存在时打包该目录，避免三平台云端打包因外部私有目录缺失中断。
+
 ## 启动与首帧（2026-12-29）
 
 主窗口与后端并行启动。`electron/launch.ts` 管理首帧显示、健康检查会话和退出回收。前端收到实际地址后才发业务请求，首页就绪后由真实顶栏接手。首次运行或设备较慢时，等待超过 8 秒可退出，失败后也可重启。外接 `FENGMOTION_API_BASE` 必须提供对应的健康检查。

@@ -8,6 +8,9 @@
  * 增量 rsync）；这份配置产出的是「可分发的安装包」（自带运行时，能给别人用）。
  * 两者并存，不互相替代。</p>
  */
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+
 export default {
   appId: 'com.fengmotion.desktop',
   productName: 'FengMotion',
@@ -40,8 +43,10 @@ export default {
     /* 特效库原始源码（含垫片与贴图）。render-fx-preview.mjs 在打包态找 resources/fx-sources，
        缺了它特效卡片预览视频与导入 TSX 的静帧都出不来。 */
     { from: 'electron/resources/fx-sources', to: 'fx-sources' },
-    /* 能力库原文（供检索与原文阅读）。不放进 extraResources 时打包态丢失 --fengmotion.retrieval.capabilities-dir。 */
-    { from: 'electron/resources/capabilities', to: 'capabilities' },
+    /* 能力库原文（供检索与原文阅读）。CI 无外部仓库目录时允许缺省，避免阻塞跨平台安装包构建。 */
+    ...(existsSync(path.resolve('electron', 'resources', 'capabilities'))
+      ? [{ from: 'electron/resources/capabilities', to: 'capabilities' }]
+      : []),
     // ffmpeg/ffprobe：素材缩略图与音视频元数据。缺了不影响导入，但没有缩略图。
     { from: 'electron/resources/ffmpeg', to: 'ffmpeg' },
     /* 本地离线转写工具（口播逐字字幕）。node_modules 同样被排除，由 afterPack 补拷。

@@ -1,6 +1,7 @@
 package com.fengmotion.server.harness.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,6 +16,7 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 class DshRpcTransportTest {
@@ -27,6 +29,20 @@ class DshRpcTransportTest {
         when(process.getOutputStream()).thenReturn(stdin);
         when(process.isAlive()).thenReturn(true);
         return new DshRpcTransport(new DshProcess(process), json);
+    }
+
+    private JsonNode awaitNotification(DshRpcTransport transport, Duration timeout) throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (true) {
+            JsonNode notification = transport.pollNotification();
+            if (notification != null) {
+                return notification;
+            }
+            if (System.nanoTime() >= deadline) {
+                return null;
+            }
+            Thread.sleep(5);
+        }
     }
 
     @Test
@@ -48,7 +64,9 @@ class DshRpcTransportTest {
 
         assertEquals("running", transport.pollNotification().path("params").path("status").asText());
         assertEquals("turn/start", transport.pollNotification().path("params").path("event").path("type").asText());
-        assertEquals("idle", transport.pollNotification().path("params").path("status").asText());
+        var idle = awaitNotification(transport, Duration.ofSeconds(1));
+        assertNotNull(idle, "应收到 id=2 之后的尾部 idle 通知");
+        assertEquals("idle", idle.path("params").path("status").asText());
         assertNull(transport.pollNotification());
         var requests = stdin.toString(StandardCharsets.UTF_8).lines().toList();
         assertEquals(2, requests.size());

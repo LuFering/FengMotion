@@ -140,11 +140,11 @@ function previewAlias(src, nodeModules) {
     react: path.join(nodeModules, 'react'),
     'react-dom': path.join(nodeModules, 'react-dom'),
     remotion: path.join(nodeModules, 'remotion'),
-    '@remotion/three': shim('three-mock.tsx'),
-    '@react-three/fiber': shim('three-mock.tsx'),
-    '@react-three/drei': shim('three-mock.tsx'),
-    three: shim('three-mock.tsx'),
-    '@remotion/motion-blur': shim('motion-blur-mock.tsx'),
+    '@remotion/three': shim('three-mock.ts'),
+    '@react-three/fiber': shim('three-mock.ts'),
+    '@react-three/drei': shim('three-mock.ts'),
+    three: shim('three-mock.ts'),
+    '@remotion/motion-blur': shim('motion-blur-mock.ts'),
     /* @remotion/google-fonts 不加别名：别名到目录会绕过包的 exports，'/Inter' 子路径解析不到；靠 resolve.modules 正常解析。 */
   }
 }

@@ -342,10 +342,18 @@ function buildFxSources() {
   console.log(`  特效源码、垫片与贴图已复制（${(dirSizeBytes(fxSourcesOut) / 1024 / 1024).toFixed(1)} MB）`)
   const knowledgeSrc=process.env.FENGMOTION_CAPABILITIES_DIR || path.resolve(repoRoot,'..','..','capabilities')
   const knowledgeOut=path.join(outRoot,'capabilities')
-  if(!existsSync(knowledgeSrc))throw new Error('缺少能力库原文；设置 FENGMOTION_CAPABILITIES_DIR 后再准备完整安装资源')
-  rmSync(knowledgeOut,{recursive:true,force:true})
-  cpSync(knowledgeSrc,knowledgeOut,{recursive:true,filter:(source)=>!path.relative(knowledgeSrc,source).split(path.sep).some(part=>['.git','node_modules','.cache'].includes(part))})
-  console.log('  检索用的组件、动画和风格原文已复制')
+  if(!existsSync(knowledgeSrc)){
+    if(process.env.CI==='true'||process.env.FENGMOTION_ALLOW_MISSING_CAPABILITIES==='1'){
+      rmSync(knowledgeOut,{recursive:true,force:true})
+      console.warn('  ⚠ 未找到外部能力库原文目录，跳过 capabilities 打包（特效源码与内置检索仍可用）')
+    }else{
+      throw new Error('缺少能力库原文；设置 FENGMOTION_CAPABILITIES_DIR 后再准备完整安装资源')
+    }
+  }else{
+    rmSync(knowledgeOut,{recursive:true,force:true})
+    cpSync(knowledgeSrc,knowledgeOut,{recursive:true,filter:(source)=>!path.relative(knowledgeSrc,source).split(path.sep).some(part=>['.git','node_modules','.cache'].includes(part))})
+    console.log('  检索用的组件、动画和风格原文已复制')
+  }
 }
 
 /* ── 6. ffmpeg（缩略图与元数据）─────────────────────────── */
@@ -500,7 +508,7 @@ function verify() {
   console.log('  workflow-v0.1.1 工具: 就绪')
 
   for (const rel of ['video-shotcraft/scene-map.json', 'remotion-scenes/src/scenes', 'remotion-scenes/src/common',
-    'shims/three-mock.tsx', 'shims/motion-blur-mock.tsx', 'public/textures/live']) {
+    'shims/three-mock.ts', 'shims/motion-blur-mock.ts', 'public/textures/live']) {
     if (!existsSync(path.join(fxSourcesOut, rel))) throw new Error(`缺少特效源码：fx-sources/${rel}（特效卡片预览会失败）`)
   }
   console.log('  特效库源码: 就绪')
