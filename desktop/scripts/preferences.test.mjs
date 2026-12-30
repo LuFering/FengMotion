@@ -152,7 +152,18 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
     './launch': load('launch', {
       './backend': { startBackend: options => { launch = options.launch; return started.promise } },
     }),
-    './updater': { initUpdater() {} },
+    './updater': {
+      initUpdater() {},
+      stopUpdater() {},
+      getUpdateState: () => ({ phase: 'idle' }),
+      checkForUpdates: async () => ({ phase: 'up-to-date' }),
+      downloadUpdate: async () => ({ phase: 'idle' }),
+      cancelUpdateDownload: () => ({ phase: 'idle' }),
+      setAutoCheckEnabled: () => ({ phase: 'idle' }),
+      setAutoRestart: () => ({ phase: 'idle' }),
+      quitAndInstall: async () => {},
+      openReleasePage() {},
+    },
   }, runtime)
   boot()
   await new Promise(resolve => setImmediate(resolve))
@@ -280,25 +291,106 @@ test('素材迁移校验副本，原库、冲突目标、软链与未完成上�
 
 test('自动更新在首次检查前为独立分区应用代理', async () => {
   const calls = []
-  const netSession = {}
+  const apiSession = {
+    async fetch() {
+      calls.push('api-fetch')
+      return {
+        ok: true,
+        async json() {
+          return {
+            tag_name: 'v1.2.3',
+            name: 'FengMotion v1.2.3',
+            body: '## 更新内容',
+            html_url: 'https://github.com/LuFering/FengMotion/releases/tag/v1.2.3',
+            assets: [],
+          }
+        },
+      }
+    },
+  }
+  const netSession = { kind: 'updater-net-session' }
   const autoUpdater = Object.assign(new EventEmitter(), {
-    netSession, checkForUpdates() { calls.push('check') },
+    netSession,
+    async checkForUpdates() { calls.push('updater-check'); return { isUpdateAvailable: true } },
   })
-  const { initUpdater } = load('updater', { electron: { app: { isPackaged: true } }, 'electron-updater': { autoUpdater } })
-  initUpdater(() => {}, async session => { await Promise.resolve(); calls.push(session) })
-  await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(calls, [netSession, 'check'])
+  const { initUpdater, checkForUpdates } = load('updater', {
+    './updater-core': load('updater-core'),
+    electron: {
+      app: { isPackaged: true, getVersion: () => '0.2.2', getPath: () => os.tmpdir() },
+      session: { fromPartition: () => apiSession },
+      shell: { openExternal() {}, openPath: async () => '', showItemInFolder() {} },
+    },
+    'electron-updater': {
+      autoUpdater,
+      CancellationToken: class { cancel() {} },
+    },
+  }, { ...process, platform: 'linux', env: { ...process.env, APPIMAGE: '/tmp/FengMotion.AppImage' } })
+  initUpdater({
+    autoCheckEnabled: false,
+    configureSession: async target => { await Promise.resolve(); calls.push(target) },
+    getGithubToken: () => undefined,
+    onState() {},
+    onLegacyStatus() {},
+    onBeforeQuitInstall: async () => {},
+  })
+  await checkForUpdates('manual')
+  assert.deepEqual(calls, [apiSession, 'api-fetch', netSession, 'updater-check'])
 })
 
 test('更新下载按真实整百分比去重，等待就绪事件才提示重启', async () => {
   const statuses = []
-  const autoUpdater = Object.assign(new EventEmitter(), { checkForUpdates() {} })
-  const { initUpdater } = load('updater', { electron: { app: { isPackaged: true } }, 'electron-updater': { autoUpdater } })
-  initUpdater(message => statuses.push(message), async () => {})
+  const apiSession = {
+    async fetch() {
+      return {
+        ok: true,
+        async json() {
+          return {
+            tag_name: 'v1.2.3',
+            name: 'FengMotion v1.2.3',
+            body: '- 修复问题',
+            html_url: 'https://github.com/LuFering/FengMotion/releases/tag/v1.2.3',
+            assets: [],
+          }
+        },
+      }
+    },
+  }
+  const downloadGate = Promise.withResolvers()
+  const autoUpdater = Object.assign(new EventEmitter(), {
+    netSession: {},
+    async checkForUpdates() { return { isUpdateAvailable: true } },
+    async downloadUpdate() { return downloadGate.promise },
+  })
+  const { initUpdater, checkForUpdates, downloadUpdate, getUpdateState } = load('updater', {
+    './updater-core': load('updater-core'),
+    electron: {
+      app: { isPackaged: true, getVersion: () => '0.2.2', getPath: () => os.tmpdir() },
+      session: { fromPartition: () => apiSession },
+      shell: { openExternal() {}, openPath: async () => '', showItemInFolder() {} },
+    },
+    'electron-updater': {
+      autoUpdater,
+      CancellationToken: class { cancel() {} },
+    },
+  }, { ...process, platform: 'linux', env: { ...process.env, APPIMAGE: '/tmp/FengMotion.AppImage' } })
+  initUpdater({
+    autoCheckEnabled: false,
+    configureSession: async () => {},
+    getGithubToken: () => undefined,
+    onState() {},
+    onLegacyStatus: message => statuses.push(message),
+    onBeforeQuitInstall: async () => {},
+  })
+  await checkForUpdates('manual')
+  statuses.length = 0
+  const downloading = downloadUpdate({ autoRestart: true })
   await new Promise(resolve => setImmediate(resolve))
   for (const percent of [NaN, 25.2, 25.8, 100]) autoUpdater.emit('download-progress', { percent })
-  assert.deepEqual(statuses, ['正在下载更新 25%', '正在下载更新 100%'])
-  autoUpdater.emit('update-downloaded', { version: '1.2.3' })
+  assert.deepEqual(statuses, ['正在下载更新 0%', '正在下载更新 25%', '正在下载更新 100%'])
+  autoUpdater.emit('update-downloaded', { version: '1.2.3', downloadedFile: '/tmp/FengMotion-1.2.3.AppImage' })
+  downloadGate.resolve()
+  await downloading
+  assert.equal(getUpdateState().phase, 'downloaded')
   assert.match(statuses.at(-1), /重启后生效/)
 })
 

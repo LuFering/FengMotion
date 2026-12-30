@@ -44,8 +44,19 @@ const bridge = {
     ipcRenderer.on('fengmotion:update-status', listener)
     return () => ipcRenderer.removeListener('fengmotion:update-status', listener)
   },
+  getUpdateState: () => ipcRenderer.invoke('fengmotion:update-state'),
+  onUpdateState: (handler: (snapshot: unknown) => void) => {
+    const listener = (_event: unknown, snapshot: unknown) => handler(snapshot)
+    ipcRenderer.on('fengmotion:update-state', listener)
+    return () => ipcRenderer.removeListener('fengmotion:update-state', listener)
+  },
+  checkForUpdates: () => ipcRenderer.invoke('fengmotion:check-updates'),
   /** 用户确认后开始下载更新（默认不自动下载，避免创作中途抢带宽）。 */
-  downloadUpdate: () => ipcRenderer.invoke('fengmotion:download-update'),
+  downloadUpdate: (options?: { autoRestart?: boolean }) => ipcRenderer.invoke('fengmotion:download-update', options),
+  cancelUpdateDownload: () => ipcRenderer.invoke('fengmotion:cancel-update-download'),
+  setUpdateAutoRestart: (enabled: boolean) => ipcRenderer.invoke('fengmotion:set-update-auto-restart', enabled),
+  quitAndInstall: () => ipcRenderer.invoke('fengmotion:quit-and-install'),
+  openReleasePage: () => ipcRenderer.invoke('fengmotion:open-release-page'),
   /** 无边框顶栏：读取平台、按钮布局与当前窗口状态。 */
   windowChrome: () => ipcRenderer.invoke('fengmotion:window-chrome'),
   /** 无边框顶栏：执行窗口控制动作（关闭 / 最小化 / 最大化或还原 / 双击标题栏）。 */

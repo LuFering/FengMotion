@@ -46,7 +46,7 @@ export function signalActivity(signal: IslandSignal, bots: Bot[]): Activity {
     progress: progress != null && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : undefined,
     botName: architect?.name, face: architect?.face,
     ambient: source === 'proxy' && signal.id.startsWith('preview-render:')
-      || status !== 'waiting' && status !== 'failed' && ['proxy','media','health','system'].includes(source) }
+      || signal.destination !== 'update' && status !== 'waiting' && status !== 'failed' && ['proxy','media','health','system'].includes(source) }
 }
 export function receiveSignal(feed: Feed, item: Activity, now: number) {
   return replaceItems(feed, upsert(feed.items, item, now), now)

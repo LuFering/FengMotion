@@ -40,6 +40,9 @@ import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { publishSignal } from '@/shared/lib/islandSignals'
+import type { UpdateSnapshot } from '@/shared/lib/desktopBridge'
+import { shouldAutoOpenUpdateModal, updateIslandSignal } from '@/features/settings/model/updateModel'
+import { UpdateDialog } from '@/features/settings/components/UpdateDialog'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
 import { isTrustedNavMessage } from './navigationMessage'
 import { GlobalTooltipBridge } from './GlobalTooltipBridge'
@@ -386,6 +389,9 @@ function AppContent({ onReady }: AppProps) {
      有值时在页面顶部显示一条窄条 —— 用户必须能看到「有新版本」，
      否则更新检查等于没做（主进程早就发状态，但此前没人接收）。 */
   const [updateStatus, setUpdateStatus] = useState<string | null>(null)
+  const [updateSnapshot, setUpdateSnapshot] = useState<UpdateSnapshot | null>(null)
+  const [updateModalOpen, setUpdateModalOpen] = useState(false)
+  const updateSnapshotRef = useRef<UpdateSnapshot | null>(null)
   const chat = useChat()
   /** 切视图**不清**项目上下文：项目管理组的子视图（素材/交付）都挂在
       当前项目上；要回列表就走 openList()（项目条上的「全部项目」或总览的返回）。 */
@@ -654,14 +660,71 @@ function AppContent({ onReady }: AppProps) {
    */
   useEffect(() => {
     const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
-    if (!bridge?.onUpdateStatus) return
+    if (!bridge) return
+    const applySnapshot = (next: UpdateSnapshot) => {
+      const prev = updateSnapshotRef.current
+      updateSnapshotRef.current = next
+      setUpdateSnapshot(next)
+      publishSignal(updateIslandSignal(next))
+      // 自动检查永不直接弹出弹窗，只在灵动岛轻提醒；手动检查发现新版时自动打开弹窗。
+      if (shouldAutoOpenUpdateModal(prev, next)) {
+        setUpdateModalOpen(true)
+      } else if (next.source === 'manual' && prev?.phase === 'checking' && next.phase === 'up-to-date') {
+        toast(`当前已是最新版本 v${next.currentVersion}`)
+      } else if (next.source === 'manual' && prev?.phase === 'checking' && next.phase === 'error') {
+        setUpdateModalOpen(true)
+      }
+    }
+    if (bridge.onUpdateState) {
+      const off = bridge.onUpdateState(applySnapshot)
+      void bridge.getUpdateState?.().then((initial) => {
+        if (initial) applySnapshot(initial)
+      }).catch(() => undefined)
+      return off
+    }
+    if (!bridge.onUpdateStatus) return
     return bridge.onUpdateStatus((message) => {
       setUpdateStatus(message)
       const progress = message.match(/^正在下载更新 (\d+)%/)
-      publishSignal({ id: 'update', source: 'system', stage: /失败/.test(message) ? '更新下载失败' : message,
+      publishSignal({ id: 'update', source: 'system', destination: 'update',
+        stage: /失败/.test(message) ? '更新下载失败' : message,
         status: progress ? 'running' : /失败/.test(message) ? 'failed' : /发现新版本/.test(message) ? 'waiting' : 'done',
         progress: progress ? Number(progress[1]) / 100 : undefined })
     })
+  }, [])
+
+  const handleCheckUpdates = useCallback(() => {
+    const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
+    if (!bridge?.checkForUpdates) return
+    void bridge.checkForUpdates().catch((err) => {
+      toast(`检查更新失败：${errorMessage(err, '请稍后重试')}`)
+    })
+  }, [])
+
+  const handleDownloadUpdate = useCallback((autoRestart: boolean) => {
+    const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
+    if (!bridge?.downloadUpdate) return
+    void bridge.downloadUpdate({ autoRestart }).catch((err) => {
+      toast(`下载更新失败：${errorMessage(err, '请稍后重试')}`)
+    })
+  }, [])
+
+  const handleCancelUpdateDownload = useCallback(() => {
+    void window.fengmotion?.cancelUpdateDownload?.().catch(() => undefined)
+  }, [])
+
+  const handleSetUpdateAutoRestart = useCallback((enabled: boolean) => {
+    void window.fengmotion?.setUpdateAutoRestart?.(enabled).catch(() => undefined)
+  }, [])
+
+  const handleQuitAndInstall = useCallback(() => {
+    void window.fengmotion?.quitAndInstall?.().catch((err) => {
+      toast(`未能启动安装：${errorMessage(err, '请手动前往 GitHub Releases 下载')}`)
+    })
+  }, [])
+
+  const handleOpenReleasePage = useCallback(() => {
+    void window.fengmotion?.openReleasePage?.()
   }, [])
 
   /** 界面字号：同步到根属性，作用于全局与对话正文阅读尺度 */
@@ -702,6 +765,11 @@ function AppContent({ onReady }: AppProps) {
     })
   }
   const openActivity = ({ projectId, sessionId, messageId, approvalId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
+    if (destination === 'update') {
+      if (updateSnapshotRef.current) setUpdateModalOpen(true)
+      else { setShowUpdates(true); openSettings() }
+      return
+    }
     if (repository || (destination === 'methods' && !workflowId)) {
       navigation.request(() => {
         setWorkflowLaunch({ projectId: projectId ?? '', skills: true, repository })
@@ -1126,9 +1194,24 @@ function AppContent({ onReady }: AppProps) {
                             persistenceError={!settingsPersisted}
                             onRetrySave={() => setSettingsPersisted(saveSettings(settings))}
                             onThemeChange={changeTheme}
-                            updateStatus={updateStatus} />
+                            updateStatus={updateStatus}
+                            updateSnapshot={updateSnapshot}
+                            onCheckUpdates={handleCheckUpdates}
+                            onOpenUpdateModal={() => setUpdateModalOpen(true)} />
           </Suspense>
         )}
+
+        <UpdateDialog
+          open={updateModalOpen}
+          onOpenChange={setUpdateModalOpen}
+          snapshot={updateSnapshot}
+          onCheckUpdates={handleCheckUpdates}
+          onDownload={handleDownloadUpdate}
+          onCancelDownload={handleCancelUpdateDownload}
+          onSetAutoRestart={handleSetUpdateAutoRestart}
+          onQuitAndInstall={handleQuitAndInstall}
+          onOpenReleasePage={handleOpenReleasePage}
+        />
 
         {newProject && (
           <NewProjectDialog

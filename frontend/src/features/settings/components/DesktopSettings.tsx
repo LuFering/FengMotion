@@ -68,7 +68,16 @@ function Switch({ name, label, hint }: { name: 'updates' | 'autoAsr' | 'reveal' 
 
 export function UpdatePreference() {
   const ctx = useContext(Context)
-  return ctx?.prefs.packaged ? <Switch name="updates" label="自动检查更新" hint="下次启动时检查，下载前征求确认" /> : null
+  if (!ctx) return null
+  return (
+    <Switch
+      name="updates"
+      label="自动检查更新"
+      hint={ctx.prefs.packaged
+        ? '启动后与每 4 小时后台检查 GitHub Releases，发现新版先在顶部灵动岛提醒'
+        : '开发态不执行自动检查，但仍可点击下方「检查更新」预览更新流程'}
+    />
+  )
 }
 
 export function CreationPace() {

@@ -12,7 +12,7 @@ export interface IslandSignal {
   executing?: boolean
   startedAt?: number
   thumb?: string
-  destination?: 'methods' | 'assets' | 'reference' | 'production'
+  destination?: 'methods' | 'assets' | 'reference' | 'production' | 'update'
 }
 const signals = jobUpdates<IslandSignal>()
 export const publishSignal = signals.publish

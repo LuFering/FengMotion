@@ -72,8 +72,9 @@ function LiveRow({ item, project, open, dismiss, at }: {
   const preview = useTaskPreview(projectId, task?.taskId)
   const localTask = !!task && projectId === scope.projectId
   const delivered = islandDelivery(task)
-  const download = !at && item.source === 'system' && item.status === 'waiting' && window.fengmotion?.downloadUpdate
-  const label = item.approvalId ? '去审批' : item.registryId ? '查看委托' : item.botId ? '看对话' : item.workflowId ? '看工作流'
+  const isUpdate = item.destination === 'update'
+  const download = !at && !isUpdate && item.source === 'system' && item.status === 'waiting' && window.fengmotion?.downloadUpdate
+  const label = isUpdate ? '查看更新详情' : item.approvalId ? '去审批' : item.registryId ? '查看委托' : item.botId ? '看对话' : item.workflowId ? '看工作流'
     : item.destination === 'methods' ? '查看导入' : item.destination === 'assets' || item.destination === 'reference' ? '打开资源库' : '回工作台'
   const title = [owner, project?.name, task?.track || task?.trackId].filter(Boolean).join(' · ')
   const stage = (item.mock ? '演示 · ' : '') + (item.delegation ?? item.stage)
@@ -93,6 +94,7 @@ function LiveRow({ item, project, open, dismiss, at }: {
     {progress != null && <span>{Math.round(progress * 100)}%</span>}
     {item.status === 'running' && !!item.startedAt && <Elapsed start={item.startedAt} />}
     {task && project && item.status !== 'done' && item.status !== 'failed' && <TaskActions task={task} dismiss={dismiss} />}
+    {isUpdate && !at && <Button size="xs" onClick={() => open(item)}>查看详情</Button>}
     {download && <Button size="xs" disabled={pending} onClick={() => void run(() => download())}>下载更新</Button>}
     {stop && <Button variant="outline" size="xs" disabled={pending} onClick={() => void run(async () => stop())}>停止</Button>}
     {error && <small role="alert">{error}</small>}

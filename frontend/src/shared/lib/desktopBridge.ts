@@ -64,6 +64,53 @@ export type AsrModelStatus = { ready: boolean; downloading: boolean; failed: boo
 export type DiskUsage = { projects: number; models: number; cache: number; removed: number }
 export type DesktopAction = 'read' | 'pick' | 'reset' | 'set' | 'open' | 'secret' | 'test'
 
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'installing'
+  | 'error'
+
+export type UpdateChannel = 'auto' | 'manual-download' | 'external-only'
+export type UpdateCheckSource = 'auto' | 'manual'
+
+export interface UpdateReleaseInfo {
+  version: string
+  tagName: string
+  name: string
+  publishedAt: string | null
+  notes: string
+  releaseUrl: string
+  assetName: string | null
+  assetUrl: string | null
+  assetSize: number | null
+}
+
+export interface UpdateProgress {
+  percent: number
+  transferred: number
+  total: number
+  bytesPerSecond: number
+}
+
+export interface UpdateSnapshot {
+  phase: UpdatePhase
+  source: UpdateCheckSource | null
+  currentVersion: string
+  channel: UpdateChannel
+  channelReason: string | null
+  autoCheckEnabled: boolean
+  autoRestartOnDownloaded: boolean
+  lastCheckedAt: string | null
+  release: UpdateReleaseInfo | null
+  progress: UpdateProgress | null
+  downloadedFilePath: string | null
+  error: string | null
+}
+
 /** 壳注入到 window 上的对象（由 electron/preload.ts 的 contextBridge 暴露）。 */
 export interface DesktopBridge {
   runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string; startupFailed?: boolean }>
@@ -83,8 +130,22 @@ export interface DesktopBridge {
    * @returns 取消订阅
    */
   onUpdateStatus?(handler: (message: string) => void): () => void
+  /** 读取桌面壳结构化更新状态。 */
+  getUpdateState?(): Promise<UpdateSnapshot>
+  /** 订阅桌面壳结构化更新状态变化。 */
+  onUpdateState?(handler: (snapshot: UpdateSnapshot) => void): () => void
+  /** 手动检查 GitHub Releases 最新发行版。 */
+  checkForUpdates?(): Promise<UpdateSnapshot>
   /** 用户确认后开始下载更新。 */
-  downloadUpdate?(): Promise<void>
+  downloadUpdate?(options?: { autoRestart?: boolean }): Promise<UpdateSnapshot | void>
+  /** 取消进行中的更新下载。 */
+  cancelUpdateDownload?(): Promise<UpdateSnapshot>
+  /** 动态开关下载完成后自动重启安装。 */
+  setUpdateAutoRestart?(enabled: boolean): Promise<UpdateSnapshot>
+  /** 重启安装（auto）或打开/定位安装包（manual-download）。 */
+  quitAndInstall?(): Promise<void>
+  /** 在系统浏览器打开当前发行版或 Releases 页面。 */
+  openReleasePage?(): Promise<void>
   /** 无边框顶栏：读取平台、按钮布局与初始窗口状态。 */
   windowChrome?(): Promise<WindowChrome | null>
   /** 无边框顶栏：执行窗口控制动作。 */

@@ -27,7 +27,18 @@ import { backendSettings, executables, inspectStorage, loadPreferences, modelRea
   type Credential, type DesktopPreferences, type Executable } from './preferences'
 import { pathToFileURL } from 'node:url'
 import { BackendSession, relaunchOptions, showOnFirstPaint } from './launch'
-import { downloadUpdate, initUpdater, quitAndInstall } from './updater'
+import {
+  cancelUpdateDownload,
+  checkForUpdates,
+  downloadUpdate,
+  getUpdateState,
+  initUpdater,
+  openReleasePage,
+  quitAndInstall,
+  setAutoCheckEnabled,
+  setAutoRestart,
+  stopUpdater,
+} from './updater'
 import {
   getWindowChrome,
   performWindowAction,
@@ -333,6 +344,7 @@ async function configureDesktop() {
         if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
         save({ [key]: value })
         if (key === 'tray' && !value) { tray?.destroy(); tray = null }
+        if (key === 'updates') setAutoCheckEnabled(value)
       } else if (typeof value === 'number' && (key === 'concurrency' && [0, 1, 2, 3, 4].includes(value)
         || key === 'timeout' && [0, 600, 1800].includes(value))) save({ [key]: value })
       else throw new Error('无效设置')
@@ -623,11 +635,38 @@ if (!gotLock) {
 
     // 桌面端专属能力：选目录（浏览器 webkitdirectory 拿不到绝对路径）。
     // 对应 docs/contracts/asset.md §3.3 的 POST /assets/import 按绝对路径导入。
-    /* 用户确认后下载更新。默认不自动下载（见 updater.ts），
-       所以必须有这个显式入口，否则更新永远停在「发现新版本」。 */
-    ipcMain.handle('fengmotion:download-update', () => downloadUpdate())
-    ipcMain.handle('fengmotion:quit-and-install', () => {
-      quitAndInstall()
+    /* 更新通道 IPC：全部受 trusted(event) 校验保护。 */
+    ipcMain.handle('fengmotion:update-state', event => {
+      trusted(event)
+      return getUpdateState()
+    })
+    ipcMain.handle('fengmotion:check-updates', event => {
+      trusted(event)
+      return checkForUpdates('manual')
+    })
+    ipcMain.handle('fengmotion:download-update', (event, options: unknown) => {
+      trusted(event)
+      const autoRestart = options && typeof options === 'object' && 'autoRestart' in options
+        ? (options as { autoRestart?: unknown }).autoRestart === true
+        : undefined
+      return downloadUpdate(autoRestart === undefined ? undefined : { autoRestart })
+    })
+    ipcMain.handle('fengmotion:cancel-update-download', event => {
+      trusted(event)
+      return cancelUpdateDownload()
+    })
+    ipcMain.handle('fengmotion:set-update-auto-restart', (event, enabled: unknown) => {
+      trusted(event)
+      if (typeof enabled !== 'boolean') throw new Error('无效参数')
+      return setAutoRestart(enabled)
+    })
+    ipcMain.handle('fengmotion:quit-and-install', event => {
+      trusted(event)
+      return quitAndInstall()
+    })
+    ipcMain.handle('fengmotion:open-release-page', event => {
+      trusted(event)
+      openReleasePage()
     })
 
     // 只允许打开壳自己管理的两个位置，外接后端没有可推断的本机路径。
@@ -680,11 +719,29 @@ if (!gotLock) {
     if (quitting) return
     /* 打包态检查更新。状态只写日志与通知，不阻塞窗口 ——
        更新是后台行为，用户正在创作时不该被打断。 */
-    if (preferences.updates) initUpdater((message) => {
-      console.log('[update]', message)
-      const win = BrowserWindow.getAllWindows()[0]
-      win?.webContents.send('fengmotion:update-status', message)
-    }, session => configureNetwork(session, preferences.proxyMode, preferences.proxy, false))
+    /* 始终初始化更新管理器以支持设置页手动检查；autoCheckEnabled 决定是否启动定时自动检查。 */
+    initUpdater({
+      autoCheckEnabled: preferences.updates,
+      configureSession: targetSession => configureNetwork(targetSession, preferences.proxyMode, preferences.proxy, false),
+      getGithubToken: () => credential('github') ?? process.env[providers.github.variable],
+      onState: snapshot => {
+        const win = BrowserWindow.getAllWindows()[0]
+        if (win && !win.isDestroyed()) win.webContents.send('fengmotion:update-state', snapshot)
+      },
+      onLegacyStatus: message => {
+        console.log('[update]', message)
+        const win = BrowserWindow.getAllWindows()[0]
+        if (win && !win.isDestroyed()) win.webContents.send('fengmotion:update-status', message)
+      },
+      onBeforeQuitInstall: async () => {
+        quitting = true
+        tray?.destroy()
+        tray = null
+        stopUpdater()
+        await backend.stop()
+        backendStopped = true
+      },
+    })
   })
 }
 
@@ -695,6 +752,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   if (quitting) return
   quitting = true
+  stopUpdater()
   void backend.stop().finally(() => {
     backendStopped = true
     app.quit()

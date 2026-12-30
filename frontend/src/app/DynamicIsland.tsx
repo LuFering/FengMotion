@@ -87,6 +87,7 @@ function stageLabel(item: Activity) {
 }
 
 function actionFor(item: Activity) {
+  if (item.destination === 'update') return '查看更新详情'
   if (item.approvalId) return '去审批'
   if (item.registryId) return '查看委托'
   if (item.botId) return '看对话'

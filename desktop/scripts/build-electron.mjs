@@ -57,7 +57,7 @@ function compile(entry, moduleArgs, finalName) {
    但产出名是 .js —— 而 package.json 有 "type": "module"，
    这个 .js 会被当成 ESM，CJS 的 main.cjs require 它会拿到空对象（已实测）。
    所以显式再编译一次并改名 .cjs，让 require 走 CommonJS 解析。 */
-const sharedModules = ['backend', 'launch', 'updater', 'harness-cli', 'window-chrome', 'preferences', 'library', 'network']
+const sharedModules = ['backend', 'launch', 'updater-core', 'updater', 'harness-cli', 'window-chrome', 'preferences', 'library', 'network']
 const cjsArgs = ['--module', 'commonjs', '--moduleResolution', 'node10']
 for (const mod of sharedModules) {
   const entry = path.join(repoRoot, 'electron', `${mod}.ts`)
@@ -71,6 +71,8 @@ const launchPath = path.join(outDir, 'launch.cjs')
 writeFileSync(launchPath, readFileSync(launchPath, 'utf8').replaceAll('require("./backend")', 'require("./backend.cjs")'))
 const backendPath = path.join(outDir, 'backend.cjs')
 writeFileSync(backendPath, readFileSync(backendPath, 'utf8').replaceAll('require("./harness-cli")', 'require("./harness-cli.cjs")'))
+const updaterPath = path.join(outDir, 'updater.cjs')
+writeFileSync(updaterPath, readFileSync(updaterPath, 'utf8').replaceAll('require("./updater-core")', 'require("./updater-core.cjs")'))
 
 // 主进程：CJS。Electron 的 electron 模块是纯 CJS 导出，ESM 主进程拿不到 API（已实测三种写法全失败）。
 compile(path.join(repoRoot, 'electron', 'main.ts'), cjsArgs, 'main.cjs')

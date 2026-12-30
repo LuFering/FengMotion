@@ -2,7 +2,8 @@ import { DesktopSettings, ServicesSection, UpdatePreference } from './components
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useIsMobile } from '@/shared/hooks/use-mobile'
 import { useSlidingIndicator } from '@/shared/hooks/useSlidingIndicator'
-import { isDesktopShell } from '@/shared/lib/desktopBridge'
+import { isDesktopShell, type UpdateSnapshot } from '@/shared/lib/desktopBridge'
+import { updateSummaryText } from './model/updateModel'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -54,6 +55,9 @@ export function SettingsScreen({
   botSettings,
   updates = false,
   updateStatus = null,
+  updateSnapshot = null,
+  onCheckUpdates,
+  onOpenUpdateModal,
 }: {
   open: boolean
   onClose: () => void
@@ -66,8 +70,12 @@ export function SettingsScreen({
   onRetrySave?: () => void
   botSettings?: BotSettingsTarget
   updates?: boolean
-  /** 桌面壳主进程推送的更新状态文案 */
+  /** 桌面壳主进程推送的更新状态文案（旧壳兼容） */
   updateStatus?: string | null
+  /** 桌面壳结构化更新状态 */
+  updateSnapshot?: UpdateSnapshot | null
+  onCheckUpdates?: () => void
+  onOpenUpdateModal?: () => void
 }) {
   const compact = useIsMobile()
   const desktop = isDesktopShell()
@@ -182,7 +190,7 @@ export function SettingsScreen({
       ).filter((item) => item.offsetParent !== null || item === document.activeElement)
     const onKeyDown = (e: KeyboardEvent) => {
       // 内层编辑器及其选择菜单拥有自己的焦点循环，Esc 只关闭最上层。
-      if (document.querySelector('.bt-presets[data-state="open"]')) return
+      if (document.querySelector('.bt-presets[data-state="open"], [data-fm-update-dialog]')) return
       if (e.key === 'Tab') {
         if (document.querySelector('[data-radix-popper-content-wrapper] :is(.set-pick, .wc-model-dialog, [role="menu"])')) return
         const container = dialogRef.current
@@ -298,7 +306,21 @@ export function SettingsScreen({
       return { maskImage: mask, WebkitMaskImage: mask }
     })()
 
-  const canDownloadUpdate = Boolean(updateStatus && /发现新版本/.test(updateStatus) && typeof window !== 'undefined' && window.fengmotion?.downloadUpdate)
+  const hasUpdateDialog = Boolean(
+    updateSnapshot && ['available', 'downloading', 'downloaded', 'installing', 'error'].includes(updateSnapshot.phase),
+  )
+  const canCheckUpdates = Boolean(onCheckUpdates && typeof window !== 'undefined' && window.fengmotion?.checkForUpdates)
+  const checkingUpdates = updateSnapshot?.phase === 'checking'
+  const updateSummary = updateSummaryText(updateSnapshot, updateStatus, APP_VERSION)
+  const lastCheckedHint = updateSnapshot?.lastCheckedAt
+    ? (() => {
+        const ts = Date.parse(updateSnapshot.lastCheckedAt)
+        if (!Number.isFinite(ts)) return ''
+        const d = new Date(ts)
+        return ` · 上次检查 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      })()
+    : ''
+  const canDownloadUpdate = Boolean(!updateSnapshot && updateStatus && /发现新版本/.test(updateStatus) && typeof window !== 'undefined' && window.fengmotion?.downloadUpdate)
   const navThumb = <span className="fm-slide-thumb" aria-hidden="true" />
 
   return createPortal(
@@ -514,15 +536,36 @@ export function SettingsScreen({
                       </div>
                     </div>
 
-                    {updates && !desktop && !updateStatus && <p>软件更新由桌面版在启动时检查。浏览器中仅显示当前版本。</p>}
-                    {(desktop || updateStatus) && (
+                    {updates && !desktop && !updateStatus && !updateSnapshot && <p>软件更新由桌面版检查 GitHub Releases。浏览器中仅显示当前版本。</p>}
+                    {(desktop || updateStatus || updateSnapshot) && (
                       <SettingsGroup title="软件更新">
                         <UpdatePreference />
                         <Row
                           label="版本状态"
-                          hint={updateStatus || `当前运行桌面版 v${APP_VERSION}`}
+                          hint={`${updateSummary}${lastCheckedHint}`}
                         >
-                          {canDownloadUpdate ? (
+                          {hasUpdateDialog && onOpenUpdateModal ? (
+                            <>
+                              {canCheckUpdates && updateSnapshot?.phase !== 'downloading' && updateSnapshot?.phase !== 'installing' && (
+                                <Button size="sm" variant="ghost" disabled={checkingUpdates} onClick={onCheckUpdates}>
+                                  重新检查
+                                </Button>
+                              )}
+                              <Button size="sm" onClick={onOpenUpdateModal}>
+                                {updateSnapshot?.phase === 'downloading'
+                                  ? '查看进度'
+                                  : updateSnapshot?.phase === 'downloaded'
+                                    ? (updateSnapshot.channel === 'auto' ? '立即重启安装' : '打开安装包')
+                                    : updateSnapshot?.phase === 'error'
+                                      ? '查看详情'
+                                      : '查看更新'}
+                              </Button>
+                            </>
+                          ) : canCheckUpdates ? (
+                            <Button size="sm" variant="outline" disabled={checkingUpdates} onClick={onCheckUpdates}>
+                              {checkingUpdates ? '检查中…' : '检查更新'}
+                            </Button>
+                          ) : canDownloadUpdate ? (
                             <Button
                               size="sm"
                               disabled={downloadingUpdate}

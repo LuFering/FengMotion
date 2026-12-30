@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-30 · 桌面端自动检查更新与跨平台更新通道
+
+- **源码已改**　桌面壳新增 `desktop/electron/updater-core.ts` 纯逻辑状态机与平台分流，重写 `desktop/electron/updater.ts`（通过代理感知的独立 `persist:fengmotion-updater` 会话调用 GitHub Releases API；启动 12s 与每 4h 自动静默检查；按打包态、Windows 安装版/便携版、Linux AppImage/非 AppImage、macOS 签名探测自动分流为 `auto`、`manual-download` 与 `external-only`；`auto` 通道支持 `electron-updater` 差分下载与安全停服重启，`manual-download` 通道流式下载到下载目录并支持取消与 Linux `chmod 0o755`）。同步扩展 `main.ts`（7 个受信任 IPC 通道与 `onBeforeQuitInstall` 安全停服退出）、`preload.ts` 与 `build-electron.mjs`。
+- **源码已改**　前端新增 `updateModel.ts`（安全 Markdown 更新日志解析与拦截非 `https:` 链接）、`UpdateDialog.tsx` 与三主题 `update-dialog.css`（使用项目真实令牌 `--surf`/`--hole`/`--line`/`--dim`/`--bad`，`z-index: 140/141`，覆盖 `available` / `downloading` / `downloaded` 3 秒自动重启倒计时 / `installing` / `error` / `up-to-date` 全状态）；升级 `App.tsx`、`DynamicIsland.tsx`、`IslandRail.tsx`、`islandFeed.ts` 与 `SettingsScreen.tsx`（自动检查永不弹窗，仅在顶部灵动岛轻提醒，点击直达详情弹窗；手动检查发现新版时直接弹窗）。修复 `UpdateDialog.tsx` 倒计时 `set-state-in-effect` 告警与 `updater.ts` 忽略非有限 `percent` 事件；同步更新 `desktop/scripts/preferences.test.mjs` mock。
+- **已通过**　`desktop`：`npm run build:shell`、`node --test scripts/*.test.mjs`（44 项：43 通过 / 0 失败 / 1 跳过）。`frontend`：`npx tsc -b`、`npm run lint`（1,134 文件 0 警告 0 错误）、`npm run build`、全量单测 1,406 项（1,394 通过 / 0 失败 / 12 跳过），以及更新后复跑 `tests/update-model.test.mjs`（4/4 通过）。
+- **已查验**　无头 Chromium（模拟 `window.fengmotion` 桌面桥）实拍验证：自动检查只显示顶部灵动岛白字提醒（`软件更新 发现新版本 v0.2.3`，点击打开弹窗），不主动弹窗；设置「关于与诊断 → 软件更新」完整展示开关与状态按钮；`UpdateDialog` 在 `light`、`dark`、`tactile` 三主题及 `available` / `downloading` / `downloaded`（3s→2s 倒计时）状态下均实底不透、列表圆点清晰、零裁切、零控制台报错。
+- **未执行**　未在真实 Windows / macOS 打包安装器下实测覆盖安装与重启流程，本轮代码尚未提交、推送或发布。
+
 ## 2026-12-30 · v0.2.2 发版收口
 
 - **源码已改**　统一后端 `backend/pom.xml`、`NativeHarnesses` 握手 `clientInfo.version` 与 `backend/DEVELOPMENT.md` 示例 JAR 名至 `0.2.2`；修正 `backend/remotion/render-fx-preview.mjs` 与 `desktop/scripts/prepare-backend-resources.mjs` 对 `three-mock.ts`、`motion-blur-mock.ts` 垫片扩展名的引用；CI 环境（或 `FENGMOTION_ALLOW_MISSING_CAPABILITIES=1`）缺少仓库外 `capabilities/` 时跳过复制并由 `desktop/electron-builder.config.mjs` 动态省略对应 `extraResources` 条目；修复 `DshRpcTransportTest` 尾部 `idle` 通知异步竞态；封版 `CHANGELOG.md` 的 `0.2.2 · 2026-12-30` 章节。
