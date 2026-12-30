@@ -1,8 +1,13 @@
 # 后端架构与目录归属
 
+## 全局 Bot 与析境工具会话（2026-12-30）
+
+- `creation/api/BotSessionController` 提供消息、SSE、投票、停止和撤权。`creation/service/BotSessions` 管理回合身份、上下文与终态，`BotEvents` 发送快照。`BotToolGrants` 通过 `project/store/LocalStateStore` 持久化工具授权。
+- `BotTextEditor.runTools` 复用 `harness/client/NativeHarnesses` 的隔离执行与 `BotToolAdapter`。`BotSessionTools` 实现 `CodexTurnTools`，复用 `ToolPermissions` 和 `creation/store/PendingApprovalStore`。DSH 采用无工具模型桥。见[决策](../docs/decisions/2026-12-30-Bot工具会话与审批边界.md)。
+
 ## 环境源库（2026-12-30）
 
-`project/api/EnvironmentSourceController` 处理宿主授权入口，`project/service/EnvironmentLibrary` 维护私有源记录和绑定关系，`EnvironmentChanges` 采样元数据并对比项目快照。`ProjectEnvironmentService` 复用原提取、索引和交换流程。`creation/service/BotArchitecture` 将确定性动作映射到同一服务，任务投影仍由 `BotProjectTasks` 管理。
+`project/api/EnvironmentSourceController` 处理宿主授权入口，`project/service/EnvironmentLibrary` 维护私有源和绑定，`EnvironmentChanges` 核对跟踪文件、重点路径及元数据，比较快照。`ProjectEnvironmentService` 负责有界核对、提取、索引与快照交换。`BotArchitecture` 投影挂载与刷新事实，并保留旧委托的只读查询。
 
 ## 环境勘景与透明回执（2026-12-29）
 

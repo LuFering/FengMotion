@@ -24,6 +24,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -245,10 +248,13 @@ public class ProjectEnvironmentService {
             List<String> warnings,
             String createdAt,
             String syncedAt,
-            String sourceFingerprint, EnvironmentChanges.Diff refreshDiff
+            String sourceFingerprint, EnvironmentChanges.Diff refreshDiff, List<String> trackedPaths
     ) {
         EnvironmentView toView() { return toView(null, "unlinked", null); }
         EnvironmentView toView(String sourceId, String status, String reason) {
+            return toView(sourceId, status, reason, sourceFingerprint);
+        }
+        EnvironmentView toView(String sourceId, String status, String reason, String fingerprint) {
             return MAPPER.convertValue(LocalPrivacy.scrub(MAPPER.valueToTree(new EnvironmentView(
                     id, name, kind, detectedKind, displaySource, liveUrl, note,
                     includePaths == null ? List.of() : includePaths,
@@ -258,7 +264,7 @@ public class ProjectEnvironmentService {
                     liveCaptures == null ? List.of() : liveCaptures,
                     capabilities == null ? Map.of() : capabilities,
                     warnings == null ? List.of() : warnings,
-                    createdAt, syncedAt, sourceId, status, sourceFingerprint, reason, refreshDiff
+                    createdAt, syncedAt, sourceId, status, fingerprint, reason, refreshDiff
             ))), EnvironmentView.class);
         }
     }
@@ -276,39 +282,73 @@ public class ProjectEnvironmentService {
             List<String[]> manifestEntries,
             String blenderSummaryBlock,
             Map<String, Object> capabilities,
-            List<String> warnings, EnvironmentChanges.Diff refreshDiff
+            List<String> warnings, EnvironmentChanges.Diff refreshDiff, List<String> trackedPaths, String fingerprint
     ) {}
 
+    private static final ThreadPoolExecutor CHECKS = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(64), Thread.ofPlatform().daemon().name("env-check-", 0).factory());
+    private record Check(String project, String env, String source, String syncedAt) {}
+    private final Map<Check, CompletableFuture<EnvironmentView>> pending = new ConcurrentHashMap<>();
+
     public ListResponse list(String projectId) {
-        Path root = projectRoot(projectId);
-        var records = readIndex(root);
-        // 慢盘或离线卷不拖住整个列表。一次请求共享等待预算，不按环境叠加。
-        var checks = records.stream().map(record -> java.util.concurrent.CompletableFuture.supplyAsync(
-                () -> status(projectId, record))).toList();
+        return list(projectId, CHECKS, 400);
+    }
+
+    ListResponse list(String projectId, java.util.concurrent.Executor executor, long budgetMillis) {
+        var records = readIndex(projectRoot(projectId));
+        var checks = new LinkedHashMap<Check, CompletableFuture<EnvironmentView>>();
+        for (var record : records) {
+            var grant = binding(projectId, record.id());
+            var key = new Check(projectId, record.id(), grant == null ? null : grant.path("sourceId").textValue(), record.syncedAt());
+            if (grant == null) {
+                checks.put(key, CompletableFuture.completedFuture(status(record, null)));
+                continue;
+            }
+            try {
+                // 慢盘只排队一次，下一次轮询可消费迟到的结果。授权始终从私有库重读。
+                var check = pending.computeIfAbsent(key, ignored -> {
+                    var job = CompletableFuture.supplyAsync(() -> status(record, grant), executor);
+                    CompletableFuture.delayedExecutor(45, TimeUnit.SECONDS).execute(() -> pending.remove(key, job));
+                    return job;
+                });
+                checks.put(key, check);
+            } catch (java.util.concurrent.RejectedExecutionException full) {
+                checks.put(key, CompletableFuture.completedFuture(null));
+            }
+        }
         try {
-            java.util.concurrent.CompletableFuture.allOf(checks.toArray(java.util.concurrent.CompletableFuture[]::new))
-                    .get(40, TimeUnit.MILLISECONDS);
+            CompletableFuture.allOf(checks.values().toArray(CompletableFuture[]::new)).get(budgetMillis, TimeUnit.MILLISECONDS);
         } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
         catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException ignored) { }
         var views = new ArrayList<EnvironmentView>();
-        for (int i = 0; i < checks.size(); i++) {
-            var check = checks.get(i);
-            views.add(check.isDone() && !check.isCompletedExceptionally() ? check.join()
-                    : records.get(i).toView(null, "source_missing", "暂时无法核对来源，请重试"));
-        }
+        checks.forEach((key, check) -> {
+            var record = records.get(views.size());
+            EnvironmentView result = null;
+            if (check.isDone()) {
+                pending.remove(key, check);
+                if (!check.isCompletedExceptionally()) result = check.join();
+            }
+            views.add(result == null ? record.toView(key.source(), "checking", "正在核对来源，仍可手动刷新") : result);
+        });
         return new ListResponse(views);
     }
 
     private EnvironmentView status(String project, StoredRecord record) {
-        var grant = binding(project, record.id());
+        return status(record, binding(project, record.id()));
+    }
+
+    private EnvironmentView status(StoredRecord record, JsonNode grant) {
         if (grant == null) return record.toView(null, "unlinked", "仅保留项目快照，原件未授权");
         String id = grant.path("sourceId").textValue();
+        Path path;
+        try { path = resolveGrant(grant); }
+        catch (ApiException missing) { return record.toView(id, "source_missing", "来源不可用，请检查目录或授权"); }
         try {
-            var path = resolveGrant(grant);
             if (record.sourceFingerprint() == null) return record.toView(id, "stale", "旧快照，刷新后可检测变化");
-            boolean stale = !record.sourceFingerprint().equals(EnvironmentChanges.fingerprint(path));
-            return record.toView(id, stale ? "stale" : "fresh", stale ? "源目录有新修改" : null);
-        } catch (ApiException missing) { return record.toView(id, "source_missing", "来源不可用，请检查目录或授权"); }
+            var current = EnvironmentChanges.fingerprint(path, record.trackedPaths(), record.includePaths());
+            boolean stale = !record.sourceFingerprint().equals(current);
+            return record.toView(id, stale ? "stale" : "fresh", stale ? "源目录有新修改" : null, current);
+        } catch (ApiException incomplete) { return record.toView(id, "checking", "未完成变更核对，仍可手动刷新"); }
     }
 
     private JsonNode binding(String project, String id) {
@@ -348,10 +388,10 @@ public class ProjectEnvironmentService {
             EnvironmentSource.noLinks(root, file);
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw EnvironmentSource.denied();
             ObjectNode request = args.deepCopy();
-            return new EnvironmentSource(file).query(tool, request.put("relativePath", "ENV_MANIFEST.md"))
-                    .put("relativePath", manifest).put("envId", id);
+            return (ObjectNode) LocalPrivacy.scrub(new EnvironmentSource(file).query(tool, request.put("relativePath", "ENV_MANIFEST.md"))
+                    .put("relativePath", manifest).put("envId", id).put("authority", "fact"), source);
         }
-        return (ObjectNode) LocalPrivacy.scrub(new EnvironmentSource(source).query(tool, args).put("envId", id));
+        return (ObjectNode) LocalPrivacy.scrub(new EnvironmentSource(source).query(tool, args).put("envId", id).put("authority", "fact"), source);
     }
 
     public ProbeResult probe(String sourcePathRaw, String requestedKindRaw) {
@@ -446,7 +486,6 @@ public class ProjectEnvironmentService {
 
         Path envDir = safeEnvDir(root, envId);
         Path publicAssetDir = safePublicAssetDir(root, envId);
-        String fingerprint = EnvironmentChanges.fingerprint(source);
         ExtractionOutput output = extractInto(envId, name, effectiveKind, displaySource, liveUrl, note, source, isDir,
                 includePaths, maxFiles, now, envDir, publicAssetDir, List.of(), null, sourceId != null);
 
@@ -455,7 +494,7 @@ public class ProjectEnvironmentService {
                 includePaths, maxFiles, output.fileCount(), output.totalBytes(),
                 ENV_DIR + "/" + envId + "/ENV_MANIFEST.md",
                 output.summary(), output.designTokens(), output.assets(), List.of(),
-                output.capabilities(), output.warnings(), now, now, fingerprint, null
+                output.capabilities(), output.warnings(), now, now, output.fingerprint(), null, output.trackedPaths()
         );
 
         List<StoredRecord> records = new ArrayList<>(readIndex(root));
@@ -493,10 +532,20 @@ public class ProjectEnvironmentService {
     }
 
     public synchronized EnvironmentView refresh(String projectId, String envId) {
+        return refresh(projectId, envId, null, () -> true);
+    }
+
+    /** 自动任务不复用列表缓存。取得写入锁后再核对原件和当前授权，慢盘核对不消耗列表预算。 */
+    public synchronized EnvironmentView refresh(String projectId, String envId, String expectedFingerprint,
+                                                java.util.function.BooleanSupplier permitted) {
         validateEnvId(envId);
         Path root = projectRoot(projectId);
         StoredRecord old = findRecordOrThrow(readIndex(root), envId);
         Path source = authorizedSource(projectId, envId);
+        if (expectedFingerprint != null && (expectedFingerprint.equals(old.sourceFingerprint())
+                || !expectedFingerprint.equals(EnvironmentChanges.fingerprint(source, old.trackedPaths(), old.includePaths()))))
+            throw new ApiException(HttpStatus.CONFLICT, "environment_changed", "环境状态已变化，本次自动同步已跳过。");
+        if (!permitted.getAsBoolean()) throw new ApiException(HttpStatus.FORBIDDEN, "grant_revoked", "本次同步未获授权。");
         boolean isDir = Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS);
         String detected = detectKind(source, isDir);
         String now = Instant.now().toString();
@@ -504,7 +553,6 @@ public class ProjectEnvironmentService {
         Path publicAssetDir = safePublicAssetDir(root, envId);
         List<LiveCaptureEntry> existingCaptures = old.liveCaptures() == null ? List.of() : old.liveCaptures();
 
-        String fingerprint = EnvironmentChanges.fingerprint(source);
         ExtractionOutput output = extractInto(envId, old.name(), old.kind(), old.displaySource(), old.liveUrl(),
                 old.note(), source, isDir, old.includePaths(), old.maxFiles(), now, envDir, publicAssetDir, existingCaptures, old, true);
 
@@ -513,7 +561,7 @@ public class ProjectEnvironmentService {
                 old.liveUrl(), old.note(), old.includePaths(), old.maxFiles(), output.fileCount(), output.totalBytes(),
                 ENV_DIR + "/" + envId + "/ENV_MANIFEST.md",
                 output.summary(), output.designTokens(), output.assets(), existingCaptures,
-                output.capabilities(), output.warnings(), old.createdAt(), now, fingerprint, output.refreshDiff()
+                output.capabilities(), output.warnings(), old.createdAt(), now, output.fingerprint(), output.refreshDiff(), output.trackedPaths()
         );
         replaceRecord(root, updated);
         syncBriefFile(root);
@@ -602,7 +650,7 @@ public class ProjectEnvironmentService {
                 old.id(), old.name(), old.kind(), old.detectedKind(), old.displaySource(),
                 url, old.note(), old.includePaths(), old.maxFiles(), old.fileCount(), old.totalBytes(),
                 old.manifestPath(), old.summary(), old.designTokens(), old.assets(), nextCaptures,
-                nextCaps, old.warnings(), old.createdAt(), old.syncedAt(), old.sourceFingerprint(), old.refreshDiff()
+                nextCaps, old.warnings(), old.createdAt(), old.syncedAt(), old.sourceFingerprint(), old.refreshDiff(), old.trackedPaths()
         );
         replaceRecord(root, updated);
         for (var item : dropped) {
@@ -636,7 +684,7 @@ public class ProjectEnvironmentService {
             var updated = new StoredRecord(id, old.name(), old.kind(), old.detectedKind(), old.displaySource(),
                     old.liveUrl(), old.note(), old.includePaths(), old.maxFiles(), old.fileCount(), old.totalBytes(),
                     old.manifestPath(), old.summary(), old.designTokens(), old.assets(), old.liveCaptures(),
-                    caps, old.warnings(), old.createdAt(), old.syncedAt(), old.sourceFingerprint(), old.refreshDiff());
+                    caps, old.warnings(), old.createdAt(), old.syncedAt(), old.sourceFingerprint(), old.refreshDiff(), old.trackedPaths());
             replaceRecord(root, updated);
             rewriteManifestOnly(root, updated);
             syncBriefFile(root);
@@ -874,6 +922,7 @@ public class ProjectEnvironmentService {
             Set<String> viewNames = new LinkedHashSet<>();
             String readmeExcerpt = "";
 
+            List<String> tracked = new ArrayList<>();
             for (Candidate c : candidates) {
                 if (fileCount >= maxFiles) break;
                 if (totalBytes + c.size() > MAX_TOTAL_BYTES) {
@@ -887,6 +936,7 @@ public class ProjectEnvironmentService {
                         "ui-architecture.json", "directory-tree.txt").contains(c.relPath()) || c.relPath().startsWith("live-captures/")) continue;
                 String content = new String(Files.readAllBytes(c.file()), StandardCharsets.UTF_8);
                 if (content.contains("PRIVATE KEY-----") || content.indexOf(0) >= 0) continue;
+                tracked.add(c.relPath());
                 Files.writeString(dest, LocalPrivacy.clean(content.replace(source.toString(), "~")));
                 manifestEntries.add(new String[]{ENV_DIR + "/" + envId + "/files/" + c.relPath(), String.valueOf(c.size()), classifyFileRole(c.relPath())});
                 fileCount++;
@@ -967,9 +1017,11 @@ public class ProjectEnvironmentService {
             Files.writeString(staging.resolve("ENV_MANIFEST.md"), LocalPrivacy.clean(manifest), StandardCharsets.UTF_8);
 
             if (Thread.currentThread().isInterrupted()) throw new IOException();
+            for (var asset : assets) if (asset.source() != null) tracked.add(asset.source());
+            var fingerprint = EnvironmentChanges.fingerprint(source, tracked, includePaths);
             swapSnapshots(staging, envDir, assetStaging, publicAssetDir);
             return new ExtractionOutput(fileCount, totalBytes, summary, designTokens, assets, manifestEntries,
-                    blenderSummaryBlock, capabilities, warnings, diff);
+                    blenderSummaryBlock, capabilities, warnings, diff, tracked, fingerprint);
         } catch (IOException e) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "environment_extract_failed", "提取外部环境失败");
         } finally {
@@ -1629,7 +1681,7 @@ public class ProjectEnvironmentService {
                     pass
                 """;
         try {
-            ProcessBuilder pb = new ProcessBuilder(blenderBin, "--background", blendFile.toString(), "--python-expr", py);
+            ProcessBuilder pb = new ProcessBuilder(blenderBin, "--background", "--disable-autoexec", blendFile.toString(), "--python-expr", py);
             if (previewOut != null) {
                 pb.environment().put("FM_BLENDER_PREVIEW_OUT", previewOut.toString());
             }
@@ -1825,7 +1877,7 @@ public class ProjectEnvironmentService {
                 r.id(), r.name(), r.kind(), r.detectedKind(), r.displaySource(),
                 r.liveUrl(), r.note(), r.includePaths(), r.maxFiles(), r.fileCount(), r.totalBytes(),
                 r.manifestPath(), r.summary(), r.designTokens(), r.assets(), r.liveCaptures(),
-                r.capabilities(), warnings, r.createdAt(), r.syncedAt(), r.sourceFingerprint(), r.refreshDiff()
+                r.capabilities(), warnings, r.createdAt(), r.syncedAt(), r.sourceFingerprint(), r.refreshDiff(), r.trackedPaths()
         );
     }
 

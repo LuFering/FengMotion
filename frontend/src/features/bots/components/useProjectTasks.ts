@@ -7,7 +7,7 @@ import { refreshProjectTasks, watchProjectTasks, type TaskSnapshot } from '../se
 import { studioHttpApi } from '@/api'
 import type { LocalRequest } from '../agents/catalog'
 import { useAgents } from '../agents/context'
-import { bindingLabel, captureOrigin, checkBinding, delegationCeiling, delegationMember, delegationText, delegationTitle, verifyDelegation } from '../model/crewDelegation'
+import { bindingLabel, checkBinding, delegationCeiling, delegationMember, delegationText, delegationTitle, verifyDelegation } from '../model/crewDelegation'
 import { trackLinks, projectTaskTitle, type CrewDispatch, type ProjectBotTask, type Roster, type TrackBinding } from '../model/projectTasks'
 import { changeProjectTask, projectPath, type TaskAction } from '../services/projectTasks'
 import { subtitleFollowup, subtitleOrder, subtitleRequestKey, subtitleRestriction } from '../model/reviewHandoff'
@@ -104,8 +104,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
   const submit = async (input: CrewDispatch, key: string = crypto.randomUUID()) => {
     if (!projectId) throw new Error('请先选择项目')
     // 析境优先使用服务端固定模型。等刚才的改选或恢复跟随写入，再核对项目与成员。
-    const scout = scope.view === 'bots' && input.botId === 'environment' && (input.scout?.mode === 'advisory'
-      || (input.scout?.mode === 'capture' && !input.scout.steps))
+    const scout = scope.view === 'bots' && input.botId === 'environment' && input.scout?.mode === 'advisory'
     const selection = scout ? primaryProfile(getBotStoreSnapshot().bots, 'environment')?.engine : undefined
     if (scout) {
       await flushMemberProfiles()
@@ -158,17 +157,14 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
     const prior = current?.items.find(item => item.taskId === input.previousTaskId)
     const trackId = input.trackId ?? prior?.trackId
     const binding = roster?.bindings.find(item => item.trackId === trackId && item.botId === input.botId)
-    const capture = input.scout?.mode === 'capture'
-    const confirmEnvironment = capture || (domain === 'environment' && !!input.previousTaskId)
+    const confirmEnvironment = domain === 'environment' && !!input.previousTaskId
     const selection = input.selection
     const file = selection && 'reviewTaskId' in selection && 'pinIndex' in selection && typeof selection.pinIndex === 'number'
       ? current?.items.find(item => item.taskId === selection.reviewTaskId)?.pins?.[selection.pinIndex]?.track
       : prior?.selection?.reviewTaskId && !trackId ? prior.track : undefined
     if (file) checkSubtitle(file)
     const node = selection && 'nodeId' in selection && typeof selection.nodeId === 'string' && '工作流节点 · ' + selection.nodeId
-    const detail = capture ? ['抓拍授权环境', input.scout?.url && captureOrigin(input.scout.url),
-      input.scout?.steps && input.scout.steps.length + ' 步'].filter(Boolean).join(' · ')
-      : input.answer ? '继续原任务 · ' + input.answer : input.scout ? input.text
+    const detail = input.answer ? '继续原任务 · ' + input.answer : input.scout ? input.text
       : selection && 'reviewTaskId' in selection ? '每行最多 16 字 · 采用前再次确认'
       : binding ? bindingLabel(binding.mode) : '仅本次'
     return approve('委托' + delegationTitle(roster, input), target || input.scout?.envId || trackId || (file && '整轨 · ' + file) || node || '当前工作稿',
@@ -180,7 +176,7 @@ export function useTaskConnection(projectId: string | null, name?: string, engin
     const member = delegationMember(roster, botId)
     const domain = member.role === 'environment' ? 'environment' : 'studio'
     return approve('委托' + delegationTitle(roster, { botId }), domain === 'environment' ? '项目授权环境' : target,
-      domain === 'environment' ? '按本轮原话核对授权环境，可能整理索引或抓拍界面。' : '从工作台当前会话发起，保留本轮消息与委托记录。', async () => {
+      domain === 'environment' ? '只读核对本项目授权环境和已有索引。' : '从工作台当前会话发起，保留本轮消息与委托记录。', async () => {
         checkTrack(trackId)
         if (member.role !== delegationMember(latest.current?.roster, botId).role) throw new Error('专员职责已改变，请重新委托。')
         return send(delegationText(member.role, { botId, text: prompt }, specialists[domain].instruction, true)!)

@@ -4,24 +4,18 @@ import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { MenuSelect } from '@/shared/components/MenuSelect'
+import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
 import type { RobotAttention } from '@/features/robot/useRobotDock'
 import { RobotDock } from '@/features/robot/RobotDock'
-import { domains, DOMAINS, type Command, type Domain, type Project } from '../agents/catalog'
-import { EnvironmentDelivery } from './EnvironmentDelivery'
-import { TaskProcess } from './ConversationTask'
-import { TaskReceipt } from './TaskReceipt'
-import { changeProjectTask } from '../services/projectTasks'
-import { toast } from '@/shared/lib/toast'
-import { parseCommand } from '../agents/commands'
+import { domains, DOMAINS, type Domain, type Project } from '../agents/catalog'
+import { SessionTurn } from './SessionTurn'
 import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { identity } from '../model/team'
 import type { Bot } from '../model/types'
 import { beginBotSend, setDrafts, taskKey, useBotDrafts } from '../model/botDrafts'
-import { Activity, Answer, ApprovalSlot, Question } from './Dialogue'
-import { outcome, receiptState } from './botFormat'
-import { UndoReceipt } from './Journal'
+import { ApprovalSlot } from './Dialogue'
 import { StudioGlyph } from './StudioGlyph'
 
 const modes = [
@@ -31,20 +25,31 @@ const modes = [
 ] as const
 type Mode = typeof modes[number]['value']
 
-function GlobalThread({ project, suggest, attention }: { attention: RobotAttention; project?: Project; suggest: (mode: Mode, text?: string) => void }) {
-  const { active, history, scope } = useAgents()
-  const rows = history.filter(r => r.chat && r.chat.projectId === project?.id).reverse()
-  const pending = active?.chat && active.chat.projectId === project?.id ? active : undefined
+function GlobalThread({ project, suggest, attention, target }: { target?: string; attention: RobotAttention; project?: Project; suggest: (mode: Mode, text?: string) => void }) {
+  const { sessions, scope } = useAgents()
+  const rows = sessions.items.filter(t => t.actor === 'global' && (t.projectId ?? undefined) === project?.id)
   const feed = useRef<HTMLDivElement>(null)
-  const latest = rows.at(-1)?.id
+  const latest = rows.at(-1)
+  const content = useRef<HTMLDivElement>(null)
+  const { toBottom } = useScrollFollow(feed, content, 'global/' + (project?.id ?? '@app'), '.agent-approval')
+  const lastId = useRef(latest?.requestId)
+  const located = useRef<string>(undefined)
   useLayoutEffect(() => {
     const el = feed.current
     if (!el) return
-    el.scrollTop = el.scrollHeight
-  }, [pending?.id, latest, pending?.task?.state])
+    if (target && located.current !== target) {
+      const row = Array.from(el.querySelectorAll('[data-task]')).find(node => node.getAttribute('data-task') === target)
+      if (!row) return
+      located.current = target
+      row.scrollIntoView({ block: 'nearest' })
+      row.querySelector<HTMLElement>('.agent-approval')?.focus({ preventScroll: true })
+    } else if (lastId.current && lastId.current !== latest?.requestId && latest?.state === 'running') toBottom()
+    lastId.current = latest?.requestId
+  }, [target, latest?.requestId, latest?.state, toBottom])
   const dark = scope.theme === 'dark'
   return <div className="agent-dialogue agent-global" role="region" aria-label="全局 Bot 对话" ref={feed}>
-    {!rows.length && !pending && <div className="agent-hello">
+    <div ref={content} className="agent-messages">
+    {!rows.length && <div className="agent-hello">
       <RobotDock kind="welcome" {...attention} />
       <h1>你好，我是全局 Bot</h1>
       <p>我可以帮你建项目、找搭档，或把想法交给工作台导演。</p>
@@ -57,38 +62,19 @@ function GlobalThread({ project, suggest, attention }: { attention: RobotAttenti
           <UiIcon icon={dark ? SemIcons.sun : SemIcons.moon} size="sm" />切换到{dark ? '浅色' : '深色'}主题</Button>
       </div>
     </div>}
-    {rows.map(item => <article className="agent-turn" key={item.id}>
-      <Question text={item.chat!.text} />
-      <Answer time={new Date(item.at).toISOString()} avatar={!pending && item.id === latest
-        ? <RobotDock kind="reply" replyId={item.id} {...attention} /> : undefined}>
-        {item.task && <TaskProcess task={item.task} />}
-        <div className="agent-result">
-          <p><i className="fm-dot" data-s={receiptState(item)} />
-            <span>{item.message && item.message !== '已完成' ? item.message : outcome[item.outcome] + ' · ' + item.title}</span>
-          </p>
-          <UndoReceipt item={item} />
-        </div>
-        {item.task && <><EnvironmentDelivery global task={item.task} /><TaskReceipt task={item.task} /></>}
-        <small>{[item.target, item.basis].filter(Boolean).join(' · ')}</small>
-      </Answer>
-    </article>)}
-    {pending && <article className="agent-turn">
-      <Question text={pending.chat!.text} />
-      <Answer avatar={<RobotDock kind="reply" replyId={pending.id} />}>
-        {pending.task && <Button size="xs" variant="outline" onClick={() => void changeProjectTask(pending.task!.projectId, pending.task!, 'cancel')
-          .catch(e => toast(e.message))}>停止</Button>}
-        {pending.phase === 'running' ? <Activity>{pending.title} · {pending.step}</Activity>
-          : <ApprovalSlot project={project?.id} />}
-      </Answer>
-    </article>}
-    {!pending && <ApprovalSlot idle project={project?.id} />}
+    {rows.map(item => <SessionTurn key={item.requestId} turn={item} avatar={
+      <RobotDock kind="reply" replyId={item.requestId} {...(item === latest ? attention : {})} />} />)}
+    <ApprovalSlot idle project={project?.id} />
+    </div>
   </div>
 }
 
-export function ActionComposer({ project, select, members }: {
+export function ActionComposer({ project, select, members, target }: {
+  target?: string
   project?: Project; select: (domain: Domain, botId?: string) => void; members: Bot[]
 }) {
-  const { registry, active, scope, issue, specialists } = useAgents()
+  const { sessions, active, scope, issue, specialists } = useAgents()
+  const busy = sessions.busy('global')
   const { compositionProps, shortcut, onSendKeyDown } = useSendShortcut()
   const { drafts, sending } = useBotDrafts()
   const key = JSON.stringify(['app', project?.id, 'global'])
@@ -118,7 +104,7 @@ export function ActionComposer({ project, select, members }: {
   const mention = mode === 'command' && text.trim().match(/^[@＠]([^\s，,:：]+)[\s，,:：]*([\s\S]*)$/)
   const matches = mention ? members.filter(b => identity(b).name === mention[1] && b.templateId !== 'environment') : []
   const submit = async () => {
-    if (!text.trim() || active) return
+    if (!text.trim() || active || busy || sending[key]) return
     if (project?.id !== scope.projectId) { report('请重新选择协作项目。'); return }
     if (mention && mention[1] !== '析境') {
       if (!project) { report('请先选择项目，再点名搭档。'); return }
@@ -141,23 +127,21 @@ export function ActionComposer({ project, select, members }: {
       select('studio', member.id)
       return
     }
-    const action: Command | string = mode === 'command' ? parseCommand(text, scope) : project
-      ? { kind: mode, text, projectId: project.id } : '请先选择项目。'
-    if (typeof action === 'string') { report(action); return }
     report('')
-    const previous = registry.read().history[0]?.id
     const finish = beginBotSend(key, true)
     try {
-      await registry.dispatch(action, text)
+      const value = text.trim()
+      await sessions.send('global', mode === 'command' ? value : (mode === 'draft' ? '请把以下内容追加到导演草稿，暂不发送。\n'
+        : '请把以下内容交给本项目导演发起制作。\n') + value)
       finish(null)
     } catch (e) {
-      const message = e instanceof Error ? e.message : '未能执行。'
+      const message = e instanceof Error ? e.message : '未能发送。'
       finish(message)
-      if (registry.read().history[0]?.id === previous) report(message)
+      report(message)
     }
   }
   return <>
-    <GlobalThread project={project} suggest={draft} attention={{ column, invalid: !!error }} />
+    <GlobalThread target={target} project={project} suggest={draft} attention={{ column, invalid: !!error }} />
     {(issue || error) && <p role="alert">{issue || error}</p>}
     {mention && matches.length === 1 && !error && <p className="agent-mention" role="status">
       将打开{mention[1]}的对话{mention[2] ? '，把要求放进草稿，暂不发送' : ''}。
@@ -173,7 +157,7 @@ export function ActionComposer({ project, select, members }: {
       })}
     </nav>
     <div className="agent-composer">
-      <Textarea aria-label="协作要求" ref={field} rows={2} maxLength={20000} value={sending[key] ? '' : text} readOnly={!!sending[key]}
+      <Textarea aria-label="协作要求" ref={field} rows={2} maxLength={11000} value={sending[key] ? '' : text} readOnly={!!sending[key]}
         placeholder={sending[key] ? active?.step ?? '正在发送…' : mode === 'command' ? '试试「打开素材库」，或 @小羽 写下你的想法…' :
           mode === 'draft' ? '写下要求，追加到所选项目的导演输入框…' : '描述要制作的视频，将在这个项目的新会话中发起制作…'}
         onFocus={e => follow(e.currentTarget)} onSelect={e => follow(e.currentTarget)} onBlur={() => track(undefined)}
@@ -187,7 +171,7 @@ export function ActionComposer({ project, select, members }: {
         <div className="agent-spacer" />
         <BotModelButton disabled={!!sending[key]} />
         <HintTooltip label={mention ? '带到搭档对话' : '发送'} kbd={shortcut} side="top"><Button size="icon" aria-label="发送协作要求" className="agent-go"
-          disabled={!text.trim() || !!active} onClick={() => void submit()}><UiIcon icon={mention ? SemIcons.forward : SemIcons.arrowUp} size="md" /></Button></HintTooltip>
+          disabled={!text.trim() || !!active || busy || !!sending[key]} onClick={() => void submit()}><UiIcon icon={mention ? SemIcons.forward : SemIcons.arrowUp} size="md" /></Button></HintTooltip>
       </div>
     </div>
   </>

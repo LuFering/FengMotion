@@ -59,7 +59,7 @@ function SourceEditor({ item, remove, close }: Editor & { close: (reload?: boole
       </DialogHeader>
       {!remove && (!item && !probe ? <label>本机目录或文件
         <span className="env-inline">
-          <Input type="password" autoComplete="off" value={path} onChange={e => setPath(e.target.value)} placeholder="粘贴本机路径，仅用于本次授权" />
+          <Input type="text" autoComplete="off" spellCheck={false} value={path} onChange={e => setPath(e.target.value)} placeholder="粘贴本机路径，仅录入时可见" />
           {window.fengmotion?.pickDirectory && <Button variant="outline" onClick={async () => {
             try { const value = await window.fengmotion?.pickDirectory?.(); if (value) setPath(value) }
             catch { setError('未能选择目录') }

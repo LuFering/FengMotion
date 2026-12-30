@@ -103,7 +103,7 @@ final class BotTurn implements CodexTurnTools {
                 只查字数时不修改工程。用户明确拒绝委托时，不调用这些工具。""" + (engineering == null ? "" : """
 
                 ## 工程任务
-                析境 env.scout.v1 仅整理事实。补采用 mode=capture 和受控 steps，只有显式询问建议时才传 mode=advisory 与 text。
+                析境 env.scout.v1 仅读已有索引。显式询问建议时传 mode=advisory 与 text。挂载、刷新和补拍请用户在析境对话授权。
                 核对结果的 upstreamInput、evidence、downstreamArtifacts、authority。环境事实有遗漏时可直接查授权原件。
                 用户 @成员 时按 list 中的名称和能力委托。可并行委托不同职责，等待全部任务有结果后再合入。需要修复入口时先派白白，再并行派其他成员。候选带 entryTaskId 时先采用该入口修复。分镜和润色的原稿放在 input.text，reviewed 表示只读交付，按 authority 区分事实与建议。
                 若工作台回复 merge_conflict，保留双方修改并告知冲突文件，请用户裁决。禁止自行覆盖。

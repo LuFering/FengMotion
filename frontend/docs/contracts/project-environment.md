@@ -32,8 +32,8 @@
 
 ### 同步状态与差异
 
-- 列表项还含 `sourceId`（可空）、`sourceFingerprint`（可空）、`syncStatus` 和 `staleReason`。旧授权可独立使用，缺少指纹时提示刷新。已核对一致为 `fresh`，元数据变化为 `stale`，来源不可用或核对超时为 `source_missing`，无项目授权为 `unlinked`。
-- 指纹采样至多 256 项、12 层的相对名称、修改时间和大小，项目列表共享 40ms 等待预算。未采样文件和原时间戳下的同大小修改可能漏报。可随时手动刷新。
+- 列表项还含 `sourceId`（可空）、`sourceFingerprint`（可空）、`syncStatus` 和 `staleReason`。旧授权可独立使用，缺少指纹时提示刷新。已核对一致为 `fresh`，当前指纹变化为 `stale`，来源不可用为 `source_missing`，核对慢或队列繁忙为 `checking`（保留 `sourceId`、刷新与补拍入口），无项目授权为 `unlinked`。
+- 核对先覆盖已抽取的文本与资产（最多 136 项，内容摘要总预算 10 MiB），再采样重点路径与全局元数据（分别最多 4096 与 14000 项，深度上限 40，排除忽略目录和符号链接）。列表使用 4 条专用工作线程和有界队列，共享 400 毫秒等待预算，后续轮询可读取迟到结果。过期时返回当前指纹用于自动去重。未抽取且未采样的文件仍可能漏报，可手动刷新。
 - 刷新返回的 `refreshDiff` 同步写入事实索引，含 `authority:"fact"`、`previousSyncedAt`、`syncedAt`、`hasChanges`。六组 `addedFiles / modifiedFiles / removedFiles / addedRoutes / addedComponents / addedAssets` 均为 `{count,samples:string[]}`，排序后最多展示 12 条。按实际纳入的文本及资产快照比较内容，排除生成索引和实拍。路由和组件取自静态提取结果，不能代表完整仓库差异。
 
 ## 2. 端点清单
@@ -78,7 +78,7 @@
 
 ## 4. 事实与抓拍
 
-`env.scout.v1` 的 `index` 重新扫描授权文本，按重点路径和文件数选材。两个文件位于 `environment/<envId>/files/`，均标 `authority: "fact"`。清单与 `environment-in-use.md` 只挂事实和引用。用户偏好、分镜、文案与动效建议留在独立回执中。[项目派单契约](bots-ui.md#65-透明回执与析境)列出三个入口与任务状态。
+注入、挂载与刷新时按重点路径和文件数选材并建立事实索引。`env.scout.v1` 的 `index` 仅读取已有索引。两个文件位于 `environment/<envId>/files/`，均标 `authority: "fact"`。清单与 `environment-in-use.md` 只挂事实和引用。用户偏好、分镜、文案与动效建议留在独立回执中。[项目派单契约](bots-ui.md#65-透明回执与析境)列出工具会话、只读委派与历史任务状态。
 
 | 文件 | 内容 |
 |---|---|

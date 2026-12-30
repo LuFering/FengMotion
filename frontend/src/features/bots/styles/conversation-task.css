@@ -118,3 +118,8 @@
 }
 html[data-motion="reduce"] .bt-compare-pair { animation: none; }
 html[data-motion="reduce"] .bt-compare-line span { transition: none; }
+.bot-session-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-tool-fact {
+  max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--panel); padding: 8px; border-radius: var(--fm-radius-ctl); font-size: var(--fm-text-meta);
+}

@@ -1,3 +1,4 @@
+import type { Turn } from './sessionEffects'
 import type { ViewId } from '@/shared/navigation/views'
 
 export const DOMAINS = {
@@ -13,25 +14,18 @@ export const domains = Object.keys(DOMAINS) as Domain[]
 export const THEME = { light: '浅色', dark: '深色', tactile: '纸感' }
 export type Theme = keyof typeof THEME
 export type Page = Exclude<ViewId, 'community'>
+export const pages: Page[] = ['home', 'conversation', 'production', 'assets', 'reference', 'methods', 'knowledge', 'environments', 'render', 'bots']
 export type Project = { id: string; name: string }
 export type Scope = { view: ViewId; projectId?: string; sessionId?: string | null; projects: Project[]; theme: Theme; followSystemTheme: boolean }
 export type Policy = 'allow' | 'ask' | 'deny'
 export const policies = { allow: '绿灯', ask: '审批', deny: '禁用' } as const
 export const policyOptions = (Object.keys(policies) as Policy[]).map(value => ({ value, label: policies[value] }))
 export const classes = {
-  browse: '页面与设置', theme: '切换主题', create: '新建项目', draft: '预填创作', start: '发起制作', assign: '指派专员',
+  browse: '页面与设置', theme: '切换主题', create: '新建项目', draft: '预填创作', start: '发起制作',
 } as const
 export type Category = keyof typeof classes
 export type Specialist = { policy: Policy; projects: string[]; greenProjects: string[]; harness: boolean; instruction: string }
-export const environmentActions = {
-  'environment.attach': '挂载环境', 'environment.refresh': '刷新环境', 'environment.capture': '补拍界面',
-} as const
-export type EnvironmentAction = keyof typeof environmentActions
-export type EnvironmentCommand = { kind: EnvironmentAction; projectId: string; query: string }
-export type EnvironmentTarget = { id: string; name: string; displaySource: string; revision: string }
-export type EnvironmentTask = import('../model/projectTasks').ProjectBotTask
-export type EnvironmentGrant = { projectId: string; action: EnvironmentAction }
-export type Preferences = { environmentGrants: EnvironmentGrant[]; global: Record<Category, Policy>; specialists: Record<Domain, Specialist> }
+export type Preferences = { global: Record<Category, Policy>; specialists: Record<Domain, Specialist> }
 export type LocalRequest = {
   actor: 'specialist' | 'harness'; domain: Domain; projectId?: string
   /** 本机成员与工程名册使用不同的身份，仅用来定位实况与审批，不参与授权。 */
@@ -41,26 +35,21 @@ export type LocalRequest = {
 }
 
 export type Command =
-  | EnvironmentCommand
   | { kind: 'theme'; theme: Theme }
   | { kind: 'navigate'; view: Page }
   | { kind: 'settings'; updates: boolean }
   | { kind: 'botSettings'; domain: BotSettingsTarget['domain'] }
   | { kind: 'open'; projectId: string }
   | { kind: 'create'; name: string }
-  | { kind: 'draft' | 'start'; projectId: string; text: string }
-  | { kind: 'assign'; domain: Domain; projectId: string; assigned: boolean }
-  | { kind: 'visit' | 'inspect'; domain: Domain }
-  | { kind: 'policy'; domain: Domain; policy: Policy }
+  | { kind: 'draft'; projectId: string; text: string }
+  | { kind: 'start'; projectId: string; text: string }
+  | { kind: 'visit'; domain: Domain }
 
-// No endpoint, command line, URL or generic property setter is accepted by the command parser.
+// These explicit user shortcuts are never registered as model tools.
+export type Shortcut = Exclude<Command, { kind: 'create' | 'start' }>
 export interface Adapter {
   scope: Scope
-  environment?: {
-    resolve: (cmd: EnvironmentCommand) => Promise<EnvironmentTarget>
-    execute: (cmd: EnvironmentCommand, target: EnvironmentTarget, prompt: string, progress: (task: EnvironmentTask) => void, stillValid: () => boolean) => Promise<EnvironmentTask>
-    open: (project: string, task: string) => void
-  }
+  openTurn?: (turn: Pick<Turn, 'actor' | 'projectId' | 'requestId'>) => void
   theme: (theme: Theme, follow: boolean) => void
   navigate: (view: Page, projectId?: string, focus?: Domain) => void
   settings: (updates: boolean) => void
@@ -100,11 +89,11 @@ export function canDelegate(domain: Domain) {
 }
 
 export function preferences(input?: Partial<Preferences>): Preferences {
-  const global: Preferences['global'] = { browse: 'allow', theme: 'ask', create: 'ask', draft: 'ask', start: 'ask', assign: 'ask' }
+  const global: Preferences['global'] = { browse: 'ask', theme: 'ask', create: 'ask', draft: 'ask', start: 'ask' }
   const valid = (value?: Policy) => value === 'allow' || value === 'ask' || value === 'deny'
   for (const key of Object.keys(global) as Category[]) {
     const value = input?.global?.[key]
-    if (valid(value)) global[key] = value
+    if (value === 'deny') global[key] = value
   }
   const specialists = {} as Preferences['specialists']
   for (const domain of domains) {
@@ -117,7 +106,5 @@ export function preferences(input?: Partial<Preferences>): Preferences {
       instruction: typeof s?.instruction === 'string' ? s.instruction.slice(0, 2000) : '',
     }
   }
-  const environmentGrants = Array.isArray(input?.environmentGrants) ? input.environmentGrants.filter(g =>
-    g && typeof g.projectId === 'string' && Object.hasOwn(environmentActions, g.action)) : []
-  return { global, specialists, environmentGrants }
+  return { global, specialists }
 }

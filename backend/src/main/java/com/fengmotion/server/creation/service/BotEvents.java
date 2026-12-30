@@ -113,7 +113,7 @@ final class BotEvents {
                     }
                     if (client.rosterDirty.getAndSet(false)) roster = readRoster.get();
                     if (!active.getAsBoolean()) break;
-                    emitter.send(SseEmitter.event().name("bot_task.snapshot")
+                    emitter.send(SseEmitter.event().name(project.startsWith("bot-session/") ? "bot_session.snapshot" : "bot_task.snapshot")
                             .data(Map.of("items", tasks, "roster", roster)));
                 }
             } catch (InterruptedException stop) {

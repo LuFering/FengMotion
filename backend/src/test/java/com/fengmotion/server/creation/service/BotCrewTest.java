@@ -534,7 +534,7 @@ class BotCrewTest {
         assertEquals("subtitle", registry.binding("p", "b").botId());
     }
 
-    @Test void approvedEnvironmentTasksAreFactsAndCannotRegisterPaths(@TempDir Path source) throws Exception {
+    @Test void oldTasksAndDirectorCannotStartEnvironmentWrites(@TempDir Path source) throws Exception {
         Files.writeString(source.resolve("App.tsx"), "export function Workspace() {}");
         var saved = environments.library().register(new com.fengmotion.server.project.service.EnvironmentLibrary.Registration(
                 source.toString(), "Demo", "auto", null, null, null, null));
@@ -542,22 +542,20 @@ class BotCrewTest {
                 "逐项引用", "codex", "small", "low")), List.of()));
         var input = json.createObjectNode().put("mode", "attach").put("sourceId", saved.sourceId());
         assertThrows(ApiException.class, () -> tasks.dispatch("p", environmentRequest("bad", input.deepCopy().put("sourcePath", source.toString()))));
-        var attach = waitFor(tasks.dispatch("p", environmentRequest("mount", input)).path("taskId").asText());
-        assertEquals("reviewed", attach.path("state").asText(), attach::toString);
-        assertEquals(1, attach.path("componentCount").asInt());
-        assertEquals(saved.sourceId(), attach.at("/upstreamInput/sourceId").asText());
-        Files.writeString(source.resolve("New.tsx"), "export const NewView = 1");
-        var refresh = waitFor(tasks.dispatch("p", environmentRequest("sync", json.createObjectNode().put("mode", "refresh"))).path("taskId").asText());
-        assertEquals("fact", refresh.path("authority").asText(), refresh::toString);
-        assertEquals("NewView", refresh.at("/refreshDiff/addedComponents/samples/0").asText());
-        assertFalse(refresh.toString().contains(source.toString()));
-        var manifest = json.createObjectNode().put("envId", refresh.path("envId").asText())
-                .put("relativePath", refresh.path("manifestPath").asText());
-        assertTrue(tasks.environmentTools("p").invoke("env_read", manifest).path("content").asText().contains("New.tsx"));
+        assertThrows(ApiException.class, () -> tasks.dispatch("p", environmentRequest("mount", input)));
+        assertTrue(environments.list("p").items().isEmpty());
+        var item = environments.attach("p", json.createObjectNode().put("sourceId", saved.sourceId()));
         var turn = new BotTurn(root, "p", request, tasks, ResourceContextBuilder.ResourceContext.EMPTY);
-        var args = json.createObjectNode().put("key", "unsafe").put("botId", "environment").put("capability", "env.scout.v1");
-        args.set("input", input);
-        assertTrue(turn.invoke("fm_bot_dispatch", args).has("error"));
+        for (String name : List.of("env_attach", "env_refresh", "env_capture", "env_sources_list", "app_set_theme"))
+            assertFalse(turn.supports(name));
+        for (String mode : List.of("attach", "refresh", "capture")) {
+            var payload = json.createObjectNode().put("mode", mode).put("envId", item.id());
+            assertThrows(ApiException.class, () -> tasks.dispatch("p", environmentRequest(mode, payload)));
+            var args = json.createObjectNode().put("key", mode).put("botId", "environment").put("capability", "env.scout.v1");
+            args.set("input", payload);
+            assertTrue(turn.invoke("fm_bot_dispatch", args).has("error"));
+        }
+        assertEquals(item.syncedAt(), environments.authorized("p", item.id()).syncedAt());
         turn.close();
     }
 
@@ -577,6 +575,7 @@ class BotCrewTest {
         var turn = new BotTurn(root, "p", request, tasks, ResourceContextBuilder.ResourceContext.EMPTY);
         var list = turn.invoke("fm_bot_list", json.createObjectNode());
         assertTrue(list.toString().contains("env.scout.v1"));
+        environments.scout("p", env.id()); // 已有事实由显式用户入口建立。
         var args = json.createObjectNode().put("key", "scout").put("botId", "environment").put("capability", "env.scout.v1");
         args.putObject("input").put("envId", env.id()).put("mode", "index");
         var dispatched = turn.invoke("fm_bot_dispatch", args);
@@ -602,8 +601,12 @@ class BotCrewTest {
         turn.close();
         assertEquals("turn_closed", turn.invoke("env_list", query).path("error").asText());
 
-        when(editor.generate(eq(new NativeHarnesses.Selection("codex", "small", "low")), anyString(), anyString()))
-                .thenReturn("{\"tool\":\"env_search\",\"arguments\":{\"query\":\"MissingView\"}}", "建议用空镜 " + source);
+        when(editor.runTools(eq(new NativeHarnesses.Selection("codex", "small", "low")), anyString(), anyString(), any(), any()))
+                .thenAnswer(call -> {
+                    EnvironmentTools tools = call.getArgument(3);
+                    tools.invoke("env_search", query.deepCopy().put("query", "MissingView"));
+                    return "建议用空镜 " + source;
+                });
         var selection = json.createObjectNode().put("sourceHash", ProjectWorktreeService.fingerprint(root));
         var body = new BotProjectTasks.Dispatch("explicit", "environment", null, null, "推荐分镜", "codex", "parent",
                 null, null, selection, "environment", "chat", "message", "medium");

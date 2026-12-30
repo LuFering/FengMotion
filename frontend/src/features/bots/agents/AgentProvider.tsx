@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import { newPreviews } from '../model/members'
 import { AgentContext, type EnvironmentHint } from './context'
 import { ActionRegistry } from './registry'
+import { useBotSessions } from './useBotSessions'
 import type { Adapter, Domain } from './catalog'
 
 function storage() {
@@ -23,6 +24,7 @@ export function AgentProvider({ adapter, children }: { adapter: Adapter; childre
   const [requested, setRequested] = useState<{ draft: string }>()
   const [registry] = useState(() => new ActionRegistry(adapter, storage()))
   const state = useSyncExternalStore(registry.subscribe, registry.read)
+  const sessions = useBotSessions(adapter, state)
   const [visible, setVisible] = useState(false)
   const summon = useCallback((draft = '') => { setRequested({ draft }); setVisible(true) }, [])
   const { active } = state
@@ -78,6 +80,6 @@ export function AgentProvider({ adapter, children }: { adapter: Adapter; childre
       window.removeEventListener('pointerdown', outside, true)
     }
   }, [toggle, open])
-  return <AgentContext value={{ ...state, environmentHint, announceEnvironment, chatHost, setChatHost, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
+  return <AgentContext value={{ ...state, sessions, environmentHint, announceEnvironment, chatHost, setChatHost, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
     folded, fold, review, open, toggle, summon, requested, focusDomain, consumeDomain }}>{children}</AgentContext>
 }

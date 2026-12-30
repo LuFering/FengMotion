@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
+import java.nio.file.Path;
 import java.util.regex.Pattern;
 
 /** 本机路径和身份仅供宿主解析，不能经模型、回执或项目快照传播。 */
@@ -22,24 +23,37 @@ public final class LocalPrivacy {
     /** 仅清洗绝对路径与常见凭据特征，避免短用户名在文件名匹配中误杀正常源码文件。 */
     public static String cleanPathAndSecrets(String raw) {
         if (raw == null || raw.isEmpty()) return raw;
-        String text = PATH.matcher(raw).replaceAll("~");
+        String text = PATH.matcher(raw.replace("normalizedPath", "…")).replaceAll("~");
         return SECRET.matcher(text).replaceAll("$1~");
     }
 
     public static String clean(String raw) {
         if (raw == null || raw.isEmpty()) return raw;
-        String text = PATH.matcher(raw).replaceAll("~");
+        String text = PATH.matcher(raw.replace("normalizedPath", "…")).replaceAll("~");
         if (USER != null) text = USER.matcher(text).replaceAll("~");
         return SECRET.matcher(text).replaceAll("$1~");
     }
 
     /** 输入必须是新建的投影视图，不能改写持久的工程候选。 */
     public static JsonNode scrub(JsonNode value) {
+        return scrub(value, null);
+    }
+
+    /** 已知授权根在常规规则匹配不到的挂载点也必须脱敏。 */
+    public static JsonNode scrub(JsonNode value, Path source) {
         if (value instanceof ObjectNode obj) {
-            for (var field : obj.properties()) field.setValue(scrub(field.getValue()));
+            obj.remove("normalizedPath");
+            for (var field : obj.properties()) field.setValue(scrub(field.getValue(), source));
         } else if (value instanceof ArrayNode array) {
-            for (int i = 0; i < array.size(); i++) array.set(i, scrub(array.get(i)));
-        } else if (value.isTextual()) return TextNode.valueOf(clean(value.asText()));
+            for (int i = 0; i < array.size(); i++) array.set(i, scrub(array.get(i), source));
+        } else if (value.isTextual()) {
+            String text = value.asText();
+            if (source != null) {
+                String exact = source.toString();
+                text = text.replace(exact, "~").replace(exact.replace('\\', '/'), "~");
+            }
+            return TextNode.valueOf(clean(text));
+        }
         return value;
     }
 }

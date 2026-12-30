@@ -30,6 +30,11 @@ final class BotToolAdapter {
                 """;
         if (tools instanceof EnvironmentTools) protocol = "\n" + tools.instructions()
                 + " 没有原生工具时仅回复单个 JSON，例如 {\"fm_bot\":\"env_list\",\"arguments\":{\"envId\":\"来源编号\"}}。";
+        if (tools instanceof BotSessionTools) protocol = "\n" + tools.instructions() + """
+                需要工具时整条只回复一个 JSON 对象，例如 {"fm_bot":"env_sources_list","arguments":{}}。
+                一次调用一项，收到结果后继续思考。完成后直接给出自然语言答复。
+                """;
+        boolean restricted = tools instanceof BotSessionTools || tools instanceof EnvironmentTools;
         String feedback = "";
         for (int i = 0; i < 32; i++) {
             CreationCancellation.requireRunning();
@@ -38,25 +43,35 @@ final class BotToolAdapter {
             String payload = reply.strip();
             // 部分 CLI 自动为整条 JSON 回复加代码围栏。只移除唯一的完整外层，不搜索正文。
             if (payload.startsWith("```json\n") || payload.startsWith("```json\r\n")) {
-                if (!payload.endsWith("\n```")) return reply;
+                if (!payload.endsWith("\n```")) return unparsed(reply, restricted);
                 payload = payload.substring(7, payload.length() - 3).strip();
             }
-            if (!payload.startsWith("{")) return reply;
+            if (!payload.startsWith("{")) {
+                if (restricted && (payload.startsWith("[") || payload.contains("\"fm_bot\""))) return unparsed(reply, true);
+                return reply;
+            }
             ObjectNode call;
             try {
                 call = json.readerFor(ObjectNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                         DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(payload);
-            } catch (IOException malformed) { return reply; }
+            } catch (IOException malformed) { return unparsed(reply, restricted); }
             String name = call.path("fm_bot").asText("");
-            if (call.size() != 2 || !tools.supports(name) || !call.path("arguments").isObject()) return reply;
+            if (call.size() != 2 || !tools.supports(name) || !call.path("arguments").isObject()) return unparsed(reply, restricted);
             ObjectNode result = tools.invoke(name, call.get("arguments"));
             if (activity != null) {
                 String id = java.util.UUID.randomUUID().toString();
                 activity.onToolCall(id, name, CodexTurnTools.trace(result).toString());
                 activity.onToolResult(id, result.has("error"));
             }
-            feedback = "\n工作台返回 " + name + " 的数据：\n" + result;
+            String data = "\n工具返回 " + name + " 的数据：\n" + result;
+            feedback = restricted ? feedback + data : data;
+            if (feedback.length() > 48000) feedback = feedback.substring(feedback.length() - 48000);
         }
         throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "task_budget_exceeded", "本轮委托查询次数已达上限。");
+    }
+
+    private static String unparsed(String reply, boolean restricted) {
+        if (restricted) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_tool_response", "模型工具响应无效。");
+        return reply;
     }
 }

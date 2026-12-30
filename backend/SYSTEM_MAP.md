@@ -1,5 +1,11 @@
 # 后端体系地图
 
+## Bot 会话（2026-12-30）
+
+顶栏或 Bot 页 → `BotSessionController` → `BotSessions` → `BotTextEditor.runTools` → 原生动态工具或整条响应适配 → `BotSessionTools.invoke`。只读结果直接回传，其他操作经 `ToolPermissions` → `PendingApprovalStore` 等待投票。应用效果在同一通道认领和确认，环境操作在服务端核对私有授权后执行。SSE 复用 `BotEvents`，使用独立的会话作用域。
+
+工作台过期提示 → 已授权的自动回合 → 项目、环境、指纹去重 → 写锁内复核 → 刷新 → 只读核对 → 灵动岛定位原回合。会话与绿灯分别写入私有 `bot-session`、`bot-tool-grant`，普通本机文档接口无法读写。详见[核验](docs/audits/2026-12-30-Bot工具会话与审批.md)。
+
 ## 全局环境源与析境（2026-12-30）
 
 用户登记 → 私有 `environment-source-library` → 项目 `environment-grant` → 项目快照与事实索引。析境挂载只提交来源编号，刷新只解析本项目授权。删除来源先关闭总授权，再清理绑定。详见[决策](../docs/decisions/2026-12-30-环境源库与析境委派.md)。

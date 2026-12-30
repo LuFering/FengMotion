@@ -347,4 +347,36 @@ class ProjectEnvironmentServiceTest {
         service.revokeSource(env.sourceId());
         assertEquals("unlinked", service.list("p1").items().getFirst().syncStatus());
     }
+
+    @Test void trackedSourceSurvivesLargeTreesAndSlowChecks() throws Exception {
+        var f = createFixture();
+        var source = Files.createDirectory(tempDir.resolve("large"));
+        for (int i = 0; i < 620; i++) Files.writeString(source.resolve("misc" + i + ".ts"), "export {}");
+        var asset = Files.write(source.resolve("logo.png"), new byte[300000]);
+        var app = Files.writeString(Files.createDirectory(source.resolve("focus")).resolve("App.tsx"), "export const Page = 1");
+        var service = f.service();
+        var env = service.inject("p1", new ProjectEnvironmentService.InjectRequest(source.toString(),
+                "Demo", "product-ui", null, List.of("focus"), 10, null, true));
+        var time = Files.getLastModifiedTime(app);
+        Files.writeString(app, "export const Page = 2");
+        Files.setLastModifiedTime(app, time);
+        var work = new java.util.ArrayList<Runnable>();
+        var checking = service.list("p1", work::add, 1).items().getFirst();
+        assertEquals(env.sourceId(), checking.sourceId());
+        assertEquals("checking", checking.syncStatus());
+        work.forEach(Runnable::run);
+        var stale = service.list("p1").items().getFirst();
+        assertEquals("stale", stale.syncStatus());
+        org.junit.jupiter.api.Assertions.assertNotEquals(env.sourceFingerprint(), stale.sourceFingerprint());
+        assertEquals(List.of("focus/App.tsx"), service.refresh("p1", env.id()).refreshDiff().modifiedFiles().samples());
+        assertEquals("fresh", service.list("p1").items().getFirst().syncStatus());
+        var stamp = Files.getLastModifiedTime(asset);
+        var bytes = Files.readAllBytes(asset);
+        bytes[bytes.length - 1] = 1;
+        Files.write(asset, bytes);
+        Files.setLastModifiedTime(asset, stamp);
+        assertEquals("stale", service.list("p1").items().getFirst().syncStatus());
+        assertEquals(List.of("logo.png"), service.refresh("p1", env.id()).refreshDiff().modifiedFiles().samples());
+        assertEquals("fresh", service.list("p1").items().getFirst().syncStatus());
+    }
 }

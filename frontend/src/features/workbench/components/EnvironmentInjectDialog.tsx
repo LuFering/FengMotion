@@ -6,7 +6,7 @@ import { useCrew } from '@/features/bots/components/crewContext'
 import { useProjectTasks } from '@/features/bots/components/useProjectTasks'
 import { scoutChange } from '@/features/bots/model/scout'
 import { projectTaskActive } from '@/features/bots/model/projectTasks'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import {
   ENVIRONMENT_KIND_OPTIONS,
@@ -50,40 +50,62 @@ export function ProjectEnvironmentMenu({ projectId, compact = false }: {
   const [count, setCount] = useState(0)
 
   const [stale, setStale] = useState<ProjectEnvironmentItem>()
-  const { announceEnvironment, history } = useAgents()
-  const task = history.find(r => r.outcome === 'success' && r.task?.projectId === projectId && r.task.refreshDiff)?.task
-  const previous = useRef(task?.taskId)
-  const lastHint = useRef('')
+  const { announceEnvironment, sessions, specialists, scope } = useAgents()
+  const inWorkbench = scope.view === 'production' && scope.projectId === projectId
+  const latest = sessions.items.findLast(turn => turn.actor === 'environment' && turn.projectId === projectId &&
+    turn.state !== 'running' && turn.steps.some(step => step.tool === 'env_refresh' && step.result?.refreshDiff))
+  const [openedAt] = useState(() => Date.now())
+  const announced = useRef(openedAt)
+  const detected = useRef(new Map<string, string>())
   useEffect(() => {
-    if (!task?.refreshDiff || !task.envId || task.taskId === previous.current) return
-    previous.current = task.taskId
-    const diff = task.refreshDiff
-    announceEnvironment({ project: projectId, envId: task.envId, name: task.environmentName ?? '环境', taskId: task.taskId,
+    if (!inWorkbench || !latest || latest.createdAt < announced.current) return
+    const fact = latest.steps.findLast(step => step.tool === 'env_refresh' && step.result?.refreshDiff)?.result
+    if (!fact?.envId || !fact.refreshDiff) return
+    announced.current = latest.createdAt + 1
+    const diff = fact.refreshDiff
+    announceEnvironment({ project: projectId, envId: fact.envId, name: fact.environmentName ?? '环境', taskId: latest.requestId,
       changes: diff.addedFiles.count + diff.modifiedFiles.count + diff.removedFiles.count })
-  }, [task, announceEnvironment, projectId])
+  }, [latest, announceEnvironment, projectId, inWorkbench])
   useEffect(() => () => announceEnvironment(undefined), [announceEnvironment])
+  const reactToChange = useEffectEvent((items: ProjectEnvironmentItem[]) => {
+    if (!sessions.connected || specialists.environment.policy === 'deny') return
+    const allowed = sessions.roster.some(g => g.actor === 'environment' && g.tool === 'env_refresh')
+    const keyFor = (item: ProjectEnvironmentItem) => (allowed && item.sourceFingerprint ? 'auto:' : 'hint:') +
+      projectId + '/' + (item.sourceFingerprint ?? item.syncedAt)
+    const item = items.find(candidate => detected.current.get(candidate.id) !== keyFor(candidate))
+    if (!item || sessions.busy('environment')) return
+    const key = keyFor(item)
+    const green = allowed && item.sourceFingerprint
+    detected.current.set(item.id, key)
+    if (!green) announceEnvironment({ project: projectId, envId: item.id, name: item.name })
+    else void sessions.send('environment', '请同步这个环境的变更并简要说明重点。', { env: item.id, fingerprint: item.sourceFingerprint ?? undefined }).catch(() => {
+      if (detected.current.get(item.id) !== key) return
+      detected.current.delete(item.id)
+      announceEnvironment({ project: projectId, envId: item.id, name: item.name })
+    })
+  })
+  const busy = sessions.busy('environment')
+  const grant = sessions.roster.some(g => g.actor === 'environment' && g.tool === 'env_refresh')
   useEffect(() => {
-    if (open) return
+    if (open || !inWorkbench) return
     const controller = new AbortController()
+    let checking = false
     const check = () => {
-      if (document.hidden) return
+      if (document.hidden || checking) return
+      checking = true
       void listProjectEnvironments(studioHttpApi().http, projectId, controller.signal).then(data => {
         if (controller.signal.aborted) return
         setCount(data.items.length)
-        const changed = data.items.find(item => item.syncStatus === 'stale')
-        setStale(changed)
-        if (!changed) lastHint.current = ''
-        else if (lastHint.current !== changed.id + changed.syncedAt) {
-          lastHint.current = changed.id + changed.syncedAt
-          announceEnvironment({ project: projectId, envId: changed.id, name: changed.name })
-        }
-      }).catch(() => undefined)
+        const changed = data.items.filter(item => item.syncStatus === 'stale')
+        setStale(changed[0])
+        if (changed.length) reactToChange(changed)
+      }).catch(() => undefined).finally(() => { checking = false })
     }
     check()
     const timer = window.setInterval(check, 15000)
     window.addEventListener('focus', check)
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', check) }
-  }, [projectId, open, task?.taskId, announceEnvironment])
+  }, [projectId, open, latest?.requestId, sessions.connected, grant, inWorkbench, busy])
 
   return (
     <>
@@ -449,7 +471,8 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
 
                       {item.staleReason && <span className="wb-env-hint">{item.staleReason}</span>}
                       {!unavailable && <ScoutPanel compact project={projectId} item={item} crew={crew}
-                        expanded={showCap} toggle={() => handleOpenCapture(item)} />}
+                        expanded={showCap} toggle={() => handleOpenCapture(item)} onAsk={() => onOpenChange(false)}
+                        onCaptured={updated => setItems(prev => prev.map(entry => entry.id === updated.id ? updated : entry))} />}
 
                       {item.designTokens.length > 0 && (
                         <div className="wb-env-tokens" aria-label="提取的设计变量预览">
@@ -485,9 +508,9 @@ export function EnvironmentInjectDialog({ projectId, open, onOpenChange, onCount
                 <label className="wb-env-label" htmlFor="wb-env-source-path">源目录、.blend 场景或 Figma Token 文件</label>
                 <div className="wb-env-path-row">
                   <Input
-                    id="wb-env-source-path" type="password" autoComplete="off"
+                    id="wb-env-source-path" type="text" autoComplete="off" spellCheck={false}
                     value={sourcePath}
-                    placeholder="输入产品前端目录、.blend 文件、Figma JSON 或代码仓库路径"
+                    placeholder="输入本机路径，仅录入时可见"
                     onChange={(e) => { setSourcePath(e.target.value); setProbe(null) }}
                   />
                   {canPickDir && (

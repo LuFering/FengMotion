@@ -100,7 +100,10 @@ function actionFor(item: Activity) {
 export function DynamicIsland({ feed, inspector, projects, recent = [], blocked, memberProjectId, onOpenMember, onOpenSearch, onNewProject, onOpenActivity }: DynamicIslandProps) {
   const agent = useAgents()
   const feedback = useRobotFeedback(agent.history)
-  const mood = agent.active?.phase ?? (agent.open ? 'listening' : feedback?.mood ?? 'idle')
+  const pending = agent.sessions.pending
+  const islandTurn = agent.sessions.islandTurn
+  const mood = agent.active?.phase ?? (pending ? 'approval' : agent.open ? 'listening'
+    : islandTurn?.state === 'running' ? 'running' : feedback?.mood ?? 'idle')
   const [files, setFiles] = useState(false)
   const [details, setDetails] = useState<boolean | string>(false)
   const inspected = typeof details === 'string' ? feed.all.find(item => item.id === details) : undefined
@@ -150,7 +153,15 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
     !command && !crew && !details && !files && !player && !toolsOpen && !items.some(item => item.approvalId)
     ? agent.environmentHint : undefined
   const scout = hint && agent.previews.find(bot => bot.templateId === 'environment')
-  const normal = !hint && !files && !details && !flashOnly && !command
+  const host = agent.chatHost?.dataset
+  const inline = host && (pending?.projectId ?? undefined) === host.project &&
+    (pending?.actor === 'environment' ? host.registry === 'environment' : !host.member)
+  const canShowTurn = !blocked && !command && !files && !details && !crew && !player
+  const approvalHint = canShowTurn && !inline ? pending : undefined
+  const replyHint = canShowTurn && !hint && !pending && !items.some(item => item.approvalId) && agent.scope.view !== 'bots' ? islandTurn : undefined
+  const replyLabel = replyHint?.state === 'running' ? '全局 Bot 正在处理' :
+    replyHint?.state === 'done' ? '查看全局 Bot 回复' : '本轮未完成 · 查看详情'
+  const normal = !approvalHint && !replyHint && !hint && !files && !details && !flashOnly && !command
   const expanded = !blocked && (!normal || !!crew || (key ? minimized !== key : toolsOpen))
   const multiple = normal && !player && !crew && (first ? !!next : !!project && recent.length > 1)
   // 当前项目的搭档已在左侧并排显示，同组委托只保留主岛翻页。
@@ -282,9 +293,7 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
     : signal === 'done' ? 'happy' : signal === 'cancelled' ? 'squint'
     : signal === 'running' || player?.playing ? 'focused' : player ? 'curious'
     : peek && !idle.waking ? 'peek' : idle.expression
-  const localMood = agent.active?.phase ?? (dock?.invalid ? 'confused'
-    : feedback && feedback.id === dock?.replyId ? feedback.mood
-    : dock?.column !== undefined || agent.open ? 'listening' : 'idle')
+  const localMood = dock?.invalid ? 'confused' : dock?.column !== undefined || agent.open ? 'listening' : 'idle'
   return <>
     <div ref={root} className="fm-agent-bar-shell fm-island-anchor" {...(!command ? picker.delivery : {})}
       onPointerEnter={e => { if (e.pointerType === 'mouse') setHovering(true) }}
@@ -345,12 +354,12 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
         data-hero={hero?.rescue} data-presence={presence.phase} data-peek={peek && !idle.waking} data-idle-act={home ? idle.act ?? undefined : undefined} data-idle-wake={home && idle.waking}>
         <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
           animate={{ width: expanded ? width : diameter }}>
-          <HintTooltip label={agent.active?.phase === 'approval' ? '定位审批卡' : agent.open ? '收起全局 Bot' : '唤起全局 Bot'} meta={command ? undefined : '右键查看实况'} kbd={[/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl', 'J']} side="bottom">
+          <HintTooltip label={approvalHint || agent.active?.phase === 'approval' ? '定位审批卡' : agent.open ? '收起全局 Bot' : '唤起全局 Bot'} meta={command ? undefined : '右键查看实况'} kbd={[/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl', 'J']} side="bottom">
           <Button ref={trigger} data-mood={mood} type="button" variant="ghost" className="fm-island-trigger"
-            aria-label={files ? '取消投递' : details ? '返回创作动态' : agent.active?.phase === 'approval' ? '定位审批卡' : crew ? '退出成员选择，' + crew.name : (agent.open ? '收起全局 Bot' : '唤起全局 Bot')} aria-controls={lineId} aria-expanded={expanded}
+            aria-label={files ? '取消投递' : details ? '返回创作动态' : approvalHint || agent.active?.phase === 'approval' ? '定位审批卡' : crew ? '退出成员选择，' + crew.name : (agent.open ? '收起全局 Bot' : '唤起全局 Bot')} aria-controls={lineId} aria-expanded={expanded}
             aria-keyshortcuts={memberProject && !crew ? 'Shift+Enter Alt+Enter' : 'Alt+Enter'}
             aria-description={crew ? '方向键选择成员，回车确认，Esc 返回' : memberProject ? '长按横滑或 Shift + Enter 点名，拖入或粘贴文稿可预填草稿' : undefined}
-            disabled={blocked} {...(!files && !command ? picker.press : {})} onClick={() => { if (crew || details || files) toggle(); else agent.toggle() }}>
+            disabled={blocked} {...(!files && !command ? picker.press : {})} onClick={() => { if (crew || details || files) toggle(); else if (approvalHint) agent.sessions.openTurn(approvalHint); else agent.toggle() }}>
             {!expanded && first && !blocked && <ActivityRing items={items} index={index} />}
             {background && <svg className="fm-island-ring fm-island-progress" viewBox="0 0 30 30" aria-hidden="true" data-busy={background.progress == null}>
               <circle cx="15" cy="15" r={expanded || !first ? 13.6 : 11} pathLength="100" strokeWidth="1.7" data-state="running"
@@ -368,17 +377,23 @@ export function DynamicIsland({ feed, inspector, projects, recent = [], blocked,
             {!blocked && !command && <IslandDrop onActive={setFiles} onStart={() => setDetails(false)} root={root} project={memberProject} onOpenMember={onOpenMember} onOpenActivity={onOpenActivity} />}
             {files ? null : command ? <IslandCommand key={agent.requested?.draft} /> : details ? <IslandRail key={inspected?.id} feed={feed} projects={projects} current={inspected ?? items[index]} playback={!!playback}
               open={target => choose(() => onOpenActivity?.(target))} close={closeDetails} />
+              : approvalHint ? <Button variant="ghost" className="fm-island-link" onClick={() => agent.sessions.openTurn(approvalHint)}>
+                <UiIcon icon={SemIcons.shield} size="sm" /><span className="fm-island-stage">查看 Bot 审批</span>
+              </Button>
+              : replyHint ? <Button variant="ghost" className="fm-island-link" aria-label={replyLabel} onClick={() => agent.sessions.openTurn(replyHint)}>
+                <span className="fm-island-stage" role="status">{replyLabel}</span>
+              </Button>
               : hint ? <Button variant="ghost" className="fm-island-link" aria-label={hint.taskId ? '查看析境变更摘要' : hint.name + ' 环境有更新 · 刷新'}
                 onClick={() => {
                   agent.announceEnvironment(undefined)
-                  if (hint.taskId) agent.registry.openEnvironment(hint.project, hint.taskId)
-                  else void agent.registry.environment({ kind: 'environment.refresh', projectId: hint.project, query: hint.envId },
-                    '刷新「' + hint.name + '」环境，看看这次改了什么', true).catch(e => toast(e.message))
+                  if (hint.taskId) agent.sessions.openTurn({ actor: 'environment', projectId: hint.project, requestId: hint.taskId })
+                  else void agent.sessions.send('environment', '刷新「' + hint.name + '」环境，看看这次改了什么', { env: hint.envId })
+                    .then(({ requestId }) => agent.sessions.openTurn({ actor: 'environment', projectId: hint.project, requestId })).catch(e => toast(e.message))
                 }}>
                 {scout && <MemberFace bot={scout} size={24} />}
-                <span className="fm-island-project">{hint.taskId ? '析境' : hint.name}</span>
+                {!hint.taskId && <span className="fm-island-project">{hint.name}</span>}
                 <span className="fm-island-stage" role="status">{hint.taskId
-                  ? hint.changes ? '已同步最新环境（+' + hint.changes + ' 项改动）' : '已是最新，无新增改动'
+                  ? hint.changes ? '析境已同步 · ' + hint.changes + ' 处文件变化' : '析境已核对 · 当前最新'
                   : '环境有更新 · 刷新'}</span>
               </Button>
               : flashOnly ? <Button variant="ghost" className="fm-island-link" onClick={showDetails}>

@@ -9,7 +9,17 @@ import java.nio.file.Path;
 import java.util.*;
 
 /** Authorize structured inputs first. Display text is never used as a grant key. */
-final class ToolPermissions {
+public final class ToolPermissions {
+    public enum Level { READ, EFFECT, WRITE }
+
+    /** Only after the registered schema and project binding have been validated. No ambient session grants. */
+    public static Decision registeredTool(ApprovalHandler handler, String name, Level level, String detail,
+                                          boolean green, boolean unattended) {
+        if (level == Level.READ || green) return Decision.allow();
+        if (unattended || handler == null) return Decision.deny("未获得当前工具的授权");
+        return handler.await(new Operation(level == Level.EFFECT ? "L1" : "L2", name, detail, List.of(), null, null));
+    }
+
     private final Path root;
     private final PermissionMode mode;
     private final ApprovalHandler handler;

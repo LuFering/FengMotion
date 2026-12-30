@@ -1,4 +1,3 @@
-import { environmentAdapter } from '@/features/bots/services/environmentActions'
 import type { BotSettingsTarget } from '@/features/bots/agents/catalog'
 import { AgentProvider } from '@/features/bots/agents/AgentProvider'
 import type { Adapter } from '@/features/bots/agents/catalog'
@@ -329,13 +328,15 @@ function AppContent({ onReady }: AppProps) {
   else if (homeTransfer?.agentTextVersion != null && (homeTransfer.projectId !== openProject || homeTransfer.sessionId !== activeWorkbenchSessionId)) {
     setHomeTransfer(null)
   }
-  const [botProject, setBotProject] = useState<string | null>(null)
+  const [botProject, setBotProject] = useState<string | null>()
   const [crewDestination, setCrewDestination] = useState<CrewDestination>()
   if (view !== 'production' && crewDestination) setCrewDestination(undefined)
   // 跨页面点名只切换初始对话，不创建成员或提交委托。
   const [initialPartner, setInitialPartner] = useState<string>()
   if (view !== 'bots' && initialPartner) setInitialPartner(undefined)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
+  const [botTurn, setBotTurn] = useState<{ projectId?: string | null; requestId: string }>()
+  if (view !== 'bots' && botTurn) setBotTurn(undefined)
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
   const [workflowLaunch, setWorkflowLaunch] = useState<WorkflowLaunch | null>(null)
@@ -409,7 +410,7 @@ function AppContent({ onReady }: AppProps) {
   const inWorkbench = view === 'production'
   const compactNavQuery = inWorkbench ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
   const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'
-  const activeProject = view === 'bots' ? botProject ?? current?.id : current?.id
+  const activeProject = view === 'bots' && botProject !== undefined ? botProject ?? undefined : current?.id
   const directorSession = activeProject === openProject ? activeWorkbenchSessionId : sessionForProject(activeProject ?? null)
   /** 项目相同也可能已经切换对话。每次导航或换会话均使旧的异步交接失效。 */
   const locationRef = useRef({ view, openProject, activeProject, directorSession })
@@ -748,10 +749,14 @@ function AppContent({ onReady }: AppProps) {
     if (navigation.hasUnsaved() || navigation.getSnapshot()) throw new Error('当前编辑还没有保存，请先保存或放弃更改。')
   }
   const adapter: Adapter = {
-    environment: { ...environmentAdapter, open: (projectId, taskId) => navigation.request(() => {
-      setBotLaunch({ view: "crew", registryId: "environment", projectId, taskId })
-      setView("bots")
-    }) },
+    openTurn: ({ actor, projectId, requestId }) => navigation.request(() => {
+      if (projectId && !projects.list.some(project => project.id === projectId)) return
+      if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+      setBotProject(projectId ?? null)
+      setBotTurn(actor === 'global' ? { projectId, requestId } : undefined)
+      setBotLaunch(actor === 'environment' && projectId ? { view: 'crew', registryId: 'environment', projectId, taskId: requestId } : undefined)
+      setView('bots')
+    }),
     scope: { view, projectId: activeProject, sessionId: directorSession, projects: projects.list.map(({ id, name }) => ({ id, name })),
       theme: settings.theme, followSystemTheme: settings.followSystemTheme },
     theme: (theme, follow) => {
@@ -1089,7 +1094,7 @@ function AppContent({ onReady }: AppProps) {
               )}
               {view === 'bots' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
-                  <Bots initialPartner={initialPartner} currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
+                  <Bots globalTarget={botTurn} initialPartner={initialPartner} currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
                         onSkills={packageId => navigation.request(() => {
                           setWorkflowLaunch({ projectId: botProject ?? '', skills: true, packageId })
                           setView('methods')

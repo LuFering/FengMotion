@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.common.LocalPrivacy;
 import com.fengmotion.server.harness.client.CodexTurnTools;
 import com.fengmotion.server.project.service.ProjectEnvironmentService;
 
@@ -16,9 +17,17 @@ final class EnvironmentTools implements CodexTurnTools {
     private static final Set<String> NAMES = Set.of("env_list", "env_read", "env_search");
     private final ProjectEnvironmentService service;
     private final String project;
+    private final String boundEnvironment;
+    private final ArrayNode evidence;
     private volatile boolean closed;
 
     EnvironmentTools(ProjectEnvironmentService service, String project) {
+        this(service, project, null, null);
+    }
+
+    EnvironmentTools(ProjectEnvironmentService service, String project, String boundEnvironment, ArrayNode evidence) {
+        this.boundEnvironment = boundEnvironment;
+        this.evidence = evidence;
         this.service = service;
         this.project = project;
     }
@@ -54,8 +63,17 @@ final class EnvironmentTools implements CodexTurnTools {
     public ObjectNode invoke(String tool, JsonNode args) {
         if (closed) return JSON.objectNode().put("error", "turn_closed");
         if (!supports(tool) || args == null || !args.path("envId").isTextual()) return JSON.objectNode().put("error", "invalid_arguments");
+        if (boundEnvironment != null && !boundEnvironment.equals(args.path("envId").asText()))
+            return JSON.objectNode().put("error", "environment_denied");
         try {
             var data = service.query(project, args.get("envId").asText(), tool, args);
+            LocalPrivacy.scrub(data);
+            data.put("authority", "fact");
+            if (evidence != null && evidence.size() < 160) {
+                if (data.has("relativePath")) evidence.add(data.path("relativePath").asText() + "#L" + data.path("startLine").asInt());
+                for (var hit : data.path("hits")) evidence.add(hit.path("relativePath").asText() + "#L" + hit.path("line").asInt());
+                for (var file : data.path("entries")) evidence.add(file.path("relativePath").asText());
+            }
             return closed ? JSON.objectNode().put("error", "turn_closed") : data;
         } catch (ApiException e) { return JSON.objectNode().put("error", e.getCode()); }
     }

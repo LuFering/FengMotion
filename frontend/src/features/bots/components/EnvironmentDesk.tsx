@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { studioHttpApi } from '@/api'
 import { listProjectEnvironments, type ProjectEnvironmentItem } from '@/api/projectEnvironments'
 import { EnvironmentInjectDialog } from '@/features/workbench/components/EnvironmentInjectDialog'
@@ -16,9 +17,8 @@ import { BotModelButton } from './BotModelButton'
 import { useAgents } from '../agents/context'
 import { ConversationTask } from './ConversationTask'
 import { Question, Answer, ApprovalSlot } from './Dialogue'
-import { parseEnvironment } from '../agents/commands'
+import { SessionTurn } from './SessionTurn'
 import { useSendShortcut } from '@/features/chat/hooks/composer/useSendShortcut'
-import { useScoutOrder } from './useScoutOrder'
 import { ScoutPanel } from './ScoutPanel'
 
 export function EnvironmentDesk({ member, project, crew, target, details }: {
@@ -35,8 +35,11 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
   const [retry, setRetry] = useState(0)
   const version = scoutChange(crew.items)
   const targetTask = crew.items.find(t => t.projectId === project && t.taskId === target && t.botId === 'environment')
-  const preferred = selected || targetTask?.envId
-  const item = preferred ? items?.find(e => e.id === preferred) : target && !targetTask ? undefined : items?.[0]
+  const { specialists, sessions, active, scope } = useAgents()
+  const turns = sessions.items.filter(t => t.actor === 'environment' && t.projectId === project)
+  const linked = turns.find(t => t.requestId === target)?.steps.findLast(step => step.result?.envId)?.result
+  const preferred = selected || targetTask?.envId || linked?.envId
+  const item = preferred ? items?.find(e => e.id === preferred) : items?.[0]
   const { drafts } = useBotDrafts()
   const draftKey = scoutDraftKey(project)
   const firstId = items?.[0]?.id
@@ -68,11 +71,14 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
     field.current.setSelectionRange(text.length, text.length)
     field.current.scrollTop = field.current.scrollHeight
   }, [quoted, text])
-  const { send, busy, error } = useScoutOrder(crew, item?.id ?? '', item?.name)
-  const { specialists, registry, active } = useAgents()
+  const [sending, setSending] = useState(false)
+  const busy = sending || sessions.busy('environment')
+  const newFacts = sessions.items.findLast(t => t.steps.some(s => s.result?.authority === 'fact' &&
+    ['env_attach', 'env_refresh', 'env_capture'].includes(s.tool)))
   const feed = useRef<HTMLDivElement>(null)
-  const blocked = !!active || busy || !!crew.error || !!failure || specialists.environment.policy === 'deny' || !crew.roster?.environment
-  const focus = useRef<HTMLDivElement>(null)
+  const blocked = !!active || busy || specialists.environment.policy === 'deny' || scope.projectId !== project
+  const content = useRef<HTMLDivElement>(null)
+  const { toBottom } = useScrollFollow(feed, content, 'environment/' + project, '.agent-approval')
   useEffect(() => {
     const controller = new AbortController()
     void listProjectEnvironments(studioHttpApi().http, project, controller.signal).then(data => {
@@ -83,36 +89,33 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
       if (!controller.signal.aborted) setFailure(errorMessage(cause, '读取环境失败'))
     })
     return () => controller.abort()
-  }, [project, version, dialog, retry])
-  const history = crew.items.filter(t => t.projectId === project && t.botId === 'environment').reverse()
-  const latest = history.at(-1)?.taskId
+  }, [project, version, dialog, retry, newFacts?.requestId, newFacts?.steps.length, newFacts?.state])
+  const entries = [
+    ...crew.items.filter(t => t.projectId === project && t.botId === 'environment')
+      .map(task => ({ time: task.startedAt ?? Date.parse(task.updatedAt), task })),
+    ...turns.map(turn => ({ time: turn.createdAt, turn })),
+  ].sort((a, b) => a.time - b.time)
   useEffect(() => {
-    const el = feed.current
-    if (!el) return
-    if (target && target !== located.current) {
-      if (!focus.current || !items) return
-      located.current = target
-      focus.current.scrollIntoView({ block: 'nearest' })
-    } else if (latest) el.scrollTop = el.scrollHeight
-  }, [latest, target, version, items])
-  const submitText = async () => {
+    if (!items || !target || located.current === target) return
+    const destination = Array.from(feed.current?.querySelectorAll('[data-task]') ?? []).find(node => node.getAttribute('data-task') === target)
+    if (!destination) return
+    located.current = target
+    destination.scrollIntoView({ block: 'nearest' })
+    destination.querySelector<HTMLElement>('.agent-approval')?.focus({ preventScroll: true })
+  }, [target, items, entries.length])
+  const submitText = async (capture = false) => {
     if (blocked || !text.trim()) return
-    const cmd = parseEnvironment(text, project)
-    if (typeof cmd === 'string') { report(cmd); return }
-    if (!cmd) {
-      if (!item || unavailable) { report('请先挂载环境，例如「把 FengMotion 环境挂到这个项目里」。'); return }
-      submit('advisory')
-      return
-    }
+    setSending(true)
     try {
-      await registry.environment({ ...cmd, query: cmd.query || (cmd.kind !== 'environment.attach' ? item?.id ?? '' : '') }, text.trim(), true)
+      await sessions.send('environment', capture ? '请实拍当前授权环境。要求：' + text.trim() : text.trim(), { env: item?.id })
       change('', text)
+      toBottom()
     } catch (e) { report(errorMessage(e, '委托未完成')) }
+    finally { setSending(false) }
   }
-  const submit = (mode: 'capture' | 'advisory') => void send(text.trim(), { mode }, () => change('', text))
   return <>
     <div className="bt-scout-desk agent-dialogue" ref={feed} aria-label="析境对话">
-      <div className="bt-scout-content">
+      <div className="bt-scout-content" ref={content}>
         <div className="bt-scout-row">
           {!!items?.length && <MenuSelect field ariaLabel="当前授权环境" label="" value={item?.id ?? ''} placeholder="选择授权环境" hint={item?.displaySource} onChange={id => { setQuote(undefined); setSelected(id); setShowFacts(undefined) }}
             options={items.map(e => ({ value: e.id, label: e.name }))} />}
@@ -124,26 +127,30 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
           : !items ? <p>正在读取授权环境…</p> : !items.length ? <p>从环境源库挂载，或直接说「把 FengMotion 环境挂到这个项目里」。</p>
           : !item ? <p>{crew.roster ? '未找到原任务的授权环境，请重新选择。' : '正在核对原任务…'}</p>
           : !showFacts || unavailable ? <p>{item.name} · {item.staleReason || item.displaySource}</p> : <div className="bt-scout-source">
-            <ScoutPanel key={item.id} item={item} project={project} crew={crew} draft={blocked ? undefined : { text, change: placeQuote }} />
+            <ScoutPanel key={item.id} item={item} project={project} crew={crew} onCaptured={updated => setItems(prev => prev?.map(e => e.id === updated.id ? updated : e))} draft={blocked ? undefined : { text, change: placeQuote }} />
           </div>}
 
-        {crew.error && <p role="alert">连接中断 <Button variant="ghost" size="xs" onClick={crew.reload}>重新连接</Button></p>}
-        {history.map(task => <div key={task.taskId} data-task={task.taskId} ref={task.taskId === target ? focus : undefined}>
-          {task.upstreamInput?.requirement && <Question text={task.upstreamInput.requirement} />}
-          <Answer member={member} time={task.updatedAt}>
-            <ConversationTask task={task} crew={crew} locate={() => details(task)} />
-          </Answer>
-        </div>)}
+        {crew.error && <p role="alert">历史委托连接中断 <Button variant="ghost" size="xs" onClick={crew.reload}>重新连接</Button></p>}
+        {entries.map(entry => {
+          if ('turn' in entry) return <SessionTurn key={entry.turn.requestId} turn={entry.turn} member={member} />
+          const { task } = entry
+          return <div key={task.taskId} data-task={task.taskId}>
+            {task.upstreamInput?.requirement && <Question text={task.upstreamInput.requirement} />}
+            <Answer member={member} time={task.updatedAt}>
+              <ConversationTask task={task} crew={crew} locate={() => details(task)} />
+            </Answer>
+          </div>
+        })}
         <ApprovalSlot project={project} member={member.id} registry="environment" />
       </div>
     </div>
     <div className="bt-scout-composer">
       <Textarea ref={field} aria-label="向析境提问" rows={2} maxLength={8000} disabled={blocked} value={text}
         onChange={e => { setQuote(undefined); change(e.target.value) }}
-        {...compositionProps} onKeyDown={e => onSendKeyDown(e, submitText)}
+        {...compositionProps} onKeyDown={e => onSendKeyDown(e, () => submitText())}
         placeholder="挂载环境、刷新并查看变更，或询问析境…" />
       <div className="bt-scout-row">
-        {error || failureMessage ? <small role="alert">{error || failureMessage}</small> : quoted && <div className="bt-scout-undo">
+        {failureMessage ? <small role="alert">{failureMessage}</small> : quoted && <div className="bt-scout-undo">
           <small role="status"><UiIcon icon={SemIcons.check} size="xs" />已引用</small>
           <Button size="xs" variant="ghost" disabled={blocked} onClick={() => {
             change(quoted.prior, quoted.next)
@@ -152,8 +159,8 @@ export function EnvironmentDesk({ member, project, crew, target, details }: {
           }}>撤销引用</Button>
         </div>}
         <BotModelButton member={member} disabled={busy} />
-        <Button size="sm" variant="outline" disabled={blocked || !text.trim() || unavailable || !item?.liveUrl} onClick={() => submit('capture')}>按描述补采</Button>
-        <Button size="sm" disabled={blocked || !text.trim()} onClick={() => void submitText()}>{parseEnvironment(text, project) ? '发送给析境' : '询问析境'}</Button>
+        <Button size="sm" variant="outline" disabled={blocked || !text.trim() || unavailable || !item?.liveUrl} onClick={() => void submitText(true)}>按描述补采</Button>
+        <Button size="sm" disabled={blocked || !text.trim()} onClick={() => void submitText()}>发送给析境</Button>
       </div>
     </div>
     <CrewContext value={crew}>

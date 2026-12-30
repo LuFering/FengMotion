@@ -19,6 +19,7 @@ export const PartnerContext = createContext<{
 
 export type EnvironmentHint = { project: string; envId: string; name: string; taskId?: string; changes?: number }
 export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
+  sessions: ReturnType<typeof import('./useBotSessions').useBotSessions>
   environmentHint?: EnvironmentHint; announceEnvironment: (hint?: EnvironmentHint) => void
   scope: Scope; registry: ActionRegistry; perform: ActionRegistry['perform']
   chatHost: HTMLDivElement | null; setChatHost: (node: HTMLDivElement | null) => void
@@ -28,6 +29,7 @@ export type AgentContextValue = ReturnType<ActionRegistry['read']> & {
   open: boolean; toggle: () => void; summon: (draft?: string) => void; requested?: { draft: string }
 }
 export const AgentContext = createContext<AgentContextValue>({
+  sessions: { islandTurn: undefined, connected: false, items: [], roster: [], send: unavailable, busy: () => false, vote: unavailable, stop: unavailable, revoke: unavailable, canUndo: () => false, undo: unavailable, openTurn: unavailable, pending: undefined },
   ...registry.read(), registry, announceEnvironment: () => {}, chatHost: null, setChatHost: unavailable, scope, previews: [], openBotSettings: unavailable, folded: false, fold: unavailable, review: unavailable, open: false, toggle: unavailable, summon: unavailable,
   consumeDomain: unavailable, perform: async () => unavailable(),
 })

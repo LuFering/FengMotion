@@ -11,3 +11,6 @@
 .env-delivery dt { justify-content: space-between; color: var(--tx2); }
 .env-delivery b { color: var(--tx); font-weight: 600; }
 .env-delivery dd { font-family: var(--font-mono); font-size: 12px; }
+.env-delivery figure { margin: 0; width: min(100%, 320px); }
+.env-delivery figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--fm-radius-ctl); }
+.env-delivery figcaption { margin-top: 4px; color: var(--tx2); font-size: var(--fm-text-meta); }

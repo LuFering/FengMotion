@@ -393,7 +393,15 @@ public class NativeHarnesses {
 
     private static final class TextListener extends NoopListener {
         private final Consumer<String> output;
-        TextListener(Consumer<String> output) { this.output = output; }
+        private final CodexTurnTools tools;
+        private final Runnable thinking;
+        TextListener(Consumer<String> output, CodexTurnTools tools, Runnable thinking) {
+            this.output = output;
+            this.tools = tools;
+            this.thinking = thinking;
+        }
+        @Override public CodexTurnTools codexTools() { return tools; }
+        @Override public void onThinkingDelta(String text) { thinking.run(); }
         @Override public void onTextDelta(String text) { output.accept(text); }
     }
 
@@ -404,9 +412,20 @@ public class NativeHarnesses {
 
     public String readText(Selection selection, String prompt, Duration budget, String cancelKey,
                            List<DshSdkSession.InlineImage> images, Consumer<String> output) throws IOException {
+        return runIsolated(selection, prompt, budget, cancelKey, images, new TextListener(output, null, () -> {}));
+    }
+
+    public String runToolOnly(Selection selection, String prompt, CodexTurnTools tools, String key,
+                              Runnable thinking) throws IOException {
+        return runIsolated(selection, prompt, Duration.ofSeconds(180), key, List.of(),
+                new TextListener(ignored -> {}, Objects.requireNonNull(tools), thinking));
+    }
+
+    private String runIsolated(Selection selection, String prompt, Duration budget, String cancelKey,
+                               List<DshSdkSession.InlineImage> images, TextListener listener) throws IOException {
         Path scratch = Files.createTempDirectory("fm-analysis-");
         try {
-            return runDetailed(selection, scratch, prompt, null, images, new TextListener(output), budget,
+            return runDetailed(selection, scratch, prompt, null, images, listener, budget,
                     ignored -> {}, false, PermissionMode.PLAN, null, null, cancelKey).answer();
         } finally {
             org.springframework.util.FileSystemUtils.deleteRecursively(scratch);
@@ -476,7 +495,9 @@ public class NativeHarnesses {
             String activeSessionId = null;
             boolean resumed = false;
             if (s.harness().equals("codex")) {
-                var tools = creationNetwork && !readOnlyPlan && cancelKey != null && !cancelKey.isBlank()
+                boolean isolated = textOnly && listener.codexTools() != null;
+                var calls = new HashSet<String>();
+                var tools = (isolated || creationNetwork && !readOnlyPlan) && cancelKey != null && !cancelKey.isBlank()
                         ? listener.codexTools() : null;
                 String thread = null;
                 if (warmHit) {
@@ -506,6 +527,12 @@ public class NativeHarnesses {
                         if (s.model() != null) params.put("model", s.model());
                         if (tools != null) params.set("dynamicTools", tools.definitions());
                         if (textOnly) params.put("ephemeral", true);
+                        if (isolated) {
+                            params.put("isolatedDynamicTools", true)
+                                    .put("baseInstructions", "你是 FengMotion 应用内助手，只能使用本轮注册的工具。")
+                                    .put("developerInstructions", tools.instructions());
+                            params.putArray("environments");
+                        }
                         thread = activeChannel.openThread("thread/start", params, initUntil);
                         if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                     }
@@ -540,7 +567,7 @@ public class NativeHarnesses {
 
                 String fallbackPrompt = (!resumed && fallbackPromptSupplier != null) ? fallbackPromptSupplier.get() : null;
                 String effectivePrompt = (!resumed && fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
-                if (tools != null) effectivePrompt += "\n\n" + tools.instructions();
+                if (!isolated && tools != null) effectivePrompt += "\n\n" + tools.instructions();
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
                 if (s.model() != null) turn.put("model", s.model());
                 turn.put("summary", "auto");
@@ -591,6 +618,8 @@ public class NativeHarnesses {
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
                     if (frame.path("id").asLong(-1) == turnStartReqId && frame.has("result")) {
                         String startedTurnId = frame.path("result").path("turn").path("id").asText("");
+                        if (isolated && (startedTurnId.isBlank() || activeTurnId.get() != null))
+                            throw new IOException("未能核实隔离回合身份");
                         if (!startedTurnId.isBlank()) activeTurnId.set(startedTurnId);
                         continue;
                     }
@@ -605,12 +634,12 @@ public class NativeHarnesses {
                             long before = System.nanoTime();
                             boolean approved = !cancelledByRegistry.get()
                                     && CodexTurnTools.accepts(tools, activeThreadId, activeTurnId.get(), p)
-                                    && permissions.dynamicTool(p.path("tool").asText()).allowed();
-                            if (!unlimited) until += System.nanoTime() - before;
+                                    && (isolated ? calls.add(p.path("callId").asText()) : permissions.dynamicTool(p.path("tool").asText()).allowed());
                             response.set("result", CodexTurnTools.respond(approved && !cancelledByRegistry.get() ? tools : null,
                                     activeThreadId, activeTurnId.get(), p, listener));
+                            if (!unlimited) until += System.nanoTime() - before;
                             activeChannel.send(response);
-                        } else if (isUserQuestionMethod(method)) {
+                        } else if (!isolated && isUserQuestionMethod(method)) {
                             if (!foreignThread) {
                                 askedUserQuestion = true;
                                 String callId = "ask-" + frame.path("id").asText("1");
@@ -656,6 +685,12 @@ public class NativeHarnesses {
                     // 严格隔离 Codex 内置子代理（subagent）的独立子线程通知：
                     // 子代理的思考、文本、工具与 turn/completed 绝不能混入主对话流或提前截断主轮次。
                     if (foreignThread) continue;
+                    if (isolated) {
+                        // 隔离会话只信任 turn/start 的应答。迟到通知不能绑定或替换轮次。
+                        String eventTurn = method.equals("turn/completed")
+                                ? p.path("turn").path("id").asText("") : p.path("turnId").asText("");
+                        if (!activeThreadId.equals(eventThreadId) || !eventTurn.equals(activeTurnId.get())) continue;
+                    }
                     if (method.equals("turn/started")) {
                         String startedTurnId = p.path("turn").path("id").asText("");
                         // 同一热线程的迟到通知不能替换本轮 turn/start 回执绑定的身份。
@@ -665,7 +700,7 @@ public class NativeHarnesses {
                     if (retryStartedAt != 0L && (method.equals("item/started") || method.equals("item/agentMessage/delta"))) {
                         retryStartedAt = 0L;
                     }
-                    if (method.equals("item/agentMessage/delta")) listener.onTextDelta(p.path("delta").asText());
+                    if (!isolated && method.equals("item/agentMessage/delta")) listener.onTextDelta(p.path("delta").asText());
                     if (method.equals("item/reasoning/summaryPartAdded") && sawReasoningText) {
                         listener.onThinkingDelta("\n\n");
                     }
@@ -681,6 +716,7 @@ public class NativeHarnesses {
                         String details = p.path("error").path("additionalDetails").asText("").strip();
                         String baseMsg = p.path("error").path("message").asText("").strip();
                         String msg = !details.isEmpty() ? details : (!baseMsg.isEmpty() ? baseMsg : p.path("message").asText("Codex 正在处理连接错误"));
+                        if (isolated) msg = "隔离引擎请求失败";
                         lastErrorCode = codexErrorCode(p.path("error").path("codexErrorInfo"));
                         if (willRetry) {
                             if (retryStartedAt == 0L) retryStartedAt = System.nanoTime();
@@ -715,7 +751,7 @@ public class NativeHarnesses {
                                 listener.onDiagnostic("compaction", "上下文已自动压缩整理，继续当前任务。");
                             }
                         } else if (type.equals("agentMessage") && method.equals("item/completed")) {
-                            texts.put(itemId, item.path("text").asText());
+                            if (!isolated) texts.put(itemId, item.path("text").asText());
                             if ("final_answer".equals(item.path("phase").asText())) finalTexts.put(itemId, item.path("text").asText());
                         }
                         else if (CODEX_TOOL_ITEMS.contains(type)) {
@@ -737,7 +773,7 @@ public class NativeHarnesses {
                             if (code.isEmpty()) code = lastErrorCode;
                             String message = turnError.path("message").asText("Codex 任务未完成：" + status);
                             // 上游容量不足退避重试：上游容量不足时整轮退避重试（2s 起，指数翻倍，封顶 30s，最多 5 次）
-                            if ("failed".equals(status) && "serverOverloaded".equals(code) && !cancelledByRegistry.get()
+                            if (!isolated && "failed".equals(status) && "serverOverloaded".equals(code) && !cancelledByRegistry.get()
                                     && capacityAttempts < CODEX_CAPACITY_MAX_RETRIES) {
                                 capacityAttempts++;
                                 long delayMs = Math.min(2_000L * (1L << (capacityAttempts - 1)), 30_000L);
@@ -761,6 +797,7 @@ public class NativeHarnesses {
                 }
                 // 公开阶段说明仍经delta保留在过程记录；最终回复只用协议标明的结论，旧引擎无phase时兼容原行为。
                 answer = String.join("\n\n", (finalTexts.isEmpty() ? texts : finalTexts).values());
+                if (isolated) answer = com.fengmotion.server.common.LocalPrivacy.clean(answer);
                 if (answer.isBlank() && askedUserQuestion) {
                     answer = "请先在下方卡片中确认几个问题，确认后我立即继续。";
                 }
@@ -891,8 +928,8 @@ public class NativeHarnesses {
                         // 与 Codex 口径一致（只取 phase=final_answer）：最终回复只用 result（即最后一条助手消息），
                         // 过程中的阶段说明已经通过 text_delta 实时进入过程记录，不再把一两个小时的全部文字拼成一条超长回复。
                         answer = frame.path("result").asText("").strip();
-                        if (answer.isBlank()) answer = lastAssistantText.strip();
-                        if (answer.isBlank()) answer = full.toString().strip();
+                        if (!textOnly && answer.isBlank()) answer = lastAssistantText.strip();
+                        if (!textOnly && answer.isBlank()) answer = full.toString().strip();
                         if (answer.isBlank() && askedUserQuestion) {
                             answer = "请先在下方卡片中确认几个问题，确认后我立即继续。";
                         }
@@ -1558,6 +1595,8 @@ public class NativeHarnesses {
         private String threadModel;
         String openThread(String method, JsonNode params, long until) throws IOException {
             var result = rpc(method, params, until).path("result");
+            if (params.path("isolatedDynamicTools").asBoolean() && !result.path("isolatedDynamicTools").asBoolean())
+                throw new IOException("当前 Codex 未确认工具隔离，请升级后重试。");
             threadModel = result.path("model").textValue();
             return result.path("thread").path("id").asText();
         }

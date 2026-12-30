@@ -32,7 +32,7 @@ export type RefreshDiff = {
 
 export interface ProjectEnvironmentItem {
   sourceId?: string | null
-  syncStatus?: 'fresh' | 'stale' | 'source_missing' | 'unlinked'
+  syncStatus?: 'fresh' | 'stale' | 'source_missing' | 'checking' | 'unlinked'
   sourceFingerprint?: string | null
   staleReason?: string | null
   refreshDiff?: RefreshDiff | null
@@ -185,7 +185,7 @@ export type CaptureStep =
   | { action: 'wait'; ms: number }
   | { action: 'capture'; label?: string }
 
-export type ScoutInput = Omit<CaptureProjectEnvironmentRequest, 'width' | 'height'> & { envId: string; mode: 'index' | 'capture' | 'advisory' }
+export type ScoutInput = { envId: string; mode: 'index' | 'advisory' }
 export type EnvironmentFacts = {
   index?: { authority: 'fact'; envId: string; source: string; syncedAt: string; assets: EnvironmentAssetEntry[]
     sources: { relativePath: string; truncated?: boolean; unavailable?: boolean }[]

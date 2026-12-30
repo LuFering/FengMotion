@@ -22,8 +22,8 @@ class LocalDocumentPageApiTest {
     @Autowired LocalStateStore documents;
     @Autowired ObjectMapper json;
 
-    @Test void environmentAuthorityNeverEntersPublicDocuments() throws Exception {
-        for (var namespace : java.util.List.of("environment-grant", "environment-source-library")) {
+    @Test void privateAuthorityNeverEntersPublicDocuments() throws Exception {
+        for (var namespace : java.util.List.of("environment-grant", "environment-source-library", "bot-session", "bot-tool-grant")) {
             String id = UUID.randomUUID().toString();
             documents.put(namespace, id, null, 0, json.createObjectNode().put("private", true), false);
             mvc.perform(get("/api/local-documents")).andExpect(status().isOk())
