@@ -46,6 +46,7 @@
 
 <p align="center">
   <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2"><img src="https://img.shields.io/badge/release-v0.2.2-2563eb?style=flat-square&labelColor=1e2430" alt="Release v0.2.2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square&labelColor=1e2430" alt="License: Apache-2.0"></a>
   <a href="PROGRESS.md"><img src="https://img.shields.io/badge/status-active%20development-d97706?style=flat-square&labelColor=1e2430" alt="Status: Active Development"></a>
   <img src="https://img.shields.io/badge/data-local%20first-334155?style=flat-square&labelColor=1e2430" alt="Data: Local First">
   <img src="https://img.shields.io/badge/TypeScript-6-3178c6?style=flat-square&labelColor=1e2430&logo=typescript&logoColor=ffffff" alt="TypeScript 6">
@@ -229,6 +230,10 @@ npm --prefix frontend run dev
 
 ## 开源借鉴与许可说明
 
+**项目开源许可**
+
+FengMotion 原创代码基于 **[Apache License 2.0](LICENSE)** 开源发布（`Copyright 2026 FengMotion Contributors`）。本许可证仅适用于 FengMotion 原创源码，不授予「FengMotion」品牌或商标使用权；仓库引用的第三方依赖与内置资源（含 **Remotion 4**、**GSAP** 及下方组件）均遵循其各自原始许可。
+
 **开源借鉴与设计致谢**
 
 FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区项目的设计理念，相关模块均为本项目独立实现：
@@ -255,6 +260,7 @@ FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区
     <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">Releases</a> ·
     <a href="docs/DEVELOPMENT.md">开发文档</a> ·
     <a href="CONTRIBUTING.md">参与贡献</a> ·
+    <a href="LICENSE">Apache-2.0</a> ·
     <a href="https://github.com/LuFering/FengMotion/issues">问题反馈</a>
   </sub>
 </p>

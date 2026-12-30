@@ -46,6 +46,7 @@
 
 <p align="center">
   <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2"><img src="https://img.shields.io/badge/release-v0.2.2-2563eb?style=flat-square&labelColor=1e2430" alt="Release v0.2.2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square&labelColor=1e2430" alt="License: Apache-2.0"></a>
   <a href="PROGRESS.md"><img src="https://img.shields.io/badge/status-active%20development-d97706?style=flat-square&labelColor=1e2430" alt="Status: Active Development"></a>
   <img src="https://img.shields.io/badge/data-local%20first-334155?style=flat-square&labelColor=1e2430" alt="Data: Local First">
   <img src="https://img.shields.io/badge/TypeScript-6-3178c6?style=flat-square&labelColor=1e2430&logo=typescript&logoColor=ffffff" alt="TypeScript 6">
@@ -229,6 +230,10 @@ npm --prefix frontend run dev
 
 ## Open-Source Inspirations & Licensing
 
+**Project License**
+
+Original FengMotion source code is licensed under the **[Apache License 2.0](LICENSE)** (`Copyright 2026 FengMotion Contributors`). This license covers original FengMotion source code only and does not grant trademark rights to the "FengMotion" name or marks; third-party dependencies and bundled assets (including **Remotion 4**, **GSAP**, and the components below) remain governed by their respective original licenses.
+
 **Open-Source Inspirations & Acknowledgements**
 
 FengMotion's architecture and desktop experience were inspired by the following open-source and community projects. All corresponding features are implemented independently in FengMotion:
@@ -255,6 +260,7 @@ Bundled or adapted third-party components and assets remain governed by their re
     <a href="https://github.com/LuFering/FengMotion/releases/tag/v0.2.2">Releases</a> ·
     <a href="docs/DEVELOPMENT.md">Development</a> ·
     <a href="CONTRIBUTING.md">Contributing</a> ·
+    <a href="LICENSE">Apache-2.0</a> ·
     <a href="https://github.com/LuFering/FengMotion/issues">Issues</a>
   </sub>
 </p>
