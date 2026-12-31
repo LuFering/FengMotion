@@ -1,5 +1,17 @@
 # 项目进度
 
+## 2026-12-31 · 五组修复与特性分支集成合入 `main`
+
+- **已合入**　按序 `--no-ff` 合入全部 5 组分支（覆盖 7 条远端/本地分支），并保持 `main` 上 `0.2.3` 版本号、`UpdateDialog`/桌面更新器、README 徽章与《产品体验与创作质量指导书》不变：
+  1. `fix/codex-warm-pool-session-eviction`（`b2e4124c`）
+  2. `fix/managed-paths-ancestor-symlink`（`c6465ef1`）
+  3. `origin/feat/creative-review-delivery`（`a324173d`，含 `origin/feat/creation-quality-recovery` `63f54151`）
+  4. `origin/feat/creation-unblock-and-visibility`（`8f40f253`，跳过本地重复友链提交 `1056db23`）
+  5. `origin/feat/bot-harness-unbinding`（`5321dcc5`，含 `origin/feat/env-source-library-pilot` `3ee1846f`）
+- **冲突处理**　全部源码文件均自动合并且复核保留双方逻辑（`NativeHarnesses.java` 同时保留热进程驱逐、413 `payloadTooLarge`/`oversized`、`runToolOnly`/`runIsolated` 与 `0.2.3` 客户端版本；`CreationJobs` / `CreationProgressFrames` / `SourceDraftService` / `BotEvents` / `BotTurn` / `App.tsx` / `DynamicIsland.tsx` 关键分支均完整保留）；文档冲突（`CHANGELOG.md`、`PROGRESS.md`、`backend/docs/当前实现状态.md`、`frontend/docs/dev/开发进度.md`、`backend/ARCHITECTURE.md`、`backend/SYSTEM_MAP.md`、`backend/docs/README.md`、`frontend/ARCHITECTURE.md`、`frontend/docs/contracts/agent.md`）按保留双方新增条目合并。
+- **已通过**　`node scripts/verify-docs-sync.mjs`；桌面壳 `npm run build:shell` 与脚本测试 47 项（46 通过 / 0 失败 / 1 跳过）；前端 `npx tsc -b`、`npm run lint`（1,142 文件 0 警告 0 错误）、`npm run build` 及全量单测 1,402 项（1,390 通过 / 0 失败 / 12 跳过）；后端 Node 桥接测试 132 项（127 通过 / 0 失败 / 5 跳过）；后端隔离 Maven 定向 68 项（68 通过 / 0 失败 / 0 跳过）、全量 1,566 项（1,562 通过 / 0 失败 / 4 跳过）与 `-DskipTests package`（产出 `fengmotion-server-0.2.3.jar`）。
+- **未执行**　未推送远端、未更新本机桌面安装、未连接真实在线付费模型或运行浏览器/跨平台安装包实机验收。
+
 ## 2026-12-31 · 修复 Codex 热进程池跨权限续接会话自锁
 
 - **源码已改**　修复 `backend/src/main/java/com/fengmotion/server/harness/client/NativeHarnesses.java`：新增 `evictCodexThread()` 与 `evictClaudeSession()`，在 `runDetailed()` 及 `compactSession()` 查池未精确命中时，主动驱逐并关闭仍持有同一 `threadId` / `sessionId` 的旧热进程（等待退出释放会话锁），解决同对话从只读 Plan 切到写入执行、或切换工作目录/模型/推理强度时 `codex app-server` 自锁报 `ACTIVE_WRITER` 的问题。新增 `NativeHarnessesTest#codexEvictsWarmProcessWhenResumingAcrossPermissionAndCwd`（基于 `fcntl.flock` 模拟独占写锁）覆盖回归。
