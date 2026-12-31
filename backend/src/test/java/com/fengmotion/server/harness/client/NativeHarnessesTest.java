@@ -820,4 +820,65 @@ for line in sys.stdin:
             codex.shutdownPools();
         }
     }
+
+    @Test
+    void codexEvictsWarmProcessWhenResumingAcrossPermissionAndCwd() throws Exception {
+        Path lockFile = dir.resolve("thr-lock.lock");
+        var codex = adapter("codex", """
+import fcntl, json, sys
+LOCK_PATH = %s
+lock_fd = None
+def acquire_lock():
+ global lock_fd
+ if lock_fd is not None:
+  return True
+ f = open(LOCK_PATH, 'a+')
+ try:
+  fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+ except BlockingIOError:
+  f.close()
+  return False
+ lock_fd = f
+ return True
+for line in sys.stdin:
+ f = json.loads(line)
+ m = f.get('method')
+ p = f.get('params', {})
+ if m == 'initialize':
+  print(json.dumps({'id': f['id'], 'result': {}}), flush=True)
+ if m == 'model/list':
+  print(json.dumps({'id': f['id'], 'result': {'data': [{'id': 'a', 'isDefault': True}], 'nextCursor': None}}), flush=True)
+ if m == 'thread/start':
+  assert acquire_lock(), 'thread/start should acquire lock'
+  print(json.dumps({'id': f['id'], 'result': {'thread': {'id': 'thr-lock'}}}), flush=True)
+ if m == 'thread/resume':
+  if not acquire_lock():
+   print(json.dumps({'id': f['id'], 'error': {'code': -32000, 'message': 'thread already has an active writer'}}), flush=True)
+   continue
+  print(json.dumps({'id': f['id'], 'result': {'thread': {'id': p['threadId']}}}), flush=True)
+ if m == 'turn/start':
+  reply = '第二轮已续接' if 'build' in p['input'][0]['text'] else '第一轮规划完成'
+  print(json.dumps({'id': f['id'], 'result': {'turn': {'id': 'turn-1'}}}), flush=True)
+  print(json.dumps({'method': 'item/completed', 'params': {'threadId': p['threadId'], 'item': {'type': 'agentMessage', 'id': 'm1', 'phase': 'final_answer', 'text': reply}}}), flush=True)
+  print(json.dumps({'method': 'turn/completed', 'params': {'threadId': p['threadId'], 'turn': {'id': 'turn-1', 'status': 'completed'}}}), flush=True)
+""".formatted(new ObjectMapper().writeValueAsString(lockFile.toString())));
+        try {
+            var selection = new NativeHarnesses.Selection("codex", "a", null);
+            var first = codex.runCreationSessionLazy(selection, dir, "plan", () -> "plan",
+                    List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, null, "k1",
+                    com.fengmotion.server.harness.domain.PermissionMode.PLAN, null);
+            assertEquals("thr-lock", first.sessionId());
+            assertEquals("第一轮规划完成", first.answer());
+
+            Path workspace = Files.createDirectories(dir.resolve("agent-workspace"));
+            var second = codex.runCreationSessionLazy(selection, workspace, "build", () -> "build",
+                    List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, "thr-lock", "k2",
+                    com.fengmotion.server.harness.domain.PermissionMode.FULL_ACCESS, null);
+            assertTrue(second.resumed());
+            assertEquals("thr-lock", second.sessionId());
+            assertEquals("第二轮已续接", second.answer());
+        } finally {
+            codex.shutdownPools();
+        }
+    }
 }
