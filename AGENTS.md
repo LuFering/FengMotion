@@ -8,6 +8,7 @@ FengMotion 是本地运行的 AI 视频创作桌面应用，由 `backend/`（Jav
   - `backend/` → [backend/AGENTS.md](backend/AGENTS.md)（复杂后端改动再读 [SYSTEM_MAP.md](backend/SYSTEM_MAP.md) 与 [DEVELOPMENT.md](backend/DEVELOPMENT.md)）
   - `frontend/` → [frontend/AGENTS.md](frontend/AGENTS.md)
   - `desktop/` → [desktop/AGENTS.md](desktop/AGENTS.md)
+- 规划或开发界面体验、动效交互、AI 导演与成片质量相关功能时，先读 [产品体验与创作质量指导书](docs/产品体验与创作质量指导书.md) 并按第 20 节工作单收口。
 - 子树规则只补充本目录，不重复根文件。用户在当前会话中的明确指令优先于本文件。
 
 ## 2. 文档同步铁律（完成定义 / DoD）
