@@ -1,4 +1,4 @@
-import { CloseBehavior } from './DesktopSettings'
+import { CloseBehavior, TaskNotifications } from './DesktopSettings'
 import { notifyCompletion } from '../model/notifications'
 import { useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
@@ -104,6 +104,7 @@ export function SettingsGeneralSection({ settings, set }: SettingsGeneralSection
         </Row>
       </SettingsGroup>
       <SettingsGroup title="通知">
+        {window.fengmotion?.notify ? <TaskNotifications /> : <>
         <Row
           label="完成提醒"
           hint="仅在窗口失焦时提醒渲染完成、长回合结束（至少 60 秒）和等待审片"
@@ -123,6 +124,7 @@ export function SettingsGeneralSection({ settings, set }: SettingsGeneralSection
           </Row>
         </>}
         {notifyHint && <p role="status" className="set-hint">{notifyHint}</p>}
+        </>}
       </SettingsGroup>
     </section>
   )

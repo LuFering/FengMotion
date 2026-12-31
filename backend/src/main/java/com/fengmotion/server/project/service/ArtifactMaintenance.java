@@ -2,6 +2,10 @@ package com.fengmotion.server.project.service;
 
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.common.ManagedPaths;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -142,5 +146,83 @@ public class ArtifactMaintenance {
                   UNION ALL SELECT 1 FROM local_documents WHERE project_id=? AND instr(data,?)
                   UNION ALL SELECT 1 FROM bot_tasks WHERE project_id=? AND instr(data,?))
                 """, Boolean.class, id, name, name, id, name, id, name, name, id, name, id, name, id, name));
+    }
+
+    public static String previewKey(String sourceHash) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            // seek-v3：修复 Canvas2D 连续渲染空清屏残影，升级缓存前缀以自动淘汰旧代理视频。
+            digest.update("seek-v3:".getBytes(StandardCharsets.UTF_8));
+            byte[] bytes = digest.digest((sourceHash == null ? "" : sourceHash).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(bytes).substring(0, 16);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    public record CacheStats(long qaBytes, long previewBytes, long reclaimableBytes, long removedBytes) {}
+
+    public CacheStats cache(String projectId, Path root, boolean clear) {
+        try (var lease = clear ? operations.beginCacheCleanup(projectId) : operations.participate(projectId)) {
+            if (directories.readIdentity(root).filter(projectId::equals).isEmpty()) {
+                throw new ApiException(HttpStatus.CONFLICT, "project_identity_mismatch", "无法确认项目目录归属，未清理缓存");
+            }
+            if (clear && active(projectId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "project_busy", "项目仍有运行中的任务，请稍后清理");
+            }
+            String current = previewKey(ProjectWorktreeService.fingerprintFresh(root));
+            long qa = 0, preview = 0;
+            var passes = children(root, root.resolve("qa/passes")).stream()
+                    .filter(p -> p.getFileName().toString().matches("[0-9]{1,4}") && Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS))
+                    .toList();
+            Path latest = null;
+            long newest = Long.MIN_VALUE;
+            var frames = new java.util.ArrayList<Path>();
+            for (Path pass : passes) {
+                long modified = Long.MIN_VALUE;
+                for (Path frame : children(root, pass)) {
+                    if (!frame.getFileName().toString().matches("frame-[0-9]{1,7}[.](?i:png|jpe?g)|contact-sheet[.]jpg")
+                            || !Files.isRegularFile(frame, LinkOption.NOFOLLOW_LINKS)) continue;
+                    frames.add(frame);
+                    modified = Math.max(modified, Files.getLastModifiedTime(frame, LinkOption.NOFOLLOW_LINKS).toMillis());
+                }
+                if (modified == Long.MIN_VALUE) continue;
+                if (latest == null || modified > newest || modified == newest
+                        && Integer.parseInt(pass.getFileName().toString()) > Integer.parseInt(latest.getFileName().toString())) {
+                    latest = pass;
+                    newest = modified;
+                }
+            }
+            for (Path frame : frames) {
+                if (frame.getParent().equals(latest)) continue;
+                qa += measure(root, frame, clear);
+            }
+            long cutoff = System.currentTimeMillis() - Duration.ofDays(1).toMillis();
+            for (Path video : children(root, root.resolve(".fengmotion/preview-renders"))) {
+                String name = video.getFileName().toString();
+                if (!name.matches("[a-f0-9]{16}[.]mp4([.]json)?") || name.startsWith(current)
+                        || !Files.isRegularFile(video, LinkOption.NOFOLLOW_LINKS)
+                        || Files.getLastModifiedTime(video, LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoff) continue;
+                preview += measure(root, video, clear);
+            }
+            return clear ? new CacheStats(0, 0, 0, qa + preview) : new CacheStats(qa, preview, qa + preview, 0);
+        } catch (IOException failure) {
+            throw new ApiException(HttpStatus.CONFLICT, "cache_unavailable", "项目缓存正在变化或不可访问，请刷新后重试");
+        }
+    }
+
+    private static List<Path> children(Path root, Path directory) throws IOException {
+        if (!ManagedPaths.safe(root, directory) || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return List.of();
+        try (var stream = Files.list(directory)) {
+            return stream.filter(file -> ManagedPaths.safe(root, file)).toList();
+        }
+    }
+
+    private static long measure(Path root, Path file, boolean clear) throws IOException {
+        var attrs = Files.readAttributes(ManagedPaths.child(root, file),
+                java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile()) return 0;
+        if (clear) Files.delete(ManagedPaths.child(root, file));
+        return attrs.size();
     }
 }

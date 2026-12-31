@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { HybridPlayback } from '../../model/hybridPlayback'
 import { usePlaybackPreference } from '../../model/playbackPreferences'
 import { studioHttpApi } from '@/api'
-import { ApiError } from '@/api/errors'
+import { projectNotFound } from '@/api/errors'
 import { captureWorktreeFrame } from '@/api/sourceRender'
 import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import { categoryOf } from '@/features/workbench/model/timelineGroups'
@@ -616,8 +616,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     }
     const pendingCaptures = captures.current
     const activeAborts = inFlightCaptures.current
+    let missing = false
     const start = () => {
-      if (starting) return
+      if (starting || missing) return
       starting = true
       if (!devUrl) livePreviewLeases.markStarted(connKey)
       const waitStop = devUrl ? Promise.resolve() : livePreviewLeases.awaitStop(connKey)
@@ -648,9 +649,10 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         if (!alive) return
         settle('failed')
         consecutiveFailures += 1
-        const isNotFound = error instanceof ApiError && error.code === 'not_found'
+        const isNotFound = projectNotFound(error)
+        missing = isNotFound
         const message = isNotFound
-          ? '后端还不支持实时预览'
+          ? '项目不存在或实时预览不可用'
           : error instanceof Error && error.message ? error.message : '实时预览启动失败'
         setConn((prev) => nextConnAfterHeartbeatFailure({
           prev, connKey, consecutiveFailures, isNotFound, message, devUrl,
@@ -728,6 +730,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const commitTimer = useRef<number | null>(null)
   /* 元素轨采集中（layersPending）：源码刷新后重新采，期间沿用上一次的结果；reloading：「源码已更新」遮罩 */
   const [refresh, setRefresh] = useState<LiveRefreshState>({ reloading: false, layersPending: true })
+  const [previousImage, setPreviousImage] = useState<string>()
   const [buildError, setBuildError] = useState<string | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const [selection, setSelection] = useState<LiveSelection | null>(null)
@@ -751,7 +754,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   if (stateFor !== url) {
     setStateFor(url)
     setAdjusting(false)
-    setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setPartialLayers(null); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
+    setPreviousImage(undefined); setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setPartialLayers(null); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
     setRuntimeError(null); setSelection(null); setSoloTrackId(null); setEdits(0); setCommit({ pending: false, error: null })
   }
   /* 地址换了（换项目 / 重连后端口变了）：上一条连接里等回话的写回与截帧全部作废。
@@ -792,7 +795,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           setPlaying(false)
           /* 原址刷新重连后旧页面不会再发 commit-result：收口挂起的写入锁，避免后续编辑/撤销永久卡死 */
           if (commitInFlight.current) settleCommit()
-          setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null)
+          setPreviousImage(undefined); setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null)
           /* 刷新后预览窗口会自己选回原元素；选不回来（元素不在这一帧了）就收起工具条 */
           if (staleTimer !== null) window.clearTimeout(staleTimer)
           staleTimer = window.setTimeout(() => { staleTimer = null; setSelection((prev) => (prev?.stale ? null : prev)) }, 1500)
@@ -842,6 +845,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         /* 刷新期间工具条留着（置灰），等选回来；改一下字号不该让工具条闪没再出现 */
         case 'disconnected': disconnect('与实时预览的连接已断开，请重启预览。'); break
         case 'reloading':
+          setPreviousImage(typeof ev.message === 'string' && ev.message.startsWith('data:image/jpeg;base64,') ? ev.message : undefined)
           setSamples({})
           setPartialLayers(null)
           void refreshWorktree().catch(() => undefined)
@@ -977,7 +981,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
     bindFrame, meta, frame, disconnect, setLoop,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */
-    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing: isPlaying, tracks, clipSeqIds, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
+    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing: isPlaying, tracks, clipSeqIds, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, previousImage, selection,
     fps, time: frame / fps, duration: meta ? meta.durationInFrames / fps : 0,
     hybrid, proxy, adjusting, setAdjusting, muted, setMuted, repeat, setRepeat,
     play: hybrid.play,

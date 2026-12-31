@@ -11,9 +11,15 @@ function close() {
 
 function reload() {
   close()
-  window.dispatchEvent(new Event('fm-before-reload'))
-  post('reloading')
-  window.location.reload()
+  const event = new Event('fm-before-reload')
+  window.dispatchEvent(event)
+  const replace = (image) => {
+    post('reloading', image)
+    window.location.reload()
+  }
+  if (!event.snapshot) return replace()
+  // 复杂场景可能无法用 DOM 取帧。刷新不依赖截图成功。
+  void Promise.race([event.snapshot, new Promise(resolve => setTimeout(resolve, 180))]).then(replace, () => replace())
 }
 
 events.addEventListener('hello', (event) => {

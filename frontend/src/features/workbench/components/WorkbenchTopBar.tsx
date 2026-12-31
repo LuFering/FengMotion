@@ -258,7 +258,7 @@ export function WorkbenchTopBar({
                   实时草稿
                 </span>
               ) : null}
-              {headNote && !comparison && (
+              {headNote && !comparison && !draft?.rendering && (
                 <span className="wb-topbar-note" data-tone={headNote.tone} title={identityTitle ?? headNote.text}>
                   {headNote.tone === 'busy' ? <UiIcon icon={STATUS_ICONS.running} size="xs" /> : <i aria-hidden="true" />}
                   <span>{headNote.text}</span>

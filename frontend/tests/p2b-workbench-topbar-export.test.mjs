@@ -283,3 +283,27 @@ test('出片状态不重复出现在对话区，报错文案过滤进度行，�
   assert.match(stageCss, /\.fw-mon-status \{[^}]*left: 50%;/)
   assert.match(stageCss, /\.fw-mon-status \{[^}]*transform: translateX\(-50%\);/)
 })
+
+test('桌面受管成片等待落盘，用户取消和写入失败不误报', async t => {
+  const target = { ...VISUAL, file: 'http://127.0.0.1:1/api/projects/p/artifacts/content?path=renders/v2.mp4' }
+  let state = 'cancelled'
+  const previous = globalThis.window
+  globalThis.window = { fengmotion: { saveFilm: async () => ({ state, name: 'v2 (1).mp4', bytes: 1048576, reason: '磁盘空间不足' }) } }
+  t.after(() => { if (!previous) delete globalThis.window; else globalThis.window = previous })
+  assert.match((await m.downloadDeliverable(target)).message, /已取消保存/)
+  state = 'failed'
+  assert.match((await m.downloadDeliverable(target)).message, /磁盘空间不足/)
+  state = 'saved'
+  assert.match((await m.downloadDeliverable(target)).message, /已保存「v2 \(1\).mp4」 · 1.0 MB/)
+})
+
+test('续做仅整理用户制作要求，采样差异与透明度无关', async () => {
+  const { recoveryText } = await server.ssrLoadModule('/src/features/workbench/model/recoveryText.ts')
+  const { meanDifference } = await server.ssrLoadModule('/src/features/workbench/model/visualSamples.ts')
+  const text = recoveryText([{ role: 'user', text: '片头' }, { role: 'ai', text: '失败' },
+    { role: 'user', mode: 'ask', text: '只读' }, { role: 'user', text: '保留文字' }], 'abc', 2)
+  assert.match(text, /片头[\s\S]+保留文字[\s\S]+abc/)
+  assert.doesNotMatch(text, /失败|只读/)
+  assert.equal(meanDifference([0,0,0,255], [0,0,0,0]), 0)
+  assert.equal(meanDifference([255,255,255,255], [0,0,0,255]), 1)
+})

@@ -186,7 +186,7 @@ export function AppShell({
     return () => ro.disconnect()
   }, [updateScrollFade, projects.length])
 
-  const feed = useIslandActivities(activities)
+  const feed = useIslandActivities(activities, view === 'production' ? openProject : null)
   const inspector = useRef<((id: string) => void) | null>(null)
   const partnerView = useMemo(() => ({
     signals: partnerSignals(feed.all), reportStage: feed.reportStage, inspect: (id: string) => inspector.current?.(id), reading: feed.setReadingPartners,

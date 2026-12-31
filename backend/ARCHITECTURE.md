@@ -1,5 +1,13 @@
 # 后端架构与目录归属
 
+## 局部试片（2026-12-31）
+
+`remotion/review.mjs` 负责可选的项目内试片、文字测量和实验复制。`render-shared.mjs` 的 `reviewRange` 仅渲染选中帧段。正式渲染的暂存副本跳过 `qa/.fm-review/`，保留已有 QA 资料。
+
+## 预渲染与缓存（2026-12-31）
+
+`render/service/PreviewMaster` 生成和核对正式编码凭据，`creation/service/ProjectFilmRenderService` 负责快照、版本提交和回滚。`project/api/ProjectCacheController` 只接收项目 ID，`ArtifactMaintenance` 在项目锁和 `ManagedPaths` 保护下统计、清理。
+
 ## 环境勘景与透明回执（2026-12-29）
 
 `project/service/ProjectEnvironmentService` 绑定私有授权、快照与抓拍，`EnvironmentSource` 处理限额和路径，`EnvironmentFacts` 生成事实文件。`creation/service/EnvironmentTools` 供父回合和析境共用。`BotArchitecture` 执行只读架构任务，`BotReceipt` 投影新旧账本，`common/LocalPrivacy` 处理宿主信息。抓拍桥在 `remotion/env-live-capture.mjs`。

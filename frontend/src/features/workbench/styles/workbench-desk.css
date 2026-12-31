@@ -147,3 +147,14 @@ html[data-theme='tactile'] .wb-compare-card { box-shadow:none; }
 .wb-scene-versions summary:focus-visible { outline:2px solid var(--acc); outline-offset:3px; }
 /* S3：对比画面比例 / 时长不一致的如实提示（一行灰阶文字，不加框） */
 .wb-preview-compare .wb-compare-note { flex:none; margin:0 0 10px; font-size:11px; line-height:1.7; color:var(--warn); }
+
+.wb-compare-samples {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  inset: -4px 0 14px;
+  gap: 1px;
+  pointer-events: none;
+}
+.wb-compare-samples i { flex: 1; opacity: .62; background: var(--acc-fg, var(--acc)); }
+.wb-compare-transport:has(button[aria-label="切换对比试听"]) { flex-wrap: wrap; gap: 6px; }

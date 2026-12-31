@@ -744,10 +744,7 @@ public class CreateAgentRunner {
                         sessionId, instruction, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                         agentTimeout());
-                if (outcome.failed()) {
-                    throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed",
-                            "创作 agent 执行失败：" + (outcome.failure() == null ? "未知原因" : outcome.failure()));
-                }
+                if (outcome.failed()) throw AgentFailure.dsh(outcome.failure());
                 keepWarm = true;
                 return outcome.text() == null ? "" : outcome.text();
             } catch (IOException failure) {
@@ -792,10 +789,7 @@ public class CreateAgentRunner {
                     new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                     agentTimeout());
 
-            if (outcome.failed()) {
-                throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed",
-                        "创作 agent 执行失败：" + (outcome.failure() == null ? "未知原因" : outcome.failure()));
-            }
+            if (outcome.failed()) throw AgentFailure.dsh(outcome.failure());
             return outcome.text() == null ? "" : outcome.text();
         } catch (IOException failure) {
             throw AgentFailure.from(failure, initialized, timeoutSeconds);

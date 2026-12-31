@@ -16,6 +16,7 @@
  */
 
 import electron from 'electron'
+import { saveFilm } from './save-film'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -23,7 +24,7 @@ import { copyLibrary, libraryDestination } from './library'
 import { configureNetwork, proxyAddress } from './network'
 import { accessSync, constants, existsSync, closeSync, openSync, statSync, unlinkSync } from 'node:fs'
 import { HARNESS_CLIS, planHarnessLaunch } from './harness-cli'
-import { backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
+import { taskNotice, backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
   type Credential, type DesktopPreferences, type Executable } from './preferences'
 import { pathToFileURL } from 'node:url'
 import { BackendSession, relaunchOptions, showOnFirstPaint } from './launch'
@@ -296,7 +297,7 @@ async function configureDesktop() {
   ipcMain.handle('fengmotion:preferences', async (event, action: unknown, key: unknown, value: unknown) => {
     trusted(event)
     if (settingsUnavailable) throw new Error('无法读取桌面偏好')
-    if (!managed && action !== 'read' && key !== 'exports' && key !== 'reveal' && key !== 'tray' && key !== 'updates') {
+    if (!managed && action !== 'read' && key !== 'exports' && key !== 'reveal' && key !== 'tray' && key !== 'taskNotifications' && key !== 'updates') {
       throw new Error('外接后端不可配置')
     }
     if (action === 'pick' && typeof key === 'string') {
@@ -340,7 +341,7 @@ async function configureDesktop() {
         else save({ proxyMode: 'custom', proxy: proxyAddress(value) })
       } else if (key === 'encoding' && (value === 'auto' || value === 'software')) save({ encoding: value })
       else if (key === 'pace' && (value === 'sketch' || value === 'direct')) save({ pace: value })
-      else if ((key === 'transcribeImports' || key === 'tray' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
+      else if ((key === 'transcribeImports' || key === 'tray' || key === 'taskNotifications' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
         if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
         save({ [key]: value })
         if (key === 'tray' && !value) { tray?.destroy(); tray = null }
@@ -375,7 +376,7 @@ async function configureDesktop() {
       : !preferences.encrypted[key] ? 'empty' : credential(key) ? 'configured' : 'locked'
     // 明确列出允许跨过 preload 的字段。密文、凭据内容及子进程环境都不离开主进程。
     return {
-      managed, packaged: app.isPackaged, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
+      managed, packaged: app.isPackaged, taskNotifications: preferences.taskNotifications, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
       exports: preferences.exports, autoAsr: preferences.autoAsr, timeout: preferences.timeout, concurrency: preferences.concurrency,
       workspace: preferences.workspace, activeWorkspace: roots.workspace, library: roots.library, binaries: preferences.binaries,
       proxyMode: preferences.proxyMode, proxy: preferences.proxy, encoding: preferences.encoding, pace: preferences.pace,
@@ -687,7 +688,65 @@ if (!gotLock) {
       return result.filePaths[0]
     })
 
-    // 无边框一体化顶栏 IPC：读取平台与按钮布局、执行窗口控制动作
+    // 渲染进程只持有回执，不能传任意文件系统路径。
+    const savedFilms = new Map<string, string>()
+    ipcMain.handle('fengmotion:reveal-film', (event, receipt: string) => {
+      trusted(event)
+      const file = savedFilms.get(receipt)
+      if (!file || !existsSync(file)) return false
+      shell.showItemInFolder(file)
+      return true
+    })
+    ipcMain.handle('fengmotion:save-film', async (event, url: string, name: string) => {
+      trusted(event)
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return { state: 'failed' }
+      try {
+        const saved = await saveFilm(backend.apiBase, url, name, preferences.exports, async defaultPath => {
+          const choice = await dialog.showSaveDialog(win, { defaultPath })
+          return choice.canceled ? undefined : choice.filePath
+        })
+        if (!saved) return { state: 'cancelled' }
+        const receipt = randomUUID()
+        if (savedFilms.size >= 64) savedFilms.delete(savedFilms.keys().next().value!)
+        savedFilms.set(receipt, saved.file)
+        try {
+          if (preferences.reveal) shell.showItemInFolder(saved.file)
+          else if (preferences.taskNotifications && (!win.isFocused() || win.isMinimized()) && electron.Notification.isSupported()) {
+            const alert = new electron.Notification({ title: APP_NAME, body: '成片已保存，点击在文件夹中显示。' })
+            alert.once('click', () => { if (existsSync(saved.file)) shell.showItemInFolder(saved.file) })
+            alert.show()
+          }
+        } catch { /* 提醒或定位失败不改变已落盘结果。 */ }
+        return { state: 'saved', receipt, name: path.basename(saved.file), bytes: saved.size }
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        return { state: 'failed', reason: code === 'ENOSPC' ? '磁盘空间不足' :
+          ['EACCES', 'EPERM', 'EROFS'].includes(code ?? '') ? '没有目录写入权限' : '请检查成片和保存目录是否可用' }
+      }
+    })
+    ipcMain.handle('fengmotion:notify', (event, project: unknown, kind: unknown, target?: Record<string, unknown>) => {
+      trusted(event)
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win || !electron.Notification.isSupported()) return false
+      const notice = taskNotice(preferences.taskNotifications, win.isFocused(), win.isMinimized(), project, kind)
+      if (!notice) return false
+      const alert = new electron.Notification({ title: APP_NAME, body: notice.body })
+      alert.once('click', () => {
+        if (win.isDestroyed() || !win.webContents.getURL().startsWith('fengmotion://app/')) return
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        const id = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_:-]{1,180}$/.test(value) ? value : undefined
+        win.webContents.send('fengmotion:open-project', notice.projectId, {
+          ...(typeof target?.version === 'number' && Number.isSafeInteger(target.version) && target.version > 0
+            ? { version: target.version } : {}),
+          sessionId: id(target?.sessionId), messageId: id(target?.messageId), approvalId: id(target?.approvalId),
+        })
+      })
+      alert.show()
+      return true
+    })
     ipcMain.handle('fengmotion:window-chrome', (event) => {
       const win = BrowserWindow.fromWebContents(event.sender)
       return win ? getWindowChrome(win) : null

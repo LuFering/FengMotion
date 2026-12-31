@@ -28,7 +28,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, Object>> handle(ApiException ex) {
         if (ex.getDetails().isEmpty()) return error(ex.getStatus(), ex.getCode(), ex.getMessage());
-        return ResponseEntity.status(ex.getStatus()).cacheControl(org.springframework.http.CacheControl.noStore()).body(Map.of("error", Map.of(
+        return ResponseEntity.status(ex.getStatus()).contentType(org.springframework.http.MediaType.APPLICATION_JSON).cacheControl(org.springframework.http.CacheControl.noStore()).body(Map.of("error", Map.of(
                 "code", ex.getCode(), "message", ex.getMessage(), "requestId", newRequestId(), "details", ex.getDetails())));
     }
 
@@ -130,7 +130,7 @@ public class ApiExceptionHandler {
 
     private ResponseEntity<Map<String, Object>> error(HttpStatus status, String code, String message,
             String requestId) {
-        return ResponseEntity.status(status).cacheControl(org.springframework.http.CacheControl.noStore()).body(Map.of("error", Map.of(
+        return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_JSON).cacheControl(org.springframework.http.CacheControl.noStore()).body(Map.of("error", Map.of(
                 "code", code,
                 "message", message,
                 "requestId", requestId)));

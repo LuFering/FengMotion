@@ -34,6 +34,8 @@ import com.fengmotion.server.project.store.CreationStateStore;
 import com.fengmotion.server.project.store.ProjectRepository;
 import com.fengmotion.server.project.store.ProjectSceneRepository;
 import com.fengmotion.server.render.service.ProjectFilmRenderer;
+import com.fengmotion.server.render.service.PreviewMaster;
+import com.fengmotion.server.render.service.VideoTimelineProbe;
 import com.fengmotion.server.render.service.VideoTimeline;
 
 import lombok.extern.slf4j.Slf4j;
@@ -48,11 +50,21 @@ public class ProjectFilmRenderService {
     private final ObjectMapper json;
     private final CreationStateStore creationStates;
     private final ProjectSourceSnapshots sourceSnapshots;
+    private final VideoTimelineProbe probe;
 
     public ProjectFilmRenderService(ProjectRepository projects, ProjectSceneRepository scenes,
                                     ProjectFilmConfig configs, ProjectFilmRenderer renderer,
                                     ObjectMapper json, CreationStateStore creationStates,
                                     ProjectSourceSnapshots sourceSnapshots) {
+        this(projects, scenes, configs, renderer, json, creationStates, sourceSnapshots, new VideoTimelineProbe(json, "ffprobe"));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ProjectFilmRenderService(ProjectRepository projects, ProjectSceneRepository scenes,
+                                    ProjectFilmConfig configs, ProjectFilmRenderer renderer,
+                                    ObjectMapper json, CreationStateStore creationStates,
+                                    ProjectSourceSnapshots sourceSnapshots, VideoTimelineProbe probe) {
+        this.probe = probe;
         this.projects = projects;
         this.scenes = scenes;
         this.configs = configs;
@@ -122,8 +134,15 @@ public class ProjectFilmRenderService {
             if (requireShots && baseVersion != 0) {
                 throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "首次制作期间已有新场景版本，未覆盖");
             }
-            ProjectFilmRenderer.Result result = onProgress == null ? renderer.render(renderRoot, config, output)
-                    : renderer.renderWithProgress(renderRoot, config, output, onProgress);
+            String sourceHash = ProjectSourceFingerprint.compute(renderRoot);
+            ProjectFilmRenderer.Result result = PreviewMaster.copyMatching(root, renderRoot, sourceHash, config, renderer, probe, output);
+            requireRunning(cancelled);
+            if (result == null) {
+                result = onProgress == null ? renderer.render(renderRoot, config, output)
+                        : renderer.renderWithProgress(renderRoot, config, output, onProgress);
+            } else {
+                log.info("已复用与当前工作稿一致的预渲染成片 project={}", projectId);
+            }
             requireRunning(cancelled);
             sourceSnapshots.resolve(root,sourceSnapshot);
             var timeline = config.shotTimeline();
@@ -134,7 +153,6 @@ public class ProjectFilmRenderService {
             long elapsedMs = java.time.Duration.between(startedAt, Instant.now()).toMillis();
 
             ObjectNode fingerprint = (ObjectNode) fingerprint(renderRoot, config, result, elapsedMs);
-            String sourceHash = ProjectSourceFingerprint.compute(renderRoot);
             fingerprint.put("sourceSnapshot", sourceSnapshot);
             fingerprint.put("sourceHash", sourceHash);
             if (request != null) fingerprint.set("sourceRenderRequest", json.valueToTree(request));

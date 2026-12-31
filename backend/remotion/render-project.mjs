@@ -68,7 +68,7 @@ async function main() {
   }
   const managed = Boolean(process.env.FENGMOTION_API_URL)
   if (managed) {
-    const allowed = ['project', 'entry', 'composition', 'stills', 'out-dir', 'stills-format', 'quality', 'props']
+    const allowed = ['project', 'entry', 'composition', 'stills', 'out-dir', 'stills-format', 'format', 'full-res', 'quality', 'props']
     if (!args.stills || !args.project || resolveProjectRoot(args.project) !== resolveProjectRoot(process.cwd())
         || Object.keys(args).some(key => !allowed.includes(key))) {
       throw new Error('创作自检只允许在当前工作区使用 --stills')
@@ -134,7 +134,8 @@ async function main() {
       if (relative.split(path.sep).some(part => ['.git', '.fengmotion', '.claude', '.codex', '.agents', '.opencode', 'node_modules'].includes(part.toLowerCase()))) {
         throw new Error('工作区自检输出不能放在工具或控制目录里')
       }
-      const ext = resolveStillsFormat(args['stills-format']) === 'png' ? 'png' : 'jpg'
+      const ext = resolveStillsFormat(args.format ?? args['stills-format']) === 'png' ? 'png' : 'jpg'
+      if (stillFrames.length > 1) checkInside(projectDir, path.join(stillsOutDir, 'contact-sheet.jpg'))
       for (const frame of stillFrames) checkInside(projectDir, path.join(stillsOutDir, 'frame-' + String(frame).padStart(5, '0') + '.' + ext))
     }
     const first = relative.split(path.sep)[0].toLowerCase()
@@ -172,7 +173,7 @@ async function main() {
 
   try {
     if (timeline) await writeFile(entryInWorkDir, shotAssembly(timeline))
-    const stillFormat = stillFrames ? resolveStillsFormat(args['stills-format']) : undefined
+    const stillFormat = stillFrames ? resolveStillsFormat(args.format ?? args['stills-format']) : undefined
   const result = await renderProject({
       nodeModules,
       projectDir,
@@ -184,12 +185,14 @@ async function main() {
       out: args.out ? path.resolve(args.out) : null,
       browser: args.browser,
       quality: args.quality,
+      preferFinal: args['prefer-final'] === 'true',
       timelineOnly,
       captions: timelineOnly && args['caption-cues'] ? JSON.parse(await readFile(args['caption-cues'], 'utf8')) : undefined,
       metaOnly,
       stillFrame: args.frame === undefined ? undefined : Number(args.frame),
       stillFrames,
       stillFormat,
+      fullRes: args['full-res'] === 'true',
       outDir: stillsOutDir,
       assemblyTimeline: timeline ? shotTracks(timeline) : undefined,
     }).catch((error) => {

@@ -227,29 +227,11 @@ public class CreationReferenceService {
         }catch(IOException failure){throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR,"retrieval_tool_unavailable","本轮素材检索工具未能准备，未开始制作");}
     }
     static String toolInstructions() {
-        return """
-
-                ## 可选辅助能力库（按需使用，不替代主工作流）
-                主制作流程与画风选择一律以本轮选定技能（`SKILL.md`）和用户要求为准。
-                当你确实需要参考视觉风格配方（`capability`）、动效规范（`skill`）或镜头技法（`technique`）时，可按需使用工作目录里的检索工具；如果当前轮次只需分析素材、确认需求或选定技能本身已给出明确画法与范例，无需为查库而查库，也不要在单张样图上低效空转：
-                - 按关键词搜索：`node .fengmotion/tools/library.mjs search --kinds capability,skill --query "中英文视觉、光影或动效关键词"`
-                - 读取条目与实现文件：`node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"`（可用 `--path "清单中的相对文件"` 精读源码，支持 `--offset` 分页）
-                - 写入新文件：`read` 加 `--out "src/新文件.tsx"`（只允许完整文本且不覆盖已有文件）
-                - 实际采用时记录：`node .fengmotion/tools/library.mjs use --kind capability --id "命中ID" --file "实际使用文件" --reason "借鉴点与适配说明"`
-                `kind` 支持 `capability`、`skill` 与 `technique`。如实际采用请如实记录，未采用无需强行补登，不得虚构使用。
-
-                """;
+        return "\n可按需用 `.fengmotion/tools/library.mjs` 查阅组件、动效和风格参考，不替代主工作流。\n";
     }
 
-    /** 本轮不用技能时的工具说明：只搜风格配方与镜头技法，不读技能流程。按原文替换，改 {@link #toolInstructions()} 措辞时同步这里（有测试兜底）。 */
     static String noSkillToolInstructions() {
-        return toolInstructions()
-                .replace("主制作流程与画风选择一律以本轮选定技能（`SKILL.md`）和用户要求为准。",
-                        "主制作流程以 AGENTS.md 与用户要求为准。")
-                .replace("、动效规范（`skill`）", "")
-                .replace("--kinds capability,skill", "--kinds capability,technique")
-                .replace("`kind` 支持 `capability`、`skill` 与 `technique`。",
-                        "用户本轮选了「不用技能」：只检索 `capability` 与 `technique`，不要读取或套用 `skill` 的制作流程。");
+        return "\n本轮不用技能。可选参考：`.fengmotion/tools/library.mjs`（capability、technique）。\n";
     }
 
     private void writeRetrievalLog(Path projectRoot, RetrievalResult result) {

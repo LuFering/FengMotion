@@ -72,6 +72,8 @@ class ProjectQueryServiceWorkStateTest {
     void distinguishesRenderedDirtyAndFailedRelativeToRenderTimestamp() throws IOException {
         var scene = new ProjectScene("p1", 2L, JSON.createObjectNode(), "t1", Instant.parse("2026-12-27T10:00:00Z"));
 
+        assertEquals("draft_dirty", ProjectQueryService.deriveWorkState(data(tempDir), scene, Map.of(
+                "creation-request", doc("creation-request", "edited", null, false, "2026-12-27T10:01:00Z"))).state());
         var rendered = ProjectQueryService.deriveWorkState(data(tempDir), scene, Map.of(
                 "creation-request", doc("creation-request", "completed", null, false, "2026-12-27T09:50:00Z")
         ));

@@ -427,6 +427,8 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
               const isLastItem = index === items.length - 1
               const outcome = creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)
               const readOnly = item.userMessageId && execution?.readOnly.has(item.userMessageId)
+              const live = item.turn?.running ? creation.liveProgressOf(item.turn) : null
+              const retryInMonitor = !execution && live?.activeActivity === 'diagnostic' && live.activeDiagnosticKind === 'retry' && !live.pendingApprovals?.length
               const next = items[index + 1]
               const nextUserText = next?.kind === 'user' ? next.m.text : null
               return (
@@ -445,7 +447,7 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
                     projectId={projectId}
                     turn={item.turn}
                     renderOutcome={readOnly && outcome?.kind === 'edited' ? null : outcome}
-                    livePhase={item.turn?.running ? creationLiveAgentPhase(creation.liveProgressOf(item.turn)) : null}
+                    livePhase={retryInMonitor ? null : creationLiveAgentPhase(live)}
                     versionVisuals={versionVisuals}
                     onShowPreview={onShowPreview}
                     onCompareVersions={onCompareVersions}

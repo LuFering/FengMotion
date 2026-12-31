@@ -148,9 +148,11 @@ export async function startBundleServer(bundleDir) {
   }
 }
 
-export async function cpDir(from, to) {
+export async function cpDir(from, to, exclude = [], relative = '') {
   await mkdir(to, { recursive: true })
   for (const entry of await readdir(from, { withFileTypes: true })) {
+    const key = relative ? relative + '/' + entry.name : entry.name
+    if (exclude.includes(key)) continue
     const src = path.join(from, entry.name)
     const dest = path.join(to, entry.name)
     /* 符号链接要跳过：agent 常为了自查在项目里建
@@ -162,7 +164,7 @@ export async function cpDir(from, to) {
       /* 这些目录不必复制：node_modules 可能是巨大或无效的依赖副本，
          .cache/.remotion 是上一轮渲染留下的缓存，renders 是产物。 */
       if (SKIP_DIRS.has(entry.name)) continue
-      await cpDir(src, dest)
+      await cpDir(src, dest, exclude, key)
     } else if (entry.isFile()) {
       await copyFile(src, dest)
     }
@@ -247,7 +249,10 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]
     if (!key?.startsWith('--')) continue
-    out[key.slice(2)] = argv[i + 1]
+    if (key === '--full-res' && (argv[i + 1] == null || argv[i + 1].startsWith('--'))) {
+      out['full-res'] = 'true'
+      i--
+    } else out[key.slice(2)] = argv[i + 1]
   }
   return out
 }
@@ -285,7 +290,8 @@ export function parseStills(value) {
 export async function stageWritableCopy(sourceDir) {
   const workDir = path.join(os.tmpdir(), `fengmotion-render-${process.pid}-${Date.now()}`)
   await mkdir(workDir, { recursive: true })
-  await cpDir(sourceDir, workDir)
+  // 局部试片和可编辑副本不参与正式打包，保留其他工程已有的 qa 文件。
+  await cpDir(sourceDir, workDir, ['qa/.fm-review'])
   return workDir
 }
 
@@ -775,9 +781,9 @@ export async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersio
  */
 export async function renderProject(options) {
   /* 先校验档位：参数错误不该等打包完才报。 */
-  const quality = renderQuality(options.quality)
+  let quality = renderQuality(options.quality)
   const { bundle } = await loadFrom(options.nodeModules, '@remotion/bundler')
-  const { renderMedia, renderFrames, renderStill, selectComposition } = await loadFrom(options.nodeModules, '@remotion/renderer')
+  const { renderMedia, renderFrames, renderStill, selectComposition, openBrowser } = await loadFrom(options.nodeModules, '@remotion/renderer')
 
   /* chdir 到可写目录：Remotion / webpack 会往「当前工作目录」写 .cache 等文件，
      只读镜像下直接 EACCES，仅复制源码不够。
@@ -855,7 +861,11 @@ export async function renderProject(options) {
     port,
     onArtifact: collector.onArtifact,
   }
-  let stills
+  // 仅由平台预热显式开启。短片沿用正式出片的完整编码路径，长片和独立 CLI 保留快速代理。
+  if (options.preferFinal && quality.name === 'background' && composition.durationInFrames <= composition.fps * 60) {
+    quality = renderQuality('final')
+  }
+  let stills, contactSheet
   if (options.stillFrames !== undefined) {
     /* 自检用的多帧静图：一次打包、一次选 composition，逐帧 renderStill。
        比逐帧调用 --frame 省掉每次重复打包，比整段渲染 MP4 再抽帧省掉编码。 */
@@ -872,41 +882,41 @@ export async function renderProject(options) {
     stills = []
     const format = resolveStillsFormat(options.stillFormat)
     const ext = format === 'png' ? 'png' : 'jpg'
-    const baseScale = stillScale(composition)
-    for (const frame of frames) {
-      const file = path.join(options.outDir, `frame-${String(frame).padStart(5, '0')}.${ext}`)
-      const renderOpts = {
-        ...shared,
-        frame,
-        imageFormat: format,
-        ...(format === 'jpeg' ? { jpegQuality: 82 } : {}),
-        ...(baseScale < 1 ? { scale: baseScale } : {}),
-        output: file,
+    const scale = options.fullRes ? 1 : stillScale(composition)
+    const browser = await openBrowser('chrome', { browserExecutable, chromiumOptions })
+    try {
+      for (const frame of frames) {
+        const file = path.join(options.outDir, `frame-${String(frame).padStart(5, '0')}.${ext}`)
+        await renderStill({ ...shared, puppeteerInstance: browser, frame, imageFormat: format,
+          ...(format === 'jpeg' ? { jpegQuality: 85 } : {}), scale, output: file })
+        const info = await stat(file)
+        if (!options.fullRes && format === 'jpeg' && info.size > 250_000) {
+          await renderStill({ ...shared, puppeteerInstance: browser, frame, imageFormat: format,
+            jpegQuality: 70, scale: scale * 0.8, output: file })
+        }
+        process.stderr.write(`still ${frame} ${file}\n`)
+        stills.push({ frame, file })
       }
-      await renderStill(renderOpts)
-      const info = await stat(file)
-      if (format === 'jpeg' && info.size > 350_000) {
-        const fallbackScale = Number((Math.min(baseScale, 1) * 0.8).toFixed(4))
-        await renderStill({
-          ...shared,
-          frame,
-          imageFormat: 'jpeg',
-          jpegQuality: 70,
-          scale: fallbackScale,
-          output: file,
-        })
-      } else if (format === 'png' && info.size > 900_000) {
-        const fallbackScale = Number((Math.min(baseScale, 1) * 0.75).toFixed(4))
-        await renderStill({ ...shared, frame, imageFormat: 'png', scale: fallbackScale, output: file })
+      if (frames.length > 1) {
+        contactSheet = path.join(options.outDir, 'contact-sheet.jpg')
+        await writeContactSheet(browser, stills, composition, format, contactSheet)
       }
-      process.stderr.write(`still ${frame} ${file}\n`)
-      stills.push({ frame, file })
+    } finally {
+      await browser.close({ silent: true })
     }
   } else if (options.stillFrame !== undefined) {
     if (!Number.isInteger(options.stillFrame) || options.stillFrame < 0 || options.stillFrame >= composition.durationInFrames) {
       throw new Error(`frame_out_of_range: frame must be between 0 and ${composition.durationInFrames - 1}`)
     }
     await renderStill({ ...shared, frame: options.stillFrame, imageFormat: 'png', output: options.out })
+  } else if (options.reviewRange) {
+    const { from, to } = options.reviewRange
+    const start = Math.floor(from * composition.fps)
+    const end = Math.min(composition.durationInFrames, Math.ceil(to * composition.fps))
+    if (!(start >= 0 && end > start)) throw new Error('试片范围不在合成内')
+    await renderMedia({ ...shared, codec: 'h264', concurrency: renderConcurrency(),
+      ...renderQuality('preview').mediaOptions(composition), frameRange: [start, end - 1],
+      outputLocation: options.out })
   } else if (options.metaOnly) {
     /* 只取合成元数据（时长、尺寸、帧率）给需求核对用：不渲染任何帧。打包结果按内容缓存，随后出片不会重复打包。 */
   } else if (options.timelineOnly) {
@@ -1011,8 +1021,12 @@ export async function renderProject(options) {
     browserSource: browserChoice.source,
     bundleSource: bundled.source,
     quality: quality.name,
+    finalProfile: quality.name === 'final' ? JSON.stringify({
+      codec: 'h264', hardwareAcceleration: renderAcceleration(), gl, bundleFormat: BUNDLE_CACHE_FORMAT,
+      kit: kitHash(kitVersion), ...quality.mediaOptions(composition),
+    }) : null,
     /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
-    ...(stills ? { stills } : options.metaOnly ? {} : { sequences: options.captions ? collector.bounds(composition, options.captions.length) : options.assemblyTimeline ?? collector.manifest(composition) }),
+    ...(stills ? { stills, ...(contactSheet ? { contactSheet, hint: '可先看 contact-sheet.jpg，再按帧号查看单帧细节。' } : {}) } : options.metaOnly || options.reviewRange ? {} : { sequences: options.captions ? collector.bounds(composition, options.captions.length) : options.assemblyTimeline ?? collector.manifest(composition) }),
   }
   } finally {
     await server.close()
@@ -1112,11 +1126,51 @@ export function resolveStillsMaxEdge(
 
 /**
  * 自检静图缩放倍率：默认将长边缩放到不超过 960px（硬上限 1280px，防 1920px 高频噪声图爆上下文 413）；
- * 默认输出 JPEG（quality 82，单张 ~80–150 KB），确需无损对比时显式传 `--stills-format png`。
+ * 默认输出 JPEG（quality 85，单张 ~80–150 KB），确需无损对比时显式传 `--stills-format png`。
  */
 export function stillScale(composition, maxEdge = resolveStillsMaxEdge()) {
   if (!maxEdge) return 1
   const longest = Math.max(Number(composition?.width) || 0, Number(composition?.height) || 0)
   if (!longest || longest <= maxEdge) return 1
   return Number((maxEdge / longest).toFixed(4))
+}
+
+// 单独的空白页逐张解码，避免同时保留所有原尺寸 PNG。
+async function writeContactSheet(browser, stills, { width, height, fps }, format, file) {
+  const page = await browser.newPage({ context: null, logLevel: 'warn', indent: false,
+    pageIndex: 0, onBrowserLog: null, onLog: () => {} })
+  const cols = Math.min(stills.length, Math.ceil(Math.sqrt(stills.length * height / width * 1.5)))
+  const rows = Math.ceil(stills.length / cols)
+  const scale = Math.min(1, 480 / width, 1440 / (cols * width), 1440 / (rows * height))
+  const w = Math.round(width * scale), h = Math.round(height * scale)
+  await page.evaluate((width, height) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    document.body.append(canvas)
+  }, cols * w, rows * h)
+  for (const [i, { frame, file: source }] of stills.entries()) {
+    const data = await readFile(source, 'base64')
+    await page.evaluate(async (src, x, y, w, h, label) => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      const ctx = document.querySelector('canvas').getContext('2d')
+      ctx.drawImage(image, x, y, w, h)
+      ctx.font = 'bold 14px monospace'
+      ctx.fillStyle = 'rgba(0,0,0,0.8)'
+      ctx.fillRect(x, y, Math.min(w, ctx.measureText(label).width + 16), 24)
+      ctx.fillStyle = 'white'
+      ctx.fillText(label, x + 6, y + 17, Math.max(1, w - 12))
+    }, `data:image/${format};base64,${data}`, (i % cols) * w, Math.floor(i / cols) * h, w, h,
+    `#${frame}  ${(frame / fps).toFixed(2)}s`)
+  }
+  const jpeg = await page.evaluate(() => document.querySelector('canvas').toDataURL('image/jpeg', 0.82).split(',')[1])
+  const tmp = file + '.' + randomUUID()
+  try {
+    await writeFile(tmp, Buffer.from(jpeg, 'base64'), { flag: 'wx' })
+    await rename(tmp, file)
+  } finally {
+    await rm(tmp, { force: true })
+  }
 }

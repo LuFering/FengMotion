@@ -123,7 +123,7 @@
   - 音乐工作流自检要求确认主体确实可见，检查 SVG 与局部帧号；有意留白可记录理由，但记录不会让低细节检查自动通过。
   - 要字幕、但这一轮一帧都没截过的，追加一项「字幕截帧确认」，记为 `missing`。
 - **RC7 失败原因与续做**：
-  - 创作任务（`GET /projects/{pid}/creation-jobs[/{rid}]`）新增两个顶层字段，未失败时都为 `null`。一是 `errorCode`，取值 `agent_timeout`（超时）/ `agent_start_failed`（引擎没启动）/ `agent_failed`（中途出错）/ `render_check_failed` 等；二是 `draftKept`，为 `true` 表示超时前已做好的改动已写回工作稿；
+  - 创作任务（`GET /projects/{pid}/creation-jobs[/{rid}]`）新增两个顶层字段，未失败时都为 `null`。一是 `errorCode`，取值 `payload_too_large`（请求体超限）/ `agent_timeout`（超时）/ `agent_start_failed`（引擎没启动）/ `agent_failed`（中途出错）/ `render_check_failed` 等；二是 `draftKept`，为 `true` 表示中断前已做好的改动已写回工作稿；
   - `error` 改为白话，例如「这一轮制作做了 20 分钟还没做完，已经停下。这一轮已经做好的改动保留在工作稿里，说『继续』就会接着做」，不再写「无法启动创作 agent」；
   - 同一会话下一轮发现上一轮超时且留了稿，会在指令开头加「接着上一轮做，不要从头重写」。前端的「继续」按钮由 N-FE-A 做：发一条「继续」即可，不需要新接口。
 - **RC12 推荐**：上传了有人声的视频、又没有单独给音乐时，直接推口播类，文字里的「卡点」「高潮」等词不会翻盘。推荐关键词只看用户原话，界面拼的定位说明和 Agent 上一轮的提问都不算。

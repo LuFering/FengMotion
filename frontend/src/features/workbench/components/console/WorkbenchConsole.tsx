@@ -1,3 +1,7 @@
+import { setSessionDraft } from '@/features/chat/model/draft/draftStore'
+import { readProjectText } from '../../hooks/rightpanel/useConsoleRecords'
+import { parseCorrections } from './consoleRecords'
+import { recoveryText } from '../../model/recoveryText'
 import { type FrameAction } from '@/features/workbench/components/rightpanel/FrameShortcut'
 import { type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { Button } from '@/shared/ui/button'
@@ -77,6 +81,9 @@ export interface WorkbenchConsoleProps {
   onSourceReverted?: () => void
   onOpenSettings?: WorkbenchProps['onOpenSettings']
   onSeekTime?: (seconds: number) => void
+  revealVersion: number | null
+  setRevealVersion: (version: number | null) => void
+  sourceHash?: string | null
   onSelectSession: WorkbenchProps['onSelectSession']
   openReview: (tab: SideTab) => void
   openTaskRecords: ReturnType<typeof useTimeRangeTarget>['openTaskRecords']
@@ -159,16 +166,13 @@ export interface WorkbenchConsoleProps {
  * 工作台右栏（控制台）：页签「对话 / 编排 / 文件 / 版本」切换内容，「创作要求」是覆盖在控制台上的抽屉；
  * 场景编辑态下只保留页签，内容区不再渲染（出口是编辑器的「返回工作台」或任一页签）。
  */
-export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, narrow, onCollapse, currentFilm, frameAction, draftRender = null, dirtyDraft = false, onRequestRestore, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onAddScopedReferences, onUpdateScopedReference, onNavigate, onSourceReverted, onOpenSettings, onSeekTime, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, projectRuns, workflow, onOpenWorkflow, onOpenBots, onReferenceAdoption, appendWorkbenchDraftText, range, realModifyBusy, realModifyError, realRenderBusy, renderStartedAt = null, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, onLeaveEdit, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedVisual, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, setSideTab, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
+export function WorkbenchConsole({ revealVersion, setRevealVersion, sourceHash, collapsed = false, messages, onRevealRound, narrow, onCollapse, currentFilm, frameAction, draftRender = null, dirtyDraft = false, onRequestRestore, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onAddScopedReferences, onUpdateScopedReference, onNavigate, onSourceReverted, onOpenSettings, onSeekTime, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, projectRuns, workflow, onOpenWorkflow, onOpenBots, onReferenceAdoption, appendWorkbenchDraftText, range, realModifyBusy, realModifyError, realRenderBusy, renderStartedAt = null, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, onLeaveEdit, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedVisual, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, setSideTab, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
   const activeSession = projectSessions.find((s) => s.id === currentSession?.id) ?? projectSessions[0]
-  /* 从执行日志跳过来时，让版本页定位并高亮那一版；版本页读过一次后清掉，避免每次刷新列表都再闪。 */
-  const [revealVersion, setRevealVersion] = useState<number | null>(null)
   const consoleRef = useRef<HTMLDivElement>(null)
   const route = consoleRoute(sideTab)
   const [file, setFile] = useState<{ projectId: string; path: string } | null>(null)
   const films = useMemo(() => new Set(sceneVersions.versions.flatMap(item => item.artifactPath ? [item.artifactPath] : [])), [sceneVersions.versions])
   if (file && (sideTab !== 'files' || file.projectId !== projectId)) setFile(null)
-  if (revealVersion !== null && sideTab !== 'versions') setRevealVersion(null)
   const openProjectFile = useCallback((path: string) => {
     setFile({ projectId, path })
     setSideTab('files')
@@ -341,6 +345,29 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
                      if (onUpdateScopedReference) onUpdateScopedReference(ref, uploadScope)
                      else setReferences((old) => old.map((o) => (o.id === ref.id ? ref : o)))
                    }}
+                   onResumeDraft={threads && projectId && currentSession ? async () => {
+                     const panel = consoleRef.current
+                     const stillHere = () => panel?.isConnected && panel.querySelector('.fw-panel')?.getAttribute('data-session-id') === currentSession.id
+                     const [original, history] = await Promise.all(['prompt.original.md', 'corrections.md'].map(
+                       name => readProjectText(projectId, name).catch(() => null)))
+                     if (!stillHere()) return
+                     const text = recoveryText(messages, sourceHash, currentFilm?.duration, {
+                       original: original || review.original,
+                       corrections: [...parseCorrections(history ?? ''), ...review.corrections].map(c => c.text),
+                       keepNotes: review.keepNotes,
+                     })
+                     if (!text) { setNotice('原要求尚未加载，请稍后重试。'); return }
+                     const { session, error } = await threads.create({ projectId, projectSetup: 'create' })
+                     if (error || !session || session.projectId !== projectId) {
+                       setNotice(error || '未能建立新会话，原会话仍保留。')
+                       return
+                     }
+                     setSessionDraft(projectId, session.id, { text })
+                     if (!stillHere()) return
+                     setBoundSessionId(session.id)
+                     onSelectSession?.(session.id)
+                     setNotice('已整理续做草稿。可切换引擎，附件和画面选区请按需重新添加。')
+                   } : undefined}
                    onStartBrief={text => {
                      setWorkbenchDraftText(text)
                      focusFeedback()

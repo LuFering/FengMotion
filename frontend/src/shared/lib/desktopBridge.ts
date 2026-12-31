@@ -36,6 +36,7 @@ export type ServiceKey = 'github' | 'dashscope'
 export type DesktopSnapshot = {
   managed: boolean
   packaged: boolean
+  taskNotifications: boolean
   tray: boolean
   reveal: boolean
   updates: boolean
@@ -123,6 +124,10 @@ export interface DesktopBridge {
   diagnosticPaths?(): Promise<{ data: string; log: string } | null>
   openDiagnostic?(key: 'data' | 'log'): Promise<string>
   isDesktop: boolean
+  saveFilm?(url: string, name: string): Promise<{ state: 'saved'; bytes: number; name: string; receipt: string } | { state: 'cancelled' } | { state: 'failed'; reason?: string }>
+  revealFilm?(receipt: string): Promise<boolean>
+  notify?(project: string, kind: 'ready' | 'rendered' | 'attention' | 'failed', target?: TaskLocation): Promise<boolean>
+  onOpenProject?(handler: (project: string, target?: TaskLocation) => void): () => void
   /**
    * 订阅更新状态。可缺省：老版本壳没有这个通道，调用方必须容错。
    *
@@ -201,3 +206,5 @@ export async function readDesktopRuntimeConfig(): Promise<{
     return null
   }
 }
+
+export type TaskLocation = { version?: number; sessionId?: string | null; messageId?: string | null; approvalId?: string }

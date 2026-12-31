@@ -269,6 +269,8 @@ public final class CreationProgressFrames {
     private static boolean newer(Source a, Source b) {
         if (a.modified() != b.modified()) return a.modified() > b.modified();
         if (a.pass() != b.pass()) return a.pass() > b.pass();
+        boolean sheet = a.key().endsWith("__contact-sheet.jpg");
+        if (sheet != b.key().endsWith("__contact-sheet.jpg")) return sheet;
         return a.key().compareTo(b.key()) > 0;
     }
 
@@ -311,7 +313,7 @@ public final class CreationProgressFrames {
         }
     }
 
-    /** Remotion 自检帧：严格只认 qa/passes/<数字>/frame-<数字>.png。 */
+    /** Remotion 自检帧：只认数字轮次下的单帧和联系表。 */
     private static void scanQaPasses(Path root, List<Source> out) throws IOException {
         Path qa = root.resolve("qa");
         Path passes = qa.resolve("passes");
@@ -323,11 +325,12 @@ public final class CreationProgressFrames {
                 try (var files = Files.newDirectoryStream(dir)) {
                     for (Path file : files) {
                         String name = file.getFileName().toString();
-                        if (!FRAME.matcher(name).matches()) continue;
+                        boolean sheet = name.equals("contact-sheet.jpg");
+                        if (!sheet && !FRAME.matcher(name).matches()) continue;
                         BasicFileAttributes attributes = safeImageAttributes(file);
                         if (attributes == null) continue;
                         String key = "qa__passes__" + pass + "__" + name;
-                        out.add(new Source(file, Integer.parseInt(pass), name, null, key,
+                        out.add(new Source(file, Integer.parseInt(pass), name, sheet ? "自检联系表" : null, key,
                                 attributes.lastModifiedTime().toMillis(), attributes.size()));
                     }
                 }

@@ -256,6 +256,7 @@ public class ProjectFilmRenderer {
                 if (frame == null && quality != null) {
                     command.add("--quality");
                     command.add(quality.arg());
+                    if (quality == Quality.BACKGROUND) command.addAll(List.of("--prefer-final", "true"));
                 }
             }
             /* 输出重定向到文件而不是管道：bundle 与 Remotion 的日志很多，
@@ -456,7 +457,8 @@ public class ProjectFilmRenderer {
                 node.path("height").asInt(0),
                 node.path("fps").asDouble(0),
                 node.path("sequences"),
-                node.path("dependencies"));
+                node.path("dependencies"),
+                "final".equals(node.path("quality").asText()) ? node.path("finalProfile").asText(null) : null);
     }
 
     /**
@@ -549,7 +551,10 @@ public class ProjectFilmRenderer {
      * @param height           高
      * @param fps              帧率
      */
-    public record Result(Path output, int durationInFrames, int width, int height, double fps, JsonNode sequences, JsonNode dependencies) {
+    public record Result(Path output, int durationInFrames, int width, int height, double fps, JsonNode sequences, JsonNode dependencies, String finalProfile) {
+        public Result(Path output, int durationInFrames, int width, int height, double fps, JsonNode sequences, JsonNode dependencies) {
+            this(output, durationInFrames, width, height, fps, sequences, dependencies, null);
+        }
         public Result(Path output, int durationInFrames, int width, int height, double fps, JsonNode sequences) {
             this(output, durationInFrames, width, height, fps, sequences, null);
         }

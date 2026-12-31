@@ -54,6 +54,7 @@ public class CreationController {
     public CreationProgressStore.Snapshot creationProgress(
             @PathVariable String projectId, @RequestParam String sessionId) {
         var progress = creationProgress.get(projectId, sessionId);
+        if (progress == null) jobs.requireProject(projectId);
         return progress == null ? new CreationProgressStore.Snapshot(null, "") : progress;
     }
 
@@ -66,6 +67,7 @@ public class CreationController {
             @PathVariable String projectId,
             @RequestParam String sessionId,
             @org.springframework.web.bind.annotation.RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
+        jobs.requireProject(projectId);
         SseEmitter emitter = new SseEmitter(30L * 60L * 1000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         final AutoCloseable[] subHolder = new AutoCloseable[1];

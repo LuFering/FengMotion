@@ -476,7 +476,7 @@ function verify() {
 
   console.log('  JRE 体积:', (dirSizeBytes(jreDir) / 1024 / 1024).toFixed(1) + ' MB')
 
-  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'clip-path.mjs', 'sequence-window.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
+  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'review.mjs', 'timeline.mjs', 'clip-path.mjs', 'sequence-window.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
     'kit/resolve.mjs', 'kit/v1/index.ts', 'kit/v2/index.ts', 'kit/v2/fonts/NotoSansSC-Regular.subset.woff2']) {
     if (!existsSync(path.join(remotionOut, file))) {
       throw new Error(`缺少渲染脚本：${file}（项目工程渲染会失败）`)

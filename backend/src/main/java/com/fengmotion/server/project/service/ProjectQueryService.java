@@ -163,7 +163,7 @@ public class ProjectQueryService {
                 || isFailureAfterRender(creationState, creationAt, sceneAt)) {
             state = "failed";
         } else if (latestVersion > 0) {
-            boolean dirtyByCreation = "completed".equals(creationState)
+            boolean dirtyByCreation = ("edited".equals(creationState) || "completed".equals(creationState))
                     && !creationAskOnly
                     && creationAt != null
                     && (sceneAt == null || creationAt.isAfter(sceneAt));
@@ -190,7 +190,7 @@ public class ProjectQueryService {
     private static boolean hasFilmConfig(String rootPath) {
         if (rootPath == null || rootPath.isBlank()) return false;
         try {
-            return Files.isRegularFile(Path.of(rootPath).resolve(ProjectFilmConfig.FILE_NAME));
+            return Files.isRegularFile(Path.of(rootPath).resolve(ProjectFilmConfig.FILE_NAME), java.nio.file.LinkOption.NOFOLLOW_LINKS);
         } catch (RuntimeException ignored) {
             return false;
         }

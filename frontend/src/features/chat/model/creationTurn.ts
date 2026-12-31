@@ -420,7 +420,7 @@ export function missingReasons(c: RequirementChecks): string[] {
 }
 
 /** 失败原因的分类。优先按后端 errorCode（N-SK-FLOW RC7）判定；旧后端 / 旧记录没有错误码时按原文判定。 */
-export type FailureKind = 'timeout' | 'render' | 'start' | 'agent' | 'shutdown' | 'stopped' | 'other'
+export type FailureKind = 'payload' | 'timeout' | 'render' | 'start' | 'agent' | 'shutdown' | 'stopped' | 'other'
 
 export interface FailureCopy {
   kind: FailureKind
@@ -446,6 +446,8 @@ export function describeFailure(reason: string, errorCode?: string | null, draft
     : { kind, text, retryLabel, raw }
   /* 后端给了错误码就按码说，不再猜原文 */
   switch (errorCode) {
+    case 'payload_too_large':
+      return { ...mk('payload', '本轮对话里的图片或上下文体积超出了通道限制'), retryLabel: '压缩上下文并继续' }
     case 'agent_timeout': {
       const seconds = raw.match(/(\d+)\s*(?:秒|分钟)/)
       const minutes = seconds ? (raw.includes('分钟') ? Number(seconds[1]) : Math.max(1, Math.round(Number(seconds[1]) / 60))) : null

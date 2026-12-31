@@ -47,7 +47,7 @@ test('A2：MonitorStageEmpty 在有 framing 时空态、制作中、实时启动
 
   const runningHtml = renderToStaticMarkup(createElement(MonitorStageEmpty, {
     projectName: '示例', stage, framing, realRunning: true,
-    progressFrame: { url: '/qa.png', caption: 'qa' },
+    progressFrame: null,
     liveActivity: { phase: 'coding', activeActivity: 'tool', activeToolName: 'write', activeToolArgs: 'src/Scene.tsx', latestNarration: '正在写入主场景', toolCount: 2, reasoningCount: 1 },
   }))
   assert.match(runningHtml, /wb-framing-paper/)
@@ -57,6 +57,12 @@ test('A2：MonitorStageEmpty 在有 framing 时空态、制作中、实时启动
   assert.doesNotMatch(runningHtml, /正在写入主场景|已执行|段思考|已运行/)
   assert.doesNotMatch(runningHtml, /wb-progress-frame|\/qa\.png/)
 
+  const processHtml = renderToStaticMarkup(createElement(MonitorStageEmpty, {
+    projectName: '示例', stage, framing, realRunning: true,
+    progressFrame: { url: '/qa.png', caption: 'qa' },
+  }))
+  assert.match(processHtml, /过程预览 · qa/)
+  assert.doesNotMatch(processHtml, /正在创作首版画面/)
   const startingHtml = renderToStaticMarkup(createElement(MonitorStageEmpty, { projectName: '示例', stage, framing, liveStarting: true }))
   assert.match(startingHtml, /wb-framing-paper/)
   assert.match(startingHtml, /data-busy="liveStarting"/)

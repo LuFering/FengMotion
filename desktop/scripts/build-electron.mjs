@@ -57,7 +57,7 @@ function compile(entry, moduleArgs, finalName) {
    但产出名是 .js —— 而 package.json 有 "type": "module"，
    这个 .js 会被当成 ESM，CJS 的 main.cjs require 它会拿到空对象（已实测）。
    所以显式再编译一次并改名 .cjs，让 require 走 CommonJS 解析。 */
-const sharedModules = ['backend', 'launch', 'updater-core', 'updater', 'harness-cli', 'window-chrome', 'preferences', 'library', 'network']
+const sharedModules = ['backend', 'launch', 'updater-core', 'updater', 'harness-cli', 'window-chrome', 'preferences', 'save-film', 'library', 'network']
 const cjsArgs = ['--module', 'commonjs', '--moduleResolution', 'node10']
 for (const mod of sharedModules) {
   const entry = path.join(repoRoot, 'electron', `${mod}.ts`)

@@ -6,6 +6,7 @@ export interface IslandSignal {
   projectId?: string | null
   workflowId?: string
   requestId?: string
+  monitorRetry?: boolean
   stage: string
   status: 'running' | 'done' | 'waiting' | 'failed' | 'cancelled'
   progress?: number

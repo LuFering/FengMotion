@@ -143,7 +143,7 @@ export type LiveEvent =
   | ({ fm: 'live'; type: 'shortcut' } & LiveShortcut)
   | { fm: 'live'; type: 'deselect' }
   | { fm: 'live'; type: 'escape' }
-  | { fm: 'live'; type: 'reloading' }
+  | { fm: 'live'; type: 'reloading'; message?: string }
   | { fm: 'live'; type: 'disconnected' }
   | { fm: 'live'; type: 'build-error'; message: string | null }
   | { fm: 'live'; type: 'runtime-error'; message: string }

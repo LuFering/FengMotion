@@ -8,6 +8,7 @@ export const executables = ['chrome', 'ffmpeg', 'dsh', 'codex', 'claude', 'openc
 export type Executable = typeof executables[number]
 export type Credential = 'dashscope' | 'github'
 export type DesktopPreferences = {
+  taskNotifications: boolean
   tray: boolean
   reveal: boolean
   updates: boolean
@@ -52,6 +53,7 @@ export function normalizePreferences(raw: Partial<DesktopPreferences>, env = pro
     encoding: raw.encoding === 'software' ? 'software' : 'auto',
     proxyMode: raw.proxyMode === 'direct' || raw.proxyMode === 'custom' ? raw.proxyMode : 'system',
     proxy: typeof raw.proxy === 'string' && !raw.proxy.includes('@') ? raw.proxy : '',
+    taskNotifications: raw.taskNotifications !== false,
     tray: raw.tray === true, reveal: raw.reveal === true, updates: raw.updates !== false,
     autoAsr: typeof raw.autoAsr === 'boolean' ? raw.autoAsr : !/^(false|off|no|0)$/i.test(env.FENGMOTION_ASR_AUTO_DOWNLOAD ?? ''),
     // 0 仅表示桌面偏好的「自动」。保留旧版保存的单页上限和显式环境配置。
@@ -201,4 +203,14 @@ export async function inspectStorage(roots: ReturnType<typeof storageRoots>, cle
     } else cache += size
   }
   return { projects: Math.max(0, projects), cache, removed, models: await bytes(roots.asr) }
+}
+
+/** 锁屏只展示固定文案，不接收项目标题、用户输入或错误原文。 */
+export function taskNotice(enabled: boolean, focused: boolean, minimized: boolean, projectId: unknown, event: unknown) {
+  if (!enabled || (focused && !minimized) || typeof projectId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(projectId)) return null
+  const body = event === 'ready' ? '本轮创作已完成，可以预览了。'
+    : event === 'rendered' ? '正式成片已生成，点击查看版本和下载。'
+    : event === 'attention' ? '需要补充信息或审批，点击返回项目。'
+    : event === 'failed' ? '本轮创作已中断，点击查看原因和恢复方式。' : null
+  return body ? { projectId, body } : null
 }

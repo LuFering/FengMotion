@@ -1,5 +1,15 @@
 # 契约 · 工程源码实时预览
 
+## 画面更新与符号提示（2026-12-31）
+
+- `fm: live` 的 `reloading` 事件在刷新前可携带 `message`，内容为 JPEG 数据 URL。画面获取失败或超过 180 ms 就继续刷新。工作台仅在更新期间展示旧图并注明来源，收到 `ready` 或切换预览即丢弃。
+- 缺失导出的诊断增加 `reason: missing_export` 和 `availableAlternatives: string[]`。只通过 esbuild 静态读取编译器指出的项目模块或依赖，候选可能为空。不会执行模块或替用户修改源码。
+
+## 编译诊断与完整预渲染（2026-12-31）
+
+- 可写工作稿编译失败时，预览进程原子更新 `.fengmotion/live-preview-error.json`。只读诊断含 `file`（项目相对路径）、从 1 起的 `line` 和 `column`、缺失的 `symbol` 与简短 `message`。不可定位的字段为 null。成功编译时清除，历史只读预览不写。无新增 HTTP 写入口。
+- 平台后台预热在合成时长不超过 60 秒时使用正式编码，其余继续生成代理。播放状态协议不变。仅同指纹、同规格、同编码且通过完整性与视频探测的成片可用于出片，详见[工程决策](../../../docs/decisions/2026-12-31-预渲染成片复用.md)。
+
 ## 流畅代理（2026-12-28）
 
 已实现。GET、POST、DELETE `/api/projects/{projectId}/preview-render` 分别读取、开始和取消，后台提交携带 background=true、sourceHash 和 requestId，取消只带 background=true 与同一 requestId。状态包含 projectId、sourceHash、state（idle / rendering / ready / cancelled / failed）、progressPercent、videoPath、durationSeconds、width、height、fps、error。就绪后通过同一路径下的 video/{文件名} 读取 MP4。规格表示合成尺寸，缓存命中时元数据可能为空。

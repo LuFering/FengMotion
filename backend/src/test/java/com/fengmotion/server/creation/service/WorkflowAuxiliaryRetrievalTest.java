@@ -21,9 +21,9 @@ class WorkflowAuxiliaryRetrievalTest {
   var index=mock(SemanticIndex.class);
   when(index.search(query,CreationReferenceService.DEFAULT_KINDS,CreationReferenceService.DEFAULT_LIMIT)).thenReturn(new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,query,List.of("skill"),List.of(new SemanticIndex.Hit("skill","paper-style",0,"纸张排版风格",.8))));
   String block=new CreationReferenceService(index).resolveCandidates(root,instruction);
-  assertTrue(block.contains("paper-style"));assertTrue(block.contains("library.mjs read"));assertTrue(block.contains("不替代主工作流"));
+  assertTrue(block.contains("paper-style"));assertTrue(block.contains("library.mjs"));assertFalse(block.contains("library.mjs read"));assertFalse(block.contains("--out "));assertTrue(block.contains("不替代主工作流"));
   assertTrue(Files.isRegularFile(root.resolve(".fengmotion/tools/library.mjs")));
-  assertTrue(SkillBrief.instructionBlock(plan).contains("不是辅助能力白名单"));
+  assertTrue(SkillBrief.instructionBlock(plan).contains("辅助参考不改变主流程绑定"));
  }
  @Test void skillsOffRoundDoesNotRetrieveSkills()throws Exception{
   Files.writeString(root.resolve("prompt.original.md"),"深夜都市爱情 MV");
@@ -33,7 +33,7 @@ class WorkflowAuxiliaryRetrievalTest {
   verify(index).search("深夜都市爱情 MV",CreationReferenceService.NO_SKILL_KINDS,CreationReferenceService.DEFAULT_LIMIT);
   assertFalse(CreationReferenceService.NO_SKILL_KINDS.contains("skill"));
   assertTrue(block.contains("lemo:rain-night"));
-  assertTrue(block.contains("--kinds capability,technique"));assertFalse(block.contains("--kinds capability,skill"));
+  assertTrue(block.contains("capability、technique"));assertFalse(block.contains("--kinds capability,skill"));
   assertTrue(block.contains("不用技能"));assertFalse(block.contains("本轮选定技能"));
   assertTrue(Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG)).contains("范围：capability、technique"));
  }

@@ -212,7 +212,10 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   useEffect(() => {
     const player = playerRef.current
     if (!player || !resolved) return
-    const saveFrame = () => sessionStorage.setItem(FRAME_KEY, String(player.getCurrentFrame()))
+    const saveFrame = (event: Event & { snapshot?: Promise<string | undefined> }) => {
+      sessionStorage.setItem(FRAME_KEY, String(player.getCurrentFrame()))
+      event.snapshot = captureCanvas(resolved.width, resolved.height).then(r => r.ok ? r.image : undefined)
+    }
     window.addEventListener('fm-before-reload', saveFrame)
     const saved = Number(sessionStorage.getItem(FRAME_KEY))
     sessionStorage.removeItem(FRAME_KEY)

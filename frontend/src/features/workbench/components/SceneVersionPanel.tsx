@@ -200,7 +200,7 @@ export function SceneVersionPanel({
     try {
       const visual = versionVisual(projectId, item)
       const outcome = await downloadDeliverable(visual, exportFileName(projectName, item.version, visual.file))
-      onNotice?.(outcome.message)
+      if (!outcome.notified) onNotice?.(outcome.message)
     } finally {
       downloadingRef.current = false
       setDownloadingVersion(null)

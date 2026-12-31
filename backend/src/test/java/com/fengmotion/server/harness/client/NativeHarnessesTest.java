@@ -104,6 +104,28 @@ for line in sys.stdin:
         }
     }
 
+    @Test void payloadTooLargeStopsAtFirstRetry() throws Exception {
+        var harness = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method')
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'high'}]}],'nextCursor':None}}),flush=True)
+ if m=='thread/start': print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-diag'}}}),flush=True)
+ if m=='turn/start':
+  print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-diag'}}}),flush=True)
+  print(json.dumps({'method':'error','params':{'threadId':'thr-diag','turnId':'turn-diag','willRetry':True,'error':{'message':'reconnecting','additionalDetails':'413 Payload Too Large'}}}),flush=True)
+""");
+        try {
+            var error = assertThrows(java.io.IOException.class, () -> harness.runCreation(
+                    new NativeHarnesses.Selection("codex", "a", "high"), dir, "test", List.of(),
+                    new Listener(new StringBuilder()), Duration.ofSeconds(5), process -> {}));
+            assertEquals("payload_too_large", error.getMessage());
+        } finally {
+            harness.shutdownPools();
+        }
+    }
+
     @Test void codexForwardsWillRetryTerminalErrorAndContextCompaction() throws Exception {
         var harness = adapter("codex", """
 import sys,json
