@@ -5,6 +5,7 @@
 ## 未发布
 
 - 修复同一对话在只读规划（Plan）与正式制作之间切换，或切换工作目录/模型/推理强度时，热进程池未关闭同会话旧进程导致 Codex 自锁并报错「会话正被其他客户端占用」的问题；`compactSession` 路径同步清理同会话残留热进程。
+- 修复工作区上层目录为符号链接（如软链至数据盘）时，`ManagedPaths` 误拦导致保存工程快照、实时预览与出片报「快照目录不能是符号链接」的问题；锚点目录自身及项目内部子路径仍严格禁止符号链接与越界。
 - 修复非打包直装形态（以单文件方式启动 `electron app/main.cjs`）下 `app.getVersion()` 返回 `0.0` 导致更新器误判为 `v0.0 → v0.2.3` 的问题，新增 `app/package.json` / `desktop/package.json` 版本回退读取，并让 `install-desktop.mjs` 与 `deploy-desktop.mjs` 同步写入最小 `app/package.json`。
 
 ## 0.2.3 · 2026-12-31
