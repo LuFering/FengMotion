@@ -53,7 +53,7 @@ export function ProjectDesk({ domain, projectId, props, member, members, target,
   const task = crew.items.find(t => t.projectId === projectId && t.taskId === requested?.taskId && t.botId === requested.registryId)
   const locate = () => props.onLocate({ projectId, sessionId: requested?.sessionId, trackId: requested?.trackId ?? task?.trackId })
   const actions = { ...crew, projectId, seek: (seconds: number) => props.onLocate({ projectId, sessionId: requested?.sessionId, seconds }),
-    append: (text: string) => void run(() => registry.dispatch({ kind: 'draft', projectId, text })) }
+    append: (text: string) => void run(() => registry.shortcut({ kind: 'draft', projectId, text })) }
   if (domain === 'environment') return <div className="agent-project">
     {assignment}
     <EnvironmentDesk member={member} project={projectId} crew={actions}

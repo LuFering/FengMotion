@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { newPreviews } from '../model/members'
-import { AgentContext } from './context'
+import { AgentContext, type EnvironmentHint } from './context'
 import { ActionRegistry } from './registry'
+import { useBotSessions } from './useBotSessions'
 import type { Adapter, Domain } from './catalog'
 
 function storage() {
@@ -10,6 +11,12 @@ function storage() {
 
 export function AgentProvider({ adapter, children }: { adapter: Adapter; children: ReactNode }) {
   // 设置中第一次指定模型时仍使用协作页的成员 ID，保留该成员尚未发送的草稿。
+  const [environmentHint, announceEnvironment] = useState<EnvironmentHint>()
+  useEffect(() => {
+    if (!environmentHint) return
+    const timer = window.setTimeout(() => announceEnvironment(undefined), environmentHint.taskId ? 5000 : 8500)
+    return () => window.clearTimeout(timer)
+  }, [environmentHint])
   const [chatHost, setChatHost] = useState<HTMLDivElement | null>(null)
   const [previews] = useState(newPreviews)
   const [focusDomain, setFocus] = useState<Domain>()
@@ -17,6 +24,7 @@ export function AgentProvider({ adapter, children }: { adapter: Adapter; childre
   const [requested, setRequested] = useState<{ draft: string }>()
   const [registry] = useState(() => new ActionRegistry(adapter, storage()))
   const state = useSyncExternalStore(registry.subscribe, registry.read)
+  const sessions = useBotSessions(adapter, state)
   const [visible, setVisible] = useState(false)
   const summon = useCallback((draft = '') => { setRequested({ draft }); setVisible(true) }, [])
   const { active } = state
@@ -72,6 +80,6 @@ export function AgentProvider({ adapter, children }: { adapter: Adapter; childre
       window.removeEventListener('pointerdown', outside, true)
     }
   }, [toggle, open])
-  return <AgentContext value={{ ...state, chatHost, setChatHost, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
+  return <AgentContext value={{ ...state, sessions, environmentHint, announceEnvironment, chatHost, setChatHost, previews, openBotSettings: adapter.openBotSettings, scope: adapter.scope, registry, perform: registry.perform,
     folded, fold, review, open, toggle, summon, requested, focusDomain, consumeDomain }}>{children}</AgentContext>
 }

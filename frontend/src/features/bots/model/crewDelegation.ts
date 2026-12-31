@@ -15,7 +15,7 @@ export function delegationText(role: CrewRole | 'environment', input: CrewDispat
   const text = input.text
   if (!text?.trim()) return text
   const supportsText = role === 'script' || role === 'polish' || (role === 'subtitle' && mention)
-    || (role === 'environment' && (input.scout?.mode === 'advisory' || (input.scout?.mode === 'capture' && !input.scout.steps)))
+    || (role === 'environment' && input.scout?.mode === 'advisory')
   const result = supportsText && instruction.trim() ? text + '\n\n项目内补充要求\n' + instruction.trim() : text
   if (result.length > 8000) throw new Error('原稿和专员补充要求合计不能超过 8000 字，请缩短后再试。')
   return result
@@ -23,7 +23,7 @@ export function delegationText(role: CrewRole | 'environment', input: CrewDispat
 
 export function delegationTitle(roster: Roster | undefined, input: CrewDispatch) {
   const member = delegationMember(roster, input.botId)
-  const action = input.scout ? { index: '整理事实索引', capture: '抓拍授权界面', advisory: '核对授权环境' }[input.scout.mode]
+  const action = input.scout ? { index: '查看事实索引', advisory: '核对授权环境' }[input.scout.mode]
     : input.previousTaskId ? '续答' : roleTitle(member.role)
   return member.name + ' · ' + action
 }
@@ -69,7 +69,7 @@ export function delegationCeiling({ binding, botId, locked, apply, harness, perm
   if (binding && binding.botId !== botId) return harness || apply ? 'deny' : 'ask'
   if (apply) return binding?.mode === 'advisory' ? 'deny' : 'ask'
   if (binding && binding.mode !== 'auto') return 'ask'
-  // 环境点名由服务端根据原话确定是否抓拍，审批前不能把它当成普通问答自动放行。
+  // 工作台点名沿用原项目委托上限，无法取得环境写工具。
   if (harness && botId === 'environment') return 'ask'
   if (harness && permission !== 'full_access' && permission !== 'auto') return 'ask'
 }

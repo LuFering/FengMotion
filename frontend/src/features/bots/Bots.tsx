@@ -12,6 +12,7 @@ import { BotContacts } from './components/BotContacts'
 import { StudioGlyph } from './components/StudioGlyph'
 import { Journal } from './components/Journal'
 import { canDelegate, DOMAINS, policies, type Domain, type Policy } from './agents/catalog'
+import { labels } from './agents/sessionEffects'
 import { BotTitleSlot, useAgents } from './agents/context'
 import { ProjectDesk } from './components/ProjectDesk'
 import { registryId } from './services/memberProfiles'
@@ -26,12 +27,13 @@ import './styles/space.css'
 
 const stateOf = (policy: Policy) => statusOf(policy === 'allow' ? 'done' : policy === 'ask' ? 'waiting' : 'idle').s
 
-export function Bots(props: BotsPageProps & { currentProjectId?: string; initialPartner?: string }) {
+export function Bots(props: BotsPageProps & { currentProjectId?: string; initialPartner?: string; globalTarget?: { projectId?: string | null; requestId: string } }) {
   const { projects, launch, onProjectChange } = props
   const { bots, runs, saveError } = useBotStore()
-  const { specialists, focusDomain, consumeDomain, registry, previews, openBotSettings } = useAgents()
+  const { specialists, sessions, focusDomain, consumeDomain, registry, previews, openBotSettings } = useAgents()
   const members = useMemo(() => availableMembers(bots, previews), [bots, previews])
-  const [selection, select] = useState<string>()
+  const [selection, select] = useState<string | null | undefined>(props.globalTarget ? props.globalTarget.projectId ?? null : undefined)
+  const [globalTarget, setGlobalTarget] = useState(props.globalTarget)
   const titleSlot = useContext(BotTitleSlot)
   const [memberId, setMember] = useState(props.initialPartner)
   const [expanded, expand] = useState<Domain | undefined>(() => !props.initialPartner ? undefined
@@ -39,8 +41,7 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
   const [target, setTarget] = useState(launch)
   const [previous, remember] = useState<BotsPageProps['launch']>()
   const [history, showHistory] = useState(false)
-  const project = projects.find(p => p.id === (selection ?? launch?.projectId ?? props.currentProjectId))
-    ?? (!selection && !launch ? projects[0] : undefined)
+  const project = projects.find(p => p.id === (selection === undefined ? launch?.projectId ?? props.currentProjectId : selection))
   const member = expanded === 'environment' ? members.find(m => registryId(m, members) === 'environment')
     : memberId === undefined ? members.find(m => m.templateId !== 'environment') : members.find(m => m.id === memberId)
   const partner = expanded && canDelegate(expanded) ? member : undefined
@@ -57,7 +58,9 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
     showHistory(false)
   }
   const visit = async (domain: Domain) => {
-    try { await registry.dispatch({ kind: 'visit', domain }) }
+    try {
+      await registry.shortcut(domain === 'studio' && project ? { kind: 'open', projectId: project.id } : { kind: 'visit', domain })
+    }
     catch (e) { toast(e instanceof Error ? e.message : '无法打开专员。') }
   }
   useEffect(() => { onProjectChange?.(project?.id ?? null) }, [onProjectChange, project?.id])
@@ -65,6 +68,13 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
   useEffect(() => {
     if (focusDomain === 'environment') consumeDomain()
   }, [focusDomain, consumeDomain])
+  if (props.globalTarget !== globalTarget) {
+    setGlobalTarget(props.globalTarget)
+    if (props.globalTarget) {
+      select(props.globalTarget.projectId ?? null)
+      choose()
+    }
+  }
   if (launch && launch !== previous && projects.some(p => p.id === launch.projectId)) {
     remember(launch)
     showHistory(false)
@@ -121,8 +131,8 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
       {projects.length > 0 && <>
         <span className="agent-divider" />
         <MenuSelect label="" quiet ariaLabel="协作项目" icon={<UiIcon icon={SemIcons.creation} size="sm" />}
-          value={project?.id ?? ''} options={projects.map(p => ({ value: p.id, label: p.name }))}
-          placeholder="选择项目" onChange={id => { select(id); setTarget(undefined); showHistory(false) }} />
+          value={project?.id ?? '@app'} options={[{ value: '@app', label: '全应用' }, ...projects.map(p => ({ value: p.id, label: p.name }))]}
+          placeholder="选择项目" onChange={id => { select(id === '@app' ? null : id); setTarget(undefined); showHistory(false) }} />
       </>}
       <span className="agent-spacer" />
       {project && <HintTooltip label="打开项目工作台" side="bottom">
@@ -141,9 +151,12 @@ export function Bots(props: BotsPageProps & { currentProjectId?: string; initial
       </HintTooltip>
     </header>
     <div className="agent-page">
+      {!history && (!expanded || expanded === 'environment') && sessions.roster.some(g => !expanded || g.actor === expanded) &&
+        <div className="agent-assigned" aria-label="工具绿灯">{sessions.roster.filter(g => !expanded || g.actor === expanded).map(g =>
+          <Button key={g.actor + ':' + g.tool} size="xs" variant="ghost" onClick={() => void sessions.revoke(g)}>收回绿灯 · {labels[g.tool] ?? g.tool}</Button>)}</div>}
       {props.projectError && <p role="alert">暂时无法读取项目。<Button size="xs" variant="ghost" onClick={props.onRetryProjects}>重试</Button></p>}
       {saveError && <p role="alert">{saveError}</p>}
-      {history ? <Journal /> : !expanded ? <ActionComposer key={project?.id ?? ''} project={project} members={members} select={choose} /> :
+      {history ? <Journal /> : !expanded ? <ActionComposer key={project?.id ?? ''} project={project} members={members} select={choose} target={project?.id === (globalTarget?.projectId ?? undefined) ? globalTarget?.requestId : undefined} /> :
         chosen && spec && <>
           {(!canDelegate(expanded) || !project || !member) && assignment}
           {!canDelegate(expanded) ? <div className="agent-hello agent-tool" data-domain={expanded}>

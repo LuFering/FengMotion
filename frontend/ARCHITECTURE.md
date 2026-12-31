@@ -8,6 +8,14 @@
 
 `RightPanel` 连接失败卡与会话压缩，`WorkbenchMonitor` 展示实时重连。`creationTurnsStore` 跟踪运行中的会话，`settings/model/notifications` 去重并转交桌面桥。`App` 处理通知导航。`ProjectsHome` 仅在项目菜单展开时查询缓存。`live-preview/server.mjs` 管理编译诊断文件。
 
+## 环境源库与析境（2026-12-31）
+
+- `features/library/EnvironmentLibrary` 与 `LibraryHeaderTabs` 承载来源登记和管理，工作台 `EnvironmentInjectDialog` 复用 `api/projectEnvironments` 挂载、刷新或单独注入。
+- `features/bots/agents/useBotSessions` 提交原话、订阅会话与投票，`sessionEffects` 只消费已认领的白名单效果。`components/SessionTurn` 展示折叠过程、审批与模型正文，`EnvironmentDelivery` 附事实、实拍、补拍和预填入口。
+- `useBotSessions` 在执行窗口按回合保存界面撤销回调。`sessionEffects.undoTurn` 逆序恢复主题和页面，逐步核对状态并跳过与手动修改冲突的操作。
+- 工作台 `EnvironmentInjectDialog` 的入口检查当前项目来源，按授权提示或自动请求刷新。列表核对中保留源绑定与操作。
+- `AgentProvider` 传递当前项目提示和任务定位，`app/DynamicIsland` 只负责短提示和入口。
+
 ## Bot 对话（2026-12-30）
 
 - `features/bots/model/dialogue` 按项目、本机成员和工程名册身份组装消息，区分运行与任务标识，校验引用和可预演的秒数。`components/Dialogue` 复用提问、回复、流式文字和审批落点，全局指令与项目委托各自保留执行入口。
@@ -94,7 +102,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 前端为 React + TypeScript + Vite 单页应用（`src/`）：
 
 - 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、Bot 协作空间 `Bots`、资源库入口、社区占位。
-- **全局 Bot**　`features/bots/agents` 下的 `catalog` 定义类型与可用边界，`commands` 解析应用指令，`actions` 声明参数、风险与范围，`registry` 管理策略、待审请求、记录和撤销。`App` 注入真实应用适配器，`AgentProvider` 跨视图保留状态。`DynamicIsland` 主行复用 `IslandCommand`，`AppToast` 的右下槽承载 `AgentNotice`。跨页预填和发起制作由 `workbench/services/agentHandoff` 与工作台处理。
+- **全局 Bot**　`features/bots/agents/catalog` 定义类型和页面白名单，`actions` 仅核对效果参数与作用域。`registry` 保留用户快捷操作、本地专员回调、指派与偏好。`App` 注入真实应用适配器，`AgentProvider` 保留跨页会话。`DynamicIsland` 和 `IslandCommand` 支持输入、待审与回复定位。跨页预填和发起制作由 `workbench/services/agentHandoff` 与工作台处理。
 - **项目协作**　`features/bots/Bots` 管理项目与当前对话。`AppTitleBar` 在灵动岛左侧常驻 `BotContacts`。`app/islandFeed.partnerSignals` 从现有实况提取标识与状态，`features/bots/model/partnerActivity` 按项目和成员合并，`PartnerPresence` 展示角标。点头像通过 `PartnerContext` 按实况 ID 定位 `DynamicIsland` 的 `IslandRail`，前端审批沿用 `AgentProvider.review`。Bot 页通过 `BotTitleSlot` 原地切换对话，其他页面经导航守卫进入选中的搭档。`BotModelButton` 复用 Harness 的 `ModelCapsule`，全局选择与工作台共享，成员选择与设置共用 `saveMemberPreference`。`ActionComposer` 承载全局对话、点名草稿和专员入口，`ProjectDesk` 组合 `ProjectDialogue` 与勘景入口，`Journal` 检索审计摘要。`AgentNotice` 通过 Portal 把同一审批卡放在对话内，离开后复用通知槽。历史稿件、会话、采用和项目委托复用原存储及服务。`model/crewDelegation` 核验对象与点名权限。`LibraryAgent` 统一承载素材、参考片与工作流的只读检查和后续动作，检查规则和执行回调由各自业务域提供。
 - 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 

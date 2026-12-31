@@ -144,7 +144,7 @@ final class AcpHarnesses {
         env.put("OPENCODE_CONFIG_CONTENT", "{\"permission\":{\"*\":\"deny\"},\"tools\":{\"*\":false}}");
         env.put("OPENCODE_PERMISSION", "{\"*\":\"deny\"}");
         var process = new DshProcess(builder.redirectError(ProcessBuilder.Redirect.DISCARD).start(), true);
-        var session = new AcpSession(process, json);
+        var session = new AcpSession(process, json, (root, tool) -> false);
         try (var registration = ActiveProcessRegistry.register(cancelKey, session::cancel, process::close)) {
             return session.run(selection, cwd, prompt, null, List.of(), listener, budget, null);
         } catch (Exception failure) {

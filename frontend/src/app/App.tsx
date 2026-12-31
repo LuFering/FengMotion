@@ -77,6 +77,7 @@ const Workbench = lazy(() => loadWorkbench().then(m => ({ default: m.Workbench }
 const ProjectsHome = lazy(() => import('@/features/project/ProjectsHome').then(m => ({ default: m.ProjectsHome })))
 const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
 const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ default: m.Assets })))
+const EnvironmentLibrary = lazy(() => import('@/features/library/EnvironmentLibrary'))
 const FxLibrary = lazy(() => import('@/features/fx/FxLibrary').then((m) => ({ default: m.FxLibrary })))
 const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m) => ({ default: m.RefLibrary })))
 const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
@@ -121,7 +122,7 @@ function AppContent({ onReady }: AppProps) {
   })
   const [lastLibraryView, setLastLibraryView] = useState<LibraryTab>(() => {
     const raw = initialQuery.get('view')
-    return raw === 'reference' || raw === 'knowledge' ? raw : 'assets'
+    return raw === 'reference' || raw === 'knowledge' || raw === 'environments' ? raw : 'assets'
   })
   /**
    * 制作工作台是**两级**的：
@@ -330,13 +331,15 @@ function AppContent({ onReady }: AppProps) {
   else if (homeTransfer?.agentTextVersion != null && (homeTransfer.projectId !== openProject || homeTransfer.sessionId !== activeWorkbenchSessionId)) {
     setHomeTransfer(null)
   }
-  const [botProject, setBotProject] = useState<string | null>(null)
+  const [botProject, setBotProject] = useState<string | null>()
   const [crewDestination, setCrewDestination] = useState<CrewDestination>()
   if (view !== 'production' && crewDestination) setCrewDestination(undefined)
   // 跨页面点名只切换初始对话，不创建成员或提交委托。
   const [initialPartner, setInitialPartner] = useState<string>()
   if (view !== 'bots' && initialPartner) setInitialPartner(undefined)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
+  const [botTurn, setBotTurn] = useState<{ projectId?: string | null; requestId: string }>()
+  if (view !== 'bots' && botTurn) setBotTurn(undefined)
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
   const [workflowLaunch, setWorkflowLaunch] = useState<WorkflowLaunch | null>(null)
@@ -398,7 +401,7 @@ function AppContent({ onReady }: AppProps) {
   const go = (v: string) => {
     /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直遮挡内容 */
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-    if (v === 'assets' || v === 'reference' || v === 'knowledge') setLastLibraryView(v)
+    if (v === 'assets' || v === 'reference' || v === 'knowledge' || v === 'environments') setLastLibraryView(v)
     if (v !== view) navigation.request(() => {
       setView(v as View)
     })
@@ -414,7 +417,7 @@ function AppContent({ onReady }: AppProps) {
   const inWorkbench = view === 'production'
   const compactNavQuery = inWorkbench ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
   const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'
-  const activeProject = view === 'bots' ? botProject ?? current?.id : current?.id
+  const activeProject = view === 'bots' && botProject !== undefined ? botProject ?? undefined : current?.id
   const directorSession = activeProject === openProject ? activeWorkbenchSessionId : sessionForProject(activeProject ?? null)
   /** 项目相同也可能已经切换对话。每次导航或换会话均使旧的异步交接失效。 */
   const locationRef = useRef({ view, openProject, activeProject, directorSession })
@@ -529,7 +532,7 @@ function AppContent({ onReady }: AppProps) {
   }
   const returnLocation = creationReturn ?? (current
     ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
-  const resourceView = ['assets', 'knowledge', 'reference', 'methods', 'bots'].includes(view)
+  const resourceView = ['assets', 'knowledge', 'environments', 'reference', 'methods', 'bots'].includes(view)
   const returnToCreation = resourceView && returnLocation ? {
     label: returnLocation.view === 'home' ? '首页'
       : projects.list.find((project) => project.id === returnLocation.project)?.name ?? '我的创作',
@@ -827,6 +830,14 @@ function AppContent({ onReady }: AppProps) {
     if (navigation.hasUnsaved() || navigation.getSnapshot()) throw new Error('当前编辑还没有保存，请先保存或放弃更改。')
   }
   const adapter: Adapter = {
+    openTurn: ({ actor, projectId, requestId }) => navigation.request(() => {
+      if (projectId && !projects.list.some(project => project.id === projectId)) return
+      if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+      setBotProject(projectId ?? null)
+      setBotTurn(actor === 'global' ? { projectId, requestId } : undefined)
+      setBotLaunch(actor === 'environment' && projectId ? { view: 'crew', registryId: 'environment', projectId, taskId: requestId } : undefined)
+      setView('bots')
+    }),
     scope: { view, projectId: activeProject, sessionId: directorSession, projects: projects.list.map(({ id, name }) => ({ id, name })),
       theme: settings.theme, followSystemTheme: settings.followSystemTheme },
     theme: (theme, follow) => {
@@ -1110,7 +1121,7 @@ function AppContent({ onReady }: AppProps) {
               {isSub && current && view === 'render' && (
                 <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
-              {(view === 'assets' || view === 'knowledge' || view === 'reference') && (
+              {(view === 'assets' || view === 'knowledge' || view === 'environments' || view === 'reference') && (
                 <LibraryPages>
                   {/* 创作资产是例外：既可作为项目内的上下文视图，
                       也可作为不带项目过滤的全局入口 */}
@@ -1124,6 +1135,10 @@ function AppContent({ onReady }: AppProps) {
                               backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
                     </Suspense>
                   )}
+                  {view === 'environments' && <Suspense fallback={<LoadingState rows={3} variant="grid" label="正在加载环境源" />}>
+                    <EnvironmentLibrary project={current} projects={projects.list} onSwitch={go}
+                      onBack={() => returnToCreation ? returnToCreation.onReturn() : go('home')} />
+                  </Suspense>}
                   {view === 'knowledge' && (
                     <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
                       <FxLibrary projects={projects}
@@ -1160,7 +1175,7 @@ function AppContent({ onReady }: AppProps) {
               )}
               {view === 'bots' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
-                  <Bots initialPartner={initialPartner} currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
+                  <Bots globalTarget={botTurn} initialPartner={initialPartner} currentProjectId={current?.id} projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
                         onSkills={packageId => navigation.request(() => {
                           setWorkflowLaunch({ projectId: botProject ?? '', skills: true, packageId })
                           setView('methods')

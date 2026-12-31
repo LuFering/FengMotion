@@ -16,6 +16,7 @@ export type ViewId =
   | 'production'
   | 'assets'
   | 'render'
+  | 'environments'
   | 'knowledge'
   | 'reference'
   | 'methods'
@@ -59,6 +60,7 @@ export interface NavNode {
 export const LIBRARY_VIEWS: NavLeaf[] = [
   { id: 'assets',     label: '我的素材', icon: 'image',     hint: '自己的图片 / 视频 / 音频' },
   { id: 'reference',  label: '参考片库', icon: 'reference', hint: '参考片段、运镜与节奏' },
+  { id: 'environments', label: '环境', icon: 'layers', hint: '复用已授权目录与预览地址' },
   { id: 'knowledge',  label: '特效库',   icon: 'fx',        hint: '特效 / 转场 / 动画做法' },
 ]
 
@@ -97,6 +99,7 @@ export const VIEW_META: Record<ViewId, { title: string; hint: string }> = {
   production: { title: '制作工作台', hint: '监看画面、时间线与 AI 对话' },
   assets:     { title: '我的素材', hint: '自己的图片/视频/音频/生成文件，导入与复用' },
   render:     { title: '发布与验收', hint: '能交付什么、缺什么、验收结果' },
+  environments: { title: '环境源库', hint: '管理可复用的本机来源' },
   knowledge:  { title: '特效库', hint: '特效/场景设计/转场/动画的实现方法，供工作流检索调用' },
   reference:  { title: '参考片库', hint: '参考视频的画面段、机位运动、节奏与风格知识' },
   methods:    { title: '工作流', hint: '制作方案：步骤、节点、提示词与检查要求' },

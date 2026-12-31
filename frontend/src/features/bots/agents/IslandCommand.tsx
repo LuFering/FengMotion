@@ -7,11 +7,10 @@ import { Input } from '@/shared/ui/input'
 import { toast } from '@/shared/lib/toast'
 import { VIEW_META } from '@/shared/navigation/views'
 import { useAgents } from './context'
-import { pages, parseCommand } from './commands'
-import { DOMAINS, domains, THEME, type Command, type Theme } from './catalog'
+import { DOMAINS, domains, pages, THEME, type Shortcut, type Theme } from './catalog'
 
 export function IslandCommand() {
-  const { registry, scope, active, requested, toggle, review } = useAgents()
+  const { registry, sessions, scope, active, requested, toggle, review } = useAgents()
   const [text, setText] = useState(requested?.draft ?? '')
   const field = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { field.current?.focus({ preventScroll: true }) }, [requested])
@@ -22,18 +21,21 @@ export function IslandCommand() {
       {label}<UiIcon icon={SemIcons.shield} size="sm" /></Button>
       : <span className="fm-island-content" data-phase="running" role="status">{label}<span className="fm-island-eq"><i /><i /><i /><i /></span></span>
   }
-  const execute = async (command: Command | string) => {
-    if (typeof command === 'string') { toast(command); field.current?.focus(); return }
-    const before = registry.read().history[0]?.id
+  const execute = async (command: Shortcut) => {
+    toggle()
     try {
-      const pending = registry.dispatch(command)
-      toggle()
-      await pending
-    } catch (e) {
-      if (registry.read().history[0]?.id === before) toast(e instanceof Error ? e.message : '无法执行指令。')
-    }
+      const { summary, undo } = await registry.shortcut(command)
+      if (undo && command.kind === 'theme') toast(summary, { action: { label: '撤销', run: () => {
+        try { undo() } catch { toast('主题已再次变更。') }
+      } } })
+    } catch (e) { toast(e instanceof Error ? e.message : '无法执行快捷操作。') }
   }
-  const choices: { group: string; label: string; command: Command }[] = [
+  const send = async () => {
+    if (!text.trim() || sessions.busy('global')) return
+    try { await sessions.send('global', text.trim(), { island: true }); toggle() }
+    catch (e) { toast(e instanceof Error ? e.message : '未能发送。') }
+  }
+  const choices: { group: string; label: string; command: Shortcut }[] = [
     ...Object.keys(THEME).filter(t => t !== scope.theme).map(t => ({
       group: '切换主题', label: THEME[t as Theme], command: { kind: 'theme' as const, theme: t as Theme },
     })),
@@ -45,16 +47,16 @@ export function IslandCommand() {
     ...scope.projects.map(p => ({ group: '项目', label: p.name, command: { kind: 'open' as const, projectId: p.id } })),
   ]
   return <div className="fm-island-command" aria-label="全局 Bot" role="region">
-    <Input ref={field} aria-label="给全局 Bot 下指令" value={text} maxLength={20000}
+    <Input ref={field} aria-label="给全局 Bot 下指令" value={text} maxLength={12000}
       placeholder="打开素材库，或新建项目 春日…" onChange={e => setText(e.target.value)}
       onKeyDown={e => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void execute(parseCommand(text, scope)) }
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
       }} />
     <MenuSelect label="操作" ariaLabel="选择操作" value="" allValue="" quiet align="end"
       options={choices.map(({ group, label }, i) => ({ value: String(i), label, group }))}
       onChange={index => void execute(choices[Number(index)].command)} />
     {text.trim() ? <HintTooltip label="执行指令" kbd="Enter" side="bottom"><Button size="icon-xs" className="agent-submit"
-      aria-label="执行指令" onClick={() => void execute(parseCommand(text, scope))}><UiIcon icon={SemIcons.arrowUp} size="sm" /></Button></HintTooltip>
+      aria-label="执行指令" disabled={sessions.busy('global')} onClick={() => void send()}><UiIcon icon={SemIcons.arrowUp} size="sm" /></Button></HintTooltip>
       : <HintTooltip label="收起" kbd="Esc" side="bottom"><Button variant="ghost" size="icon-xs" aria-label="收起指令" onClick={toggle}>
         <UiIcon icon={SemIcons.close} size="sm" /></Button></HintTooltip>}
   </div>

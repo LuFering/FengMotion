@@ -12,6 +12,7 @@ const TABS = [
   { id: 'assets', label: '我的素材', icon: SemIcons.image },
   { id: 'reference', label: '参考片库', icon: SemIcons.reference },
   { id: 'knowledge', label: '特效库', icon: SemIcons.fx },
+  { id: 'environments', label: '环境', icon: SemIcons.layers },
 ] as const
 
 /** 导入目标取自当前分区。窄窗收起次级动作的文字，保留名称与待发送数量。 */
@@ -70,7 +71,7 @@ export function LibraryHeaderTabs({
         {importAction && (
           <Button size="sm" type="button" className="lib-import-btn" disabled={importAction.disabled}
             title={importAction.title ?? importAction.label} aria-label={importAction.label} onClick={importAction.onClick}>
-            <UiIcon icon={active === 'knowledge' ? SemIcons.github : SemIcons.upload} size="sm" />
+            <UiIcon icon={active === 'knowledge' ? SemIcons.github : active === 'environments' ? SemIcons.plus : SemIcons.upload} size="sm" />
             <span>{importAction.label}</span>
           </Button>
         )}

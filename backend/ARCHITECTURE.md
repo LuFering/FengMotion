@@ -8,6 +8,16 @@
 
 `render/service/PreviewMaster` 生成和核对正式编码凭据，`creation/service/ProjectFilmRenderService` 负责快照、版本提交和回滚。`project/api/ProjectCacheController` 只接收项目 ID，`ArtifactMaintenance` 在项目锁和 `ManagedPaths` 保护下统计、清理。
 
+## 全局 Bot 与析境工具会话（2026-12-31）
+
+- `creation/api/BotSessionController` 提供消息、SSE、投票、停止和撤权。`creation/service/BotSessions` 管理回合身份、上下文与终态，`BotEvents` 发送快照。`BotToolGrants` 通过 `project/store/LocalStateStore` 持久化工具授权。
+- `BotTextEditor.runTools` 复用 `harness/client/NativeHarnesses` 的隔离执行与 `BotToolAdapter`。`BotSessionTools` 实现 `CodexTurnTools`，复用 `ToolPermissions` 和 `creation/store/PendingApprovalStore`。DSH 采用无工具模型桥。见[决策](../docs/decisions/2026-12-30-Bot工具会话与审批边界.md)。
+- `BotSessionTools` 按工具字段调用 `common/LocalPrivacy` 校验参数。`BotToolAdapter` 负责受限会话的整条响应校验和一次格式纠偏。`BotSessions` 负责回合失败分类，分别生成用户提示和脱敏诊断。
+
+## 环境源库（2026-12-30）
+
+`project/api/EnvironmentSourceController` 处理宿主授权入口，`project/service/EnvironmentLibrary` 维护私有源和绑定，`EnvironmentChanges` 核对跟踪文件、重点路径及元数据，比较快照。`ProjectEnvironmentService` 负责有界核对、提取、索引与快照交换。`BotArchitecture` 投影挂载与刷新事实，并保留旧委托的只读查询。
+
 ## 环境勘景与透明回执（2026-12-29）
 
 `project/service/ProjectEnvironmentService` 绑定私有授权、快照与抓拍，`EnvironmentSource` 处理限额和路径，`EnvironmentFacts` 生成事实文件。`creation/service/EnvironmentTools` 供父回合和析境共用。`BotArchitecture` 执行只读架构任务，`BotReceipt` 投影新旧账本，`common/LocalPrivacy` 处理宿主信息。抓拍桥在 `remotion/env-live-capture.mjs`。

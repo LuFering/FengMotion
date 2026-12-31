@@ -30,33 +30,65 @@ final class BotToolAdapter {
                 """;
         if (tools instanceof EnvironmentTools) protocol = "\n" + tools.instructions()
                 + " 没有原生工具时仅回复单个 JSON，例如 {\"fm_bot\":\"env_list\",\"arguments\":{\"envId\":\"来源编号\"}}。";
+        if (tools instanceof BotSessionTools) protocol = "\n" + tools.instructions() + """
+                需要工具时整条只回复一个 JSON 对象，例如 {"fm_bot":"env_sources_list","arguments":{}}。
+                一次调用一项，收到结果后继续思考。完成后直接给出自然语言答复。
+                """;
+        boolean restricted = tools instanceof BotSessionTools || tools instanceof EnvironmentTools;
         String feedback = "";
+        String correction = "";
+        boolean corrected = false;
         for (int i = 0; i < 32; i++) {
             CreationCancellation.requireRunning();
-            String reply = ask.apply(protocol, feedback);
-            if (reply == null || reply.length() > 65536) return reply;
-            String payload = reply.strip();
-            // 部分 CLI 自动为整条 JSON 回复加代码围栏。只移除唯一的完整外层，不搜索正文。
-            if (payload.startsWith("```json\n") || payload.startsWith("```json\r\n")) {
-                if (!payload.endsWith("\n```")) return reply;
-                payload = payload.substring(7, payload.length() - 3).strip();
+            String reply = ask.apply(protocol, tail(feedback + correction));
+            correction = "";
+            if (reply == null || reply.length() > 65536) {
+                if (restricted) throw invalidResponse();
+                return reply;
             }
-            if (!payload.startsWith("{")) return reply;
-            ObjectNode call;
-            try {
-                call = json.readerFor(ObjectNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-                        DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(payload);
-            } catch (IOException malformed) { return reply; }
-            String name = call.path("fm_bot").asText("");
-            if (call.size() != 2 || !tools.supports(name) || !call.path("arguments").isObject()) return reply;
+            String payload = reply.strip();
+            // 只有旧工作台协议兼容 CLI 添加的完整围栏。受限会话要求整条为裸 JSON。
+            boolean fenced = payload.startsWith("```json\n") || payload.startsWith("```json\r\n");
+            if (!restricted && fenced && payload.endsWith("\n```")) payload = payload.substring(7, payload.length() - 3).strip();
+            boolean suspicious = payload.isEmpty() || payload.startsWith("[") || payload.contains("\"fm_bot\"")
+                    || payload.contains("<tool_call") || payload.contains("</tool_call>");
+            if (!fenced && !payload.startsWith("{") && !(restricted && suspicious)) return reply;
+            ObjectNode call = parseCall(json, payload);
+            if (call == null || call.size() != 2 || !call.path("fm_bot").isTextual()
+                    || !tools.supports(call.path("fm_bot").textValue()) || !call.path("arguments").isObject()) {
+                if (!restricted) return reply;
+                if (corrected) throw invalidResponse();
+                corrected = true;
+                // 只给固定提示，不拼回畸形回复，也不重放之前已执行的工具。
+                correction = "\n上次回复格式无效，未执行。请重新回复，仅给一个已注册工具的完整 JSON 对象，或只给自然语言答复。不要混排或使用 XML 标签。";
+                continue;
+            }
+            String name = call.path("fm_bot").textValue();
             ObjectNode result = tools.invoke(name, call.get("arguments"));
             if (activity != null) {
                 String id = java.util.UUID.randomUUID().toString();
                 activity.onToolCall(id, name, CodexTurnTools.trace(result).toString());
                 activity.onToolResult(id, result.has("error"));
             }
-            feedback = "\n工作台返回 " + name + " 的数据：\n" + result;
+            String data = "\n工具返回 " + name + " 的数据：\n" + result;
+            feedback = tail(restricted ? feedback + data : data);
         }
         throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "task_budget_exceeded", "本轮委托查询次数已达上限。");
+    }
+
+    private static String tail(String feedback) {
+        return feedback.substring(Math.max(0, feedback.length() - 48000));
+    }
+
+    private static ObjectNode parseCall(ObjectMapper json, String payload) {
+        if (!payload.startsWith("{")) return null;
+        try {
+            return json.readerFor(ObjectNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                    DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(payload);
+        } catch (IOException malformed) { return null; }
+    }
+
+    private static ApiException invalidResponse() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_tool_response", "模型工具响应无效。");
     }
 }

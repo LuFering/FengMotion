@@ -23,7 +23,19 @@ export interface EnvironmentLiveCapture {
   capturedAt: string
 }
 
+export type ChangeSet = { count: number; samples: string[] }
+export type RefreshDiff = {
+  authority: 'fact'; previousSyncedAt: string; syncedAt: string; hasChanges: boolean
+  addedFiles: ChangeSet; modifiedFiles: ChangeSet; removedFiles: ChangeSet
+  addedRoutes: ChangeSet; addedComponents: ChangeSet; addedAssets: ChangeSet
+}
+
 export interface ProjectEnvironmentItem {
+  sourceId?: string | null
+  syncStatus?: 'fresh' | 'stale' | 'source_missing' | 'checking' | 'unlinked'
+  sourceFingerprint?: string | null
+  staleReason?: string | null
+  refreshDiff?: RefreshDiff | null
   id: string
   name: string
   kind: EnvironmentKind
@@ -61,6 +73,7 @@ export interface ProjectEnvironmentProbe {
 }
 
 export interface InjectProjectEnvironmentRequest {
+  saveToLibrary?: boolean
   sourcePath: string
   name?: string
   kind?: EnvironmentKindInput
@@ -172,7 +185,7 @@ export type CaptureStep =
   | { action: 'wait'; ms: number }
   | { action: 'capture'; label?: string }
 
-export type ScoutInput = Omit<CaptureProjectEnvironmentRequest, 'width' | 'height'> & { envId: string; mode: 'index' | 'capture' | 'advisory' }
+export type ScoutInput = { envId: string; mode: 'index' | 'advisory' }
 export type EnvironmentFacts = {
   index?: { authority: 'fact'; envId: string; source: string; syncedAt: string; assets: EnvironmentAssetEntry[]
     sources: { relativePath: string; truncated?: boolean; unavailable?: boolean }[]
@@ -196,3 +209,23 @@ export function readEnvironmentFacts(http: HttpClient, project: string, id: stri
 export function environmentImageUrl(http: HttpClient, project: string, id: string, capture: string) {
   return http.url(itemPath(project, id) + '/captures/' + encodeURIComponent(capture))
 }
+
+export type EnvironmentDefaults = {
+  name: string; defaultLiveUrl: string; defaultIncludePaths: string[]; defaultMaxFiles: number; note: string
+}
+export type EnvironmentSource = EnvironmentDefaults & {
+  sourceId: string; displaySource: string; available: boolean; attachedProjectIds: string[]
+  kind: EnvironmentKindInput; detectedKind: EnvironmentKind; createdAt: string; updatedAt: string
+}
+const library = '/environment-sources'
+export const listSources = (http: HttpClient, signal?: AbortSignal) =>
+  http.get<{ items: EnvironmentSource[] }>(library, { signal })
+export const probeSource = (http: HttpClient, sourcePath: string) =>
+  http.post<ProjectEnvironmentProbe>(library + '/probe', { sourcePath })
+export const registerSource = (http: HttpClient, sourcePath: string, defaults: EnvironmentDefaults) =>
+  http.post<EnvironmentSource>(library, { ...defaults, sourcePath })
+export const updateSource = (http: HttpClient, id: string, defaults: EnvironmentDefaults) =>
+  http.patch<EnvironmentSource>(library + '/' + encodeURIComponent(id), defaults)
+export const deleteSource = (http: HttpClient, id: string) => http.del(library + '/' + encodeURIComponent(id))
+export const attachSource = (http: HttpClient, project: string, sourceId: string) =>
+  http.post<ProjectEnvironmentItem>(basePath(project) + '/attach', { sourceId })

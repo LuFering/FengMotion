@@ -17,7 +17,7 @@ final class BotReceipt {
         if (!upstream.has("requirement")) upstream.put("requirement", row.path("dispatch").path("text").asText(input.path("text").asText("")));
         for (String key : List.of("sourceHash", "baseVersion", "previousTaskId", "targetFile", "targetFiles", "trackId", "userMessageId", "envId", "manifestPath", "syncedAt", "liveUrl"))
             if (row.hasNonNull(key)) upstream.set(key, row.get(key).deepCopy());
-        for (String key : List.of("entry", "compositionId", "track", "missing", "replacement", "skillId", "steps", "query", "text", "mode", "url", "label", "theme", "maxChars"))
+        for (String key : List.of("entry", "compositionId", "track", "missing", "replacement", "skillId", "steps", "query", "sourceId", "name", "text", "mode", "url", "label", "theme", "maxChars"))
             if (input.hasNonNull(key)) upstream.set(key, input.get(key).deepCopy());
         LocalPrivacy.scrub(upstream);
         Set<String> evidence = new LinkedHashSet<>(), artifacts = new LinkedHashSet<>();

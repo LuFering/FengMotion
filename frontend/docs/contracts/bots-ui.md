@@ -1,6 +1,6 @@
 # Bot 界面契约
 
-手动 Bot 会话与全局成员见第 1–4 节。工作台自动派遣和直接委托由后端创作域承载，见第 5–6 节。决策见 [Bot 复用创作作业](../../../docs/decisions/2026-12-25-Bot复用创作作业.md)。
+全局 Bot 与析境的工具会话见第 2.3–2.4 节，其余手动制作搭档沿用第 1–4 节的创作会话。工作台自动派遣和直接委托由后端创作域承载，见第 5–6 节。决策见 [Bot 复用创作作业](../../../docs/decisions/2026-12-25-Bot复用创作作业.md)。
 类型见 `src/features/bots/model/types.ts` 和 `projectTasks.ts`。
 
 ## 1. 数据与持久化
@@ -16,7 +16,7 @@
 | 同步 | 启动读取 `GET /api/bot-members`。首次迁移旧成员，配置写入 `POST /api/bot-members/sync`。离线编辑按成员 ID 合并。旧修订冲突保留本机副本，重新读取服务端配置。线程字段不参与注册。 |
 | 角色文案 | 保留成员原始字段。内置制作搭档的首屏展示专长和建议，点击建议只追加草稿。 |
 
-## 2. 运行链路（消费的已有接口）
+## 2. 制作搭档运行链路（消费的已有接口）
 
 1. `POST /api/projects/{projectId}/chat-sessions`，标题 `Bot · {name}`。
 2. `POST /api/chat-sessions/{sessionId}/messages?projectId={projectId}`，正文为渲染后的指令；`outputMode=ask` 时带 `mode: 'ask'`。
@@ -53,20 +53,34 @@
 
 ## 2.3 全局 Bot 与项目协作
 
-- 单击顶栏机器人或 Ctrl / ⌘ + J 唤起岛内输入。应用指令在前端解析为封闭的 `Command` 联合类型。未知输入给出可执行示例，不会自动转发给导演或主机。
-- Bot 页按当前项目和成员切换对话。全局输入以 `@名字` 加空格或标点开头时，只将正文追加到名称唯一的同项目制作成员草稿。歧义、超长和发送中不覆盖草稿。项目环境仍从环境勘景入口选择。
-- Bot 页的全局操作、导演草稿和制作请求共享同一动作总线。草稿按项目及会话追加并显示导演区。制作先核实引擎、模型和实时审批模式，准备独立服务端会话后交给工作台。交接成功只表示工作台接手。
-- 全局对话的模型胶囊写入工作台共用的 Harness 选择。导航、主题等前端指令继续本地执行。制作成员和析境通过现有成员配置保存独立的 `engine`，设为 `null` 时恢复跟随全局。对话和设置共用配置，模型选择不授予任何操作权限。
-- 制作委托在审批后按原成员标识读取模型。析境的提问与按描述补采先等待成员配置同步完成，再核对项目与模型。若同步失败或选择已变化，取消这次提交。沿用 `POST /api/bot-members/sync` 和原任务接口。
-- 专员入口按轨道、环境、素材、参考片和工作流划分。用户在 Bot 页指派到项目或收回项目绿灯。在「设置 → Bot 与权限」管理默认策略、职责、检查备注、模型和适用的 Harness 调用权。前两者可按项目点名，后三者由当前工具提供数据，按本页对象执行检查或选择、定位。检查备注不会改变规则。
-- 项目委托保留已有角色、引擎、旧字段、会话和稿件记录。历史模板通过原模型读取，新输入使用正文。专员调教只展示自然语言与真实授权。应用内操作不提供宿主机任意命令、路径或系统设置入口。
+2026-12-30 · [工具会话与审批边界](../../../docs/decisions/2026-12-30-Bot工具会话与审批边界.md)。顶栏、全局对话和析境直接发送用户原话。明确点名其他制作成员仍可转入其同项目草稿。全局对话沿用工作台模型选择，析境可单独选模型。项目与工作台会话在发出时固定。
 
-## 2.4 前端审批与恢复
+| HTTP | 输入与返回 |
+|---|---|
+| `POST /api/bot-sessions` | 必填 `requestId,actor,text,harness,view,theme`，可选 `projectId,model,reasoningEffort,focusedEnv,directorSessionId,instruction,disabled,automaticFingerprint`。主体为 `global` 或 `environment`，析境必须有项目。正文限 12000 字。`disabled` 只可缩小工具范围。返回实际 `requestId`，重试可能带 `duplicate:true`。 |
+| `GET /api/bot-sessions/stream?projectId=…` | 省略项目表示独立的应用对话。SSE 事件 `bot_session.snapshot` 带 `items` 和 `roster: {actor,tool}[]`，后者为此作用域的工具绿灯。断线只重读，不补发消息。 |
+| `POST /api/bot-sessions/{requestId}/decision` | 用户提交 `{approvalId,decision,reason?}`。仅接受 `allow_once / allow_session / deny`，原因限 500 字。界面效果使用下节的认领协议。 |
+| `POST /api/bot-sessions/{requestId}/stop` | 停止当前回合，取消待审请求。已经执行的工具不自动回滚。 |
+| `POST /api/bot-sessions/revoke?projectId=…` | `{actor,tool}` 收回对应工具绿灯。没有直接创建绿灯的接口。 |
 
-- `ActionRegistry` 只接受已登记的应用动作和来自当前界面的专员回调。授权有绿灯、审批、禁用三档。敏感授权变更不继承指派绿灯，工作台与专员的额外限制只能收紧。
-- 在 Bot 对话发起的全局指令、成员委托和采用可就地审批。切换搭档或查看协作记录时，原请求回到右下通知区。待审卡按申请显示操作者、目标、影响、风险和可撤销性。收起仍处于待审，拒绝不执行。项目、会话、页面或策略发生变化时当前审批作废。
-- 本机 `fengmotion:agent-access:v1` 保存偏好、按项目的指派、绿灯及至多 60 条操作摘要。全局输入原文与执行消息仅在本窗口中随记录保留，读写本机摘要时均按字段过滤。撤销回调不跨窗口，不重放过期对象。项目创建、导演交接不提供自动逆操作。
-- 没有新增 HTTP 或桌面 IPC。服务端直接发起的工具调用仍由原有协议控制。批量素材写入、工作流持久补丁、新工具只声明适配类型。
+同一项目同一主体仅一个运行中回合，重复忙请求返回 `409 turn_busy`。非法主体、编号、参数或审批返回 `400`，已结算或过期票也可能返回 `409`。快照包含最近 36 条记录和仍在运行的回合，按创建时间排列。每条含 `requestId,actor,projectId,text,automatic,createdAt,state,steps` 及可选 `directorSessionId,thinking,approval,reply,error`。状态为 `running / done / failed / stopped / interrupted`。步骤为 `{tool,result?}`，结果带事实标记或错误码，过长的普通结果只展示标为截断的摘录。模型正文单列。服务重启遗留回合显示中断。下轮注入同主体同作用域最近八条已完成对话的限长摘要与来源引用。
+
+回合失败时，`error` 是可直接展示的中文提示，区分 Codex 未确认工具隔离、模型超时、限流或容量不足、工具响应格式无效、调用次数用尽、来源或授权变化和其他连接或配置错误。前端保留已完成的工具结果和事实卡。用户停止仍为 `stopped`。诊断原因和分类仅记录在服务端，前端不按提示文本分支。
+
+## 2.4 工具审批与界面确认
+
+| 等级 | 能力 | 约束 |
+|---|---|---|
+| L0 | `app_state`、`projects_list`、`env_sources_list`、`env_project_list`、`env_diff`、`env_list / env_read / env_search` | 默认直通。应用和项目查询只给全局 Bot。环境原件须有当前项目有效授权。 |
+| L1 | `app_navigate(view)`、`app_set_theme(theme)`、`app_settings(updates?)`、`project_open(projectId)`、`workbench_prefill_draft(projectId,text)` | 枚举页面与主题，预填限当前项目且保留现有草稿。析境只能预填。 |
+| L2 | `project_create(name)`、`workbench_start_creation(projectId,text)`、`env_attach(sourceId,name?)`、`env_refresh(envId)`、`env_capture(envId,steps?)` | 创建与发起制作仅给全局 Bot，导演接手后仍受工作台审批。环境写入沿用宿主已授权的参数，禁止传入路径、任意地址和项目覆盖字段。 |
+
+- `approval` 复用 `PendingApprovalStore.ApprovalRequest`。L1/L2 的 `detail` 是包含 `project,target,arguments` 的脱敏 JSON 字符串。等待上限五分钟。拒绝、超时返回工具错误，原回合可继续解释。单次票只消费一次。`allow_session` 在此接口中持久化到项目、主体和工具。全局代调 `env_*` 与析境共享环境授权。工作台权限模式独立。
+- `kind: "client_effect"` 只用于已授权的应用效果。`toolName` 与 `detail` 分别为工具名和参数 JSON。窗口先提交 `decision:"claim"`，只有拿到 `{claimed:true,claim}` 的窗口可以执行。校验页面、项目和导演会话后，携带同一 `approvalId,claim` 回传 `allow_once` 或 `deny`。没有确认时向模型报告未确认。
+- 页面与主题的撤销回调仅在执行窗口有效。按 `requestId` 保存最近 25 个有可撤销操作的回合，回合结束后点一次按执行逆序逐步恢复。若页面、项目或主题已经变化，跳过冲突及更早的同类操作，继续恢复其他状态。撤销记录消费一次，不写入历史快照。
+- 项目名、环境别名、草稿及实拍标签可以使用与用户名相同的普通词或词义示例。服务端在审批前拒绝路径、`normalizedPath` 和凭据特征，返回工具错误 `invalid_arguments`。普通审批详情、模型上下文和历史仍做输出脱敏。
+- 本机 `fengmotion:agent-access:v1` 保留未迁移专员策略、指派与至多 60 条本地操作摘要。旧全局绿灯不会迁入服务端。设置可禁用后续调用。用户手动菜单只允许页面、主题、设置、打开项目和显式引用草稿。其他制作成员继续使用现有项目和本地专员审批。
+- 工作台检测到过期环境时，若已获刷新绿灯则传 `focusedEnv` 与 `automaticFingerprint`。服务端按项目、环境、当前指纹生成唯一请求编号，重查指纹和绿灯后刷新一次。随后只开放目标环境的只读工具。无绿灯时点击提示进入普通会话。
 
 ## 2.5 工作台 Bot 入口与返回位置
 
@@ -200,6 +214,8 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 ### 6.5 透明回执与析境
 
+**已查验**　2026-12-30。挂载、刷新与补拍由第 2.3–2.4 节工具会话执行。挂载返回来源及文件、路由、组件和资产概览，刷新返回[结构化差异](project-environment.md)，补拍返回新图片及依据。对话中可继续要求补拍或引用变更预填导演草稿。工具事实与模型回复分开显示。旧项目任务的回执保留原有只读投影。
+
 **已查验**　2026-12-29。项目任务列表、直接派单响应、`bot_task.snapshot` 和主 Harness 的 `fm_bot_result` 复用同一只读投影。工作台只允许按本轮任务 ID 取回结果，`fm_bot_status` 和工具执行日志保留简略状态。旧记录读取时按可用字段补齐，无法追溯的正文为空字符串，无引用时返回空数组。
 
 | 字段 | 约束 |
@@ -210,10 +226,8 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 | `authority` | `fact` 表示事实或核验记录，`advisory` 表示独立建议或文稿，`candidate_patch` 表示工程候选。采用仍需符合原有状态、确认和指纹规则。 |
 
 - `roster.environment`（析境）与 `roster.architect`（析木）均在架构类，不能绑定轨道或写入视频源码。析木可由主回合通过 `skill.inspect.v1` 和 `input.skillId` 读取接入核验结果。
-- 弹窗与 Bot 工作区用同一项目派单地址，提交 `{key,botId:"environment",text?,scout:{envId,mode,steps?,url?,label?,theme?},harness?,model?,reasoningEffort?}`。工作台点名沿用第 6.3 节校验。只绑定一个来源时可省略环境 ID，多个来源未唯一匹配时进入 `awaiting_info`，以 `previousTaskId` 与所选 `answer` 续答。
-- 主回合用 `fm_bot_dispatch` 和 `capability:"env.scout.v1"`，将勘景参数与 `text` 放在 `input`。补采仅使用已登记的回环地址。主回合和析境均可独立调用 [env_list、env_read、env_search](project-environment.md)，工具不接收项目根路径。
-- `index` 整理事实，`capture` 按步骤或描述补采后整理事实，显式询问才使用 `advisory`。只读交付为 `reviewed`，建议正文在 `copy` 中。索引和声明步骤直接执行，无需模型。自然语言补采与询问采用成员明确配置或继承父会话，无法传递指定强度时报告能力限制。
-- 环境弹窗、Bot 工作区、工作台和灵动岛共享项目流，通过 `taskId` 定位。只在事实任务结束时刷新环境数据。旧单页抓拍 HTTP 接口保留兼容，直接调用该接口不新增 Bot 任务。
+- 工作台点名及 `fm_bot_dispatch` 的 `env.scout.v1` 仅接受 `envId,mode,text`。无歧义时可自动选择目标，多来源无法唯一匹配时返回 `awaiting_info`。`index` 只查已有事实，`advisory` 仅向该环境的只读工具提问。旧派单接口拒绝 `attach / refresh / capture`。工作台不能通过委托取得环境写入权。
+- 工作台和析境的原件读取共用 [env_list、env_read、env_search](project-environment.md)，不接收项目根路径。用户手动连拍仍使用环境 HTTP 接口。旧任务按 `taskId` 定位，新会话按 `requestId` 定位。
 
 ### 6.6 从审片标记到字幕候选（2026-12-30）
 

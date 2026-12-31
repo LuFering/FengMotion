@@ -1,0 +1,25 @@
+.env-library { display: flex; flex-direction: column; height: 100%; min-width: 0; flex: 1; color: var(--tx); }
+.env-sources { flex: 1; overflow: auto; padding: 0 var(--lib-inset) 32px; font-size: 13px; }
+.env-sources p { margin: 0; color: var(--tx2); line-height: 1.65; }
+.env-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 332px), 1fr)); margin-top: 20px; }
+.env-grid article, .env-empty {
+  display: flex; flex-direction: column; gap: 8px; padding: 20px;
+  border: 1px solid var(--line); border-radius: var(--fm-radius-panel); background: var(--panel);
+  min-width: 0; overflow-wrap: anywhere;
+}
+.env-empty { margin-top: 20px; min-height: 320px; align-items: center; justify-content: center; gap: 16px; }
+.env-grid header, .env-grid small, .env-badges, .env-editor footer, .env-grid footer, .env-inline, .env-origin {
+  display: flex; align-items: center; gap: 8px;
+}
+.env-sources h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.env-grid small { margin-left: auto; flex: none; }
+.env-grid small, .env-origin small, .env-badges, .env-grid code { font-size: 11px; color: var(--tx2); font-variant-numeric: tabular-nums; }
+.env-badges { flex-wrap: wrap; margin-top: auto; padding-block: 12px 4px; }
+.env-badges span { border-radius: var(--fm-radius-mark); background: var(--panel2); padding: 4px 8px; }
+.env-grid footer { border-top: 1px solid var(--line); padding-top: 12px; }
+.env-grid footer > :nth-child(3), .env-origin small { margin-left: auto; }
+.env-editor { font-size: 13px; max-height: 90vh; overflow: auto; }
+.env-editor label { display: grid; gap: 6px; min-width: 0; }
+.env-editor footer { justify-content: flex-end; }
+.env-options { display: grid; grid-template-columns: 1fr 100px; gap: 12px; }
+.env-origin { background: var(--panel2); border-radius: var(--fm-radius-ctl); padding: 12px; overflow-wrap: anywhere; }

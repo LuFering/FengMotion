@@ -11,13 +11,24 @@ export type CrewDispatch = { scout?: import('@/api/projectEnvironments').ScoutIn
   answer?: string; previousTaskId?: string; selection?: object }
 
 export interface ProjectBotTask {
+  refreshDiff?: import('@/api/projectEnvironments').RefreshDiff
+  sourceId?: string
+  environmentName?: string
+  displaySource?: string
+  manifestPath?: string
+  liveUrl?: string
+  syncedAt?: string
+  fileCount?: number
+  routeCount?: number
+  componentCount?: number
+  assetCount?: number
   envId?: string
   reasoningEffort?: string
   capturePlan?: import('@/api/projectEnvironments').CaptureStep[]
   liveCaptures?: import('@/api/projectEnvironments').EnvironmentLiveCapture[]
   authority?: 'fact' | 'advisory' | 'candidate_patch'
   upstreamInput?: {
-    requirement?: string; text?: string; sourceHash?: string; baseVersion?: number; previousTaskId?: string
+    mode?: string; sourceId?: string; requirement?: string; text?: string; sourceHash?: string; baseVersion?: number; previousTaskId?: string
     track?: string; targetFile?: string; targetFiles?: string[]; entry?: string; missing?: string; replacement?: string
     manifestPath?: string; syncedAt?: string; liveUrl?: string; url?: string; envId?: string; skillId?: string
     steps?: import('@/api/projectEnvironments').CaptureStep[]

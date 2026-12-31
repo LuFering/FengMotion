@@ -3,7 +3,7 @@ import { useAgents } from '../agents/context'
 import { Textarea } from '@/shared/ui/textarea'
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { studioHttpApi } from '@/api'
-import { environmentImageUrl, readEnvironmentFacts, type CaptureStep, type EnvironmentFacts, type EnvironmentLiveCapture,
+import { captureProjectEnvironmentLive, environmentImageUrl, readEnvironmentFacts, type CaptureStep, type EnvironmentFacts, type EnvironmentLiveCapture,
   type ProjectEnvironmentItem } from '@/api/projectEnvironments'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
@@ -14,9 +14,8 @@ import { Input } from '@/shared/ui/input'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { toast } from '@/shared/lib/toast'
 import { actions, captureEvidence, nextControl, pickedControl, planError, stepFor, themes, visibleControls } from '../model/scout'
-import { useScoutOrder } from './useScoutOrder'
-import type { Crew } from './crewContext'
-import { CrewCard } from './CrewCards'
+import { captureOrigin } from '../model/crewDelegation'
+import { useCrewAction, type Crew } from './crewContext'
 import '../styles/scout.css'
 
 function PlanEditor({ url, busy, submit }: {
@@ -222,18 +221,30 @@ function Evidence({ project, item, compact, onQuote }: {
   </>
 }
 
-export function ScoutPanel({ project, item, crew, compact = false, expanded, toggle, draft }: {
+export function ScoutPanel({ project, item, crew, compact = false, expanded, toggle, draft, onCaptured, onAsk }: {
   project: string; item: ProjectEnvironmentItem; crew: Crew; compact?: boolean; expanded?: boolean; toggle?: () => void
+  onCaptured: (item: ProjectEnvironmentItem) => void; onAsk?: () => void
   draft?: { text: string; change: (text: string) => void }
 }) {
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
-  const { specialists } = useAgents()
-  const { history, busy, error, send } = useScoutOrder(crew, item.id, item.name)
+  const { specialists, sessions } = useAgents()
+  const { pending, error, run } = useCrewAction()
   const denied = specialists.environment.policy === 'deny'
-  const blocked = denied || !!crew.error || busy || !crew.roster?.environment
+  const blocked = denied || pending || sessions.busy('environment')
   const show = expanded ?? open
-  const latest = history[0]
+  const ask = (text: string) => run(async () => {
+    const { requestId } = await sessions.send('environment', text, { env: item.id })
+    setQuestion('')
+    onAsk?.()
+    sessions.openTurn({ actor: 'environment', projectId: project, requestId })
+  })
+  const capture = (url: string, steps: CaptureStep[]) => run(async () => {
+    captureOrigin(url)
+    const updated = await captureProjectEnvironmentLive(studioHttpApi().http, project, item.id, { url, steps })
+    onCaptured(updated)
+    toast('已更新「' + item.name + '」的实拍依据')
+  })
   const quote: Quote = reference => {
     const text = draft?.text ?? question
     const line = '参考「' + item.name + '」的' + reference
@@ -249,12 +260,12 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
       <Textarea aria-label={'向环境勘景专员提问 · ' + item.name} rows={1} disabled={blocked} value={question} maxLength={8000}
         placeholder="核对授权环境，例如首页用了哪些品牌素材？" onChange={event => setQuestion(event.target.value)} />
       <Button size="sm" disabled={blocked || !question.trim()}
-        onClick={() => void send(question.trim(), { mode: 'advisory' }, () => setQuestion(''))}>提问</Button>
+        onClick={() => void ask(question.trim())}>提问</Button>
     </div>}
     {denied ? <small>已禁用勘景，可查看此前的核验记录。</small>
       : !crew.roster?.environment ? <small>{crew.roster ? '当前服务未提供环境勘景。' : '正在读取勘景权限…'}</small>
       : <div className="bt-scout-row">
-        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void send('整理当前环境的事实索引', { mode: 'index' })}>
+        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void ask('请刷新当前环境的快照和事实索引，并说明主要变更。')}>
           <UiIcon icon={SemIcons.refresh} size="sm" />{item.capabilities?.factIndex ? '刷新索引' : '整理索引'}
         </Button>
         <Button size="sm" variant="ghost" aria-expanded={show} onClick={toggle ?? (() => setOpen(!open))}>
@@ -262,10 +273,9 @@ export function ScoutPanel({ project, item, crew, compact = false, expanded, tog
         {!compact && <small className="bt-scout-count">{item.fileCount} 个文件 · {item.liveCaptures?.length ?? 0} 张实拍</small>}
       </div>}
     {show && !denied && crew.roster?.environment && <PlanEditor url={item.liveUrl || ''} busy={blocked}
-      submit={(url, steps) => void send('按声明步骤抓拍界面', { mode: 'capture', url, steps })} />}
+      submit={(url, steps) => void capture(url, steps)} />}
     {error && <p role="alert">{error}</p>}
-    {compact && latest && <CrewCard task={latest} crew={crew} />}
-    <Evidence key={[project, item.id, item.syncedAt, item.capabilities?.factIndex, latest?.taskId, latest?.state].join('/')}
+    <Evidence key={[project, item.id, item.syncedAt, item.capabilities?.factIndex, item.liveCaptures?.at(-1)?.id].join('/')}
       project={project} item={item} compact={compact} onQuote={!blocked && (compact || draft) ? quote : undefined} />
   </section>
 }

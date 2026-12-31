@@ -3,6 +3,8 @@ package com.fengmotion.server.creation.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.harness.client.DshDirectTextModel;
+import com.fengmotion.server.harness.client.CodexTurnTools;
+import java.io.UncheckedIOException;
 import com.fengmotion.server.harness.client.NativeHarnesses;
 import com.fengmotion.server.harness.config.HarnessProperties;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,23 @@ final class BotTextEditor {
 
     String generate(NativeHarnesses.Selection engine, String prompt, String taskId) throws IOException {
         return generate(engine, prompt, taskId, List.of(), ignored -> {});
+    }
+
+    /** Codex 原生动态工具和无内置工具的整条响应通道共用同一回合、权限与取消句柄。 */
+    String runTools(NativeHarnesses.Selection engine, String prompt, String key,
+                    CodexTurnTools tools, Runnable thinking) throws IOException {
+        if ("codex".equals(engine.harness())) return engines.runToolOnly(engine, prompt, tools, key, thinking);
+        return BotToolAdapter.run(json, tools, false, (protocol, feedback) -> {
+            try {
+                var message = prompt + protocol + feedback;
+                // DSH 的通用 Agent 含宿主工具，使用同一 profile 的无工具模型桥。
+                return engine.nativeEngine() ? engines.runToolOnly(engine, message, tools, key, thinking)
+                        : generate(engine, message, key);
+            } catch (DshDirectTextModel.UnexpectedToolCallException malformed) {
+                // 桥已丢弃整条回复。由受限适配器共用一次纠偏额度，绝不执行原生调用帧。
+                return "";
+            } catch (IOException error) { throw new UncheckedIOException(error); }
+        });
     }
 
     String model(NativeHarnesses.Selection engine) {

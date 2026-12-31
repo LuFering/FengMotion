@@ -56,6 +56,12 @@ public class ProjectEnvironmentController {
         return environments.inject(projectId, request);
     }
 
+    @PostMapping("/attach")
+    public ProjectEnvironmentService.EnvironmentView attach(@PathVariable String projectId,
+            @RequestBody com.fasterxml.jackson.databind.node.ObjectNode request) {
+        return environments.attach(projectId, request);
+    }
+
     @PostMapping("/{envId}/refresh")
     public ProjectEnvironmentService.EnvironmentView refresh(
             @PathVariable String projectId,

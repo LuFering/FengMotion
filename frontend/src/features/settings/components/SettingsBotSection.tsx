@@ -20,10 +20,10 @@ function Overview({ select }: Pick<Props, 'select'>) {
   const { global, registry, specialists } = useAgents()
   return <>
     <SettingsGroup title="全局 Bot" badge="仅限 FengMotion 内"
-      description="绿灯允许同类操作直接执行。扩大专员授权时仍需你确认。">
+      description="启用后，Bot 会在操作前征求同意。绿灯按项目和工具授权，可在 Bot 页收回。此处禁用只影响后续对话。">
       {(Object.keys(classes) as Category[]).map(key => <Row label={classes[key]} key={key}>
-        <SegmentedControl ariaLabel={classes[key] + '权限'} options={policyOptions} value={global[key]}
-          onChange={value => { if (value !== global[key]) registry.setPolicy(key, value) }} />
+        <Switch aria-label={classes[key] + '权限'} checked={global[key] !== 'deny'}
+          onCheckedChange={enabled => registry.setPolicy(key, enabled ? 'ask' : 'deny')} />
       </Row>)}
     </SettingsGroup>
     <SettingsGroup title="子 Bot 专员" badge="职责、权限与模型">
@@ -75,7 +75,8 @@ function Specialist({ domain, memberId }: { domain: Domain; memberId?: string })
   const assignment = linked.length ? '已指派到' + linked.map(p => '「' + p.name + '」').join('、') : '请先在 Bot 页将专员指派给项目。'
   return <>
     <SettingsGroup title="协作权限">
-      <Row label="操作权限" hint={greenProjects.length ? '更改默认权限将收回已有的项目绿灯。'
+      <Row label="操作权限" hint={domain === 'environment' ? '这组权限用于显式项目委托。对话中的挂载、刷新和补拍按工具授权，禁用会同时关闭这些工具。'
+        : greenProjects.length ? '更改默认权限将收回已有的项目绿灯。'
         : delegate ? '未指派的项目仍需逐次审批。' : '启用后自动放行只读检查，选区与定位按此设置执行。'}>
         <SegmentedControl ariaLabel={name + '权限'} value={policy} options={policyOptions}
           onChange={value => { if (value !== policy) registry.configure(domain, { policy: value }) }} />
