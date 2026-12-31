@@ -13,11 +13,11 @@
 </p>
 
 <p align="center">
-  <strong>Open-source AI video studio · three-tier agent synergy · source-level control · local-first</strong>
+  <strong>Open-source AI video editor built on Remotion, with multi-agent orchestration and on-canvas editing</strong>
 </p>
 
 <p align="center">
-  Drive multi-harness AI coding agents (Codex / Claude Code / OpenCode / DeepSeek Harness) on your machine to author, refine, and export real Remotion video projects that stay fully editable.
+  Orchestrate multi-engine AI agents (Codex / Claude Code / OpenCode / DeepSeek Harness) and visual node workflows to build, refine directly on canvas, preview in real time, and render editable multi-track Remotion video projects.
 </p>
 
 <p align="center">

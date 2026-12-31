@@ -13,11 +13,11 @@
 </p>
 
 <p align="center">
-  <strong>开源 AI 视频创作工作台 · 三层 Agent 协同 · 源码级可控 · 本地优先</strong>
+  <strong>基于 Remotion 的开源 AI 视频编辑器，支持多 Agent 协同与画布框选精修</strong>
 </p>
 
 <p align="center">
-  用自然语言驱动多引擎 AI 编程代理（Codex / Claude Code / OpenCode / DeepSeek Harness），在你的本机编写、精修并导出真实可编辑的 Remotion 视频工程。
+  通过多引擎 AI 代理（Codex / Claude Code / OpenCode / DeepSeek Harness）与可视化节点工作流，生成可编辑的多轨 Remotion 视频工程，支持画布直选精修、实时预览与渲染导出。
 </p>
 
 <p align="center">
