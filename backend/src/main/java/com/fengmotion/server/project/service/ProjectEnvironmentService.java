@@ -636,6 +636,7 @@ public class ProjectEnvironmentService {
             if (r.warnings() != null && !r.warnings().isEmpty()) {
                 sb.append("- 环境提示：").append(String.join("；", r.warnings())).append("\n");
             }
+            sb.append("- 可选实拍工具：如需抓拍或录制本机回环页面，可按需使用 `env-live-capture.mjs`（支持 `--scale 2` 与 `--record-video <out.mp4> --out-events <events.json>`）。\n");
             sb.append("\n");
         }
         return LocalPrivacy.clean(sb.toString().stripTrailing()) + "\n";

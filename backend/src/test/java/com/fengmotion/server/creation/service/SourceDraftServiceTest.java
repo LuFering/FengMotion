@@ -253,9 +253,7 @@ class SourceDraftServiceTest {
         var draftReq = new CreateRequest("开始制作", null, null, 1L, null, "req-resume-tracks", "sess-tracks", "msg-tracks",
                 null, null, null, null, null, "draft", null, null);
         String resumed = SourceDraftService.buildResumeTurnPrompt(draftReq, "开始制作" + ProjectCreationService.DRAFT_WORKFLOW_NOTE, false);
-        assertTrue(resumed.contains("## 真实多轨与改稿范围"));
-        assertTrue(resumed.contains("旧工程默认不重构轨道"));
-        assertTrue(resumed.contains("目标改稿只改指定时间段/区域/JSX 片段"));
+        assertFalse(resumed.contains("## 真实多轨与改稿范围"), "续轮不再重复灌输首轮与 AGENTS.md 已声明的多轨规则");
     }
 
     @Test void externalSkillDraftAdaptsBlanketNoRenderBanAndAddsNativeAdapterBridge() throws Exception {
@@ -330,7 +328,7 @@ class SourceDraftServiceTest {
     @org.junit.jupiter.api.Test
     void firstTurnPaceExcludesEditsAndWorkflowSteps() {
         org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("sketch", true, false).contains("方向样帧"));
-        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("direct", true, false).contains("首版"));
+        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, false));
         org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("sketch", false, false));
         org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, true));
     }

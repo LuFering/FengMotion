@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { capturePlan, isLoopbackUrl, resolveChromiumBinary } from '../../remotion/env-live-capture.mjs'
+import { capturePlan, isLoopbackUrl, recordPlan, resolveChromiumBinary } from '../../remotion/env-live-capture.mjs'
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../remotion/env-live-capture.mjs')
 
@@ -139,6 +139,49 @@ test('同一页面连拍保留点击结果，阻止写请求并清洗 DOM', { sk
       }
       assert.ok(fs.statSync(path.join(tmp, file + '.png')).size > 100)
     }
+  } finally {
+    server.close()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('scale=2 导出 2 倍物理像素高清截图，且 recordPlan 校验 type 步骤与上限', { skip: !resolveChromiumBinary() }, async () => {
+  assert.throws(() => recordPlan([]))
+  assert.throws(() => recordPlan([{ action: 'type', selector: '#a', text: 'x'.repeat(201) }]))
+  assert.equal(recordPlan([{ action: 'type', selector: '#q', text: 'hello' }, { action: 'wait', ms: 200 }]).length, 2)
+
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end('<!doctype html><html><body style="margin:0;background:#fff"><h1>HiDPI</h1></body></html>')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-env-scale-'))
+  try {
+    const outImg = path.join(tmp, 'shot2x.png')
+    const outDom = path.join(tmp, 'dom2x.json')
+    const res = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [
+        SCRIPT, '--url', `http://127.0.0.1:${server.address().port}/`,
+        '--out-image', outImg, '--out-dom', outDom,
+        '--width', '400', '--height', '250', '--scale', '2', '--wait-ms', '400',
+      ], { stdio: ['ignore', 'pipe', 'pipe'] })
+      let stdout = ''
+      let stderr = ''
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        reject(new Error('2x 抓拍子进程超时'))
+      }, 30000)
+      child.stdout.on('data', (chunk) => { stdout += chunk.toString() })
+      child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+      child.once('error', (err) => { clearTimeout(timer); reject(err) })
+      child.once('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }) })
+    })
+    assert.equal(res.status, 0, res.stdout + res.stderr)
+    const png = fs.readFileSync(outImg)
+    const imgWidth = png.readUInt32BE(16)
+    const imgHeight = png.readUInt32BE(20)
+    assert.equal(imgWidth, 800)
+    assert.equal(imgHeight, 500)
   } finally {
     server.close()
     fs.rmSync(tmp, { recursive: true, force: true })

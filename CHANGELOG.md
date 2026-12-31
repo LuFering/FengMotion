@@ -14,6 +14,10 @@
 - 短片出片可复用通过核验的完整预渲染。项目菜单可查看并清理历史截帧和过期预览。
 - 桌面端支持创作完成、待回复或审批及中断提醒。已删除项目停止重连，实时预览保留最近一次编译错误供排查。
 
+- 精简创作提示词与默认行为：取消 `direct` 模式下强制抢跑首版的指令，移除续轮重复注入的多轨规则，避免空项目首轮误派修复类子 Bot；上一轮只读规划等待提问卡时，表单回答自动继承只读规划模式。
+- 彻底拆分用户主动停止与系统失败：`workflow_creation_tasks` 与 `creation-state.json` 如实记录 `cancelled` 状态并保留 `draftKept`，项目列表不再将主动暂停标红为「需处理」。
+- 增强制作过程透明化：过程画廊新增发现 `qa/` 根目录过程图与 `public/{art,sketches,stills,captures}/` 视觉素材；工作台已有实时画面且正在制作时，在画面下方显示紧凑运行动态条（最新阶段叙述与最近缩略图）。
+- 升级可选的本机实拍工具 `env-live-capture.mjs`，支持 `--scale 2` 高清抓拍与 `--record-video` / `--out-events` 连续录屏与鼠标轨迹导出，并修复桌面端 Chromium 缓存目录查找路径。
 - 修复非打包直装形态（以单文件方式启动 `electron app/main.cjs`）下 `app.getVersion()` 返回 `0.0` 导致更新器误判为 `v0.0 → v0.2.3` 的问题，新增 `app/package.json` / `desktop/package.json` 版本回退读取，并让 `install-desktop.mjs` 与 `deploy-desktop.mjs` 同步写入最小 `app/package.json`。
 
 ## 0.2.3 · 2026-12-31

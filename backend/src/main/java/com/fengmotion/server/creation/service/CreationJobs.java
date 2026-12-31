@@ -135,7 +135,9 @@ public class CreationJobs implements ProjectCreationActivity {
      *                由服务器按本次作业结果与进度报告登记这一步；请求本身仍是普通只改稿草稿作业。
      */
     public synchronized Job submit(String projectId,CreateRequest incoming, boolean stepRun) {
-        var request = incoming == null ? null : incoming.withDefaultPermission(defaultPermission);
+        var normalized = incoming == null ? null : incoming.withDefaultPermission(defaultPermission);
+        final var request = !stepRun && normalized != null && shouldInheritPlan(projectId, normalized)
+                ? normalized.inheritPlanOnly() : normalized;
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
         if (request.skillStepRun() != stepRun) throw bad("步骤请求必须从技能步骤入口提交");
@@ -233,7 +235,8 @@ public class CreationJobs implements ProjectCreationActivity {
                 else {
                     boolean cancelled=cancellations.contains(request.requestId());
                     finish(request.requestId(),cancelled?"cancelled":"failed",null,cancelled?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
-                    if(!cancelled) markFailure(request.requestId(),error);
+                    if (cancelled) markCancelled(projectId, request.requestId());
+                    else markFailure(request.requestId(),error);
                 }
             } catch(RuntimeException persistence) { log.error("制作结果收尾失败 request={}",request.requestId(),persistence); }
         }
@@ -337,6 +340,50 @@ public class CreationJobs implements ProjectCreationActivity {
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
         log.info("创作任务 project={} request={} state={}", before.projectId(), id, state);
     }
+    /** 上一轮因只读规划停在 awaiting_info 时，本轮表单回答自动继承只读 plan，不提前切入写工程。 */
+    private boolean shouldInheritPlan(String projectId, CreateRequest request) {
+        if (request.askOnly() || request.sessionId() == null || request.sessionId().isBlank()) return false;
+        String intent = request.intent();
+        if (intent == null || !intent.strip().toLowerCase(java.util.Locale.ROOT).startsWith("[form answers")) return false;
+        return documents.list("creation-request", projectId, 10).stream()
+                .filter(doc -> !Objects.equals(doc.id(), request.requestId()))
+                .filter(doc -> Objects.equals(doc.data().path("request").path("sessionId").asText(null), request.sessionId()))
+                .max(java.util.Comparator.comparing(doc -> doc.data().path("createdAt").asText(doc.updatedAt())))
+                .map(doc -> {
+                    if (!"awaiting_info".equals(doc.data().path("state").asText(null))) return false;
+                    var prev = doc.data().path("request");
+                    return "ask".equals(prev.path("outputMode").asText(null))
+                            || "plan".equals(prev.path("permissionMode").asText(null))
+                            || CreateRequest.requestsPlan(prev.path("intent").asText(null));
+                })
+                .orElse(false);
+    }
+
+    /** 主动取消时标记 errorCode=cancelled，并在项目已有源码/素材文件时标记 draftKept=true 供前端提供「继续这一轮」。 */
+    private void markCancelled(String projectId, String id) {
+        var before = find(id);
+        if (before == null) return;
+        ObjectNode value = before.data().deepCopy();
+        value.put("errorCode", "cancelled");
+        boolean kept = hasDraftFiles(projectId);
+        if (kept) value.put("draftKept", true);
+        documents.put("creation-request", id, before.projectId(), before.revision(), value, false);
+    }
+
+    private boolean hasDraftFiles(String projectId) {
+        var project = projects.findById(projectId).orElse(null);
+        if (project == null || project.rootPath() == null || project.rootPath().isBlank()) return false;
+        java.nio.file.Path root = java.nio.file.Path.of(project.rootPath());
+        for (String dirName : List.of("src", "public")) {
+            java.nio.file.Path dir = root.resolve(dirName);
+            if (!java.nio.file.Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+            try (var stream = java.nio.file.Files.list(dir)) {
+                if (stream.findAny().isPresent()) return true;
+            } catch (java.io.IOException ignored) { }
+        }
+        return false;
+    }
+
     /** 失败原因与是否留了工作稿（RC7）：只有 ApiException 带错误码。 */
     private void markFailure(String id,Exception error){
         if(!(error instanceof ApiException api))return;

@@ -43,7 +43,7 @@ public class ProjectCreationService {
     static String firstTurnNote(String pace, boolean first, boolean scoped) {
         if (!first || scoped) return "";
         if ("sketch".equals(pace)) return "\n\n本轮先提供方向样帧：按项目约定将候选图和清单写入 sketches/NN/，请用户选择方向后再制作首版。不要生成整片或调用渲染接口。";
-        if ("direct".equals(pace)) return "\n\n默认直接完成可预览的首版，不额外要求确认风格方向。尊重用户明确要求、技能停点和本轮出片权限。";
+        // 不再在 direct 模式下额外塞入“默认直接做首版/不确认方向”的抢跑指令，让模型自然按用户本轮意图沟通或动手。
         return "";
     }
 
@@ -991,14 +991,19 @@ public class ProjectCreationService {
                     failure.addSuppressed(saveFailure);
                 }
             }
+            String nextState = cancelled ? "cancelled" : "failed";
+            String stateMessage = cancelled
+                    ? "制作已停止，此前产生的过程记录与已写入的工程更改均已保留。"
+                    : failure.getMessage();
             try {
-                creationStates.write(root, creationStates.state("failed", intent, reply, effectiveRefs,
-                        null, null, failure.getMessage(), requestId, "failed"));
+                creationStates.write(root, creationStates.state(nextState, intent, reply, effectiveRefs,
+                        null, null, stateMessage, requestId, nextState));
             } catch (RuntimeException statusFailure) {
                 failure.addSuppressed(statusFailure);
             }
             if (requestId != null && !requestId.isBlank()) {
-                creationTasks.updateFailed(requestId, failure.getMessage());
+                if (cancelled) creationTasks.updateCancelled(requestId, stateMessage);
+                else creationTasks.updateFailed(requestId, failure.getMessage());
             }
             throw failure;
         }

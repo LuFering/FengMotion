@@ -65,6 +65,7 @@ public final class CreationProgressFrames {
             "covers", "封面样图",
             "out", "阶段产出",
             "evidence", "证据截图");
+    private static final List<String> PUBLIC_VISUAL_SUBDIRS = List.of("art", "sketches", "stills", "captures");
     private static final Map<String, String> QA_VISUAL_SUBDIRS = Map.of(
             "char", "角色自检",
             "style", "画风自检",
@@ -280,7 +281,9 @@ public final class CreationProgressFrames {
     private static List<Source> scan(Path root) throws IOException {
         List<Source> out = new ArrayList<>();
         scanQaPasses(root, out);
+        scanQaRootImages(root, out);
         scanQaVisualSubdirs(root, out);
+        scanPublicVisualDirs(root, out);
         scanSketches(root, out);
         scanMvDir(root, out);
         for (var entry : FLAT_VISUAL_DIRS.entrySet()) {
@@ -288,6 +291,66 @@ public final class CreationProgressFrames {
         }
         scanRootVisualFiles(root, out);
         return out;
+    }
+
+    /** 过程自检图：扫描 qa/ 根目录直接存放的图片（如 world.jpg、grid14.jpg、track-review.jpg）。 */
+    private static void scanQaRootImages(Path root, List<Source> out) throws IOException {
+        Path qa = root.resolve("qa");
+        if (!isSafeDir(root, qa)) return;
+        List<Path> matched = new ArrayList<>();
+        try (var entries = Files.newDirectoryStream(qa)) {
+            for (Path entry : entries) {
+                String name = entry.getFileName().toString();
+                if (IMAGE_NAME.matcher(name).matches()) matched.add(entry);
+            }
+        } catch (DirectoryIteratorException ignored) { }
+        if (matched.size() > MAX_FLAT_DIR_STAT) {
+            matched.sort((a, b) -> compareNaturalDesc(a.getFileName().toString(), b.getFileName().toString()));
+            matched = matched.subList(0, MAX_FLAT_DIR_STAT);
+        }
+        for (Path entry : matched) {
+            String name = entry.getFileName().toString();
+            // 保留原有契约：散落在 qa/ 根目录的裸 frame-xxxxx.* 不作为有效自检帧下发。
+            if (FRAME.matcher(name).matches()) continue;
+            BasicFileAttributes attributes = safeImageAttributes(entry);
+            if (attributes == null) continue;
+            String key = safeKey("qa__root__" + name);
+            if (key != null) {
+                out.add(new Source(entry, 0, name, "过程自检 · " + stem(name), key,
+                        attributes.lastModifiedTime().toMillis(), attributes.size()));
+            }
+        }
+    }
+
+    /** 制作中途产出的视觉素材目录：public/art、public/sketches、public/stills、public/captures。 */
+    private static void scanPublicVisualDirs(Path root, List<Source> out) throws IOException {
+        Path pub = root.resolve("public");
+        if (!isSafeDir(root, pub)) return;
+        for (String subName : PUBLIC_VISUAL_SUBDIRS) {
+            Path sub = pub.resolve(subName);
+            if (!isSafeDir(root, sub)) continue;
+            List<Path> matched = new ArrayList<>();
+            try (var entries = Files.newDirectoryStream(sub)) {
+                for (Path entry : entries) {
+                    String name = entry.getFileName().toString();
+                    if (IMAGE_NAME.matcher(name).matches()) matched.add(entry);
+                }
+            } catch (DirectoryIteratorException ignored) { }
+            if (matched.size() > MAX_FLAT_DIR_STAT) {
+                matched.sort((a, b) -> compareNaturalDesc(a.getFileName().toString(), b.getFileName().toString()));
+                matched = matched.subList(0, MAX_FLAT_DIR_STAT);
+            }
+            for (Path entry : matched) {
+                String name = entry.getFileName().toString();
+                BasicFileAttributes attributes = safeImageAttributes(entry);
+                if (attributes == null) continue;
+                String key = safeKey("public__" + subName + "__" + name);
+                if (key != null) {
+                    out.add(new Source(entry, 0, name, "视觉素材 · " + stem(name), key,
+                            attributes.lastModifiedTime().toMillis(), attributes.size()));
+                }
+            }
+        }
     }
 
     /** 外部技能在 qa/ 下的命名字检子目录（如 qa/char/*.png、qa/style/*.png），与 Remotion qa/passes 互不干扰。 */

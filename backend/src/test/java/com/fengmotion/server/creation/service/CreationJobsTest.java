@@ -115,6 +115,76 @@ class CreationJobsTest {
   } finally { jobs.close(); }
  }
 
+ @Test void formAnswersInheritPlanOnlyWhenPreviousTurnAskedInPlanMode() throws Exception {
+  var jdbc=new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("plan-inherit.db")));
+  var json=new ObjectMapper();var store=new LocalStateStore(jdbc,json);
+  var init=LocalStateStore.class.getDeclaredMethod("init");init.setAccessible(true);init.invoke(store);
+  var tasks=mock(CreationTaskStore.class);var creation=mock(ProjectCreationService.class);
+  var projects=mock(ProjectRepository.class);
+  when(projects.findById("p")).thenReturn(Optional.of(new Project("p","Intro",null,null,dir.toString(),Instant.now())));
+
+  var prevPlanReq=new CreateRequest("先制订一个准确方案",null,null,null,null,"prev-plan","sess-plan","m1",null,null,null,null,null,"draft");
+  var prevPlanDoc=json.createObjectNode().put("state","awaiting_info").put("createdAt","2026-12-31T01:00:00Z");
+  prevPlanDoc.set("request",json.valueToTree(prevPlanReq));
+  store.put("creation-request","prev-plan","p",0,prevPlanDoc,false);
+
+  var prevDraftReq=new CreateRequest("直接做一条宣传片",null,null,null,null,"prev-draft","sess-draft","m1",null,null,null,null,null,"draft");
+  var prevDraftDoc=json.createObjectNode().put("state","awaiting_info").put("createdAt","2026-12-31T01:00:00Z");
+  prevDraftDoc.set("request",json.valueToTree(prevDraftReq));
+  store.put("creation-request","prev-draft","p",0,prevDraftDoc,false);
+
+  var captured=new ArrayList<CreateRequest>();
+  when(creation.createDraft(eq("p"),any())).thenAnswer(inv->{
+   CreateRequest r=inv.getArgument(1);
+   synchronized(captured){captured.add(r);}
+   return new ProjectCreationService.CreateOutcome(r.askOnly()?"awaiting_info":"edited","ok",1,null,null,null,List.of());
+  });
+  var jobs=new CreationJobs(store,tasks,creation,projects,mock(CreationSessionAccess.class),json);
+  try {
+   var planAnswer=new CreateRequest("[form answers — q1]\n- 主题: A",null,null,null,null,"ans-plan","sess-plan","m2",null,null,null,null,null,"draft");
+   jobs.submit("p",planAnswer);
+   for(int i=0;i<100&&!Set.of("awaiting_info","edited").contains(jobs.get("p","ans-plan").state());i++)Thread.sleep(10);
+   assertEquals("plan",store.find("creation-request","ans-plan").orElseThrow().data().path("request").path("permissionMode").asText());
+
+   var draftAnswer=new CreateRequest("[form answers — q2]\n- 风格: B",null,null,null,null,"ans-draft","sess-draft","m2",null,null,null,null,null,"draft");
+   jobs.submit("p",draftAnswer);
+   for(int i=0;i<100&&!Set.of("awaiting_info","edited").contains(jobs.get("p","ans-draft").state());i++)Thread.sleep(10);
+   assertFalse(store.find("creation-request","ans-draft").orElseThrow().data().path("request").hasNonNull("permissionMode"));
+   assertEquals(2,captured.size());
+   assertTrue(captured.stream().anyMatch(r->r.requestId().equals("ans-plan")&&r.askOnly()));
+   assertTrue(captured.stream().anyMatch(r->r.requestId().equals("ans-draft")&&!r.askOnly()));
+  } finally { jobs.close(); }
+ }
+
+ @Test void cancelledRunningJobRecordsCancelledCodeAndDraftKept() throws Exception {
+  java.nio.file.Files.createDirectories(dir.resolve("src"));
+  java.nio.file.Files.writeString(dir.resolve("src/index.tsx"),"export const x = 1;\n");
+  var jdbc=new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("cancel-code.db")));
+  var json=new ObjectMapper();var store=new LocalStateStore(jdbc,json);
+  var init=LocalStateStore.class.getDeclaredMethod("init");init.setAccessible(true);init.invoke(store);
+  var tasks=mock(CreationTaskStore.class);var creation=mock(ProjectCreationService.class);
+  var projects=mock(ProjectRepository.class);
+  when(projects.findById("p")).thenReturn(Optional.of(new Project("p","Film",null,null,dir.toString(),Instant.now())));
+  var entered=new CountDownLatch(1);
+  when(creation.createDraft(eq("p"),any())).thenAnswer(inv->{
+   entered.countDown();
+   Thread.sleep(10_000);
+   return new ProjectCreationService.CreateOutcome("edited","late",1,null,null,null,List.of());
+  });
+  var jobs=new CreationJobs(store,tasks,creation,projects,mock(CreationSessionAccess.class),json);
+  try {
+   var req=new CreateRequest("做片",null,null,null,null,"cancel-run","sess","m1",null,null,null,null,null,"draft");
+   jobs.submit("p",req);
+   assertTrue(entered.await(3,TimeUnit.SECONDS));
+   jobs.cancel("p","cancel-run");
+   for(int i=0;i<100&&!"cancelled".equals(jobs.get("p","cancel-run").state());i++)Thread.sleep(20);
+   var done=jobs.get("p","cancel-run");
+   assertEquals("cancelled",done.state());
+   assertEquals("cancelled",done.errorCode());
+   assertEquals(Boolean.TRUE,done.draftKept());
+  } finally { jobs.close(); }
+ }
+
  @Test void explicitShotRequestUsesTheShotCreationJobAndKeepsItsFormatInTheRequest() throws Exception {
   var jdbc = new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("shot-jobs.db")));
   var json = new ObjectMapper();
