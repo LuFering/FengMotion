@@ -87,6 +87,29 @@ class ProjectApiTest {
     private com.fengmotion.server.project.store.ProjectSceneRepository scenes;
 
     @Test
+    void cacheReportsAndClearsOnlyHistoricalFrames() throws Exception {
+        Path root = tempDir.resolve("cache");
+        String body = objectMapper.writeValueAsString(java.util.Map.of("name", "缓存测试", "rootPath", root.toString()));
+        var created = mvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray();
+        String endpoint = "/api/projects/" + objectMapper.readTree(created).path("id").asText() + "/cache";
+        Path old = Files.createDirectories(root.resolve("qa/passes/01")).resolve("frame-00001.png");
+        Files.writeString(old, "test");
+        Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(1000));
+        Path keep = Files.createDirectories(root.resolve("qa/passes/02")).resolve("contact-sheet.jpg");
+        Files.writeString(keep, "latest");
+        mvc.perform(get(endpoint)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.qaBytes").value(4)).andExpect(jsonPath("$.removedBytes").value(0));
+        assertTrue(Files.exists(old));
+        mvc.perform(delete(endpoint)).andExpect(status().isOk()).andExpect(jsonPath("$.removedBytes").value(4));
+        assertFalse(Files.exists(old));
+        assertTrue(Files.exists(keep));
+        mvc.perform(get(endpoint)).andExpect(status().isOk()).andExpect(jsonPath("$.reclaimableBytes").value(0));
+        mvc.perform(delete("/api/projects/unknown/cache")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void detailsAndListReadCurrentRenderedSpecificationInsteadOfFixedDefaults() throws Exception {
         String name = "summary-" + java.util.UUID.randomUUID();
         String body = objectMapper.writeValueAsString(java.util.Map.of("name", name, "rootPath", tempDir.resolve(name).toString()));

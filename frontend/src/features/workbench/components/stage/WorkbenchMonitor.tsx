@@ -617,6 +617,12 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
   )
   return (
     <div className="fw-monitor" ref={monitorRef}>
+      {!background && creation?.liveActivity?.activeActivity === 'diagnostic'
+        && creation.liveActivity.activeDiagnosticKind === 'retry' && !creation.cancelling && (
+          <div className="fw-mon-live-progress" role="status">
+            <span>{creationStatusText}</span>
+          </div>
+        )}
       {monitorStatus && monitorStatus.kind !== 'running' && (
         <MonitorStatusLine status={monitorStatus} />
       )}
@@ -947,6 +953,7 @@ function formatMonitorCreationStatus(activity: ActiveCreationLiveActivity | null
     return `正在调用 ${activity.activeToolName}`
   }
   if (activity.activeActivity === 'diagnostic') {
+    if (activity.activeDiagnosticKind === 'retry') return '上游网络波动，正在自动重连（已保留当前进度）'
     const d = activity.activeDiagnosticDetail?.trim()
     return d ? (d.length > 48 ? `${d.slice(0, 48)}…` : d) : '连接波动，正在自动重试'
   }

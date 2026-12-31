@@ -579,15 +579,11 @@ public class NativeHarnesses {
                 while (true) {
                     if (retryStartedAt != 0L && System.nanoTime() - retryStartedAt > TimeUnit.MILLISECONDS.toNanos(PROVIDER_RETRY_BUDGET_MS)) {
                         // 上游断流重试预算耗尽：重试预算耗尽，协议中断本轮并如实报错
-                        try {
-                            ObjectNode ip = json.createObjectNode().put("threadId", activeThreadId);
-                            String tid = activeTurnId.get();
-                            if (tid != null && !tid.isBlank()) ip.put("turnId", tid);
-                            activeChannel.send(json.createObjectNode().put("id", activeChannel.seq.incrementAndGet()).put("method", "turn/interrupt").set("params", ip));
-                        } catch (IOException ignored) { }
+                        interruptCodex(activeChannel, activeThreadId, activeTurnId.get());
                         throw new ProviderRetryStalledException("上游连接持续中断超过 " + (PROVIDER_RETRY_BUDGET_MS / 60_000) + " 分钟仍未恢复，本轮已停止；已写入的文件保留，可稍后继续。");
                     }
                     JsonNode frame = activeChannel.next(until);
+                    if (frame.has("error") && oversized(frame.path("error"))) throw new IOException("payload_too_large");
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
                     if (frame.path("id").asLong(-1) == turnStartReqId && frame.has("result")) {
                         String startedTurnId = frame.path("result").path("turn").path("id").asText("");
@@ -677,6 +673,10 @@ public class NativeHarnesses {
                         }
                     }
                     if (method.equals("error")) {
+                        if (oversized(p)) {
+                            interruptCodex(activeChannel, activeThreadId, activeTurnId.get());
+                            throw new IOException("payload_too_large");
+                        }
                         boolean willRetry = !p.has("willRetry") || p.path("willRetry").asBoolean(true);
                         String details = p.path("error").path("additionalDetails").asText("").strip();
                         String baseMsg = p.path("error").path("message").asText("").strip();
@@ -733,6 +733,7 @@ public class NativeHarnesses {
                         String status = p.path("turn").path("status").asText();
                         if (!status.equals("completed")) {
                             JsonNode turnError = p.path("turn").path("error");
+                            if (oversized(turnError)) throw new IOException("payload_too_large");
                             String code = codexErrorCode(turnError.path("codexErrorInfo"));
                             if (code.isEmpty()) code = lastErrorCode;
                             String message = turnError.path("message").asText("Codex 任务未完成：" + status);
@@ -879,6 +880,7 @@ public class NativeHarnesses {
                         }
                     }
                     if (type.equals("system") && frame.path("subtype").asText().equals("api_retry")) {
+                        if (oversized(frame)) throw new IOException("payload_too_large");
                         if (claudeRetryStartedAt == 0L) claudeRetryStartedAt = System.nanoTime();
                         listener.onDiagnostic("retry", "本机引擎正在重试模型请求，请检查其连接和模型配置。");
                     }
@@ -887,7 +889,10 @@ public class NativeHarnesses {
                         if (!frame.path("permission_denials").isMissingNode() && !frame.path("permission_denials").isEmpty()) {
                             listener.onDiagnostic("permissions", "部分操作被本机引擎权限拒绝，请核对回复与工程结果。");
                         }
-                        if (frame.path("is_error").asBoolean()) throw new IOException(frame.path("result").asText(frame.path("errors").toString()));
+                        if (frame.path("is_error").asBoolean()) {
+                            if (oversized(frame)) throw new IOException("payload_too_large");
+                            throw new IOException(frame.path("result").asText(frame.path("errors").toString()));
+                        }
                         // 与 Codex 口径一致（只取 phase=final_answer）：最终回复只用 result（即最后一条助手消息），
                         // 过程中的阶段说明已经通过 text_delta 实时进入过程记录，不再把一两个小时的全部文字拼成一条超长回复。
                         answer = frame.path("result").asText("").strip();
@@ -923,6 +928,30 @@ public class NativeHarnesses {
                 activeChannel.close();
             }
         }
+    }
+
+    private void interruptCodex(Channel channel, String activeThreadId, String turnId) {
+        try {
+            ObjectNode ip = json.createObjectNode().put("threadId", activeThreadId);
+            if (turnId != null && !turnId.isBlank()) ip.put("turnId", turnId);
+            channel.send(json.createObjectNode().put("id", channel.seq.incrementAndGet()).put("method", "turn/interrupt").set("params", ip));
+        } catch (IOException ignored) { }
+    }
+
+    public static boolean payloadTooLarge(String message) {
+        String text = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return text.contains("payload too large") || text.contains("request entity too large")
+                || text.contains("decompressed body exceeds limit") || text.contains("payload_too_large")
+                || text.contains("http 413") || text.contains("status 413") || text.contains("status code: 413")
+                || text.strip().equals("413");
+    }
+
+    private static boolean oversized(JsonNode error) {
+        if (payloadTooLarge(error.toString()) || payloadTooLarge(error.asText())) return true;
+        for (String key : java.util.List.of("httpStatusCode", "statusCode", "status", "status_code", "http_status", "message")) {
+            if (error.findValues(key).stream().anyMatch(value -> "413".equals(value.asText().strip()))) return true;
+        }
+        return false;
     }
 
     private static boolean isUserQuestionMethod(String name) {

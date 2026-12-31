@@ -23,6 +23,12 @@ const bridge = {
   pickDirectory: () => ipcRenderer.invoke('fengmotion:pick-directory'),
   /** 让前端能判断自己是不是跑在壳里。 */
   isDesktop: true,
+  notify: (project: string, kind: string) => ipcRenderer.invoke('fengmotion:notify', project, kind),
+  onOpenProject: (handler: (project: string) => void) => {
+    const listener = (_event: unknown, project: string) => handler(project)
+    ipcRenderer.on('fengmotion:open-project', listener)
+    return () => ipcRenderer.removeListener('fengmotion:open-project', listener)
+  },
   desktopSettings: (action: string, key?: string, value?: string | boolean | number) =>
     ipcRenderer.invoke('fengmotion:preferences', action, key, value),
   asrModels: (action: string) => ipcRenderer.invoke('fengmotion:asr', action),

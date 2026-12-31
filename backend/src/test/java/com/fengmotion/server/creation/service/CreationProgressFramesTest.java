@@ -25,6 +25,20 @@ class CreationProgressFramesTest {
         Files.setLastModifiedTime(file, FileTime.fromMillis(modifiedMillis));
     }
 
+    @Test void contactSheetLeadsThePassAndNewPassTakesOver() throws Exception {
+        CreationProgressFrames.register("r-new", dir);
+        png(dir.resolve("qa/passes/01/frame-00000.jpg"), 64, 36, 1000);
+        Path sheet = dir.resolve("qa/passes/01/contact-sheet.jpg");
+        ImageIO.write(new BufferedImage(960, 540, BufferedImage.TYPE_INT_RGB), "jpeg", sheet.toFile());
+        Files.setLastModifiedTime(sheet, FileTime.fromMillis(1000));
+        var frame = CreationProgressFrames.latest("r-new").orElseThrow();
+        assertEquals("contact-sheet.jpg", frame.meta().frame());
+        assertEquals("自检联系表", frame.meta().label());
+        assertEquals(640, ImageIO.read(new ByteArrayInputStream(frame.png())).getWidth());
+        png(dir.resolve("qa/passes/02/frame-00002.jpg"), 64, 36, 2000);
+        assertEquals(2, CreationProgressFrames.meta("r-new").orElseThrow().pass());
+    }
+
     @Test void noFrameUntilAgentWritesOne() throws Exception {
         Path ws = Files.createDirectories(dir.resolve("ws"));
         CreationProgressFrames.register("r-none", ws);

@@ -36,6 +36,7 @@ export type ServiceKey = 'github' | 'dashscope'
 export type DesktopSnapshot = {
   managed: boolean
   packaged: boolean
+  taskNotifications: boolean
   tray: boolean
   reveal: boolean
   updates: boolean
@@ -123,6 +124,8 @@ export interface DesktopBridge {
   diagnosticPaths?(): Promise<{ data: string; log: string } | null>
   openDiagnostic?(key: 'data' | 'log'): Promise<string>
   isDesktop: boolean
+  notify?(project: string, kind: 'ready' | 'attention' | 'failed'): Promise<boolean>
+  onOpenProject?(handler: (project: string) => void): () => void
   /**
    * 订阅更新状态。可缺省：老版本壳没有这个通道，调用方必须容错。
    *

@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## 创作恢复与窗口外提醒（2026-12-31）
+
+`RightPanel` 连接失败卡与会话压缩，`WorkbenchMonitor` 展示实时重连。`creationTurnsStore` 跟踪运行中的会话，`settings/model/notifications` 去重并转交桌面桥。`App` 处理通知导航。`ProjectsHome` 仅在项目菜单展开时查询缓存。`live-preview/server.mjs` 管理编译诊断文件。
+
 ## Bot 对话（2026-12-30）
 
 - `features/bots/model/dialogue` 按项目、本机成员和工程名册身份组装消息，区分运行与任务标识，校验引用和可预演的秒数。`components/Dialogue` 复用提问、回复、流式文字和审批落点，全局指令与项目委托各自保留执行入口。

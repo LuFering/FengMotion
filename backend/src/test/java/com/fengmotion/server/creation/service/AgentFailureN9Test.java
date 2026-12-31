@@ -11,6 +11,17 @@ import org.junit.jupiter.api.Test;
 
 /** 第九轮 N-SK-FLOW：RC7 失败原因区分（超时 / 没启动 / 中途出错），超时留稿可续做。 */
 class AgentFailureN9Test {
+    @Test void oversizedRequestsCanKeepDraft() {
+        for (String message : new String[]{"413 Payload Too Large", "decompressed body exceeds limit", "payload_too_large"}) {
+            var error = AgentFailure.from(new IOException(message), true, 1200);
+            assertEquals("payload_too_large", error.getCode());
+            assertEquals("payload_too_large", AgentFailure.dsh(message).getCode());
+            assertEquals(413, error.getStatus().value());
+            assertTrue(AgentFailure.draftKept(AgentFailure.kept(error)));
+            assertFalse(AgentFailure.draftKept(AgentFailure.untouched(error)));
+        }
+    }
+
 
     @Test
     @DisplayName("RC7：等待超时不再说「无法启动」，给出分钟数与 agent_timeout")

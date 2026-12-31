@@ -217,8 +217,8 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, a
   if (starting && framing) return <FramingPreview key={framing.key} framing={framing} onWrite={onOtherDirection} />
 
   if (running) {
-    const isDiagnostic = Boolean(realRunning && liveActivity?.activeActivity === 'diagnostic')
-    const badgeLabel = isDiagnostic ? '连接波动 · 自动重试中' : (realRunning ? '正在创作首版画面' : '工作流执行中')
+    const isDiagnostic = Boolean(realRunning && liveActivity?.activeActivity === 'diagnostic' && liveActivity.activeDiagnosticKind === 'retry')
+    const badgeLabel = isDiagnostic ? '等待连接恢复' : (realRunning ? '正在创作首版画面' : '工作流执行中')
     if (framing) {
       return (
         <FramingPreview

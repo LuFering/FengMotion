@@ -23,3 +23,12 @@ test('失败回复与卡片共用真实保稿信号，不能透传旧后台的�
     }
   }
 })
+
+test('项目或作业消失时不再退避或误报连接中断', async () => {
+  for (const failure of [{ httpStatus: 404 }, { code: 'not_found' }]) {
+    let calls = 0
+    api.http.get = async () => { calls++; throw failure }
+    await assert.rejects(client.pollCreationJob({ projectId: 'missing', requestId: 'gone' }), error => error === failure)
+    assert.equal(calls, 1)
+  }
+})

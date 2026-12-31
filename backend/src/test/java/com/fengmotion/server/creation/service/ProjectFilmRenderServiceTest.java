@@ -29,9 +29,56 @@ import com.fengmotion.server.project.store.CreationStateStore;
 import com.fengmotion.server.project.store.ProjectRepository;
 import com.fengmotion.server.project.store.ProjectSceneRepository;
 import com.fengmotion.server.render.service.ProjectFilmRenderer;
+import com.fengmotion.server.render.service.PreviewMaster;
 
 class ProjectFilmRenderServiceTest {
     private final ObjectMapper json = new ObjectMapper();
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"match", "source", "width", "height", "fps", "frames", "bitrate", "proxy", "corrupt"})
+    void reusesOnlyMatchingMaster(String change, @org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/index.tsx"), "export const Main = () => null;");
+        Files.writeString(root.resolve("film.config.json"), """
+                {"entry":"src/index.tsx","compositionId":"Main","width":64,"height":36,"fps":24}
+                """);
+        var hash = com.fengmotion.server.project.service.ProjectWorktreeService.fingerprint(root);
+        Path video = Files.createDirectories(root.resolve(".fengmotion/preview-renders"))
+                .resolve(com.fengmotion.server.project.service.ArtifactMaintenance.previewKey(hash) + ".mp4");
+        var probe = mock(com.fengmotion.server.render.service.VideoTimelineProbe.class);
+        Files.writeString(video, "master-data");
+        var deps = json.createObjectNode().put("remotion", "4");
+        var master = new ProjectFilmRenderer.Result(video, 24, 64, 36, 24, json.createArrayNode(), deps,
+                change.equals("proxy") ? null : "final-default");
+        PreviewMaster.publish(root, video, PreviewMaster.prepare(root, video, hash, master));
+        if (change.equals("corrupt")) Files.writeString(video, "broken-data");
+        if (change.equals("source")) Files.writeString(root.resolve("src/index.tsx"), "export const Main = () => 1;");
+        var renderer = mock(ProjectFilmRenderer.class);
+        when(renderer.inspectMeta(any(), any())).thenReturn(new ProjectFilmRenderer.Result(null,
+                change.equals("frames") ? 25 : 24, change.equals("width") ? 128 : 64,
+                change.equals("height") ? 72 : 36, change.equals("fps") ? 30 : 24, null, deps,
+                change.equals("bitrate") ? "final-low" : "final-default"));
+        when(renderer.render(any(), any(), any())).thenAnswer(inv -> {
+            Path out = inv.getArgument(2);
+            Files.createDirectories(out.getParent());
+            Files.writeString(out, "fresh");
+            return new ProjectFilmRenderer.Result(out, 24, 64, 36, 24);
+        });
+        var projects = mock(ProjectRepository.class);
+        when(projects.findById("project")).thenReturn(Optional.of(
+                new Project("project", "Demo", null, null, root.toString(), Instant.now())));
+        var scenes = mock(ProjectSceneRepository.class);
+        when(scenes.commitWithSnapshot(eq("project"), eq(0L), any(), eq(null), eq("render"),
+                any(), any(), eq("task"), eq(null))).thenReturn(Optional.of(1L));
+        var service = new ProjectFilmRenderService(projects, scenes, new ProjectFilmConfig(json), renderer,
+                json, mock(CreationStateStore.class), new ProjectSourceSnapshots(), probe);
+        var result = service.render("project", "render");
+        boolean hit = change.equals("match");
+        verify(renderer, org.mockito.Mockito.times(hit ? 0 : 1)).render(any(), any(), any());
+        if (hit) verify(probe).verify(any(), eq(24), eq(24.0), eq(64), eq(36));
+        assertEquals(hit ? "master-data" : "fresh", Files.readString(root.resolve(result.artifactPath())));
+        assertEquals(1, result.version());
+    }
 
     @Test void rejectsRenderDirectorySymlinkBeforeStartingRenderer() throws Exception {
         Path root=projectRoot();

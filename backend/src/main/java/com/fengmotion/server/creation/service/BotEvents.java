@@ -118,6 +118,12 @@ final class BotEvents {
                 }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
+            } catch (com.fengmotion.server.common.ApiException failure) {
+                if (failure.getStatus().value() == 404) {
+                    try { emitter.send(SseEmitter.event().name("not_found").data(Map.of("code", "not_found"))); }
+                    catch (IOException | IllegalStateException ignored) { }
+                }
+                emitter.complete();
             } catch (IOException | RuntimeException disconnected) {
                 close.run();
                 org.slf4j.LoggerFactory.getLogger(BotEvents.class).debug("Bot 订阅已断开：{}", disconnected.toString());

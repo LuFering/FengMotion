@@ -58,12 +58,16 @@ export function CloseBehavior() {
   </Row>
 }
 
-function Switch({ name, label, hint }: { name: 'updates' | 'autoAsr' | 'reveal' | 'transcribeImports'; label: string; hint: string }) {
+function Switch({ name, label, hint }: { name: 'taskNotifications' | 'updates' | 'autoAsr' | 'reveal' | 'transcribeImports'; label: string; hint: string }) {
   const ctx = useContext(Context)
   if (!ctx) return null
   return <Row label={label} hint={hint}>
     <Checkbox aria-label={label} disabled={ctx.busy} checked={ctx.prefs[name]} onCheckedChange={v => void ctx.run('set', name, v === true)} />
   </Row>
+}
+
+export function TaskNotifications() {
+  return <Switch name="taskNotifications" label="创作任务提醒" hint="窗口失焦或最小化时，提醒创作完成、需要回复或审批、任务中断。点击通知可返回项目。" />
 }
 
 export function UpdatePreference() {

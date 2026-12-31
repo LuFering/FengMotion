@@ -410,6 +410,11 @@ function AppContent({ onReady }: AppProps) {
     threads.setActiveId(sessionForProject(id))
     setView('production')
   })
+  const openFromNotification = useEffectEvent((id: string) => {
+    closeSettings()
+    openCreation(id)
+  })
+  useEffect(() => window.fengmotion?.onOpenProject?.(id => openFromNotification(id)), [])
   const inWorkbench = view === 'production'
   const compactNavQuery = inWorkbench ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
   const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'

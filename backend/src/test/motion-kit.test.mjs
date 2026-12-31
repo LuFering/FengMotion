@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, execFile } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, rm, cp, stat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { readFile, mkdtemp, mkdir, writeFile, rm, cp, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,7 +53,20 @@ test('kit demo project renders stills through render-project --stills and record
     const result = await renderProject(['--project', demo, '--stills', '110,236,590,612', '--out-dir', out])
     assert.equal(result.ok, true, result.error)
     assert.equal(result.stills.length, 4)
-    for (const still of result.stills) assert.ok((await stat(still.file)).size > 10_000, `${still.file} 应是有内容的 PNG`)
+    const jpeg = createRequire(path.join(nodeModules, 'test.js'))('jpeg-js')
+    assert.equal(result.contactSheet, path.join(out, 'contact-sheet.jpg'))
+    for (const { file } of [...result.stills, { file: result.contactSheet }]) {
+      const data = await readFile(file)
+      const image = jpeg.decode(data)
+      assert.equal(image.width, 960)
+      assert.equal(image.height, 540)
+      assert.ok(data.length > 5000 && data.length < 250_000, String(data.length))
+    }
+    const png = await renderProject(['--project', demo, '--full-res', '--format', 'png', '--stills', '110', '--out-dir', out])
+    assert.equal(png.contactSheet, undefined)
+    const original = await readFile(png.stills[0].file)
+    assert.equal(original.readUInt32BE(16), 1920)
+    assert.equal(original.readUInt32BE(20), 1080)
     assert.equal(result.dependencies[KIT_IMPORT], kitProvenance('v1'))
   } finally { await rm(out, { recursive: true, force: true }) }
 })
@@ -113,3 +127,25 @@ test('published kit v1 is immutable', () => {
 })
 
 const KIT_V1_SHA256 = '22400d32544d5c0b24cb93e80df44c6d0670d768f088148734ce48a7e7877d62'
+
+test('live preview publishes a relative missing-export diagnostic and clears it after recovery', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'fm-diagnostic-'))
+  const entry = path.join(root, 'src/index.tsx')
+  await mkdir(path.dirname(entry))
+  await writeFile(entry, "import { Pause } from './icons'\nconsole.log(Pause)\n")
+  await writeFile(path.join(root, 'src/icons.ts'), 'export const Play = 1')
+  const child = spawn(process.execPath, [previewServer, '--project', root, '--entry', 'src/index.tsx',
+    '--composition', 'Main', '--node-modules', nodeModules, '--port', '0'], { stdio: 'ignore' })
+  t.after(async () => { child.kill(); await rm(root, { recursive: true, force: true }) })
+  const file = path.join(root, '.fengmotion/live-preview-error.json')
+  const read = () => readFile(file, 'utf8').then(JSON.parse).catch(() => null)
+  for (let i = 0; i < 100 && !await read(); i++) await new Promise(r => setTimeout(r, 100))
+  const error = await read()
+  assert.equal(error?.symbol, 'Pause', JSON.stringify(error))
+  assert.equal(error.file, 'src/index.tsx')
+  assert.equal(error.line, 1)
+  assert.ok(!JSON.stringify(error).includes(root))
+  await writeFile(path.join(root, 'src/icons.ts'), 'export const Pause = 1')
+  for (let i = 0; i < 100 && await read(); i++) await new Promise(r => setTimeout(r, 100))
+  assert.equal(await read(), null)
+})

@@ -2,16 +2,12 @@ package com.fengmotion.server.render.service;
 
 import com.fengmotion.server.common.ManagedPaths;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -309,6 +305,7 @@ public class PreviewRenderService {
                     result.height() > 0 ? result.height() : config.height(),
                     fps > 0 ? (int) Math.round(fps) : config.fps(),
                     null);
+            byte[] receipt = PreviewMaster.prepare(task.root, task.tmpFile, task.sourceHash, result);
             if (background) {
                 if (!sourceCurrent(task)) return;
             } else if (!task.sourceHash.equals(ProjectWorktreeService.fingerprint(task.root))) {
@@ -319,6 +316,7 @@ public class PreviewRenderService {
                 if (task.submission.cancelled || active.get(task.projectId) != task) return;
                 ManagedPaths.child(task.root, target);
                 moveAtomically(task.tmpFile, target);
+                PreviewMaster.publish(task.root, target, receipt);
                 task.committed = true;
                 lastOutcomes.put(task.projectId, ready);
             }
@@ -428,6 +426,7 @@ public class PreviewRenderService {
                 Path candidate = files.get(i);
                 if (!candidate.equals(keep)) {
                     deleteQuietly(candidate);
+                    deleteQuietly(PreviewMaster.receipt(candidate));
                 }
             }
         } catch (IOException ignored) {
@@ -461,15 +460,7 @@ public class PreviewRenderService {
     }
 
     static String hashKey(String sourceHash) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            // seek-v3：修复 Canvas2D 连续渲染空清屏残影，升级缓存前缀以自动淘汰旧代理视频。
-            digest.update("seek-v3:".getBytes(StandardCharsets.UTF_8));
-            byte[] bytes = digest.digest((sourceHash == null ? "" : sourceHash).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(bytes).substring(0, 16);
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+        return com.fengmotion.server.project.service.ArtifactMaintenance.previewKey(sourceHash);
     }
 
     private static String videoPath(String projectId, String key) {

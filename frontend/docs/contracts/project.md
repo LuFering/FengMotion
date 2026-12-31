@@ -1,5 +1,16 @@
 # 契约 · 项目与内容（Project / Timeline / Scene / Artifact）
 
+## 项目缓存与工作状态（2026-12-31）
+
+| 请求 | 已实现行为 |
+|---|---|
+| `GET /api/projects/{projectId}/cache` | 只读统计可释放字节，`removedBytes` 为 0 |
+| `DELETE /api/projects/{projectId}/cache` | 独占项目后重新核对并清理，`removedBytes` 为实际删除的文件大小之和 |
+
+两者均返回禁止缓存的 JSON，`qaBytes`、`previewBytes` 和两者之和 `reclaimableBytes` 表示剩余可清理字节。仅包含数字轮次中非最近一轮的自检帧和联系表，以及超过 24 小时且非当前指纹的受管预览 MP4 和配套记录。保留快照、源码、素材、正式成片、链接和其他文件。项目不存在为 404，目录缺失、身份不符、占用或访问冲突为 409，源码不可读为 422。
+
+已有正式版时，后续非纯问答的 `edited` 和旧 `completed` 均可使工作状态变为 `draft_dirty`，持久阶段 `stage` 保持 `done`。
+
 ## 制作后的阶段（2026-12-28）
 
 已实现。工作稿有变更并写回时，仅将 idea 推进到 draft。正式 MP4 版本提交时推进到 done。后续修改不降低阶段，更新 updatedAt 和 etag。已归档项目不变。侧栏与项目列表共用构思、草稿、制作中、渲染中、已完成五种标签，实时活动可暂时覆盖标签。

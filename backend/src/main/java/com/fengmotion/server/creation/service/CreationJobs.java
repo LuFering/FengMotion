@@ -392,9 +392,13 @@ public class CreationJobs implements ProjectCreationActivity {
     }
     /** 项目是否有已受理、尚未结束的制作请求（含排队中、尚未拿到项目锁的）。 */
     public boolean hasActive(String projectId){return activeProjects.containsKey(projectId);}
+    public void requireProject(String projectId) {
+        projects.findById(projectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
+    }
+
     public List<Job> list(String projectId) {
         try (var activity = operations.participate(projectId)) {
-            projects.findById(projectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
+            requireProject(projectId);
             return documents.list("creation-request", projectId, 200).stream().map(document -> get(projectId, document.id())).toList();
         }
     }

@@ -1,5 +1,10 @@
 # 后端体系地图
 
+## 创作恢复与交付（2026-12-31）
+
+- `NativeHarnesses` 识别请求体超限，`AgentFailure` 映射错误，`SourceDraftService` 核对保稿结果。自检联系表沿用 `CreationProgressFrames`。
+- `PreviewRenderService` 发布视频和可选凭据，`PreviewMaster` 核对正式快照与视频。项目缓存接口由 `ProjectCacheController` 和 `ArtifactMaintenance` 提供。
+
 ## 环境授权与项目任务（2026-12-29）
 
 环境控制器和工作台工具都根据项目与 `envId` 回查私有授权。详情见[环境契约](../frontend/docs/contracts/project-environment.md)。`BotTurn` 和直接委托均进入 `BotProjectTasks`。架构角色通过 `BotArchitecture` 执行，沿用 `BotEvents`、原项目存储与取消协议。析境只能整理环境文件与回执，指纹、候选采用和原始来源权限各自独立。

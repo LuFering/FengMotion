@@ -1,9 +1,10 @@
 import { publishSignal } from '@/shared/lib/islandSignals'
 import { publishDiagnostic, publishSpeechReceipt } from './runtimeSignals'
 import { loadSettings } from '@/features/settings/model/settings-model'
-import { notifyTurn } from '@/features/settings/model/notifications'
+import { nativeTaskAlerts, notifyTask, notifyTurn } from '@/features/settings/model/notifications'
 import { publishBotProgress } from './botProgress'
 import { listCreationJobs, cancelCreationJob, notifyCreationJobSignal } from '@/features/creation/services/creationClient'
+import { projectNotFound } from '@/api/errors'
 import { ApiError, studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
 import type { CreationProgressDiagnostic, CreationProgressSnapshot, CreationProgressStreamEvent } from '@/api/workflowContext'
@@ -59,6 +60,7 @@ interface Entry {
   streams: Map<string, ProgressStreamHandle>
   timer: ReturnType<typeof setTimeout> | null
   writes: number
+  missing?: boolean
   busy: boolean
   again: boolean
   seenRunning: Set<string>
@@ -81,6 +83,7 @@ function rememberLiveProgress(projectId: string, sessionId: string, live: Creati
     if (oldest) lastLiveByTurn.delete(oldest)
   }
   // Historical progress may outlive the turn. Approval controls must never come from this cache.
+  for (const item of live.pendingApprovals ?? []) notifyTask(projectId, live.requestId + ':' + item.approvalId, 'attention')
   lastLiveByTurn.set(key, live.pendingApprovals?.length ? { ...live, pendingApprovals: [] } : live)
 }
 
@@ -316,7 +319,8 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
       } catch (err) {
         handle.open = false
         if (abort.signal.aborted) return
-        if (err instanceof ApiError && (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 404)) {
+        if (projectNotFound(err)) return stopMissingProject(e)
+        if (err instanceof ApiError && (err.httpStatus === 401 || err.httpStatus === 403)) {
           closeStream(e, sid)
           return
         }
@@ -391,9 +395,22 @@ export function needsProgressStream(jobs: readonly CreationJobLike[], sessionId:
   return jobs.some((j) => j.sessionId === sessionId && isRunningState(j.state) && j.phase !== 'rendering')
 }
 
+function stopMissingProject(e: Entry) {
+  e.writes++
+  e.again = false
+  e.missing = true
+  closeAllStreams(e)
+  if (e.timer) clearTimeout(e.timer)
+  e.timer = null
+  e.local.clear()
+  e.seenRunning.clear()
+  publish(e, { ...EMPTY, loaded: true, loadFailed: true })
+}
+
 async function tick(projectId: string): Promise<void> {
   const e = entries.get(projectId)
   if (!e) return
+  if (e.missing) return
   if (e.busy) { e.again = true; return }
   e.busy = true
   const writes = e.writes
@@ -404,7 +421,11 @@ async function tick(projectId: string): Promise<void> {
     const jobs = merged(e, Array.isArray(listed) ? (listed as CreationJobLike[]) : [])
     const progress: CreationSnapshot['progress'] = {}
     const activeStreamSessions = new Set<string>()
-    for (const sid of pageHidden() ? [] : e.sessions.keys()) {
+    const sessions = new Set(pageHidden() ? [] : e.sessions.keys())
+    if (nativeTaskAlerts()) {
+      for (const job of jobs) if (job.sessionId && isRunningState(job.state)) sessions.add(job.sessionId)
+    }
+    for (const sid of sessions) {
       const runningForSession = jobs.filter((j) => j.sessionId === sid && isRunningState(j.state))
       if (runningForSession.length === 0) continue
       const shouldStream = needsProgressStream(runningForSession, sid)
@@ -428,7 +449,9 @@ async function tick(projectId: string): Promise<void> {
           rememberLiveProgress(projectId, sid, live)
           progress[sid] = live
         }
-      } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
+      } catch (error) {
+        if (projectNotFound(error)) return stopMissingProject(e)
+      }
     }
     if (e.writes !== writes) { e.again = true; return }
     for (const [sid, live] of Object.entries(progress)) {
@@ -442,6 +465,7 @@ async function tick(projectId: string): Promise<void> {
       if (isRunningState(j.state)) e.seenRunning.add(j.requestId)
       else if (e.seenRunning.delete(j.requestId)) {
         if (j.state === 'rendered' || j.result?.state === 'rendered') announceRendered(projectId, j.requestId, j.result?.version)
+        if (j.state === 'failed' || j.state === 'interrupted') notifyTurn(projectId, j.requestId, { state: j.state })
         if (j.result) {
           publishSpeechReceipt(projectId, j.requestId, j.result.resources)
           notifyTurn(projectId, j.requestId, j.result)
@@ -449,7 +473,8 @@ async function tick(projectId: string): Promise<void> {
       }
     }
     publish(e, { jobs, progress, loaded: true })
-  } catch {
+  } catch (error) {
+    if (projectNotFound(error)) return stopMissingProject(e)
     if (e.writes !== writes) { e.again = true; return }
     /* 读不到保持旧值；第一次就失败也要标「读过了」，免得界面一直等 */
     publish(e, { ...e.snap, loaded: true, loadFailed: true })
@@ -464,9 +489,9 @@ function schedule(projectId: string): void {
   if (!e) return
   if (e.timer) clearTimeout(e.timer)
   e.timer = null
-  if (e.subs.size === 0) return
+  if (e.subs.size === 0 && !nativeTaskAlerts()) return
   // 允许后台完成通知时只轮询任务列表，不保留隐藏页面的进度流。
-  if (pageHidden() && !loadSettings().notifyOnComplete) return
+  if (pageHidden() && !nativeTaskAlerts() && !loadSettings().notifyOnComplete) return
   const running = e.snap.jobs.some((j) => isRunningState(j.state))
   /* 空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
      运行中若实时 SSE 已连通则放宽列表心跳至 3.5s，未连通时保持 2s 兜底。 */
@@ -517,7 +542,7 @@ export function watchCreation(projectId: string, sessionId: string | null | unde
         closeStream(e, sessionId)
       } else e.sessions.set(sessionId, n)
     }
-    if (e.subs.size === 0) {
+    if (e.subs.size === 0 && !nativeTaskAlerts()) {
       if (e.timer) { clearTimeout(e.timer); e.timer = null }
       closeAllStreams(e)
     }

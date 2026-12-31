@@ -137,3 +137,12 @@ test('shippedInVersion：取这一轮之后紧接着的一版；确知没出过�
   assert.equal(turn.shippedInVersion({ ...edited, repliedAt: Date.parse('2026-11-27T10:00:00.400Z') }, [{ revision: 3, createdAt: '2026-11-27T10:00:00Z' }]), undefined)
   assert.equal(turn.shippedInVersion({ ...edited, outcome: { kind: 'failed', reason: 'x' } }, [v(3, '11:00')]), null)
 })
+
+test('413 优先给压缩入口，保稿只依据 draftKept', () => {
+  for (const kept of [true, false]) {
+    const failure = turn.describeFailure('413', 'payload_too_large', kept)
+    assert.equal(failure.retryLabel, '压缩上下文并继续')
+    assert.match(failure.text, /图片或上下文体积超出了通道限制/)
+    assert.equal(failure.text.includes('工作稿'), kept)
+  }
+})

@@ -1,3 +1,4 @@
+import { projectNotFound } from '@/api/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readWorktreeState, type WorktreeState } from '@/features/workbench/services/worktreeClient'
 import { creationSnapshot } from '@/features/chat/services/creationTurnsStore'
@@ -86,7 +87,7 @@ export function useWorktreeState(projectId: string, enabled: boolean) {
       /* 隐藏时不读，也不排下一次：回到前台由 visibilitychange / focus 立刻读 */
       if (document.hidden) { timer = null; return }
       inFlight = true
-      void refresh().then(state => { last = state ?? null }).catch(() => undefined).finally(() => {
+      void refresh().then(state => { last = state ?? null }).catch(error => { if (projectNotFound(error)) active = false }).finally(() => {
         inFlight = false
         schedule()
       })

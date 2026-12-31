@@ -1,3 +1,4 @@
+import { projectNotFound } from '@/api/errors'
 import { flushSync } from 'react-dom'
 import { studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
@@ -44,6 +45,10 @@ function createStream(projectId: string) {
     const { signal } = abort
     let timer: number | undefined
     let delay = 1000
+    function missing() {
+      abort.abort()
+      publishSnapshot({ projectId, items: [], error: '项目不存在或已删除' })
+    }
     async function connect(id: string) {
       try {
         const api = studioHttpApi()
@@ -51,6 +56,7 @@ function createStream(projectId: string) {
         let known: Set<string> | undefined
         for await (const message of readSseMessages(response, { signal, idleTimeoutMs: api.config.streamIdleTimeoutMs })) {
           if (signal.aborted) return
+          if (message.event === 'not_found') return missing()
           if (!message.data.trim()) continue
           if (message.event === 'bot_task.preview') {
             const preview = JSON.parse(message.data) as { taskId: string; text: string }
@@ -72,7 +78,11 @@ function createStream(projectId: string) {
         if (!signal.aborted) throw new Error('委托连接已断开')
       } catch (error) {
         if (signal.aborted) return
-        const items = await readProjectTasks(id, signal).catch(() => undefined)
+        if (projectNotFound(error)) return missing()
+        const items = await readProjectTasks(id, signal).catch(failure => {
+          if (!signal.aborted && projectNotFound(failure)) missing()
+          return undefined
+        })
         if (signal.aborted) return
         publishSnapshot({ projectId: id, items: items ?? last?.items ?? [],
           roster: last?.roster, error: errorMessage(error, '暂时读不到工作台任务') }, !items)

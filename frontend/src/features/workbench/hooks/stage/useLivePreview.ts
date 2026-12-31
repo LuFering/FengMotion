@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { HybridPlayback } from '../../model/hybridPlayback'
 import { usePlaybackPreference } from '../../model/playbackPreferences'
 import { studioHttpApi } from '@/api'
-import { ApiError } from '@/api/errors'
+import { projectNotFound } from '@/api/errors'
 import { captureWorktreeFrame } from '@/api/sourceRender'
 import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import { categoryOf } from '@/features/workbench/model/timelineGroups'
@@ -616,8 +616,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     }
     const pendingCaptures = captures.current
     const activeAborts = inFlightCaptures.current
+    let missing = false
     const start = () => {
-      if (starting) return
+      if (starting || missing) return
       starting = true
       if (!devUrl) livePreviewLeases.markStarted(connKey)
       const waitStop = devUrl ? Promise.resolve() : livePreviewLeases.awaitStop(connKey)
@@ -648,9 +649,10 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         if (!alive) return
         settle('failed')
         consecutiveFailures += 1
-        const isNotFound = error instanceof ApiError && error.code === 'not_found'
+        const isNotFound = projectNotFound(error)
+        missing = isNotFound
         const message = isNotFound
-          ? '后端还不支持实时预览'
+          ? '项目不存在或实时预览不可用'
           : error instanceof Error && error.message ? error.message : '实时预览启动失败'
         setConn((prev) => nextConnAfterHeartbeatFailure({
           prev, connKey, consecutiveFailures, isNotFound, message, devUrl,

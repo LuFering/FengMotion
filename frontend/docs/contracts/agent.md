@@ -1,5 +1,11 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
+## 创作恢复与订阅终止（2026-12-31）
+
+- 创作作业的 `errorCode=payload_too_large` 表示上游请求体或解压后的体积超限。保留 `draftKept` 的实际结果。明确的 413 立即结束本轮，其他可重试错误仍用 `diagnosticKind=retry`。
+- 失败卡调用 `POST /api/projects/{projectId}/chat-sessions/{sessionId}/compact`。仅当前会话与引擎匹配且返回 `compacted=true` 时调用已有续做逻辑。失败、无会话或引擎不支持时显示原因。
+- 已删除项目的任务流和创作进度流在建立前返回 404 JSON，已建立的 Bot 任务流发现项目消失时以 `not_found` 事件结束。客户端收到 404 或 `not_found` 后终止对应订阅与退避。
+
 ## 2026-12-30 · Bot 对话复用创作进度
 
 制作搭档订阅现有创作进度流，复用项目和会话下与用户消息、请求标识匹配的作业。公开叙述随快照和增量更新，工具参数与思考段不拼入正文。只有作业的最终回复可作为文本稿件采用。实时工具审批沿用下方接口和本轮权限，区别于 Bot 页的应用操作绿灯。本次未新增或更改 HTTP 字段。

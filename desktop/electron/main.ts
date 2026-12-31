@@ -23,7 +23,7 @@ import { copyLibrary, libraryDestination } from './library'
 import { configureNetwork, proxyAddress } from './network'
 import { accessSync, constants, existsSync, closeSync, openSync, statSync, unlinkSync } from 'node:fs'
 import { HARNESS_CLIS, planHarnessLaunch } from './harness-cli'
-import { backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
+import { taskNotice, backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
   type Credential, type DesktopPreferences, type Executable } from './preferences'
 import { pathToFileURL } from 'node:url'
 import { BackendSession, relaunchOptions, showOnFirstPaint } from './launch'
@@ -296,7 +296,7 @@ async function configureDesktop() {
   ipcMain.handle('fengmotion:preferences', async (event, action: unknown, key: unknown, value: unknown) => {
     trusted(event)
     if (settingsUnavailable) throw new Error('无法读取桌面偏好')
-    if (!managed && action !== 'read' && key !== 'exports' && key !== 'reveal' && key !== 'tray' && key !== 'updates') {
+    if (!managed && action !== 'read' && key !== 'exports' && key !== 'reveal' && key !== 'tray' && key !== 'taskNotifications' && key !== 'updates') {
       throw new Error('外接后端不可配置')
     }
     if (action === 'pick' && typeof key === 'string') {
@@ -340,7 +340,7 @@ async function configureDesktop() {
         else save({ proxyMode: 'custom', proxy: proxyAddress(value) })
       } else if (key === 'encoding' && (value === 'auto' || value === 'software')) save({ encoding: value })
       else if (key === 'pace' && (value === 'sketch' || value === 'direct')) save({ pace: value })
-      else if ((key === 'transcribeImports' || key === 'tray' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
+      else if ((key === 'transcribeImports' || key === 'tray' || key === 'taskNotifications' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
         if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
         save({ [key]: value })
         if (key === 'tray' && !value) { tray?.destroy(); tray = null }
@@ -375,7 +375,7 @@ async function configureDesktop() {
       : !preferences.encrypted[key] ? 'empty' : credential(key) ? 'configured' : 'locked'
     // 明确列出允许跨过 preload 的字段。密文、凭据内容及子进程环境都不离开主进程。
     return {
-      managed, packaged: app.isPackaged, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
+      managed, packaged: app.isPackaged, taskNotifications: preferences.taskNotifications, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
       exports: preferences.exports, autoAsr: preferences.autoAsr, timeout: preferences.timeout, concurrency: preferences.concurrency,
       workspace: preferences.workspace, activeWorkspace: roots.workspace, library: roots.library, binaries: preferences.binaries,
       proxyMode: preferences.proxyMode, proxy: preferences.proxy, encoding: preferences.encoding, pace: preferences.pace,
@@ -688,6 +688,23 @@ if (!gotLock) {
     })
 
     // 无边框一体化顶栏 IPC：读取平台与按钮布局、执行窗口控制动作
+    ipcMain.handle('fengmotion:notify', (event, project: unknown, kind: unknown) => {
+      trusted(event)
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win || !electron.Notification.isSupported()) return false
+      const notice = taskNotice(preferences.taskNotifications, win.isFocused(), win.isMinimized(), project, kind)
+      if (!notice) return false
+      const alert = new electron.Notification({ title: APP_NAME, body: notice.body })
+      alert.once('click', () => {
+        if (win.isDestroyed() || !win.webContents.getURL().startsWith('fengmotion://app/')) return
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        win.webContents.send('fengmotion:open-project', notice.projectId)
+      })
+      alert.show()
+      return true
+    })
     ipcMain.handle('fengmotion:window-chrome', (event) => {
       const win = BrowserWindow.fromWebContents(event.sender)
       return win ? getWindowChrome(win) : null

@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-31 · 创作自检、失败恢复与出片
+
+- **已查验**　自检复用浏览器生成轻量 JPEG 和带帧号、秒数的联系表，保留原尺寸和 PNG 参数。精简默认能力库教学，保留检索工具。请求体超限按实际改动保稿，聊天支持压缩成功后续做。工作台显示上游重连。
+- **已查验**　[完整预渲染复用](docs/decisions/2026-12-31-预渲染成片复用.md)沿用正式版本提交。项目菜单可清理历史截帧和过期预览，已删除项目终止订阅和轮询。修正出片后再编辑的工作状态，实时预览记录最近一次编译失败。
+- **已查验**　桌面端默认开启失焦或最小化时的任务通知，可关闭并从通知回到对应项目。浏览器端保留原网页通知偏好。
+- **已通过**　隔离定向 Maven 182 项、JAR 打包、后端 Node 123 项及另行启用的 4 项视频回归、前端类型检查、lint、构建与 1,409 项 Node 测试、桌面壳构建和 46 项脚本测试。三主题 Chromium 交互已通过，截图已查验。详见[后端核验](backend/docs/audits/2026-12-31-创作恢复与预渲染.md)和[前端进度](frontend/docs/dev/开发进度.md)。
+- **未执行**　未接入真实用户项目或付费上游，未执行跨平台系统通知实机验收、安装、部署和发布。
+
 ## 2026-12-31 · 修复直装桌面端更新器误判 `v0.0`
 
 - **源码已改**　`desktop/electron/updater.ts` 新增 `resolveCurrentVersion()`：非打包态或 `app.getVersion()` 返回 `0.0` / `0.0.0` 时（Electron 单文件启动 `electron app/main.cjs` 的行为），按 `app/package.json` → `desktop/package.json` 顺序回退读取真实版本号；同步在 `desktop/scripts/install-desktop.mjs` 与 `deploy-desktop.mjs` 中自动写入最小 `app/package.json`，并在 `preferences.test.mjs` 新增回归单测。

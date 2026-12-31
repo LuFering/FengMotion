@@ -1,5 +1,10 @@
 # 工作台工作稿、精准修改与确认出片
 
+## 自检、续做与出片（2026-12-31）
+
+- `--stills` 默认输出长边最多 960 px 的 JPEG，质量 85，超过 250 KB 以质量 70 和八成尺寸再渲染一次。`--format png` 与原 `--stills-format png` 均可切换格式，`--full-res` 保留原始尺寸。多帧额外返回 `contactSheet` 与 `hint`，同目录的 `contact-sheet.jpg` 标注帧号和秒数，沿用单次截帧额度。进度画廊仍按原接口提供缩略图。
+- 运行中的重试诊断在监看区显示自动重连。413 的恢复动作见[对话契约](agent.md)。正式渲染沿用同一版本提交和时间线接口，复用命中写入后端日志。
+
 ## 长片创作（2026-12-28）
 
 - GET `/api/projects/{projectId}/workflow/film` 在配置和入口都存在、可读且通过路径检查时返回 ready。可选 latestSource 包含相对路径 file 与 ISO 时间 updatedAt。无可读源码时为空。未就绪时 sourceFiles 仍为空。

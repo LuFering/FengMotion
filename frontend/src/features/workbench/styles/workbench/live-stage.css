@@ -238,3 +238,23 @@ html[data-theme="tactile"] .fw-mon-status {
   .fw-mon-status-spin { animation: none; }
 }
 html[data-motion="reduce"] .fw-mon-status { animation: none; }
+
+.fw-mon-live-progress {
+  position: absolute;
+  z-index: 12;
+  inset: 12px 0 auto;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.fw-mon-live-progress > span {
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surf);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}

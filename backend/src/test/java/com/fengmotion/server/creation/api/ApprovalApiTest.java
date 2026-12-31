@@ -26,6 +26,14 @@ class ApprovalApiTest {
     @Autowired CreationProgressStore progress;
     @Autowired ObjectMapper json;
 
+    @Test void missingProjectIsJson404BeforeOpeningStreams() throws Exception {
+        for (String route : List.of("bot-tasks/stream", "creation-progress/stream?sessionId=s")) {
+            mvc.perform(get("/api/projects/missing-project/" + route).accept("text/event-stream"))
+                    .andExpect(status().isNotFound()).andExpect(request().asyncNotStarted())
+                    .andExpect(jsonPath("$.error.code").value("not_found"));
+        }
+    }
+
     @Test void compatibilityAndPlanFirst() throws Exception {
         assertEquals(PermissionMode.PLAN, json.readValue("{\"outputMode\":\"ask\"}", CreateRequest.class).permission());
         assertEquals(PermissionMode.FULL_ACCESS, json.readValue("{}", CreateRequest.class).permission());

@@ -17,6 +17,7 @@ import { StudioChronicleBoard } from './components/StudioChronicleBoard'
 import { projectMonogramOf, projectToneOf } from '@/shared/lib/projectVisual'
 import { formatClock, formatRecentTime } from '@/shared/lib/time'
 import { toast } from '@/shared/lib/toast'
+import { formatBytes } from '@/features/assets/services/assetApiService'
 import { studioHttpApi } from '@/api'
 import { listCreationJobs, type CreationJob } from '@/features/creation/services/creationClient'
 import type { ProjectSceneState } from '@/api/taskClient'
@@ -532,6 +533,7 @@ export function ProjectsHome({
               <span>重命名…</span>
             </DropdownMenuItem>
           )}
+          {!p.planned && <CacheAction projectId={p.id} />}
           {(onArchive || onPurge) && <DropdownMenuSeparator />}
           {onArchive && (
             <DropdownMenuItem onSelect={() => void runArchive(p)}>
@@ -1245,4 +1247,45 @@ export function ProjectsHome({
       </Dialog>
     </section>
   )
+}
+
+interface CacheStats {
+  reclaimableBytes: number
+  removedBytes: number
+}
+
+/** 菜单展开时才读取当前项目，避免目录列表逐项扫描磁盘。 */
+function CacheAction({ projectId }: { projectId: string }) {
+  const [bytes, setBytes] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const path = '/projects/' + encodeURIComponent(projectId) + '/cache'
+  useEffect(() => {
+    const controller = new AbortController()
+    void studioHttpApi().http.get<CacheStats>(path, { signal: controller.signal }).then(stats => {
+      if (!controller.signal.aborted) setBytes(Number.isSafeInteger(stats.reclaimableBytes) ? stats.reclaimableBytes : -1)
+    }).catch(() => { if (!controller.signal.aborted) setBytes(-1) })
+    return () => controller.abort()
+  }, [path])
+
+  const clear = async () => {
+    if (!bytes || bytes < 0 || busy) return
+    setBusy(true)
+    try {
+      const result = await studioHttpApi().http.data<CacheStats>('DELETE', path)
+      setBytes(result.reclaimableBytes)
+      toast('已清理项目缓存，释放 ' + formatBytes(result.removedBytes))
+    } catch (error) {
+      toast(errorMessage(error, '缓存清理失败，请稍后重试'))
+    } finally { setBusy(false) }
+  }
+  return <DropdownMenuItem disabled={busy || !bytes || bytes < 0}
+    onSelect={event => { event.preventDefault(); void clear() }}>
+    <UiIcon icon={SemIcons.archive} size="sm" />
+    <span className="flex flex-col gap-1">
+      <span>{busy ? '正在清理…' : '清理项目缓存'}</span>
+      <span className="text-[11px] tabular-nums text-muted-foreground">
+        {bytes === null ? '正在统计…' : bytes < 0 ? '暂时无法统计' : '可释放 ' + formatBytes(bytes)} · 历史截帧与过期预览
+      </span>
+    </span>
+  </DropdownMenuItem>
 }

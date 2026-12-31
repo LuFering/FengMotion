@@ -15,6 +15,7 @@ import com.fengmotion.server.common.ApiException;
 @Component
 public class ProjectOperationLock implements com.fengmotion.server.common.ProjectActivityGate {
     private final Set<String> busy = ConcurrentHashMap.newKeySet();
+    private final Set<String> cleaning = ConcurrentHashMap.newKeySet();
     private final Set<String> deleting = ConcurrentHashMap.newKeySet();
     private final Set<String> configuring = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> activities = new HashMap<>();
@@ -85,12 +86,22 @@ public class ProjectOperationLock implements com.fengmotion.server.common.Projec
         return new Lease(projectId, Kind.DELETION, null);
     }
 
+    public synchronized Lease beginCacheCleanup(String projectId) {
+        requireAvailable(projectId);
+        if (busy.contains(projectId) || activities.containsKey(projectId) || background.containsKey(projectId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "project_busy", "项目仍在使用，请等任务结束并关闭实时预览后再清理");
+        }
+        cleaning.add(projectId);
+        return new Lease(projectId, Kind.CLEANUP, null);
+    }
+
     private void requireAvailable(String projectId) {
+        if (cleaning.contains(projectId)) throw new ApiException(HttpStatus.CONFLICT, "project_busy", "项目正在清理缓存，请稍后重试");
         if (deleting.contains(projectId)) throw new ApiException(HttpStatus.CONFLICT, "project_deleting", "项目正在删除，请稍后重新读取项目列表");
         if (configuring.contains(projectId)) throw new ApiException(HttpStatus.CONFLICT, "project_busy", "项目正在更换工作流，请完成后重试");
     }
 
-    private enum Kind { ACTIVITY, FOREGROUND, BACKGROUND, DELETION }
+    private enum Kind { ACTIVITY, FOREGROUND, BACKGROUND, CLEANUP, DELETION }
 
     public final class Lease implements com.fengmotion.server.common.ProjectActivityGate.Scope {
         private final String projectId;
@@ -109,6 +120,7 @@ public class ProjectOperationLock implements com.fengmotion.server.common.Projec
                 if (closed || projectId == null) return;
                 closed = true;
                 switch (kind) {
+                    case CLEANUP -> cleaning.remove(projectId);
                     case DELETION -> deleting.remove(projectId);
                     case BACKGROUND -> {
                         var leases = background.get(projectId);

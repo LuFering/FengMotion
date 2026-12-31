@@ -333,3 +333,9 @@ export function apiErrorFromDetail(detail: ApiErrorDetail, httpStatus: number | 
     requestId: detail.requestId ?? null,
   })
 }
+
+/** 项目级请求的终止信号，包括 SSE 错误信封和无响应体的 404。 */
+export function projectNotFound(error: unknown): boolean {
+  const failure = error as { httpStatus?: number; code?: unknown; details?: { rawCode?: unknown } } | null
+  return failure?.httpStatus === 404 || (failure?.details?.rawCode ?? failure?.code) === 'not_found'
+}

@@ -19,7 +19,7 @@
 import http from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, statSync, lstatSync, watch } from 'node:fs'
-import { readFile, rename, writeFile, unlink } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -213,10 +213,43 @@ function broadcast(type, data) {
 let firstBuild
 const firstBuildDone = new Promise((resolve) => { firstBuild = resolve })
 
+// 直接取编译器的结构化错误。只记录项目相对位置和简短诊断，不记录源码行或调用栈。
+async function updateDiagnostic(error) {
+  if (readOnly) return
+  const dir = path.join(projectRoot, '.fengmotion')
+  const target = path.join(dir, 'live-preview-error.json')
+  let tmp
+  try {
+    if (!lstatSync(projectRoot).isDirectory()) return
+    if (!error) {
+      if (localFile(target) && lstatSync(target).isFile()) await unlink(target)
+      return
+    }
+    if (!existsSync(dir)) await mkdir(dir)
+    if (!localFile(dir) || !lstatSync(dir).isDirectory()) return
+    const location = error.location
+    const file = location?.file && path.resolve(location.file)
+    const source = file && localFile(file) ? path.relative(projectRoot, file).split(path.sep).join('/') : null
+    const missing = error.text.match(/No matching export .* for import "([^"]+)"/)?.[1]
+    const message = missing ? '缺少导出 ' + missing : error.text.split('\n')[0]
+      .replaceAll(projectRoot + path.sep, '').replaceAll(nodeModules + path.sep, '')
+      .replace(/(?:[A-Za-z]:)?[\\/][^\s"']+/g, '[path]').slice(0, 320)
+    const diagnostic = { file: source, line: location?.line ?? null, column: location ? location.column + 1 : null,
+      symbol: missing ?? null, message }
+    tmp = target + '.' + randomBytes(8).toString('hex')
+    await writeFile(tmp, JSON.stringify(diagnostic), { flag: 'wx', mode: 0o600 })
+    await rename(tmp, target)
+  } catch {
+    // 只读或正在迁移的工程仍正常向预览页广播结果。
+    if (tmp && localFile(tmp)) await unlink(tmp).catch(() => {})
+  }
+}
+
 const report = {
   name: 'fm-report',
   setup(build) {
-    build.onEnd((result) => {
+    build.onEnd(async (result) => {
+      await updateDiagnostic(result.errors[0])
       if (result.errors.length > 0) {
         const message = result.errors.slice(0, 5).map((e) => {
           const at = e.location ? `${path.relative(projectRoot, e.location.file)}:${e.location.line}:${e.location.column + 1}  ` : ''

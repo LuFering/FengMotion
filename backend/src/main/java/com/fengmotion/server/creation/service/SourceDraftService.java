@@ -388,7 +388,7 @@ public class SourceDraftService {
                             log.warn("中断保稿记录检查点失败（不影响现场保留）：project={} err={}", projectId, cpFailure.getMessage());
                         }
                     }
-                    if (AgentFailure.TIMEOUT.equals(failure.getCode())) {
+                    if (AgentFailure.TIMEOUT.equals(failure.getCode()) || AgentFailure.PAYLOAD.equals(failure.getCode())) {
                         throw sourceChanged ? AgentFailure.kept(failure) : AgentFailure.untouched(failure);
                     }
                     if (!cancelled && sourceChanged && AgentFailure.FAILED.equals(failure.getCode())) {
@@ -645,12 +645,12 @@ public class SourceDraftService {
 
     /**
      * 超时时把副本里已有的改动写回工作稿（源码、笔记与外部技能工作目录），下一轮可以接着做；没有改动或写回失败时原样返回。
-     * 只处理超时：其他失败（取消、写回冲突、渲染不了）沿用原来的语义。
+     * 只处理超时和上下文超限：其他失败（取消、写回冲突、渲染不了）沿用原来的语义。
      */
     private static com.fengmotion.server.common.ApiException keepDraft(com.fengmotion.server.common.ApiException failure,
             SourceEditSession workspace, String startHash, Path root, ProjectNotes.Baseline notes,
             SkillWorkspaceFiles.Baseline skillFiles, String projectId) {
-        if (!AgentFailure.TIMEOUT.equals(failure.getCode())) return failure;
+        if (!AgentFailure.TIMEOUT.equals(failure.getCode()) && !AgentFailure.PAYLOAD.equals(failure.getCode())) return failure;
         boolean sourceChanged = !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()));
         boolean skillChanged = skillFiles != null && SkillWorkspaceFiles.hasChanges(workspace.path(), skillFiles);
         if (!sourceChanged && !skillChanged) return AgentFailure.untouched(failure);
@@ -658,10 +658,10 @@ public class SourceDraftService {
             if (sourceChanged) workspace.apply(() -> false);
             ProjectNotes.writeBack(workspace.path(), root, notes);
             if (skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);
-            log.info("Agent 超时，已把做到一半的改动写回工作稿：project={}", projectId);
+            log.info("Agent 中断，已把做到一半的改动写回工作稿：project={}", projectId);
             return AgentFailure.kept(failure);
         } catch (RuntimeException writeFailure) {
-            log.warn("Agent 超时后写回工作稿失败：project={} {}", projectId, writeFailure.getMessage());
+            log.warn("Agent 中断后写回工作稿失败：project={} {}", projectId, writeFailure.getMessage());
             failure.addSuppressed(writeFailure);
             return failure;
         }

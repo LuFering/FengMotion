@@ -428,3 +428,16 @@ test('自动并发交由渲染器判断，显式单页上限和旧版本偏好�
   const legacy = prefs.normalizePreferences({ concurrency: 1 }, env)
   assert.equal(prefs.backendSettings(legacy).env.FENGMOTION_RENDER_CONCURRENCY, '1')
 })
+
+test('原生创作提醒默认开启，前台、关闭及非白名单输入静默', () => {
+  assert.equal(prefs.normalizePreferences({}).taskNotifications, true)
+  assert.equal(prefs.normalizePreferences({taskNotifications: false}).taskNotifications, false)
+  for (const kind of ['ready', 'attention', 'failed']) {
+    assert.equal(prefs.taskNotice(true, true, false, 'p', kind), null)
+    assert.equal(prefs.taskNotice(false, false, true, 'p', kind), null)
+    assert.equal(prefs.taskNotice(true, false, false, 'p', kind).projectId, 'p')
+    assert.ok(prefs.taskNotice(true, true, true, 'p', kind).body)
+  }
+  assert.equal(prefs.taskNotice(true, false, false, '../p', 'ready'), null)
+  assert.equal(prefs.taskNotice(true, false, false, 'p', 'retry'), null)
+})

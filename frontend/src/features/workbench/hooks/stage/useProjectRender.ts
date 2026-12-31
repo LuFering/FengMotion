@@ -1,3 +1,4 @@
+import { projectNotFound } from '@/api/errors'
 import type * as React from 'react'
 import { useRef, useEffect, useEffectEvent, useState, useCallback } from 'react'
 import type { CreationState, FilmProjectState } from '@/api/workflowContext'
@@ -207,7 +208,8 @@ export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, edi
           }
           return state
         })
-      } catch {
+      } catch (error) {
+        if (active && projectNotFound(error)) { active = false; setFilmProject(null); return }
         if (active && !producing) setFilmProject(null)
       } finally {
         pending = false
@@ -342,6 +344,7 @@ export function useProjectRender({ sourceCreationBusy, boundSessionId, chat, edi
         } else if (!document.hidden) timer = setTimeout(() => void restore(), 4000)
       } catch (error) {
         if (!current()) return
+        if (projectNotFound(error)) { active = false; setRemoteCreationBusy(false); return }
         lastError = '读取创作记录失败：' + errorMessage(error, '本机服务暂时不可用，恢复连接后会自动重试。')
         setRealModifyError(lastError)
         if (!document.hidden) timer = setTimeout(() => void restore(), 15000)

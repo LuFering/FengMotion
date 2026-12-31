@@ -538,7 +538,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   } | null>(null)
   const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<PendingWorkbenchHomeAutoSend | null>(null)
   /* 最近一轮已停止或失败且当前空闲时，在输入框原发送按钮位置直接显示重试图标。 */
-  const canRetryLastRound = useMemo(() => {
+  const retryKind = useMemo(() => {
     if (isTurnRunning || sendingQuestion || stopping || creationStopping || pendingHomeAutoSend) return false
     const lastMsg = messages[messages.length - 1]
     if (!lastMsg || lastMsg.role !== 'ai') return false
@@ -547,7 +547,8 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     const lastOutcome = creation.outcomeOf(prevUser.id)
       ?? (lastMsg.taskId ? creation.outcomeOf(lastMsg.taskId) : null)
       ?? outcomeFromStoredRender(lastMsg.render)
-    return Boolean(lastMsg.stopped || lastMsg.failed || lastOutcome?.kind === 'failed')
+    if (lastOutcome?.kind === 'failed' && lastOutcome.errorCode === 'payload_too_large') return 'payload'
+    return lastMsg.stopped || lastMsg.failed || lastOutcome?.kind === 'failed' ? 'retry' : false
   }, [messages, isTurnRunning, sendingQuestion, stopping, creationStopping, pendingHomeAutoSend, creation])
   const pickingNote = useContext(AnnotationItemsContext)?.picking
   const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
@@ -768,7 +769,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
         : !activeSessionUsage ? '正在读取会话用量…'
         : !activeSessionUsage.hasSession ? '当前引擎还没有可压缩的对话。' : '')
   const canCompact = supportsCompact && !blockedReason
-  const handleCompact = useCallback(() => {
+  const handleCompact = useCallback((resume = false) => {
     const sid = currentSession?.id
     if (!projectId || !sid || !canCompact || compactLock.current || sendingQuestionRef.current || inFlightSendRef.current) return
     compactLock.current = true
@@ -796,6 +797,11 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
         const before = activeSessionUsage?.promptTokens
         const after = res.promptTokens
         const saved = before && after && after > 0 ? before - after : 0
+        if (resume) {
+          finish(true, '上下文已压缩，正在继续这一轮。')
+          handleRetryLastRound()
+          return
+        }
         finish(true, saved > 0 ? `已压缩，释放 ${saved.toLocaleString('zh-CN')} 个 token。` : '上下文已压缩。')
       })
       .catch((err: unknown) => {
@@ -806,7 +812,22 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
         compactLock.current = false
         setCompactingKey(current => current === usageKey ? null : current)
       })
-  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission, resolved.harnessId, activeSessionUsage, onNotice])
+  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission, resolved.harnessId, activeSessionUsage, onNotice, handleRetryLastRound])
+
+  const retryLastRound = useCallback(() => {
+    if (retryKind !== 'payload') return handleRetryLastRound()
+    const user = [...messages].reverse().find(m => m.role === 'user')
+    const previous = user && turnOf(user.id)?.selection
+    if (!previous || !isSameHarnessId(previous.harness, resolved.harnessId)) {
+      onNotice?.('请先切回本轮使用的引擎，再压缩上下文。')
+      return
+    }
+    if (!canCompact) {
+      onNotice?.(blockedReason || '当前引擎不支持手动压缩，请新建会话继续。')
+      return
+    }
+    handleCompact(true)
+  }, [retryKind, handleRetryLastRound, messages, turnOf, resolved.harnessId, canCompact, blockedReason, onNotice, handleCompact])
 
   const { wbWindowSize, wbPromptTokens, wbMeterPanel } = useMemo(() => {
     const lastUsage = [...messages].reverse().find((m) => {
@@ -843,7 +864,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
         windowKnown={windowSize > 0}
         hasData={hasRealTokens}
         style="Bar"
-        onCompact={supportsCompact ? handleCompact : undefined}
+        onCompact={supportsCompact ? () => handleCompact() : undefined}
         compacting={compacting}
         startedAt={compactStartedAt}
         canCompact={canCompact}
@@ -901,7 +922,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
             onSeekTime={onSeekTime}
             onCompareVersions={onCompareVersions}
             send={handleThreadSend}
-            retryLastRound={handleRetryLastRound}
+            retryLastRound={retryLastRound}
             followSignal={followSignal}
             onSourceReverted={onSourceReverted}
           />
@@ -1098,14 +1119,14 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               supportsCompact={supportsCompact}
               canCompact={canCompact}
               compacting={compacting}
-              onCompact={handleCompact}
+              onCompact={() => handleCompact()}
               contextPanel={wbMeterPanel}
               busy={sendingQuestion || isTurnRunning || stopping || creationStopping}
               /* 会话回复流或创作回合在跑时都给真实停止键；纯渲染等不可由聊天停止的工程任务仍保持锁定。 */
               canStop={canStopCurrent}
-              canRetry={canRetryLastRound}
-              onRetry={handleRetryLastRound}
-              retryLabel="继续这一轮"
+              canRetry={Boolean(retryKind)}
+              onRetry={retryLastRound}
+              retryLabel={retryKind === 'payload' ? '压缩上下文并继续' : '继续这一轮'}
               stopping={stopping || creationStopping}
               onStop={() => {
                 if (queuedPrompts.length > 0) {

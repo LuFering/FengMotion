@@ -155,3 +155,15 @@ test('工作台记忆独立于偏好导入与恢复，损坏值安全回退', as
   rememberPlayback('clock', 'bogus')
   assert.equal(playbackValue('clock'), 'timecode')
 })
+
+test('桌面桥按任务去重，审批和中断分别提醒，浏览器不发原生 IPC', async t => {
+  const alerts = await server.ssrLoadModule('/src/features/settings/model/notifications.ts')
+  assert.equal(alerts.notifyTask('p', 'q', 'attention'), false)
+  const calls = []
+  globalThis.window = { fengmotion: { notify: async (...args) => calls.push(args) } }
+  t.after(() => { delete globalThis.window })
+  for (const state of ['edited', 'edited', 'awaiting_info', 'failed', 'cancelled']) {
+    alerts.notifyTurn('project', 'request', { state })
+  }
+  assert.deepEqual(calls, [['project', 'ready'], ['project', 'attention'], ['project', 'failed']])
+})
