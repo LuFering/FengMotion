@@ -107,7 +107,7 @@ final class BotTurn implements CodexTurnTools {
                 核对结果的 upstreamInput、evidence、downstreamArtifacts、authority。环境事实有遗漏时可直接查授权原件。
                 用户 @成员 时按 list 中的名称和能力委托。可并行委托不同职责，等待全部任务有结果后再合入。需要修复入口时先派白白，再并行派其他成员。候选带 entryTaskId 时先采用该入口修复。分镜和润色的原稿放在 input.text，reviewed 表示只读交付，按 authority 区分事实与建议。
                 若工作台回复 merge_conflict，保留双方修改并告知冲突文件，请用户裁决。禁止自行覆盖。
-                调整已有字幕的断句或分行、找回或补齐缺图、试渲检查或修复工程入口与合成时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
+                仅当用户 @成员，或已有工程明确需要专员处理字幕断句、找回缺图、试渲检查或修复入口与合成时，先用 fm_bot_list 找到对应工程能力再 fm_bot_dispatch 交由成员独立处理；新项目尚未生成工程代码时不要主动派发修复类成员。用户拒绝委托时除外。
                 track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
                 参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。每个目标仅派遣一次。不要用命令探查文件、猜选路径、按备选项拆单或代做。
                 每次先用 fm_bot_status 传 waitSeconds=5 查询。实际试渲可能需要几分钟，running/queued 时使用 fm_bot_result({taskId,untilReady:true}) 等待至终态，禁止空转轮询，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。

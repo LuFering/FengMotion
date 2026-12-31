@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-31 · 创作提示减法、取消态分离、过程透明化与实拍工具增强
+
+- **源码已改**（分支 `feat/creation-unblock-and-visibility`）：
+  - **减法与自然对话**：`ProjectCreationService.firstTurnNote("direct", ...)` 不再追加抢跑催促首版的指令；`SourceDraftService.buildResumeTurnPrompt()` 移除续轮重复灌输的多轨长段；`BotTurn.instructions()` 软化为仅在用户 `@成员` 或已有工程确需专员时派单，避免空项目首轮误派修复类成员；`CreateRequest.inheritPlanOnly()` + `CreationJobs.shouldInheritPlan()` 在上一轮只读规划停在 `awaiting_info` 时，让 `[form answers ...]` 自动继承 `plan` 只读模式。
+  - **取消态与失败态分离**：`CreationTaskStore` 新增 `updateCancelled()`，`ProjectCreationService` 手动停止时同步写入 `cancelled` 状态与任务记录，`CreationJobs.markCancelled()` 补充 `errorCode=cancelled` 及基于 `src/`/`public/` 是否存在文件的 `draftKept=true`，前端自动展示「继续这一轮」且不再将项目标红为失败。
+  - **过程透明化**：`CreationProgressFrames` 新增扫描 `qa/` 根目录过程图（排除裸 `frame-xxxxx.*` 以保留既有契约）与 `public/{art,sketches,stills,captures}/` 素材图（均严格拒绝软链）；`MonitorVisual.tsx` 与 `stage-card.css` 在已有实时画面且任务运行中时，于画面下方展示紧凑的 `.fw-mon-live-progress` 状态条（最新阶段自述 + 最多 4 张最近缩略图）。
+  - **可选高分实拍工具**：`backend/remotion/env-live-capture.mjs` 修复桌面安装目录查找路径，新增 `--scale 1..2`（2× HiDPI 抓拍）与可选 `--record-video <out.mp4>` / `--out-events <events.json>` 连续录屏模式及 `recordPlan()`（支持 `type` 步骤），`ProjectEnvironmentService.buildPromptBrief()` 补充一行可选提示。
+- **已通过**　后端 `env-live-capture.test.mjs` 6/6、`CreationProgressFramesTest` 12/12 及此前定向套件（`ProjectQueryServiceWorkStateTest` 3、`BotTurnTest` 10、`SourceDraftServiceTest`、`CreationJobsTest` 9、`BotCrewTest` 16、`ModuleLayoutTest` 2）；前端 `tsc -b`、`oxlint`（1,134 文件 0 警告 0 错误）、`vite build`、单测 1,406 项（1,394 通过 / 0 失败 / 12 跳过）；已用 `env-live-capture.mjs` 实拍核对 `light / dark / tactile` 三主题进展条样式。
+
 ## 2026-12-31 · 修复直装桌面端更新器误判 `v0.0`
 
 - **源码已改**　`desktop/electron/updater.ts` 新增 `resolveCurrentVersion()`：非打包态或 `app.getVersion()` 返回 `0.0` / `0.0.0` 时（Electron 单文件启动 `electron app/main.cjs` 的行为），按 `app/package.json` → `desktop/package.json` 顺序回退读取真实版本号；同步在 `desktop/scripts/install-desktop.mjs` 与 `deploy-desktop.mjs` 中自动写入最小 `app/package.json`，并在 `preferences.test.mjs` 新增回归单测。

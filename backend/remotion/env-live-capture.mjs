@@ -62,6 +62,7 @@ function findInGlobs() {
   const home = os.homedir()
   const roots = [
     path.join(home, '.cache', 'fengmotion', 'remotion-browser'),
+    path.join(home, '.local', 'opt', 'fengmotion-desktop', 'app', 'resources', 'remotion', 'node_modules', '.remotion'),
     path.join(home, '.local', 'opt', 'fengmotion-desktop-v0.2.0', 'app', 'resources', 'remotion', 'node_modules', '.remotion'),
     path.join(home, '.cache', 'ms-playwright'),
   ]
@@ -131,7 +132,33 @@ function indexed(file, i) {
   return i ? file.slice(0, file.length - ext.length) + '-' + (i + 1) + ext : file
 }
 
-async function capture({ url, outImage, outDom, theme, width, height, waitMs, browser, steps }) {
+export function recordPlan(steps) {
+  if (!Array.isArray(steps) || !steps.length || steps.length > 32) throw new Error('invalid_steps')
+  for (const step of steps) {
+    const action = step?.action
+    if (action === 'type') {
+      if (Object.keys(step).some(k => k !== 'action' && k !== 'selector' && k !== 'text')) throw new Error('invalid_steps')
+      if (typeof step.selector !== 'string' || !step.selector.trim() || step.selector.length > 200) throw new Error('invalid_steps')
+      if (typeof step.text !== 'string' || step.text.length > 200) throw new Error('invalid_steps')
+      continue
+    }
+    const field = new Map([['click', 'selector'], ['hover', 'selector'], ['theme', 'theme'], ['wait', 'ms'], ['capture', 'label']]).get(action)
+    if (!field || Object.keys(step).some(k => k !== 'action' && k !== field)) throw new Error('invalid_steps')
+    if (field === 'selector' && (typeof step.selector !== 'string' || !step.selector.trim() || step.selector.length > 200)) throw new Error('invalid_steps')
+    if (field === 'theme' && !['dark', 'light', 'tactile'].includes(step.theme)) throw new Error('invalid_steps')
+    if (field === 'ms' && (!Number.isInteger(step.ms) || step.ms < 0 || step.ms > 5000)) throw new Error('invalid_steps')
+    if (field === 'label' && step.label != null && (typeof step.label !== 'string' || step.label.length > 60)) throw new Error('invalid_steps')
+  }
+  return steps
+}
+
+function resolveFfmpeg(explicit) {
+  if (explicit && fs.existsSync(explicit)) return explicit
+  if (process.env.FFMPEG && fs.existsSync(process.env.FFMPEG)) return process.env.FFMPEG
+  return findExecutableInPath(['ffmpeg'])
+}
+
+async function capture({ url, outImage, outDom, theme, width, height, scale = 1, waitMs, browser, steps, recordVideo = null, outEvents = null, fps = 24, ffmpegBin = null }) {
   if (!isLoopbackUrl(url)) {
     const err = { ok: false, code: 'forbidden_url', message: '仅允许抓拍本机回环地址（127.0.0.1 / localhost / ::1）' }
     process.stdout.write(JSON.stringify(err) + '\n')
@@ -142,6 +169,12 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
     const err = { ok: false, code: 'browser_unavailable', message: '未检测到可用的本机 Chromium / Chrome 浏览器' }
     process.stdout.write(JSON.stringify(err) + '\n')
     process.exit(3)
+  }
+  const resolvedFfmpeg = recordVideo ? resolveFfmpeg(ffmpegBin) : null
+  if (recordVideo && !resolvedFfmpeg) {
+    const err = { ok: false, code: 'ffmpeg_unavailable', message: '录屏模式需要可用的 ffmpeg 可执行文件' }
+    process.stdout.write(JSON.stringify(err) + '\n')
+    process.exit(4)
   }
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-env-cap-'))
@@ -159,8 +192,12 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
 
   let ws
+  let ffmpegProc = null
+  let screencastTimer = null
   const cleanup = () => {
+    if (screencastTimer) { clearInterval(screencastTimer); screencastTimer = null }
     try { ws?.close() } catch { /* disconnected */ }
+    try { ffmpegProc?.kill('SIGKILL') } catch { /* exited */ }
     try { chrome.kill('SIGKILL') } catch { /* exited */ }
     try { fs.rmSync(userDataDir, { recursive: true, force: true }) } catch { /* removed */ }
   }
@@ -168,7 +205,7 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
     cleanup()
     process.stdout.write(JSON.stringify({ ok: false, code: 'capture_timeout', message: '抓拍超时' }) + '\n')
     process.exit(1)
-  }, 38000)
+  }, recordVideo ? 90000 : 38000)
   process.once('SIGTERM', () => { cleanup(); process.exit(1) })
   try {
     const wsUrl = await new Promise((resolve, reject) => {
@@ -198,9 +235,18 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
 
     let seq = 0
     const pending = new Map()
+    let latestFrame = null
+    let sendRef = null
     ws.addEventListener('message', (ev) => {
       let msg
       try { msg = JSON.parse(ev.data) } catch { return }
+      if (msg.method === 'Page.screencastFrame' && msg.params?.data) {
+        latestFrame = Buffer.from(msg.params.data, 'base64')
+        if (sendRef) {
+          void sendRef('Page.screencastFrameAck', { sessionId: msg.params.sessionId }, msg.sessionId).catch(() => {})
+        }
+        return
+      }
       if (msg.method === 'Fetch.requestPaused') {
         const { requestId, request } = msg.params
         if (msg.params.responseStatusCode) {
@@ -239,12 +285,13 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
       ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }))
     })
 
+    sendRef = send
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
     await send('Page.enable', {}, sessionId)
     await send('Runtime.enable', {}, sessionId)
     await send('Emulation.setDeviceMetricsOverride', {
-      width, height, deviceScaleFactor: 1, mobile: false,
+      width, height, deviceScaleFactor: scale, mobile: false,
     }, sessionId)
 
     const cdp = (method, params) => send(method, params, sessionId)
@@ -286,6 +333,55 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
     const username = os.userInfo().username
     const shots = []
     const actions = []
+    const events = []
+    let lastMouse = { x: Math.round(width / 2), y: Math.round(height / 2) }
+    let recordStart = Date.now()
+    let framesWritten = 0
+    const pushEvent = (kind, x, y, extra = {}) => {
+      const t = Math.max(0, Date.now() - recordStart)
+      events.push({ t, frame: Math.round((t / 1000) * fps), x: Math.round(x), y: Math.round(y), kind, ...extra })
+    }
+    if (recordVideo) {
+      fs.mkdirSync(path.dirname(recordVideo), { recursive: true })
+      ffmpegProc = spawn(resolvedFfmpeg, [
+        '-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-r', String(fps), '-i', '-',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+        '-movflags', '+faststart', recordVideo,
+      ], { stdio: ['pipe', 'ignore', 'pipe'] })
+      await cdp('Page.startScreencast', { format: 'jpeg', quality: 92, everyNthFrame: 1 })
+      // 首帧兜底：保证未发生滚动前也有底帧
+      const initShot = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 92 })
+      latestFrame = Buffer.from(initShot.data, 'base64')
+      recordStart = Date.now()
+      pushEvent('ready', lastMouse.x, lastMouse.y)
+      const intervalMs = Math.max(16, Math.round(1000 / fps))
+      screencastTimer = setInterval(() => {
+        if (!latestFrame || !ffmpegProc || ffmpegProc.stdin.destroyed) return
+        try {
+          ffmpegProc.stdin.write(latestFrame)
+          framesWritten++
+        } catch { /* pipe closed */ }
+      }, intervalMs)
+    }
+    const moveSmooth = async (toX, toY) => {
+      if (!recordVideo) {
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY })
+        lastMouse = { x: toX, y: toY }
+        return
+      }
+      const n = 10
+      const fromX = lastMouse.x, fromY = lastMouse.y
+      for (let i = 1; i <= n; i++) {
+        const k = i / n
+        const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2
+        const x = fromX + (toX - fromX) * ease
+        const y = fromY + (toY - fromY) * ease
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+        pushEvent('move', x, y)
+        await sleep(24)
+      }
+      lastMouse = { x: toX, y: toY }
+    }
     for (const step of steps) {
       if (step.action === 'wait') {
         await sleep(step.ms)
@@ -295,12 +391,13 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
       if (step.action === 'theme') {
         await applyTheme(step.theme)
         actions.push(step)
+        if (recordVideo) pushEvent('theme', lastMouse.x, lastMouse.y, { theme: step.theme })
         continue
       }
-      if (step.action === 'hover' || step.action === 'click') {
+      if (step.action === 'hover' || step.action === 'click' || step.action === 'type') {
         const target = await evaluate(`(() => {
           const el = document.querySelector(${JSON.stringify(step.selector)})
-          if (!el || el.closest('input[type=file],a[download],[type=submit],form button:not([type=button])')) return null
+          if (!el || el.closest('input[type=file],input[type=password],a[download],[type=submit],form button:not([type=button])')) return null
           el.scrollIntoView({ block: 'nearest' })
           const r = el.getBoundingClientRect()
           const x = r.x + r.width / 2, y = r.y + r.height / 2
@@ -310,14 +407,22 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
         })()`)
         if (!target) throw new Error('unsafe_target')
         const { x, y } = target
-        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
-        if (step.action === 'click') {
+        await moveSmooth(x, y)
+        if (step.action === 'click' || step.action === 'type') {
           for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+          if (recordVideo) pushEvent('click', x, y, { selector: step.selector, label: scrub(target.name, username) })
+        } else if (recordVideo) {
+          pushEvent('hover', x, y, { selector: step.selector, label: scrub(target.name, username) })
+        }
+        if (step.action === 'type') {
+          await cdp('Input.insertText', { text: step.text })
+          if (recordVideo) pushEvent('type', x, y, { selector: step.selector, length: step.text.length })
         }
         actions.push({ action: step.action, ...target })
         await sleep(180)
         continue
       }
+      if (!outImage || !outDom) continue
       const current = await evaluate('location.href')
       if (!isLoopbackUrl(current) || new URL(current).origin !== new URL(url).origin) throw new Error('navigation_failed')
       // 遮盖可见的宿主路径，表单值不进入坐标树。
@@ -406,7 +511,21 @@ async function capture({ url, outImage, outDom, theme, width, height, waitMs, br
       shots.push({ title: dom.title, label: dom.label, width, height, theme: dom.theme || theme || null,
         nodeCount: dom.nodeCount, imageBytes: imgBuf.length, domBytes: Buffer.byteLength(domText) })
     }
-    process.stdout.write(JSON.stringify({ ok: true, ...shots[0], shots }) + '\n')
+    if (recordVideo && ffmpegProc) {
+      if (screencastTimer) { clearInterval(screencastTimer); screencastTimer = null }
+      try { await cdp('Page.stopScreencast') } catch { /* stopped */ }
+      await new Promise((resolve) => {
+        ffmpegProc.once('close', resolve)
+        ffmpegProc.stdin.end()
+      })
+      if (outEvents) {
+        fs.mkdirSync(path.dirname(outEvents), { recursive: true })
+        fs.writeFileSync(outEvents, JSON.stringify({ fps, width, height, scale, frames: framesWritten, events }, null, 2))
+      }
+      process.stdout.write(JSON.stringify({ ok: true, video: path.basename(recordVideo), fps, width, height, scale, frames: framesWritten, shots }) + '\n')
+    } else {
+      process.stdout.write(JSON.stringify({ ok: true, ...shots[0], scale, shots }) + '\n')
+    }
   } finally {
     clearTimeout(deadline)
     cleanup()
@@ -418,14 +537,19 @@ if (isMain) {
   const args = parseArgs(process.argv.slice(2))
   const width = Math.max(320, Math.min(2560, Number(args.width) || 1440))
   const height = Math.max(240, Math.min(1600, Number(args.height) || 900))
+  const scale = Math.max(1, Math.min(2, Number(args.scale) || 1))
+  const fps = Math.max(1, Math.min(30, Math.round(Number(args.fps) || 24)))
   const waitMs = Math.max(400, Math.min(8000, Number(args['wait-ms']) || 1200))
-  if (!args.url || !args['out-image'] || !args['out-dom']) {
+  const recordVideo = args['record-video'] ? path.resolve(args['record-video']) : null
+  if (!args.url || (!recordVideo && (!args['out-image'] || !args['out-dom']))) {
     process.stdout.write(JSON.stringify({ ok: false, code: 'invalid_args', message: '缺少 --url / --out-image / --out-dom 参数' }) + '\n')
     process.exit(1)
   }
   let steps
   try {
-    steps = capturePlan(args.steps ? JSON.parse(args.steps) : null)
+    steps = recordVideo
+      ? recordPlan(args.steps ? JSON.parse(args.steps) : [{ action: 'wait', ms: 1000 }])
+      : capturePlan(args.steps ? JSON.parse(args.steps) : null)
     if (args.theme && !['dark', 'light', 'tactile'].includes(args.theme)) throw new Error()
   } catch {
     process.stdout.write(JSON.stringify({ ok: false, code: 'invalid_steps', message: '抓拍步骤无效或超过上限' }) + '\n')
@@ -434,13 +558,18 @@ if (isMain) {
   capture({
     steps,
     url: args.url,
-    outImage: path.resolve(args['out-image']),
-    outDom: path.resolve(args['out-dom']),
+    outImage: args['out-image'] ? path.resolve(args['out-image']) : null,
+    outDom: args['out-dom'] ? path.resolve(args['out-dom']) : null,
     theme: args.theme || null,
     width,
     height,
+    scale,
     waitMs,
     browser: args.browser || null,
+    recordVideo,
+    outEvents: args['out-events'] ? path.resolve(args['out-events']) : null,
+    fps,
+    ffmpegBin: args.ffmpeg || null,
   }).catch((err) => {
     process.stdout.write(JSON.stringify({ ok: false, code: 'capture_failed', message: err.message === 'unsafe_target' ? '目标不可见或操作受限' : '请检查本机页面和抓拍步骤' }) + '\n')
     process.exit(1)

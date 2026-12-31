@@ -177,6 +177,26 @@ class CreationProgressFramesTest {
         assertTrue(CreationProgressFrames.latest("r-skill-link").isEmpty());
     }
 
+    @Test void discoversQaRootImagesAndPublicVisualDirsAndRejectsSymlinks() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws-extra"));
+        Path outside = dir.resolve("outside-extra");
+        png(outside.resolve("leak.png"), 64, 36, Instant.now().toEpochMilli());
+        CreationProgressFrames.register("r-extra", ws);
+
+        long now = Instant.now().toEpochMilli();
+        png(ws.resolve("qa/world.jpg"), 128, 72, now + 1_000);
+        png(ws.resolve("public/art/land0.webp"), 128, 72, now + 2_000);
+        Files.createSymbolicLink(ws.resolve("qa/leak.jpg"), outside.resolve("leak.png"));
+        Files.createSymbolicLink(ws.resolve("public/art/leak.png"), outside.resolve("leak.png"));
+
+        var snap = CreationProgressFrames.snapshot("r-extra");
+        assertNotNull(snap.latest());
+        var labels = snap.recent().stream().map(CreationProgressFrames.Meta::label).toList();
+        assertTrue(labels.contains("过程自检 · world"), "应发现 qa/ 根目录过程图：" + labels);
+        assertTrue(labels.contains("视觉素材 · land0"), "应发现 public/art 过程素材图：" + labels);
+        assertFalse(labels.stream().anyMatch(l -> l != null && l.contains("leak")), "软链文件必须被忽略：" + labels);
+    }
+
     @Test void hugeFramesDirectoryCapsStatAndStillFindsNewestTailFrameInSingleSnapshot() throws Exception {
         Path ws = Files.createDirectories(dir.resolve("ws-frames"));
         CreationProgressFrames.register("r-frames-cap", ws);

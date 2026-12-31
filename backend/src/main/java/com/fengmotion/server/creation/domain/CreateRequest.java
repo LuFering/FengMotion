@@ -45,6 +45,14 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                 skill, skillStep, sourceTargets, botDispatch, executionMode, fallback);
     }
 
+    /** 上一轮只读规划仍在等待用户回答提问卡时，本轮表单回复继承 plan 权限，避免提前转入写工程抢跑。 */
+    public CreateRequest inheritPlanOnly() {
+        if (askOnly()) return this;
+        return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope,
+                skill, skillStep, sourceTargets, botDispatch, executionMode, "plan");
+    }
+
     public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,
                          String correction, String requestId, String sessionId, String userMessageId,
                          String harness, String model, String reasoningEffort, JsonNode workflow, String filmFormat,

@@ -202,6 +202,40 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
           action={{ label: '交给 AI 修复', disabled: workbenchBusy,
             onClick: () => void askAiLive(`工程源码${issue.kind === '编译失败' ? '编译失败' : '画面运行出错'}，请修复，不要改动其他画面：\n${issue.detail}`) }} />
       )}
+      {/* 制作中且已有画面时展示紧凑进展条：透出最新阶段自述与最近过程图，消灭长等待黑箱 */}
+      {realRunning && (viewedPreview || liveStage === 'live') && (liveActivity?.latestNarration || liveActivity?.activeActivity || (progressFrames && progressFrames.length > 0)) && (
+        <div className="fw-mon-live-progress" role="status" aria-live="polite">
+          <span className="fw-mon-live-progress-copy">
+            <span className="fm-dot" data-s={liveActivity?.activeActivity === 'diagnostic' ? 'waiting' : 'running'} aria-hidden="true" />
+            <span className="fw-mon-live-progress-text" title={liveActivity?.latestNarration || liveActivity?.activeDiagnosticDetail || liveActivity?.activeToolArgs || undefined}>
+              {liveActivity?.latestNarration
+                || (liveActivity?.activeActivity === 'diagnostic'
+                  ? (liveActivity.activeDiagnosticDetail || '连接波动，自动重试中…')
+                  : liveActivity?.activeToolName
+                    ? `正在执行 ${liveActivity.activeToolName}`
+                    : liveActivity?.toolCount
+                      ? `已执行 ${liveActivity.toolCount} 个动作，继续制作中…`
+                      : '正在制作中…')}
+            </span>
+          </span>
+          {progressFrames && progressFrames.length > 0 && (
+            <span className="fw-mon-live-progress-thumbs">
+              {progressFrames.slice(0, 4).map((item) => (
+                <a
+                  key={item.key}
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="fw-mon-live-progress-thumb"
+                  title={item.caption}
+                >
+                  <img src={item.url} alt={item.caption} draggable={false} />
+                </a>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
       {change && (
         <div className="fw-mon-notice" role="status">
           <span>最近更新 · {change.file} · <time dateTime={change.updatedAt}>{new Date(change.updatedAt).toLocaleTimeString()}</time></span>

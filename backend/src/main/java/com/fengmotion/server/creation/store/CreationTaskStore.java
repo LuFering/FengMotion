@@ -168,6 +168,18 @@ public class CreationTaskStore {
         );
     }
 
+    public void updateCancelled(String requestId, String note) {
+        Instant now = Instant.now();
+        jdbc.update(
+                """
+                UPDATE workflow_creation_tasks
+                SET status = 'cancelled', phase = 'cancelled', error_message = ?, updated_at = ?
+                WHERE request_id = ?
+                """,
+                note, now.toString(), requestId
+        );
+    }
+
     public record Record(
             String requestId,
             String projectId,

@@ -595,9 +595,6 @@ public class SourceDraftService {
         } else if (request != null && request.draftOnly() && !externalSkill) {
             out.append("\n\n（注：本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本；截关键帧自检照常做。）");
         }
-        if (request != null && !request.askOnly() && !externalSkill && request.scope() == null) {
-            out.append(MULTITRACK_DRAFT_RULES);
-        }
         return out.toString();
     }
 
