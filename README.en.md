@@ -250,6 +250,10 @@ FengMotion's architecture and desktop experience were inspired by the following 
 
 Bundled or adapted third-party components and assets remain governed by their respective original licenses, including **Bencho** (MIT License), **LeiBox** (embedded composer adapter and elastic panel motion), **Remotion Scenes**, **Video Shotcraft**, **GSAP**, and built-in skill assets. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/DEVELOPMENT.md#许可说明](docs/DEVELOPMENT.md#许可说明) for full details and license texts.
 
+## Community & Friends
+
+- **[LINUX DO](https://linux.do/)** — A welcoming Chinese developer & tech community.
+
 <br>
 
 ---
@@ -262,7 +266,8 @@ Bundled or adapted third-party components and assets remain governed by their re
     <a href="docs/DEVELOPMENT.md">Development</a> ·
     <a href="CONTRIBUTING.md">Contributing</a> ·
     <a href="LICENSE">Apache-2.0</a> ·
-    <a href="https://github.com/LuFering/FengMotion/issues">Issues</a>
+    <a href="https://github.com/LuFering/FengMotion/issues">Issues</a> ·
+    <a href="https://linux.do/">LINUX DO</a>
   </sub>
 </p>
 

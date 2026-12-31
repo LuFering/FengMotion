@@ -250,6 +250,10 @@ FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区
 
 仓库内直接引入或适配的第三方组件与资源均遵循其各自原始许可，包括 **Bencho**（MIT License）、**LeiBox**（嵌入式输入框兼容封装与弹性面板动效）、**Remotion Scenes**、**Video Shotcraft**、**GSAP** 及内置技能资源。完整组件清单与许可条款请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [docs/DEVELOPMENT.md#许可说明](docs/DEVELOPMENT.md#许可说明)。
 
+## 友情链接
+
+- **[LINUX DO](https://linux.do/)** — 真诚、友善、团结、专业的开发者与技术交流社区。
+
 <br>
 
 ---
@@ -262,7 +266,8 @@ FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区
     <a href="docs/DEVELOPMENT.md">开发文档</a> ·
     <a href="CONTRIBUTING.md">参与贡献</a> ·
     <a href="LICENSE">Apache-2.0</a> ·
-    <a href="https://github.com/LuFering/FengMotion/issues">问题反馈</a>
+    <a href="https://github.com/LuFering/FengMotion/issues">问题反馈</a> ·
+    <a href="https://linux.do/">LINUX DO</a>
   </sub>
 </p>
 
