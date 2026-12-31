@@ -123,7 +123,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   engineeringBusy = false,
   onNotice,
   onRetryMessages, isSessionLoading,
-  messages, onStartBrief, rangeSpan, onCompareVersions, onShowPreview, onSeekTime, versionVisuals = [], currentFilm, frameAction, draftRender = null, onClearRange, onResetScope,
+  messages, onStartBrief, onResumeDraft, rangeSpan, onCompareVersions, onShowPreview, onSeekTime, versionVisuals = [], currentFilm, frameAction, draftRender = null, onClearRange, onResetScope,
   onRestoreVersion, onViewLead, sessionDraft, onPersistSteerMessage, onSourceReverted }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
     onBrowseWorkflows?: () => void
@@ -183,6 +183,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     onSeekTime?: (seconds: number) => void
     /** 场景版本画面：对话里紧凑成片条「在右侧播放 / 对比上一版」用 */
     versionVisuals?: StageVisual[]
+    onResumeDraft?: () => Promise<void>
     onStartBrief: (text: string) => void
     messages: import('@/features/chat/hooks/useChat').ChatMessage[]
     currentFilm?: CurrentFilm
@@ -550,6 +551,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     if (lastOutcome?.kind === 'failed' && lastOutcome.errorCode === 'payload_too_large') return 'payload'
     return lastMsg.stopped || lastMsg.failed || lastOutcome?.kind === 'failed' ? 'retry' : false
   }, [messages, isTurnRunning, sendingQuestion, stopping, creationStopping, pendingHomeAutoSend, creation])
+  const [resuming, setResuming] = useState(false)
   const pickingNote = useContext(AnnotationItemsContext)?.picking
   const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
   const changeMode = (intentAction: 'modify' | 'query', text: string, permissionMode: import('@/api/harnesses').PermissionMode = 'plan') => {
@@ -926,6 +928,17 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
             followSignal={followSignal}
             onSourceReverted={onSourceReverted}
           />
+
+          {retryKind && onResumeDraft && !discussing && (
+            <div className="wb-resume-draft">
+              <Button type="button" size="xs" variant="ghost" disabled={resuming || projectCompacting}
+                onClick={() => {
+                  setResuming(true)
+                  void onResumeDraft().catch(() => onNotice?.('未能建立新会话，请稍后重试。')).finally(() => setResuming(false))
+                }}>{resuming ? '正在整理续做草稿…' : '在新会话续做'}</Button>
+              <span>可换引擎，确认后发送</span>
+            </div>
+          )}
 
           {/* 只有无法通过聊天停止的工程任务（如独立出片渲染）或正在停止中时才锁死整个输入区；
               正在跑创作回合时保留输入框可输入（支持立即插话 / 排队追问）并提供停止键。 */}

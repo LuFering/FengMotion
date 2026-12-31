@@ -202,7 +202,10 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
   const lockedTracksMap = useLockedTracks(projectId)
   const lockedTrackIds = useMemo(() => new Set(lockedTracksMap.keys()), [lockedTracksMap])
-  const [timelineOpen, setTimelineOpen] = useState(true)
+  const timelineKey = 'fm-timeline-visible:' + projectId
+  const [timelinePref, setTimelinePref] = useState(() => readTimelinePreference(timelineKey))
+  if (timelinePref.key !== timelineKey) setTimelinePref(readTimelinePreference(timelineKey))
+  const timelineOpen = timelinePref.open
   // 折叠、全屏时播放工具栏会在时间线内外切换，重挂载后把键盘焦点交还给同一个控件。
   const transportFocus = useRef<string | null>(null)
   useLayoutEffect(() => {
@@ -580,7 +583,8 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
     timelineOpen,
     onToggleTimeline: () => {
       transportFocus.current = '.fw-timeline-toggle'
-      setTimelineOpen(open => !open)
+      setTimelinePref({ key: timelineKey, open: !timelineOpen })
+      try { localStorage.setItem(timelineKey, timelineOpen ? '0' : '1') } catch { /* 仅当前窗口 */ }
     },
     immersive,
     onToggleImmersive: () => {
@@ -623,7 +627,7 @@ export function WorkbenchMonitor({ previewRender, background = false, currentSes
             <span>{creationStatusText}</span>
           </div>
         )}
-      {monitorStatus && monitorStatus.kind !== 'running' && (
+      {monitorStatus && (monitorStatus.kind !== 'running' || (!background && realRenderBusy && !liveTask && !creation)) && (
         <MonitorStatusLine status={monitorStatus} />
       )}
       <MonitorVisual
@@ -960,4 +964,9 @@ function formatMonitorCreationStatus(activity: ActiveCreationLiveActivity | null
   if (activity.activeActivity === 'thinking') return '正在思考'
   if (activity.activeActivity === 'text') return '正在说明进展'
   return creationPhaseLabel(activity.phase)
+}
+
+function readTimelinePreference(key: string) {
+  try { return { key, open: localStorage.getItem(key) !== '0' } }
+  catch { return { key, open: true } }
 }

@@ -140,12 +140,12 @@ async function readUntilSettled(input: PollInput, onState: (job: CreationJob) =>
     if (job.state === 'edited' || job.state === 'rendered' || job.state === 'awaiting_info') {
       if (!job.result) throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
       publishSpeechReceipt(input.projectId, input.requestId, job.result.resources)
-      notifyTurn(input.projectId, input.requestId, job.result)
+      notifyTurn(input.projectId, input.requestId, job.result, { sessionId: job.sessionId, messageId: job.userMessageId })
       return job.result
     }
     /* R5 F3-6：取消时后端 error 写的是「已写入的工程更改仍保留」，实测取消后源码未变化 —— 不转述这句，如实说「已停止、没出片」，工作稿是否有改动以工作稿状态为准 */
     if (job.state === 'failed' || job.state === 'interrupted' || job.state === 'cancelled') {
-      notifyTurn(input.projectId, input.requestId, { state: job.state })
+      notifyTurn(input.projectId, input.requestId, { state: job.state }, { sessionId: job.sessionId, messageId: job.userMessageId })
       const code = job.errorCode ?? (job.state === 'cancelled' ? 'cancelled' : job.state === 'interrupted' ? 'shutdown' : undefined)
       const reason = job.state === 'cancelled' ? '已停止制作' : (job.error ?? '制作中断，请核对工程后重试')
       const failure = describeFailure(reason, code, job.draftKept === true)

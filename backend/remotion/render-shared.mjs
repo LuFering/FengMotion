@@ -148,9 +148,11 @@ export async function startBundleServer(bundleDir) {
   }
 }
 
-export async function cpDir(from, to) {
+export async function cpDir(from, to, exclude = [], relative = '') {
   await mkdir(to, { recursive: true })
   for (const entry of await readdir(from, { withFileTypes: true })) {
+    const key = relative ? relative + '/' + entry.name : entry.name
+    if (exclude.includes(key)) continue
     const src = path.join(from, entry.name)
     const dest = path.join(to, entry.name)
     /* 符号链接要跳过：agent 常为了自查在项目里建
@@ -162,7 +164,7 @@ export async function cpDir(from, to) {
       /* 这些目录不必复制：node_modules 可能是巨大或无效的依赖副本，
          .cache/.remotion 是上一轮渲染留下的缓存，renders 是产物。 */
       if (SKIP_DIRS.has(entry.name)) continue
-      await cpDir(src, dest)
+      await cpDir(src, dest, exclude, key)
     } else if (entry.isFile()) {
       await copyFile(src, dest)
     }
@@ -288,7 +290,8 @@ export function parseStills(value) {
 export async function stageWritableCopy(sourceDir) {
   const workDir = path.join(os.tmpdir(), `fengmotion-render-${process.pid}-${Date.now()}`)
   await mkdir(workDir, { recursive: true })
-  await cpDir(sourceDir, workDir)
+  // 局部试片和可编辑副本不参与正式打包，保留其他工程已有的 qa 文件。
+  await cpDir(sourceDir, workDir, ['qa/.fm-review'])
   return workDir
 }
 
@@ -906,6 +909,14 @@ export async function renderProject(options) {
       throw new Error(`frame_out_of_range: frame must be between 0 and ${composition.durationInFrames - 1}`)
     }
     await renderStill({ ...shared, frame: options.stillFrame, imageFormat: 'png', output: options.out })
+  } else if (options.reviewRange) {
+    const { from, to } = options.reviewRange
+    const start = Math.floor(from * composition.fps)
+    const end = Math.min(composition.durationInFrames, Math.ceil(to * composition.fps))
+    if (!(start >= 0 && end > start)) throw new Error('试片范围不在合成内')
+    await renderMedia({ ...shared, codec: 'h264', concurrency: renderConcurrency(),
+      ...renderQuality('preview').mediaOptions(composition), frameRange: [start, end - 1],
+      outputLocation: options.out })
   } else if (options.metaOnly) {
     /* 只取合成元数据（时长、尺寸、帧率）给需求核对用：不渲染任何帧。打包结果按内容缓存，随后出片不会重复打包。 */
   } else if (options.timelineOnly) {
@@ -1015,7 +1026,7 @@ export async function renderProject(options) {
       kit: kitHash(kitVersion), ...quality.mediaOptions(composition),
     }) : null,
     /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
-    ...(stills ? { stills, ...(contactSheet ? { contactSheet, hint: '可先看 contact-sheet.jpg，再按帧号查看单帧细节。' } : {}) } : options.metaOnly ? {} : { sequences: options.captions ? collector.bounds(composition, options.captions.length) : options.assemblyTimeline ?? collector.manifest(composition) }),
+    ...(stills ? { stills, ...(contactSheet ? { contactSheet, hint: '可先看 contact-sheet.jpg，再按帧号查看单帧细节。' } : {}) } : options.metaOnly || options.reviewRange ? {} : { sequences: options.captions ? collector.bounds(composition, options.captions.length) : options.assemblyTimeline ?? collector.manifest(composition) }),
   }
   } finally {
     await server.close()

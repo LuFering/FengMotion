@@ -1,5 +1,9 @@
 # 后端架构与目录归属
 
+## 局部试片（2026-12-31）
+
+`remotion/review.mjs` 负责可选的项目内试片、文字测量和实验复制。`render-shared.mjs` 的 `reviewRange` 仅渲染选中帧段。正式渲染的暂存副本跳过 `qa/.fm-review/`，保留已有 QA 资料。
+
 ## 预渲染与缓存（2026-12-31）
 
 `render/service/PreviewMaster` 生成和核对正式编码凭据，`creation/service/ProjectFilmRenderService` 负责快照、版本提交和回滚。`project/api/ProjectCacheController` 只接收项目 ID，`ArtifactMaintenance` 在项目锁和 `ManagedPaths` 保护下统计、清理。

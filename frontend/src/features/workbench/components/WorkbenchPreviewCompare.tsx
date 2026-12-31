@@ -1,3 +1,4 @@
+import { compareSamples } from '../model/visualSamples'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import type * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -124,6 +125,11 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
   const [requestedTime, setTime] = useState(startAt)
   const [mode, setMode] = useState<Mode>('linked')
   const [playing, setPlaying] = useState(false)
+  const [audible, setAudible] = useState<string | null>(null)
+  const [scan, setScan] = useState<'idle' | 'reading' | 'failed' | 'done'>('idle')
+  const [samples, setSamples] = useState<Awaited<ReturnType<typeof compareSamples>>>([])
+  const scanController = useRef<AbortController | null>(null)
+  useEffect(() => () => scanController.current?.abort(), [])
   /* 失败按版本 id 记：只说「有画面失败」用户不知道是哪一侧、哪个文件。 */
   const [failedIds, setFailedIds] = useState<Record<string, true>>({})
   const [reloadAttempt, setReloadAttempt] = useState(0)
@@ -242,6 +248,22 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
     setDisplayTimes({ [left.id]: clamped, [right.id]: clamped })
     setTime(clamped)
     setMode('linked')
+  }
+
+  const scanChanges = async () => {
+    scanController.current?.abort()
+    if (scan === 'done' || scan === 'reading') { setSamples([]); setScan('idle'); return }
+    const controller = new AbortController()
+    scanController.current = controller
+    setScan('reading')
+    try {
+      const points = await compareSamples([left.file, right.file], duration, controller.signal)
+      if (controller.signal.aborted) return
+      setSamples(points)
+      setScan('done')
+    } catch {
+      if (!controller.signal.aborted) setScan('failed')
+    }
   }
 
   const playLinked = async () => {
@@ -377,6 +399,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
               onChange={(next) => {
                 if (next === 'independent') {
                   pauseAll()
+                  setAudible(null)
                   setMode('independent')
                 } else {
                   switchToLinked()
@@ -416,7 +439,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
               <div className="wb-compare-media" style={mediaStyle(visual)}>
                 {visual.media === 'video' ? (
                   <video
-                    muted
+                    muted={audible !== visual.id}
                     playsInline
                     crossOrigin="anonymous"
                     preload="metadata"
@@ -562,6 +585,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
           </Button>
           <time className="wb-compare-time is-current" title={formatMediaTime(time)}>{formatTenths(time)}</time>
           <CompareScrubber
+            samples={samples}
             ariaLabel="同步对比时间"
             value={Math.min(time, duration)}
             duration={duration}
@@ -569,6 +593,19 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
             onSeek={seekLinked}
           />
           <time className="wb-compare-time" title={formatMediaTime(duration)}>{formatTenths(duration)}</time>
+          {left.media === 'video' && right.media === 'video' && <>
+            <HintTooltip label="按时间采样两版画面，柱越高表示该时刻像素差异越大。短暂变化可能漏过。">
+              <Button size="xs" variant="ghost" disabled={!leftDuration || !rightDuration} onClick={() => void scanChanges()}>
+                {scan === 'reading' ? '取消采样' : scan === 'failed' ? '采样失败，重试' : scan === 'done' ? '隐藏差异' : '查看差异'}
+              </Button>
+            </HintTooltip>
+            {samples.length > 0 && <Button size="xs" variant="ghost" disabled={!samples.some(p => p.difference)}
+              onClick={() => seekLinked(samples.reduce((a, b) => b.difference > a.difference ? b : a).at)}>
+              {samples.some(p => p.difference) ? '最大变化' : '采样相同'}
+            </Button>}
+            <Button size="xs" variant="outline" onClick={() => setAudible(a => a === left.id ? right.id : a === right.id ? null : left.id)}
+              aria-label="切换对比试听">{audible === left.id ? '听基准' : audible === right.id ? '听对比' : '静音'}</Button>
+          </>}
         </div>
       )}
     </section>
@@ -577,7 +614,8 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
 
 type Mode = 'linked' | 'independent'
 
-function CompareScrubber({ ariaLabel, value, duration, disabled, compact = false, onSeek }: {
+function CompareScrubber({ ariaLabel, value, duration, disabled, compact = false, onSeek, samples }: {
+  samples?: { at: number; difference: number }[]
   ariaLabel: string
   value: number
   duration: number
@@ -638,6 +676,9 @@ function CompareScrubber({ ariaLabel, value, duration, disabled, compact = false
       onPointerCancel={() => { setHoverTime(null); setDragging(false) }}
       onKeyDown={onKeyDown}
     >
+      {!!samples?.length && <span className="wb-compare-samples" aria-hidden="true">
+        {samples.map(point => <i key={point.at} style={{ height: point.difference * 100 + '%' }} />)}
+      </span>}
       <span className="wb-compare-scrub-track" aria-hidden="true">
         <span className="wb-compare-scrub-fill" style={{ width: `${ratio * 100}%` }} />
         <span className="wb-compare-scrub-thumb" style={{ left: `${ratio * 100}%` }} />

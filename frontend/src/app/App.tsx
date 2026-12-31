@@ -30,7 +30,7 @@ import { getSessionDraft, setSessionDraft, useSessionDraft } from '@/features/ch
 import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
 import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
-import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+import type { WorkbenchHomeTransfer, WorkbenchProps } from '@/features/workbench/Workbench'
 import { appendDirectorDraft, prepareDirectorStart, type DraftReveal } from '@/features/workbench/services/agentHandoff'
 import { useMemberSync } from '@/features/bots/services/memberProfiles'
 import { prepareMember, type MemberTarget } from '@/features/bots/model/members'
@@ -410,11 +410,7 @@ function AppContent({ onReady }: AppProps) {
     threads.setActiveId(sessionForProject(id))
     setView('production')
   })
-  const openFromNotification = useEffectEvent((id: string) => {
-    closeSettings()
-    openCreation(id)
-  })
-  useEffect(() => window.fengmotion?.onOpenProject?.(id => openFromNotification(id)), [])
+
   const inWorkbench = view === 'production'
   const compactNavQuery = inWorkbench ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
   const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'
@@ -756,7 +752,7 @@ function AppContent({ onReady }: AppProps) {
   const isSub = SUB_VIEWS.includes(view as string)
 
   const activities = useMemo(() => localActivities(chat.messages, tasks.records, openProject, tasks.cancel), [chat.messages, tasks.records, openProject, tasks.cancel])
-  const [activityRound, setActivityRound] = useState<{ projectId: string; sessionId: string; messageId: string } | null>(null)
+  const [activityRound, setActivityRound] = useState<WorkbenchProps['activityRound']>(null)
   if (activityRound && (view !== 'production' || activityRound.projectId !== openProject)) setActivityRound(null)
   const openMember = (target: MemberTarget, excerpt?: string) => {
     navigation.request(() => {
@@ -769,7 +765,7 @@ function AppContent({ onReady }: AppProps) {
       setView('bots')
     })
   }
-  const openActivity = ({ projectId, sessionId, messageId, approvalId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
+  const openActivity = ({ projectId, sessionId, messageId, version, approvalId, workflowId, botId, registryId, taskId, trackId, repository, destination }: IslandTarget) => {
     if (destination === 'update') {
       if (updateSnapshotRef.current) setUpdateModalOpen(true)
       else { setShowUpdates(true); openSettings() }
@@ -807,13 +803,25 @@ function AppContent({ onReady }: AppProps) {
         setOpenProject(projectId)
         threads.setActiveId(own ? sessionId : sessionForProject(projectId))
         if (own) rememberWorkbenchSession(projectId, sessionId)
-        if (approvalId && sessionId) {
+        if (version) {
+          setActivityRound({ projectId, version })
+        } else if (approvalId && sessionId) {
           setActivityRound({ projectId, sessionId, messageId: 'approval:' + approvalId })
         } else setActivityRound(own && messageId ? { projectId, sessionId, messageId } : null)
         setView('production')
       }
     })
   }
+
+  const openFromNotification = useEffectEvent((id: string, target?: import('@/shared/lib/desktopBridge').TaskLocation) => {
+    closeSettings()
+    if (target?.version) {
+      openActivity({ projectId: id, version: target.version })
+    } else if (target?.sessionId && threads.sessions.some(s => s.projectId === id && s.id === target.sessionId)) {
+      openActivity({ projectId: id, sessionId: target.sessionId, messageId: target.messageId, approvalId: target.approvalId })
+    } else openCreation(id)
+  })
+  useEffect(() => window.fengmotion?.onOpenProject?.((id, target) => openFromNotification(id, target)), [])
 
   const checkLeave = () => {
     if (navigation.hasUnsaved() || navigation.getSnapshot()) throw new Error('当前编辑还没有保存，请先保存或放弃更改。')

@@ -64,10 +64,11 @@ export function LiveStage({ live, previewRender, annotation, busy, fallbackRatio
                  onTimeUpdate={hybrid.tick} onEnded={hybrid.ended}
                  onError={() => { hybrid.mediaError(); previewRender?.mediaError() }} />
         )}
+        {waiting && live.reloading && live.previousImage && <img className="fw-live-previous" src={live.previousImage} alt="上一次可用画面" />}
         {waiting && (
           <div className="fw-live-veil" data-soft={live.reloading || undefined} role="status">
             <UiIcon icon={SemIcons.loading} size="sm" className="fw-live-spin" />
-            {live.reloading ? '源码已更新' : '正在运行工程源码…'}
+            {live.reloading ? live.previousImage ? '正在更新 · 上一次可用画面' : '正在更新画面' : '正在运行工程源码…'}
           </div>
         )}
 

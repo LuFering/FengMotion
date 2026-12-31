@@ -120,7 +120,7 @@ export function RenderDelivery({
     try {
       const outcome = await downloadDeliverable(deliverable.visual, exportFileName(project?.name, deliverable.visual.revision, deliverable.visual.file))
       setResult(outcome)
-      toast(outcome.message)
+      if (!outcome.notified) toast(outcome.message)
     } finally {
       setExporting(false)
     }
@@ -156,7 +156,7 @@ export function RenderDelivery({
               <details className="delivery-history"><summary>其他整片版本 · {Math.max(0, rows.filter(row => row.visual.tier === 'final').length - 1)}</summary>
                 {rows.filter(row => row.visual.tier === 'final' && row.visual.id !== deliverable.visual.id).map(row => <div key={row.visual.id}>
                   <span>{versionItemLabel(row.visual)}<small>{when(row.visual.createdAt)}</small></span>
-                  <Button variant="ghost" size="sm" onClick={() => void downloadDeliverable(row.visual, exportFileName(project?.name, row.visual.revision, row.visual.file)).then(outcome => toast(outcome.message))}>导出</Button>
+                  <Button variant="ghost" size="sm" onClick={() => void downloadDeliverable(row.visual, exportFileName(project?.name, row.visual.revision, row.visual.file)).then(outcome => { if (!outcome.notified) toast(outcome.message) })}>导出</Button>
                 </div>)}
               </details>
             </div>

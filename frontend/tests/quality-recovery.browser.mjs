@@ -19,7 +19,18 @@ try {
     const actions = []
     let streamAttempts = 0
     const page = await fixture(theme, true, async ({ path, request, route, reply }) => {
-      if (path.endsWith('/messages')) {
+      if (process.env.UI_STILL && path.endsWith('/progress-frame')) {
+        await route.fulfill({ path: process.env.UI_STILL })
+      } else if (process.env.UI_STILL && path === '/projects') {
+        await reply({ items: [{ ...project, coverUrl: '/api/demo-cover' }] })
+      } else if (process.env.UI_STILL && path === '/demo-cover') {
+        await route.fulfill({ path: process.env.UI_STILL })
+      } else if (path.endsWith('/artifacts/content')) {
+        await route.fulfill({ status: 404 })
+      } else if (path.endsWith('/chat-sessions') && request.method() === 'POST') {
+        await reply({ id: 'resumed', projectId, title: '续做', createdAt, updatedAt: createdAt, messageCount: 0 })
+      } else if (path.includes('/resumed/messages')) await reply({ items: [] })
+      else if (path.endsWith('/messages')) {
         if (request.method() === 'POST') {
           actions.push('message')
           await reply({ ...messages[0], ...request.postDataJSON(), id: 'again' })
@@ -28,7 +39,8 @@ try {
         if (request.method() === 'POST') {
           actions.push('resume')
           await reply({ ...job, ...request.postDataJSON() })
-        } else await reply([reconnecting ? { ...job, state: 'running', error: null, errorCode: null } : job])
+        } else await reply([reconnecting ? { ...job, state: 'running', error: null, errorCode: null,
+          progressFrame: process.env.UI_STILL ? { pass: 1, frame: 'frame-00110.jpg', updatedAt: createdAt, etag: 'f1' } : null } : job])
       } else if (path.endsWith('/bot-tasks/stream')) {
         streamAttempts++
         await route.fulfill({ status: 404, json: { error: { code: 'not_found', message: '项目不存在' } } })
@@ -79,9 +91,14 @@ try {
       await page.reload()
       await page.locator('.fw-mon-live-progress').getByText(/上游网络波动/).waitFor()
       await page.waitForTimeout(350)
+      assert.doesNotMatch(await page.locator('body').innerText(), /上游 502 · 正在重试|进度流重连中/)
+      if (process.env.UI_STILL) await page.locator('.wb-process-still img').evaluate(img => img.decode())
       await capture(page, theme + '-retry')
       reconnecting = false
       await page.getByRole('link', { name: /^我的创作/ }).first().click()
+      if (process.env.UI_STILL) await page.locator('.pj-focus-thumb img').evaluate(img => img.decode())
+      await page.waitForTimeout(300)
+      await capture(page, theme + '-projects')
       await page.getByRole('button', { name: /更多操作：海岸/ }).first().click()
       await page.getByText(/可释放 12.0 MB/).waitFor()
       await page.waitForTimeout(350)
@@ -100,8 +117,16 @@ try {
       await capture(page, theme + '-notifications')
       await checkbox.click()
       await page.locator('[aria-label="创作任务提醒"][data-state="unchecked"]').waitFor()
-      await page.evaluate(id => window.openFromNotification(id), projectId)
+      await page.evaluate(id => window.openFromNotification(id, { sessionId: 'wave', messageId: 'user' }), projectId)
       await recovery.waitFor()
+      const beforeResume = actions.length
+      await page.getByRole('button', { name: '在新会话续做' }).click()
+      await page.locator('.fw-panel[data-session-id="resumed"]').waitFor()
+      await page.waitForFunction(() => [...document.querySelectorAll('textarea,[contenteditable]')].some(el =>
+        (el.value ?? el.textContent).includes('保留海浪声')))
+      assert.equal(actions.length, beforeResume)
+      await page.waitForTimeout(450)
+      await capture(page, theme + '-resumed')
       await page.close()
     } catch (error) {
       console.log(await page.locator('body').innerText(), actions, errors)

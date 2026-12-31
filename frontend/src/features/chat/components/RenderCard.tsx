@@ -140,7 +140,7 @@ function DownloadVideo({ projectId, outcome }: { projectId: string; outcome: Ext
       const project = await api.projects.get(projectId)
       const filename = exportFileName(project.name, outcome.version ?? 0, outcome.artifactPath)
       const result = await downloadDeliverable({ file: api.artifacts.contentUrl(projectId, outcome.artifactPath), name: filename, revision: outcome.version ?? 0 }, filename)
-      setNote(result.message)
+      if (!result.notified) setNote(result.message)
     } catch (e) {
       setNote(`导出失败：${e instanceof Error ? e.message : String(e)}`)
     } finally { downloading.current = false; setBusy(false) }

@@ -16,6 +16,7 @@
  */
 
 import electron from 'electron'
+import { saveFilm } from './save-film'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -687,8 +688,44 @@ if (!gotLock) {
       return result.filePaths[0]
     })
 
-    // 无边框一体化顶栏 IPC：读取平台与按钮布局、执行窗口控制动作
-    ipcMain.handle('fengmotion:notify', (event, project: unknown, kind: unknown) => {
+    // 渲染进程只持有回执，不能传任意文件系统路径。
+    const savedFilms = new Map<string, string>()
+    ipcMain.handle('fengmotion:reveal-film', (event, receipt: string) => {
+      trusted(event)
+      const file = savedFilms.get(receipt)
+      if (!file || !existsSync(file)) return false
+      shell.showItemInFolder(file)
+      return true
+    })
+    ipcMain.handle('fengmotion:save-film', async (event, url: string, name: string) => {
+      trusted(event)
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return { state: 'failed' }
+      try {
+        const saved = await saveFilm(backend.apiBase, url, name, preferences.exports, async defaultPath => {
+          const choice = await dialog.showSaveDialog(win, { defaultPath })
+          return choice.canceled ? undefined : choice.filePath
+        })
+        if (!saved) return { state: 'cancelled' }
+        const receipt = randomUUID()
+        if (savedFilms.size >= 64) savedFilms.delete(savedFilms.keys().next().value!)
+        savedFilms.set(receipt, saved.file)
+        try {
+          if (preferences.reveal) shell.showItemInFolder(saved.file)
+          else if (preferences.taskNotifications && (!win.isFocused() || win.isMinimized()) && electron.Notification.isSupported()) {
+            const alert = new electron.Notification({ title: APP_NAME, body: '成片已保存，点击在文件夹中显示。' })
+            alert.once('click', () => { if (existsSync(saved.file)) shell.showItemInFolder(saved.file) })
+            alert.show()
+          }
+        } catch { /* 提醒或定位失败不改变已落盘结果。 */ }
+        return { state: 'saved', receipt, name: path.basename(saved.file), bytes: saved.size }
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        return { state: 'failed', reason: code === 'ENOSPC' ? '磁盘空间不足' :
+          ['EACCES', 'EPERM', 'EROFS'].includes(code ?? '') ? '没有目录写入权限' : '请检查成片和保存目录是否可用' }
+      }
+    })
+    ipcMain.handle('fengmotion:notify', (event, project: unknown, kind: unknown, target?: Record<string, unknown>) => {
       trusted(event)
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win || !electron.Notification.isSupported()) return false
@@ -700,7 +737,12 @@ if (!gotLock) {
         if (win.isMinimized()) win.restore()
         win.show()
         win.focus()
-        win.webContents.send('fengmotion:open-project', notice.projectId)
+        const id = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_:-]{1,180}$/.test(value) ? value : undefined
+        win.webContents.send('fengmotion:open-project', notice.projectId, {
+          ...(typeof target?.version === 'number' && Number.isSafeInteger(target.version) && target.version > 0
+            ? { version: target.version } : {}),
+          sessionId: id(target?.sessionId), messageId: id(target?.messageId), approvalId: id(target?.approvalId),
+        })
       })
       alert.show()
       return true

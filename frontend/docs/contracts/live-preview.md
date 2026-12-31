@@ -1,5 +1,10 @@
 # 契约 · 工程源码实时预览
 
+## 画面更新与符号提示（2026-12-31）
+
+- `fm: live` 的 `reloading` 事件在刷新前可携带 `message`，内容为 JPEG 数据 URL。画面获取失败或超过 180 ms 就继续刷新。工作台仅在更新期间展示旧图并注明来源，收到 `ready` 或切换预览即丢弃。
+- 缺失导出的诊断增加 `reason: missing_export` 和 `availableAlternatives: string[]`。只通过 esbuild 静态读取编译器指出的项目模块或依赖，候选可能为空。不会执行模块或替用户修改源码。
+
 ## 编译诊断与完整预渲染（2026-12-31）
 
 - 可写工作稿编译失败时，预览进程原子更新 `.fengmotion/live-preview-error.json`。只读诊断含 `file`（项目相对路径）、从 1 起的 `line` 和 `column`、缺失的 `symbol` 与简短 `message`。不可定位的字段为 null。成功编译时清除，历史只读预览不写。无新增 HTTP 写入口。

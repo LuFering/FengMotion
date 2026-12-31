@@ -165,5 +165,7 @@ test('桌面桥按任务去重，审批和中断分别提醒，浏览器不发�
   for (const state of ['edited', 'edited', 'awaiting_info', 'failed', 'cancelled']) {
     alerts.notifyTurn('project', 'request', { state })
   }
-  assert.deepEqual(calls, [['project', 'ready'], ['project', 'attention'], ['project', 'failed']])
+  alerts.notifyRender('project', 7)
+  alerts.notifyRender('project', 7)
+  assert.deepEqual(calls, [['project', 'ready'], ['project', 'attention'], ['project', 'failed'], ['project', 'rendered', { version: 7 }]])
 })

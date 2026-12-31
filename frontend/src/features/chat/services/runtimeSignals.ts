@@ -13,9 +13,9 @@ export function runtimeStage(kind?: string | null, detail?: string | null): stri
   return (code ? `上游 ${code[1]} · ` : '') + '正在重试' + count
 }
 
-export function publishDiagnostic(projectId: string | null | undefined, id: string, kind?: string | null, detail?: string | null) {
+export function publishDiagnostic(projectId: string | null | undefined, id: string, kind?: string | null, detail?: string | null, fromMonitor = false) {
   const stage = runtimeStage(kind, detail)
-  if (stage) publishSignal({ id: 'health:' + id, projectId, source: 'health', status: 'done', stage })
+  if (stage) publishSignal({ id: 'health:' + id, projectId, source: 'health', status: 'done', stage, monitorRetry: fromMonitor && kind === 'retry' })
 }
 
 const received = new Set<string>()

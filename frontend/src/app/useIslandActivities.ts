@@ -12,7 +12,7 @@ import { studioHttpApi } from '@/api'
 import type { ApprovalTarget } from '@/api/workflowContext'
 import { withApprovals, dismissItem, emptyFeed, mainActivities, receiveSignal, reconcileTasks, replaceItems, signalActivity } from './islandFeed'
 
-export function useIslandActivities(local: Activity[]) {
+export function useIslandActivities(local: Activity[], monitorProject?: string | null) {
   const [feed, setFeed] = useState(emptyFeed)
   const [visibleStage, reportStage] = useState<PartnerStage>()
   const [waiting, setWaiting] = useState<ApprovalTarget[]>([])
@@ -100,13 +100,15 @@ export function useIslandActivities(local: Activity[]) {
     setFeed(prev => dismissItem(prev, id, now))
   }, [])
   const all = useMemo(() => {
-    const items = withApprovals(feed.items, waiting)
+    // 灵动岛也会单独展示环境消息，当前工作台接管的重连提示须在分流前去重。
+    const active = monitorProject ? feed.items.filter(item => !item.monitorRetry || item.projectId !== monitorProject) : feed.items
+    const items = withApprovals(active, waiting)
     // 只同步正在阅读的 Bot 回合的短状态。审批、排队、停止和终态仍由原任务流决定。
     if (!visibleStage) return items
     return items.map(item => item.source === 'creation' && item.botId && item.executing &&
       item.projectId === visibleStage.projectId && item.sessionId === visibleStage.sessionId &&
       item.requestId === visibleStage.requestId ? { ...item, stage: visibleStage.stage } : item)
-  }, [feed.items, waiting, visibleStage])
+  }, [feed.items, waiting, visibleStage, monitorProject])
   const items = useMemo(() => mainActivities(all), [all])
   return { items, all, reportStage, history: feed.history, dismiss, setReading, setReadingPartners }
 }

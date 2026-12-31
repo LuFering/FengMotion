@@ -1,5 +1,9 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
+## 失败后的新会话（2026-12-31）
+
+「在新会话续做」与原会话的 413 压缩续做可分别使用。新会话建立后仅预填可编辑文本，用户可更换引擎再发送。详见[续做与对比](workbench-source.md)。桌面任务通知可携带项目下的会话、消息或审批标识。
+
 ## 创作恢复与订阅终止（2026-12-31）
 
 - 创作作业的 `errorCode=payload_too_large` 表示上游请求体或解压后的体积超限。保留 `draftKept` 的实际结果。明确的 413 立即结束本轮，其他可重试错误仍用 `diagnosticKind=retry`。

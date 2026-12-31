@@ -23,9 +23,11 @@ const bridge = {
   pickDirectory: () => ipcRenderer.invoke('fengmotion:pick-directory'),
   /** 让前端能判断自己是不是跑在壳里。 */
   isDesktop: true,
-  notify: (project: string, kind: string) => ipcRenderer.invoke('fengmotion:notify', project, kind),
-  onOpenProject: (handler: (project: string) => void) => {
-    const listener = (_event: unknown, project: string) => handler(project)
+  saveFilm: (url: string, name: string) => ipcRenderer.invoke('fengmotion:save-film', url, name),
+  revealFilm: (receipt: string) => ipcRenderer.invoke('fengmotion:reveal-film', receipt),
+  notify: (project: string, kind: string, target?: unknown) => ipcRenderer.invoke('fengmotion:notify', project, kind, target),
+  onOpenProject: (handler: (project: string, target?: unknown) => void) => {
+    const listener = (_event: unknown, project: string, target?: unknown) => handler(project, target)
     ipcRenderer.on('fengmotion:open-project', listener)
     return () => ipcRenderer.removeListener('fengmotion:open-project', listener)
   },

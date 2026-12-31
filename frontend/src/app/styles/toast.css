@@ -32,6 +32,11 @@
   pointer-events: auto;
 }
 
+/* 出片操作保持原位，短时反馈让开进度和停止按钮。 */
+body:has(.fw-monitor > .fw-mon-status[data-tone="running"]) .fm-toast[data-placement="top-center"] {
+  top: 156px;
+}
+
 .fm-toast[data-placement="bottom-right"] {
   top: auto;
   left: auto;

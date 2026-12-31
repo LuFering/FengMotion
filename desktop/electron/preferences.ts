@@ -209,6 +209,7 @@ export async function inspectStorage(roots: ReturnType<typeof storageRoots>, cle
 export function taskNotice(enabled: boolean, focused: boolean, minimized: boolean, projectId: unknown, event: unknown) {
   if (!enabled || (focused && !minimized) || typeof projectId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(projectId)) return null
   const body = event === 'ready' ? '本轮创作已完成，可以预览了。'
+    : event === 'rendered' ? '正式成片已生成，点击查看版本和下载。'
     : event === 'attention' ? '需要补充信息或审批，点击返回项目。'
     : event === 'failed' ? '本轮创作已中断，点击查看原因和恢复方式。' : null
   return body ? { projectId, body } : null

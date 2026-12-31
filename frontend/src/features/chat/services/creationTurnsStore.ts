@@ -83,7 +83,7 @@ function rememberLiveProgress(projectId: string, sessionId: string, live: Creati
     if (oldest) lastLiveByTurn.delete(oldest)
   }
   // Historical progress may outlive the turn. Approval controls must never come from this cache.
-  for (const item of live.pendingApprovals ?? []) notifyTask(projectId, live.requestId + ':' + item.approvalId, 'attention')
+  for (const item of live.pendingApprovals ?? []) notifyTask(projectId, live.requestId + ':' + item.approvalId, 'attention', { sessionId, approvalId: item.approvalId })
   lastLiveByTurn.set(key, live.pendingApprovals?.length ? { ...live, pendingApprovals: [] } : live)
 }
 
@@ -259,7 +259,7 @@ function publishNewDiagnostic(projectId: string, live: CreationProgressLive, pre
   if (live.activeActivity !== 'diagnostic') return
   if (prev?.requestId === live.requestId && prev.activeActivity === 'diagnostic'
       && prev.activeDiagnosticKind === live.activeDiagnosticKind && prev.activeDiagnosticDetail === live.activeDiagnosticDetail) return
-  publishDiagnostic(projectId, live.requestId, live.activeDiagnosticKind, live.activeDiagnosticDetail)
+  publishDiagnostic(projectId, live.requestId, live.activeDiagnosticKind, live.activeDiagnosticDetail, true)
 }
 
 function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
@@ -297,7 +297,7 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           if (nextLive !== prevLive) {
             if (nextLive) {
               rememberLiveProgress(projectId, sid, nextLive)
-              if (ev.type === 'diagnostic') publishDiagnostic(projectId, nextLive.requestId, ev.diagnosticKind, ev.diagnosticDetail)
+              if (ev.type === 'diagnostic') publishDiagnostic(projectId, nextLive.requestId, ev.diagnosticKind, ev.diagnosticDetail, true)
               else if (ev.type === 'snapshot') publishNewDiagnostic(projectId, nextLive, prevLive)
               if (nextLive.toolCalls !== prevLive?.toolCalls) publishBotProgress(projectId, sid, nextLive)
             }
@@ -331,7 +331,8 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
         return
       }
       if (abort.signal.aborted || e.streams.get(sid) !== handle) return
-      publishSignal({ id: 'sse:' + sid, projectId, source: 'health', status: 'done', stage: `进度流重连中 ${attempt}/${reconnectLimit}` })
+      publishSignal({ id: 'sse:' + sid, projectId, source: 'health', status: 'done',
+        monitorRetry: true, stage: `进度流重连中 ${attempt}/${reconnectLimit}` })
       await new Promise<void>((resolve) => {
         const t = setTimeout(resolve, Math.min(1000 * attempt, 4000))
         abort.signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
@@ -465,10 +466,10 @@ async function tick(projectId: string): Promise<void> {
       if (isRunningState(j.state)) e.seenRunning.add(j.requestId)
       else if (e.seenRunning.delete(j.requestId)) {
         if (j.state === 'rendered' || j.result?.state === 'rendered') announceRendered(projectId, j.requestId, j.result?.version)
-        if (j.state === 'failed' || j.state === 'interrupted') notifyTurn(projectId, j.requestId, { state: j.state })
+        if (j.state === 'failed' || j.state === 'interrupted') notifyTurn(projectId, j.requestId, { state: j.state }, { sessionId: j.sessionId, messageId: j.userMessageId })
         if (j.result) {
           publishSpeechReceipt(projectId, j.requestId, j.result.resources)
-          notifyTurn(projectId, j.requestId, j.result)
+          notifyTurn(projectId, j.requestId, j.result, { sessionId: j.sessionId, messageId: j.userMessageId })
         }
       }
     }

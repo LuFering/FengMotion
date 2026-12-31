@@ -99,10 +99,10 @@ test('空项目不重复提示填写要求，等待时显示中性入口，制�
   assert.doesNotMatch(emptyMarkup({}), /wb-start-brief/)
 })
 
-test('真实任务收到自检帧时主画面不再切为 QA 过程图片画廊，稳定展示极简制作中态', () => {
+test('尚无播放器时展示本轮最新过程图及来源', () => {
   const html = emptyMarkup({ realRunning: true, progressFrame })
-  assert.match(html, /正在创作首版画面/)
-  assert.doesNotMatch(html, /wb-progress-frame|wb-progress-strip|\/current-progress\.jpg/)
+  assert.match(html, /过程预览/)
+  assert.match(html, /\/current-progress\.jpg/)
   assert.doesNotMatch(html, /等待第一份画面|（演示）|已执行|段思考|已运行/)
 })
 
@@ -142,7 +142,7 @@ test('真实帧先于任务列表到达时仍按制作中态处理，待补充�
   assert.equal(empty.props.realRunning, true)
   assert.equal(empty.props.stage.lastRunStatus, 'none')
   const html = renderToStaticMarkup(empty)
-  assert.match(html, /正在创作首版画面/)
+  assert.match(html, /过程预览/)
   assert.doesNotMatch(html, /wb-progress-frame|查看对话中的回复/)
 })
 
@@ -178,7 +178,7 @@ test('activeCreationOf 仍保留过程帧元数据解析供后台/兼容调用�
     ],
   })
   assert.doesNotMatch(html, /wb-progress-strip|wb-progress-frame/)
-  assert.match(html, /正在创作首版画面/)
+  assert.match(html, /过程预览/)
 })
 
 test('画幅容器在空态、制作中与启动实时预览间保持连续，失败和待补充保留对应状态卡', () => {

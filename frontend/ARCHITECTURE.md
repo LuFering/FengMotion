@@ -1,5 +1,9 @@
 # ARCHITECTURE.md — 代码地图
 
+## 续做和版本对照（2026-12-31）
+
+`WorkbenchConsole` 读取项目要求和会话记录，`model/recoveryText` 生成可编辑文本。`WorkbenchPreviewCompare` 按需调用 `model/visualSamples` 做浏览器本地比较。`useWorkbenchExport` 将桌面受管成片交给 `desktopBridge`，其他下载沿用浏览器路径。`ProjectsHome` 复用当前版本记录展示作品。
+
 ## 创作恢复与窗口外提醒（2026-12-31）
 
 `RightPanel` 连接失败卡与会话压缩，`WorkbenchMonitor` 展示实时重连。`creationTurnsStore` 跟踪运行中的会话，`settings/model/notifications` 去重并转交桌面桥。`App` 处理通知导航。`ProjectsHome` 仅在项目菜单展开时查询缓存。`live-preview/server.mjs` 管理编译诊断文件。

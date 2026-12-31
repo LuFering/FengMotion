@@ -1,3 +1,4 @@
+import { toast } from '@/shared/lib/toast'
 import { useRef } from 'react'
 import type * as React from 'react'
 import { quickActions, type SideTab } from '@/features/workbench/model/workbenchConsole'
@@ -20,7 +21,7 @@ export function exportFileName(projectName: string | null | undefined, revision:
 
 /**
  * 下载落到哪里：浏览器进默认下载文件夹；桌面壳没有接管下载时 Electron 会弹保存窗口。
- * 两种环境都不会回报用户最后是「保存」还是「取消」，所以只说默认去向，不说「已保存」。
+ * 仅在无受管保存回执时使用。
  */
 export function exportWhereNote(): string {
   const desktop = typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
@@ -30,16 +31,27 @@ export function exportWhereNote(): string {
 /**
  * 下载一条整片（工作台顶栏与「发布与验收」共用同一套行为与文案）。
  *
- * <p>先取字节、校验类型与大小，再用 blob: 地址发起下载：产物地址与页面不同源，
+ * <p>桌面受管成片由主进程流式保存并回报结果。浏览器先取字节、校验类型与大小，再用 blob: 地址发起下载：产物地址与页面不同源，
  * 直接 <a download> 会被浏览器当页面打开；取字节也能据此判断成败。
  * 发起下载之后浏览器不回报是否落盘，所以成功文案只写「已发起下载」。</p>
  *
  * @returns ok 表示已发起下载；message 为给用户看的一句结果
  */
-export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'name' | 'revision'> & Partial<StageVisual>, fileName?: string): Promise<{ ok: boolean; message: string }> {
+export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'name' | 'revision'> & Partial<StageVisual>, fileName?: string): Promise<{ ok: boolean; message: string; notified?: boolean }> {
   const label = target.origin ? versionItemLabel(target as StageVisual) : `v${target.revision}`
   if (!target.file) return { ok: false, message: `${label} 的整片没有可下载的地址，无法导出。` }
   try {
+    const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
+    if (bridge?.saveFilm && target.file.includes('/artifacts/content?') && new URL(target.file).searchParams.get('path')?.startsWith('renders/')) {
+      const saved = await bridge.saveFilm(target.file, fileName ?? target.name)
+      if (saved.state === 'cancelled') return { ok: false, message: '已取消保存，成片仍在项目中。' }
+      if (saved.state === 'failed') return { ok: false, message: '保存失败，' + (saved.reason ?? '请重试。') }
+      const message = `已保存「${saved.name}」 · ${(saved.bytes / 1024 / 1024).toFixed(1)} MB`
+      if (bridge.revealFilm) toast(message, { action: { label: '在文件夹中显示', run: () => {
+        void bridge.revealFilm!(saved.receipt).catch(() => false).then(ok => { if (!ok) toast('文件已移动或保存记录已过期。') })
+      } } })
+      return { ok: true, message, notified: !!bridge.revealFilm }
+    }
     const response = await fetch(target.file)
     if (!response.ok) return { ok: false, message: `导出失败：${label} 的整片无法读取（HTTP ${response.status}）。` }
     const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
@@ -57,7 +69,7 @@ export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'na
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
     const size = `${(blob.size / 1024 / 1024).toFixed(1)} MB`
-    /* 只说「已发起下载」：浏览器与 Electron 都不会回报用户在保存窗口里点了保存还是取消。 */
+    /* 只说「已发起下载」：浏览器下载没有落盘回执。 */
     const what = fileName ? `「${fileName}」` : ` ${label} 的整片`
     return { ok: true, message: `已发起下载${what}（${label} · ${size}），${exportWhereNote()}` }
   } catch (error) {
@@ -140,6 +152,7 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
     try {
       /* 取字节、校验、发起下载统一走 downloadDeliverable（与「发布与验收」同一套行为与文案）。 */
       const result = await downloadDeliverable(target, exportFileName(projectName, target.revision, target.file))
+      if (result.notified) return
       if (!result.ok) { setNotice(result.message); return }
       /* 正在看的不是整片（实时画面 / 试片）时，说明导出的是最新整片哪一版 */
       const viewing = viewedPreview && viewedPreview.id !== target.id

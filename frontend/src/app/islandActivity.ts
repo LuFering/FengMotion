@@ -14,6 +14,7 @@ import { isSubtitleRunning, type BotProgress } from '@/features/chat/services/bo
 import { TASK_STATUS_LABEL, type StatusKey } from '@/shared/lib/status'
 
 export interface IslandTarget {
+  version?: number
   approvalId?: string
   projectId: string | null
   sessionId?: string | null
@@ -39,6 +40,7 @@ export interface Activity extends IslandTarget {
   progress?: number
   frameTag?: string
   thumb?: string
+  monitorRetry?: boolean
   ambient?: boolean
   task?: ProjectBotTask
   stop?: () => void

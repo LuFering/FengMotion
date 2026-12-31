@@ -152,7 +152,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
   const process = useMemo(() => processSummary(m), [m])
   const expand = useSyncExternalStore(subscribeSettings, readExpand, readExpand)
   const showLiveTools = expandLiveTools && m.streaming && !!process?.tools
-  const processOpen = processManual?.open ?? (expand || !!showLiveTools || Boolean(m.failed) || Boolean(m.stopped))
+  const processOpen = processManual?.open ?? (expand || !!showLiveTools || (runVariant !== 'compact' && (Boolean(m.failed) || Boolean(m.stopped))))
   const hideProcess = answerOnly || ((process !== null || narration !== null) && !processOpen)
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false

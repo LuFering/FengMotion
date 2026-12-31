@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v36 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v37 -->";
 
     /**
      * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
@@ -474,6 +474,7 @@ public class ProjectDirectoryService {
 
                 ## 出片与回复
 
+                - 可选：截帧命令换用同目录的 `review.mjs --from 1 --to 3` 试看片段与音量，或 `review.mjs --text "标题"` 看排版；其他用法见 `--help`。
                 - 真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检（默认轻量 JPEG，长边 960px。多帧可先看同目录 `contact-sheet.jpg`，再按需查看单帧。原尺寸无损图加 `--format png --full-res`）后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
                 """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),

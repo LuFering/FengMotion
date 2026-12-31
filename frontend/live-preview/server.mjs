@@ -213,6 +213,25 @@ function broadcast(type, data) {
 let firstBuild
 const firstBuildDone = new Promise((resolve) => { firstBuild = resolve })
 
+// 仅解析编译器指向的模块，不 import 或执行项目代码。
+async function exportCandidates(error, missing) {
+  const moduleName = error.text.match(/No matching export in "([^"]+)"/)?.[1]
+  if (!moduleName || !missing) return []
+  try {
+    const file = path.resolve(moduleName)
+    if (!localFile(file) && !file.startsWith(nodeModules + path.sep)) return []
+    const info = lstatSync(file)
+    if (!info.isFile() || info.size > 4 * 1024 * 1024) return []
+    const { metafile } = await esbuild.build({ entryPoints: [file], format: 'esm', bundle: false,
+      write: false, metafile: true, logLevel: 'silent', tsconfigRaw: {} })
+    const names = Object.values(metafile.outputs)[0].exports.filter(name => name !== 'default')
+    const key = missing.toLowerCase()
+    const rank = name => name.toLowerCase().startsWith(key) ? 0 : name.toLowerCase().includes(key) ? 1 : 2
+    return names.filter(name => names.length <= 8 || rank(name) < 2)
+      .sort((a, b) => rank(a) - rank(b) || a.length - b.length || a.localeCompare(b)).slice(0, 6)
+  } catch { return [] }
+}
+
 // 直接取编译器的结构化错误。只记录项目相对位置和简短诊断，不记录源码行或调用栈。
 async function updateDiagnostic(error) {
   if (readOnly) return
@@ -235,7 +254,8 @@ async function updateDiagnostic(error) {
       .replaceAll(projectRoot + path.sep, '').replaceAll(nodeModules + path.sep, '')
       .replace(/(?:[A-Za-z]:)?[\\/][^\s"']+/g, '[path]').slice(0, 320)
     const diagnostic = { file: source, line: location?.line ?? null, column: location ? location.column + 1 : null,
-      symbol: missing ?? null, message }
+      symbol: missing ?? null, message,
+      ...(missing ? { reason: 'missing_export', availableAlternatives: await exportCandidates(error, missing) } : {}) }
     tmp = target + '.' + randomBytes(8).toString('hex')
     await writeFile(tmp, JSON.stringify(diagnostic), { flag: 'wx', mode: 0o600 })
     await rename(tmp, target)

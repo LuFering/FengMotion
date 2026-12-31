@@ -63,6 +63,10 @@ const versionsData = [
 
 try {
   await page.addInitScript(() => {
+    window.fengmotion = { onOpenProject(handler) {
+      window.openFromNotification = handler
+      return () => { delete window.openFromNotification }
+    } }
     localStorage.setItem('fengmotion:settings', JSON.stringify({ theme: 'light' }))
     // 模拟媒体先于工作台挂载完成加载，时间线仍应从当前视频恢复时长。
     for (const event of ['loadedmetadata', 'loadeddata']) {
@@ -263,8 +267,9 @@ try {
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
     return canvas.toDataURL('image/webp').split(',')[1]
   }), 'base64')
-  // 打开「版本」页签，确认列表恢复统一走恢复确认弹窗。
-  await page.getByRole('tab', { name: '版本' }).click()
+  // 较早的出片通知仍须定位原版本，即使项目已经生成了更新的版本。
+  await page.evaluate(() => window.openFromNotification('r4', { version: 1 }))
+  await page.locator('.wb-version-row[data-flash]').getByRole('button', { name: 'v1 更多操作' }).waitFor()
   await page.getByText('2 个版本').waitFor()
   const poster = page.getByRole('button', { name: /^v2 加强/ }).locator('img')
   await poster.evaluate(img => img.decode())
@@ -273,7 +278,19 @@ try {
   await page.waitForTimeout(250)
   await page.screenshot({ path: resolve(output, 'versions-dirty-restore.png') })
   await page.getByRole('button', { name: 'v1 更多操作' }).click()
-  await page.getByRole('menuitem', { name: '下载 v1' }).waitFor()
+  await page.evaluate(() => {
+    window.fengmotion.saveFilm = async (url, name) => {
+      window.savedUrl = url
+      return { state: 'saved', bytes: 2000000, name, receipt: 'proof' }
+    }
+    window.fengmotion.revealFilm = async receipt => { window.revealed = receipt; return true }
+  })
+  await page.getByRole('menuitem', { name: '下载 v1' }).click()
+  await page.getByRole('button', { name: '在文件夹中显示' }).click()
+  assert.equal(await page.evaluate(() => window.revealed), 'proof')
+  assert.match(decodeURIComponent(await page.evaluate(() => window.savedUrl)), /renders\/v1.mp4/)
+  await page.evaluate(() => { delete window.fengmotion.saveFilm; delete window.fengmotion.revealFilm })
+  await page.getByRole('button', { name: 'v1 更多操作' }).click()
   await page.getByRole('menuitem', { name: '恢复工程到此版本 (v1)' }).click()
   await page.getByRole('heading', { name: '恢复到 v1？' }).waitFor()
   await page.getByText('当前工作稿有未出片的改动').waitFor()
@@ -291,6 +308,10 @@ try {
   await page.getByRole('slider', { name: '同步对比时间' }).waitFor()
   assert.equal(await page.locator('.wb-preview-compare input[type="range"]').count(), 0, '对比视图不应再使用原生 range 输入条')
   await page.waitForTimeout(500)
+  await page.getByRole('button', { name: '查看差异' }).click()
+  await page.getByRole('button', { name: '最大变化' }).click()
+  await page.getByRole('button', { name: '切换对比试听' }).click()
+  assert.equal(await page.locator('.wb-compare-media video').evaluateAll(nodes => nodes.filter(v => !v.muted).length), 1)
   await page.screenshot({ path: resolve(output, 'version-compare.png') })
   await page.getByRole('button', { name: '退出对比' }).click()
 
@@ -317,7 +338,7 @@ try {
   assert.equal(restoreCalls[0].expectedVersion, 2)
 
   // 4. 项目要求居中悬浮弹窗（只读原文卡片 / 修改记录 / 本机保留项 + 居中完整在视口内）
-  await page.getByRole('button', { name: '第四轮联调项目' }).click()
+  await page.getByRole('button', { name: '第四轮联调项目', exact: true }).click()
   await page.getByRole('menuitem', { name: '项目要求' }).click()
   await page.getByRole('heading', { name: '项目要求' }).waitFor()
   await page.getByText('只读 · 项目文件').waitFor()
@@ -350,7 +371,7 @@ try {
   })))
   // Vite 重载全部模块的时间与作业轮询无关。等进度首次可见，再确认持续读取同一作业。
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 })
-  await page.locator('.cv3-live-status').filter({ hasText: '正在出片 63%' }).waitFor({ timeout: 45_000 })
+  await page.locator('.fw-mon-status-text').filter({ hasText: '正在出片 63%' }).waitFor({ timeout: 45_000 })
   await page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/render-jobs/resuming'))
   await page.getByRole('button', { name: '正在出片 63%' }).waitFor()
   await page.screenshot({ path: resolve(output, 'render-progress.png') })
@@ -361,6 +382,9 @@ try {
     await page.locator(`html[data-theme="${theme}"]`).waitFor()
     await page.locator('.fw-mon-status-text').filter({ hasText: '正在出片 63%' }).waitFor()
     await page.getByRole('button', { name: '停止', exact: true }).first().waitFor()
+    const stop = await page.locator('.fw-mon-status-stop').boundingBox()
+    const feedback = await page.locator('.fm-toast[data-placement="top-center"]').first().boundingBox({ timeout: 200 }).catch(() => null)
+    assert.ok(stop && (!feedback || stop.y + stop.height <= feedback.y || feedback.y + feedback.height <= stop.y), theme)
     const version = await page.locator('.wb-topbar-version-pill').boundingBox()
     const toggle = await page.locator('.wb-topbar-center').boundingBox()
     assert.ok(version && toggle && version.x + version.width <= toggle.x, theme)

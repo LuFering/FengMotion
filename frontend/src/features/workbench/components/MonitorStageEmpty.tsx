@@ -25,7 +25,7 @@ export interface ProgressFrameGalleryItem {
  * 制作过程文字、计数与计时由顶栏灵动岛与右侧对话区承接，此处不再重复。
  * 显式开启样图确认模式（awaitingSketch）时仍展示待确认方向样图。
  */
-export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, awaitingSketch = null, onChooseSketch, onOtherDirection, availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, onReconnectLive, pendingQuestion = null, onAnswerQuestion, onRealRender, realRenderBusy, renderBlockedReason = null }: {
+export function MonitorStageEmpty({ framing, stage, realRunning, progressFrame, liveActivity, awaitingSketch = null, onChooseSketch, onOtherDirection, availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, onReconnectLive, pendingQuestion = null, onAnswerQuestion, onRealRender, realRenderBusy, renderBlockedReason = null }: {
   framing?: FramingOptions
   projectName: string
   stage: StageState
@@ -68,6 +68,7 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, a
   renderBlockedReason?: string | null
   renderTargetLabel?: string
 }) {
+  const [unavailable, setUnavailable] = useState('')
   const running = Boolean(realRunning) || stage.lastRunStatus === 'running'
 
   if (!running && awaitingSketch) {
@@ -218,7 +219,13 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, a
 
   if (running) {
     const isDiagnostic = Boolean(realRunning && liveActivity?.activeActivity === 'diagnostic' && liveActivity.activeDiagnosticKind === 'retry')
-    const badgeLabel = isDiagnostic ? '等待连接恢复' : (realRunning ? '正在创作首版画面' : '工作流执行中')
+    if (realRunning && progressFrame?.url && unavailable !== progressFrame.url) {
+      return <figure className="wb-process-still">
+        <img src={progressFrame.url} alt="本轮制作过程画面" onError={() => setUnavailable(progressFrame.url)} />
+        <figcaption>过程预览 · {progressFrame.caption}</figcaption>
+      </figure>
+    }
+    const badgeLabel = realRunning ? '正在创作首版画面' : '工作流执行中'
     if (framing) {
       return (
         <FramingPreview
@@ -227,10 +234,10 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, a
           onWrite={onOtherDirection}
           busyState={{
             kind: 'running',
-            badge: badgeLabel,
+            badge: isDiagnostic ? '' : badgeLabel,
             title: '',
             detail: '',
-            tone: isDiagnostic ? 'warn' : 'running',
+            tone: 'running',
           }}
         />
       )
@@ -239,10 +246,10 @@ export function MonitorStageEmpty({ framing, stage, realRunning, liveActivity, a
       <div className="wb-preflight wb-studio-preflight" aria-live="polite">
         <div className="wb-waiting-stage" data-running="true">
           <div className="wb-waiting-content wb-running-card wb-running-minimal">
-            <span className="wb-running-badge" data-tone={isDiagnostic ? 'warn' : 'running'}>
-              <UiIcon icon={isDiagnostic ? SemIcons.warning : STATUS_ICONS.running} size="xs" />
+            {!isDiagnostic && <span className="wb-running-badge" data-tone="running">
+              <UiIcon icon={STATUS_ICONS.running} size="xs" />
               <span>{badgeLabel}</span>
-            </span>
+            </span>}
           </div>
         </div>
       </div>
@@ -429,10 +436,10 @@ function FramingPreview({ framing, onWrite, busyState = null }: { framing: Frami
                 <>
                   <i className="wb-framing-veil" aria-hidden="true" />
                   <div className="wb-framing-busy-copy">
-                    <span className="wb-framing-busy-badge" data-tone={busyState.tone || 'running'}>
+                    {busyState.badge && <span className="wb-framing-busy-badge" data-tone={busyState.tone || 'running'}>
                       <UiIcon icon={busyState.tone === 'warn' ? SemIcons.warning : STATUS_ICONS.running} size="xs" />
                       <span>{busyState.badge}</span>
-                    </span>
+                    </span>}
                     {busyState.title ? <span className="wb-framing-title">{busyState.title}</span> : null}
                     {busyState.detail ? <p className="wb-framing-busy-detail">{busyState.detail}</p> : null}
                     {busyState.toolLabel ? (

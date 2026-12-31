@@ -143,6 +143,7 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   put(path.join(root, 'desktop-preferences.json'), JSON.stringify({ workspace: path.join(root, 'projects') }))
   const runtime = { env: { FENGMOTION_DIST: root }, platform: 'linux', on() {} }
   const boot = () => load('main', {
+    './save-film': load('save-film'),
     electron, './network': { configureNetwork: async () => null }, './library': load('library'), './preferences': prefs, './harness-cli': { HARNESS_CLIS: [], planHarnessLaunch: () => ({ found: {} }) },
     './window-chrome': {
       readWindowChrome: () => ({ platform: 'linux', leading: ['close', 'minimize', 'maximize'], trailing: [], state: { maximized: false, fullscreen: false, focused: true } }),
@@ -432,7 +433,7 @@ test('自动并发交由渲染器判断，显式单页上限和旧版本偏好�
 test('原生创作提醒默认开启，前台、关闭及非白名单输入静默', () => {
   assert.equal(prefs.normalizePreferences({}).taskNotifications, true)
   assert.equal(prefs.normalizePreferences({taskNotifications: false}).taskNotifications, false)
-  for (const kind of ['ready', 'attention', 'failed']) {
+  for (const kind of ['ready', 'rendered', 'attention', 'failed']) {
     assert.equal(prefs.taskNotice(true, true, false, 'p', kind), null)
     assert.equal(prefs.taskNotice(false, false, true, 'p', kind), null)
     assert.equal(prefs.taskNotice(true, false, false, 'p', kind).projectId, 'p')
@@ -440,4 +441,26 @@ test('原生创作提醒默认开启，前台、关闭及非白名单输入静�
   }
   assert.equal(prefs.taskNotice(true, false, false, '../p', 'ready'), null)
   assert.equal(prefs.taskNotice(true, false, false, 'p', 'retry'), null)
+})
+
+test('成片保存只读当前后端，取消、并发同名与损坏流均保留原件', async t => {
+  const { saveFilm } = load('save-film')
+  const dir = temp(t)
+  const base = 'http://127.0.0.1:1/api'
+  const url = base + '/projects/example/artifacts/content?path=renders/v1.mp4'
+  const original = global.fetch
+  t.after(() => { global.fetch = original })
+  let reads = 0
+  global.fetch = async () => { reads++; return new Response('film', { headers: { 'content-type': 'video/mp4' } }) }
+  await assert.rejects(saveFilm(base, url.replace(':1/', ':2/'), 'v.mp4', dir))
+  await assert.rejects(saveFilm(base, url, '../v.mp4', dir))
+  await assert.rejects(saveFilm(base, url.replace('renders/', 'src/'), 'v.mp4', dir))
+  assert.equal(await saveFilm(base, url, 'v.mp4', '', async () => undefined), null)
+  assert.equal(reads, 0)
+  const saves = await Promise.all([1, 2].map(() => saveFilm(base, url, 'v.mp4', dir)))
+  assert.notEqual(saves[0].file, saves[1].file)
+  assert.equal(saves[0].size, 4)
+  global.fetch = async () => new Response('', { headers: { 'content-type': 'video/mp4' } })
+  await assert.rejects(saveFilm(base, url, 'v.mp4', '', async () => saves[0].file))
+  assert.equal(readFileSync(saves[0].file, 'utf8'), 'film')
 })

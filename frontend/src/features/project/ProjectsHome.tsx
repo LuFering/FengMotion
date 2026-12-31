@@ -81,7 +81,15 @@ function describeStatus(p: ProjectSummary, s: Snapshot | undefined): { tone: Sta
 function describeFocusAction(p: ProjectSummary, s: Snapshot | undefined): string {
   if (isActiveJob(s?.job)) return '查看制作进度'
   if (isAwaitingJob(s?.job)) return '回答问题'
-  if (isFailedJob(s?.job)) return '查看问题'
+  if (isFailedJob(s?.job)) return p.workState?.hasWorktree ? '继续未完成的工作稿' : '查看问题'
+  switch (p.workState?.state) {
+    case 'awaiting_info': return '回答问题'
+    case 'creating': case 'rendering': return '查看制作进度'
+    case 'draft_dirty': return '查看最新修改'
+    case 'preview_ready': return '预览工作稿'
+    case 'rendered': return '查看成片'
+    case 'failed': return p.workState.hasWorktree ? '继续未完成的工作稿' : '查看问题'
+  }
   if (p.stage === 'done') return '打开作品'
   return '继续创作'
 }
@@ -156,7 +164,7 @@ export function ProjectsHome({
   const [revision, setRevision] = useState(0)
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
   const [states, setStates] = useState<Record<string, Snapshot>>({})
-  const [focusEditSummary, setFocusEditSummary] = useState<{ key: string; text: string }>({ key: '', text: '' })
+  const [focusEditSummary, setFocusEditSummary] = useState<{ key: string; text: string; film?: string }>({ key: '', text: '' })
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
@@ -374,7 +382,8 @@ export function ProjectsHome({
         if (!alive) return
         const matched = versions.find((v) => v.version === focusVersion)
         const text = matched?.editSummary?.trim() ?? ''
-        setFocusEditSummary({ key, text })
+        const film = matched?.artifactPath ? studioHttpApi().artifacts.contentUrl(focusProject.id, matched.artifactPath) : undefined
+        setFocusEditSummary({ key, text, film })
       })
       .catch(() => {
         if (!alive) return
@@ -422,7 +431,7 @@ export function ProjectsHome({
   const missingSnapshots = projects.filter(p => !states[p.id]).length
   const failedSnapshots = projects.filter(p => states[p.id]?.error).length
   const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
-  const hasInsights = !noSnapshots || contactItems.length >= 2
+  const hasInsights = projects.length > 0 && (!noSnapshots || contactItems.length >= 2)
   const hasBothPanels = hasInsights && projects.length > 0
   const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
   const visible = queryProjects(projects, { q, filter, sort }, states)
@@ -580,11 +589,13 @@ export function ProjectsHome({
     />
   )
 
+  const [hoverFilm, setHoverFilm] = useState('')
   const focusSnap = focusProject ? states[focusProject.id] : undefined
   const focusCoverSrc = focusProject
     ? [focusProject.cover, focusSnap?.poster].find((src) => src && !failedCovers.has(coverKey(focusProject, focusSnap, src)))
     : undefined
   const focusKey = focusProject && focusVersion ? `${focusProject.id}:${focusVersion}` : ''
+  const focusFilm = focusEditSummary.key === focusKey ? focusEditSummary.film : undefined
   const focusNote =
     focusKey && focusEditSummary.key === focusKey && focusEditSummary.text
       ? `上次修改：${focusEditSummary.text}`
@@ -683,6 +694,7 @@ export function ProjectsHome({
           )}
 
           <div className="pj-dashboard" data-panel={hasBothPanels ? panel : undefined}>
+            {!projects.length && <EmptyState icon="creations" title="新建的项目会显示在这里" />}
             {hasInsights && <div className="pj-insights">
               {!noSnapshots && <StudioChronicleBoard
                 loading={missingSnapshots > 0}
@@ -764,6 +776,12 @@ export function ProjectsHome({
                     <button
                       type="button"
                       className="pj-focus-main"
+                      onPointerEnter={e => {
+                        if (e.pointerType === 'mouse' && focusFilm && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                          setHoverFilm(focusFilm)
+                        }
+                      }}
+                      onPointerLeave={() => setHoverFilm('')}
                       onClick={() => onOpen(focusProject.id)}
                       aria-label={`打开项目：${focusProject.name}（进入工作台）`}
                     >
@@ -784,6 +802,10 @@ export function ProjectsHome({
                         ) : (
                           <ViewfinderPlate name={focusProject.name} compact />
                         )}
+                        {hoverFilm && hoverFilm === focusFilm && <video
+                          key={hoverFilm} src={hoverFilm} muted autoPlay playsInline aria-hidden="true"
+                          onTimeUpdate={e => { if (e.currentTarget.currentTime >= 5) e.currentTarget.pause() }}
+                          onError={() => setHoverFilm('')} />}
                         {focusCoverSrc && duration && (
                           <span className="pj-duration">{duration}</span>
                         )}
@@ -876,8 +898,9 @@ export function ProjectsHome({
                   {streamItems.map((p) => {
                     const s = states[p.id]
                     const status = describeStatus(p, s)
+                    const poster = [p.cover, s?.poster].find(src => src && !failedCovers.has(coverKey(p, s, src)))
                     const failed = status.tone === 'failed'
-                    const note = failed ? s?.job?.error || '上次制作未完成' : p.tagline
+                    const note = failed || isAwaitingJob(s?.job) || isActiveJob(s?.job) ? describeFocusAction(p, s) : p.tagline
                     const updated = formatRecentTime(p.updatedAt)
                     return (
                       <li key={p.id} className="pj-stream-item">
@@ -888,7 +911,9 @@ export function ProjectsHome({
                           aria-label={`进入工作台：${p.name}`}
                         >
                           <span className="pj-stream-badge fm-project-tone" data-tone={projectToneOf(p.id)} aria-hidden="true">
-                            {projectMonogramOf(p.name) || '片'}
+                            {poster ? <img src={poster} alt="" loading="lazy"
+                              onError={() => setFailedCovers(prev => new Set([...prev, coverKey(p, s, poster)]))} />
+                              : projectMonogramOf(p.name) || '片'}
                           </span>
                           <span className="pj-stream-main">
                             <strong className="pj-stream-name">{p.name}</strong>

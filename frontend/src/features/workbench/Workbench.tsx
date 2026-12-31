@@ -159,7 +159,7 @@ export interface WorkbenchProps {
   /** 切换或新建当前会话时的通知回调 */
   onSelectSession?: (id: string) => void
   /** 从顶栏动态回到该项目下的原对话轮次。 */
-  activityRound?: { projectId: string; sessionId: string; messageId: string } | null
+  activityRound?: { projectId: string; sessionId: string; messageId: string } | { projectId: string; version: number } | null
   onActivityConsumed?: () => void
   /** 首页「开始」带过来的草稿与附件，进入对应项目工作台后自动发送一次 */
   homeTransfer?: WorkbenchHomeTransfer | null
@@ -1120,8 +1120,13 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
     selectSideTab('chat')
   }
 
+  const [revealVersion, setRevealVersion] = useState<number | null>(null)
+  if (revealVersion !== null && sideTab !== 'versions') setRevealVersion(null)
   const revealActivity = useEffectEvent((target: NonNullable<WorkbenchProps['activityRound']>) => {
-    revealRound(target.messageId, target.sessionId)
+    if ('version' in target) {
+      setRevealVersion(target.version)
+      openReview('versions')
+    } else revealRound(target.messageId, target.sessionId)
     onActivityConsumed?.()
   })
   useEffect(() => {
@@ -1200,11 +1205,13 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
           }} />
         )}
         {!background && (panelOpen || (!narrow && !immersive && !editMode)) && <WorkbenchConsole
+            sourceHash={worktree?.sourceHash}
             collapsed={!panelOpen}
             narrow={narrow}
             onCollapse={() => toggleConsole(false)}
             messages={messages}
             onRevealRound={revealRound}
+            revealVersion={revealVersion} setRevealVersion={setRevealVersion}
             currentFilm={showReplyFilm ? currentFilm : undefined}
             frameAction={canReferenceFrame
               ? { media: liveFrameReady ? null : availableMedia, version: filmReady && viewedPreview ? versionBadgeLabel(viewedPreview) : undefined, busy: frameCapture.busy, capture: () => void frameCapture.referenceFrame() } : undefined}
