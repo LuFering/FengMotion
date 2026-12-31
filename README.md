@@ -49,9 +49,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16a34a?style=flat-square&labelColor=1e2430" alt="License: Apache-2.0"></a>
   <a href="PROGRESS.md"><img src="https://img.shields.io/badge/status-active%20development-d97706?style=flat-square&labelColor=1e2430" alt="Status: Active Development"></a>
   <img src="https://img.shields.io/badge/data-local%20first-334155?style=flat-square&labelColor=1e2430" alt="Data: Local First">
+  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX-DO-e5a50a?style=flat-square&labelColor=1e2430" alt="LINUX DO"></a>
+  <br>
   <img src="https://img.shields.io/badge/TypeScript-6-3178c6?style=flat-square&labelColor=1e2430&logo=typescript&logoColor=ffffff" alt="TypeScript 6">
   <img src="https://img.shields.io/badge/React-19-0891b2?style=flat-square&labelColor=1e2430&logo=react&logoColor=61dafb" alt="React 19">
-  <br>
   <img src="https://img.shields.io/badge/Remotion-4-2563eb?style=flat-square&labelColor=1e2430" alt="Remotion 4">
   <img src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&labelColor=1e2430&logo=electron&logoColor=9feaf9" alt="Electron 45">
   <img src="https://img.shields.io/badge/Java-21-4f46e5?style=flat-square&labelColor=1e2430" alt="Java 21">
@@ -249,10 +250,6 @@ FengMotion 在架构演进与桌面体验打磨中借鉴了以下开源与社区
 **第三方组件与开源许可**
 
 仓库内直接引入或适配的第三方组件与资源均遵循其各自原始许可，包括 **Bencho**（MIT License）、**LeiBox**（嵌入式输入框兼容封装与弹性面板动效）、**Remotion Scenes**、**Video Shotcraft**、**GSAP** 及内置技能资源。完整组件清单与许可条款请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [docs/DEVELOPMENT.md#许可说明](docs/DEVELOPMENT.md#许可说明)。
-
-## 友情链接
-
-- **[LINUX DO](https://linux.do/)** — 真诚、友善、团结、专业的开发者与技术交流社区。
 
 <br>
 
