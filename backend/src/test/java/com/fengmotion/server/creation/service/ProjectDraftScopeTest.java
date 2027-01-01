@@ -103,7 +103,7 @@ class ProjectDraftScopeTest {
         assertTrue(text.contains("## 本轮修改范围（结构化参数，后端已校验）"), text);
         assertTrue(text.contains("- 时间段：1.000 秒 – 2.000 秒（1000–2000 毫秒；约第 30–59 帧，30 fps）"), text);
         assertTrue(text.indexOf("## 本轮修改范围") > text.indexOf("轻轻晃一下"), "段落跟在用户原话之后");
-        assertTrue(text.contains("仅修改工作稿"), text);
+        assertTrue(text.contains("本轮不渲染整片 MP4"), text);
         assertTrue(text.contains("只改范围内看得到的内容；范围外的画面尽量保持不变"), text);
         assertTrue(text.contains("不要改会影响范围外画面的共享常量"), text);
         assertFalse(text.contains("## 真实多轨与改稿范围"), "不再重复注入已移除的多轨规则");

@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 修复原生 Codex 模式下 `env_list` / `env_read` / `env_search` 工具指令被重复注入 3 遍导致模型反复穿透查源的 Bug（现仅单次注入），并将草稿轮提示中性化为「讨论或制定方案时直接回复即可」；在项目 `AGENTS.md` 顶部固化「严禁新增约束、硬编码与分流」最高红线。
 - 收口 4 处 Harness 与前端提交链路残留：补齐默认工作流与直写工作区脱壳标记；取消首轮自动外围语义检索塞词与分流（统一按需使用 `library.mjs`）；精简项目 `AGENTS.md` 至 `v42`（移除硬编码 `@fengmotion/kit` 组件名枚举与冗余样张命令）；环境提示词改为平实表述，工作台修改提交移除旧 `submitSceneModify` 双分支并统一走工程创作路径。
 - 移除 4 套内置垂类技能包（`fm-promo-video`、`fm-music-video`、`fm-talking-video`、`fm-cinema-3d`），`builtin-skills/` 仅保留「内置通用工作流」（`workflow v0.1.2` / `fm-prompt-first`）。
 - 封装 `fm-prompt-first` 为「内置通用工作流（`workflow v0.1.2`）」并打通全链路：上下文底座目录升级至 `frontend/workflow-v0.1.2`（保留旧目录名运行时回退），打包脚本与桌面壳同步升级；前端 `SkillPicker` 在未选技能且未停用默认工作流时明确显示「默认：内置通用工作流」；`SKILL.md` 补入两条正面创作启发（复杂场景分层美术 + 高清逐镜看图）；`SourceDraftService` 隔离通用项目与外部技能目录话术。

@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2027-01-01 · 固化「严禁新增约束/硬编码/分流」最高红线并去重 `env_*` 重复注入 Bug
+
+- **源码已改**：
+  - `AGENTS.md` 顶部新增 `## 0. 最高红线（严禁触碰）`：严禁以新增超时硬切、次数/预算配额、返回截断、正则意图判定、关键词强推、强制门禁或分流优化 AI 行为；优化只做减法。
+  - **修复 `env_*` 工具指令被重复注入 3 遍的 Bug**（`CreateAgentRunner.java` 删除重复的 `envAccess` 拼接；`BotToolAdapter.java` 在 `EnvironmentTools` + 原生工具模式下设 `protocol=""` 并取消受限 JSON 校验，改为仅由 `NativeHarnesses` 单次注入，非原生路径保持单次兜底）。
+  - **中性化 `DRAFT_WORKFLOW_NOTE` 与续轮草稿注**（`ProjectCreationService.java`、`SourceDraftService.java`、`CreationReferenceService.java`、`CreateAgentRunner.java`）：去除诱导模型硬写代码/落盘的措辞，改为「讨论或制定方案时直接回复即可」，并保留旧前缀兼容脱壳。
+- **已通过**　9 个定向后端测试类 **87/87 通过**（0 失败 / 0 跳过）；`node scripts/verify-docs-sync.mjs --working-tree` 通过（源码 5 项，同步文档 3 项）。
+- **未执行**　未重启或替换运行中的桌面端与 `8090` 服务，未提交/推送。
+
 ## 2027-01-01 · 收口 4 处 Harness 与前端提交链路残留隐患（纯减法改造）
 
 - **源码已改**：

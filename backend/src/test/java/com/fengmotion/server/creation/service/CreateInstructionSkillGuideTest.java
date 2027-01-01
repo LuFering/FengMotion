@@ -118,4 +118,29 @@ class CreateInstructionSkillGuideTest {
         assertTrue(none.equals("用户原话"));
         assertTrue(CreateAgentRunner.appendEnvToResumedInstruction(null, envBrief, false) == null);
     }
+
+    @Test
+    @DisplayName("EnvironmentTools 在原生 Codex 模式下不再由 BotToolAdapter 重复拼接指令或误走 JSON 兜底")
+    void environmentToolsSkipsDuplicateProtocolOnNativeTools() {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var envService = org.mockito.Mockito.mock(com.fengmotion.server.project.service.ProjectEnvironmentService.class);
+        var envTools = new EnvironmentTools(envService, "p1");
+        var seenNativeProtocol = new java.util.concurrent.atomic.AtomicReference<String>();
+        String nativeReply = "{\"note\":\"正常自然语言或长回复包含花括号\"}";
+        String outNative = BotToolAdapter.run(json, envTools, true, (protocol, feedback) -> {
+            seenNativeProtocol.set(protocol);
+            return nativeReply;
+        });
+        assertTrue(seenNativeProtocol.get().isEmpty(), "原生工具模式下由 NativeHarnesses 单次注入，BotToolAdapter 不得重复拼接");
+        assertTrue(outNative.equals(nativeReply), "原生工具模式下不应误触受限 JSON 校验");
+
+        var seenFallbackProtocol = new java.util.concurrent.atomic.AtomicReference<String>();
+        String outFallback = BotToolAdapter.run(json, envTools, false, (protocol, feedback) -> {
+            seenFallbackProtocol.set(protocol);
+            return "已完成核对";
+        });
+        assertTrue(seenFallbackProtocol.get().contains("env_list"), "非原生模式下保留单次环境工具指令");
+        assertTrue(seenFallbackProtocol.get().contains("没有原生工具时仅回复单个 JSON"));
+        assertTrue(outFallback.equals("已完成核对"));
+    }
 }

@@ -612,7 +612,7 @@ public class ProjectCreationService {
     }
 
     static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
-    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿，不渲染整片 MP4、不登记版本；保存源码后说明改动，用户将在实时预览审阅并按需出片。";
+    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮不渲染整片 MP4、不登记版本；涉及代码修改时保存在工作稿中，讨论或制定方案时直接回复即可。";
 
     private record SavedReply(boolean saved, String messageId) { }
 

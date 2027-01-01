@@ -230,7 +230,7 @@ class SourceDraftServiceTest {
 
     @Test void genericDraftNoteForbidsFilmButKeepsStillSelfCheck() {
         String note = ProjectCreationService.DRAFT_WORKFLOW_NOTE;
-        assertTrue(note.startsWith("\n\n本轮仅修改工作稿"), "userWords / 续轮范围截断依赖这个前缀");
+        assertTrue(note.startsWith("\n\n本轮不渲染整片 MP4"), "userWords / 续轮范围截断依赖这个前缀");
         assertTrue(note.contains("不渲染整片 MP4"));
         assertTrue(note.contains("不登记版本"));
         assertFalse(note.contains("截关键帧自检不算出片"));
@@ -274,8 +274,8 @@ class SourceDraftServiceTest {
                 null, null, null, null, null, "draft", null, null);
         assertEquals("开始制作", SourceDraftService.buildResumeTurnPrompt(draftReq, raw, true),
                 "外部技能续轮不应每轮追加平台草稿禁令");
-        assertTrue(SourceDraftService.buildResumeTurnPrompt(draftReq, raw, false).contains("本轮仅在工作稿里推进与保存产物"),
-                "常规非外部技能草稿轮保留草稿提醒");
+        assertTrue(SourceDraftService.buildResumeTurnPrompt(draftReq, raw, false).contains("本轮不自动渲染整片 MP4"),
+                "常规非外部技能草稿轮保留中性说明");
     }
 
     @Test void askOnlyRunsWithReadOnlyFlagAndRollsBackAccidentalEdits() throws Exception {

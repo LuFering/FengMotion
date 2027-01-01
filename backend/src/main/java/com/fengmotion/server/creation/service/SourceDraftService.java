@@ -511,7 +511,8 @@ public class SourceDraftService {
             String marker = "## 本轮修改范围（结构化参数，后端已校验）";
             int idx = fullInstruction.indexOf(marker);
             if (idx >= 0) {
-                int end = fullInstruction.indexOf("\n\n本轮仅修改工作稿", idx);
+                int end = fullInstruction.indexOf("\n\n本轮不渲染整片 MP4", idx);
+                if (end < 0) end = fullInstruction.indexOf("\n\n本轮仅修改工作稿", idx);
                 String scopeSection = (end > idx ? fullInstruction.substring(idx, end) : fullInstruction.substring(idx)).strip();
                 out.append("\n\n").append(scopeSection);
             }
@@ -519,7 +520,7 @@ public class SourceDraftService {
         if (request != null && request.askOnly()) {
             out.append(ASK_INSTRUCTION);
         } else if (request != null && request.draftOnly() && !externalSkill) {
-            out.append("\n\n（注：本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本；截关键帧自检照常做。）");
+            out.append("\n\n（注：本轮不自动渲染整片 MP4、不登记版本。）");
         }
         return out.toString();
     }

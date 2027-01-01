@@ -301,13 +301,10 @@ public class CreateAgentRunner {
             reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
         } else {
             boolean codex = "codex".equals(selection.get() == null ? null : selection.get().harness());
-            String envAccess = !envBrief.isBlank() && session.tools().supports("env_read")
-                    ? "\n可用 env_list(envId,subdir?,maxEntries?)、env_read(envId,relativePath,startLine?,endLine?)、"
-                    + "env_search(envId,query,subdir?,maxHits?) 直接核验原件。任务回执附上游需求与证据，建议仅作参考。\n" : "";
             reply = BotToolAdapter.run(json, session.tools(), codex, (instructions, feedback) ->
-                    ask(projectRoot, () -> fullInstructionSupplier.get() + envAccess + instructions + feedback,
-                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + envAccess + instructions
-                                    : feedback + envAccess + instructions,
+                    ask(projectRoot, () -> fullInstructionSupplier.get() + instructions + feedback,
+                            feedback.isEmpty() ? resumedInstruction == null ? null : resumedInstruction + instructions
+                                    : feedback + instructions,
                             feedback.isEmpty() ? images : java.util.List.of(), onProgress), activitySink.get());
         }
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
@@ -367,7 +364,7 @@ public class CreateAgentRunner {
         if (instruction == null) return "";
         int cut = instruction.length();
         for (String marker : List.of("\n\n## 默认工作流", "\n\n## 可用技能", "\n\n## 技能接入",
-                "\n你当前直接在项目根目录工作", "\n本轮在独立工作稿副本中执行", "\n\n本轮仅修改工作稿")) {
+                "\n你当前直接在项目根目录工作", "\n本轮在独立工作稿副本中执行", "\n\n本轮不渲染整片 MP4", "\n\n本轮仅修改工作稿")) {
             int at = instruction.indexOf(marker);
             if (at >= 0 && at < cut) cut = at;
         }
