@@ -87,7 +87,7 @@
 
 ### 9.1 内置技能
 
-- 五套内置技能：`fm-prompt-first`（通用导演默认工作流，Prompt-first 导演闭环）、`fm-promo-video`（产品宣传片）、`fm-music-video`（音乐卡点短片）、`fm-talking-video`（口播加字幕）、`fm-cinema-3d`（3D 电影叙事）。随应用分发（jar 内 `builtin-skills/`），启动时读进内存。
+- 当前仅内置一套：「内置通用工作流」（`workflow v0.1.2` / `fm-prompt-first`，Prompt-first 导演闭环）。原 4 套垂类内置技能（`fm-promo-video`、`fm-music-video`、`fm-talking-video`、`fm-cinema-3d`）已移除；随应用分发（jar 内 `builtin-skills/`），启动时读进内存。
 - `GET /api/skills` 里排在最前，`builtin: true`，`source: "fengmotion/builtin"`，`packageId` 固定为 `00000000-0000-4000-8000-00000000b17e`。默认启用，停用与导入技能走同一个 `PUT /api/skills/{id}/enabled`。
 - 导入技能与内置目录同名时，导入方的 slug 自动加后缀（如 `fm-music-video-2`），互不覆盖。
 - 用到时与导入技能一样，只读复制进工作副本 `.fengmotion/skills/<目录>/`（§2）。

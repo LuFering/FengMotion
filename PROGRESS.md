@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2027-01-01 · 移除 4 套垂类内置技能包，仅保留「内置通用工作流（workflow v0.1.2）」
+
+- **源码已改**：
+  - 删除 `backend/src/main/builtin-skills/` 下的 `fm-cinema-3d`、`fm-music-video`、`fm-promo-video`、`fm-talking-video`（含对应许可文件），仅保留 `fm-prompt-first`（`内置通用工作流` / `workflow v0.1.2`）。
+  - 同步更新 `BuiltinSkills.java` 注释、`desktop/scripts/prepare-backend-resources.mjs` 内置技能检查列表（`['fm-prompt-first']`）、`BuiltinSkillsTest.java` 断言及 `frontend/docs/contracts/skills.md` §9.1。
+- **已通过**　`node --check desktop/scripts/prepare-backend-resources.mjs`；`mvn clean test` 定向 6 类 **65/65 通过**（确认 `内置技能：1 个 [fm-prompt-first]`）；`mvn -o -B -DskipTests package` 成功且 `fengmotion-server-0.2.3.jar`（42,142,374 bytes）内 `BOOT-INF/classes/builtin-skills/` 仅含 `fm-prompt-first` 的 3 个文件。
+- **未执行**　未提交/推送本轮删除改动，未替换运行中的 `8090` 服务或本机桌面安装。
+
 ## 2027-01-01 · 封装 `fm-prompt-first` 为「内置通用工作流（workflow v0.1.2）」并打通全链路
 
 - **源码已改**：

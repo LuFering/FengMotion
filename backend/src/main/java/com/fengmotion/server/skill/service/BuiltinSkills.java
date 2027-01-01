@@ -18,10 +18,10 @@ import org.springframework.stereotype.Component;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 随应用分发的内置工作流技能（通用导演默认工作流 / 产品宣传 / 音乐短片 / 口播 / 3D 电影叙事）。
+ * 随应用分发的内置工作流技能：目前仅保留「内置通用工作流」（{@code workflow v0.1.2} / {@code fm-prompt-first}）。
  *
  * <p>原文在 jar 的 {@code builtin-skills/<目录>/} 下（源码 {@code src/main/builtin-skills/}，不做 Maven 过滤），
- * 每个含 {@code SKILL.md} 的一级目录是一个技能。启动时整份读进内存（各内置技能合计几十 KB），
+ * 每个含 {@code SKILL.md} 的一级目录是一个技能。启动时整份读进内存，
  * 之后列清单、复制进工作副本都不再碰 classpath —— 打包态与开发态行为一致。</p>
  *
  * <p>内置技能与用户导入的技能走同一套清单 / 启用开关 / 只读副本机制，只是来源不同：
@@ -44,7 +44,7 @@ public class BuiltinSkills {
     /**
      * 一个内置技能。
      *
-     * @param dir         目录名（如 fm-music-video）
+     * @param dir         目录名（如 fm-prompt-first）
      * @param name        frontmatter 的 name
      * @param description frontmatter 的 description
      * @param files       目录内文件（相对目录的路径 → 内容）

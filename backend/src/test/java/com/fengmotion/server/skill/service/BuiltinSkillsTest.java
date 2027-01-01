@@ -31,7 +31,7 @@ class BuiltinSkillsTest {
     void scansClasspath() {
         var builtins = new BuiltinSkills();
         var dirs = builtins.entries().stream().map(BuiltinSkills.Entry::dir).toList();
-        assertEquals(List.of("fm-cinema-3d", "fm-music-video", "fm-promo-video", "fm-prompt-first", "fm-talking-video"), dirs);
+        assertEquals(List.of("fm-prompt-first"), dirs);
         for (var entry : builtins.entries()) {
             assertTrue(entry.name().endsWith("工作流"), entry.name());
             assertTrue(entry.description().startsWith("FengMotion 内置"), entry.description());
@@ -44,9 +44,6 @@ class BuiltinSkillsTest {
         var promptFirst = builtins.find(BuiltinSkills.DEFAULT_WORKFLOW_DIR).orElseThrow();
         assertTrue(promptFirst.files().containsKey("templates/visual-encoding.ts"), "保留可复用 visual-encoding.ts");
         assertTrue(promptFirst.files().containsKey("LICENSE-fengmotion-prompt-first.txt"), "保留第一方许可");
-        String talking = new String(builtins.find("fm-talking-video").orElseThrow().files().get("SKILL.md"),
-                java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(talking.contains("毫秒"));
     }
 
     @Test
@@ -54,8 +51,8 @@ class BuiltinSkillsTest {
     void catalogMergesBuiltinAndImported() throws Exception {
         Path packages = Files.createDirectories(temp.resolve("skill-packages"));
         Path root = Files.createDirectories(packages.resolve("x__y").resolve("abc").resolve("_all"));
-        Files.writeString(root.resolve("SKILL.md"), "---\nname: fm-music-video\ndescription: 同名导入\n---\n");
-        var report = new SkillInventory(1, List.of(new SkillInventory.Skill("SKILL.md", "", "fm-music-video", "同名导入", Map.of(), null)),
+        Files.writeString(root.resolve("SKILL.md"), "---\nname: fm-prompt-first\ndescription: 同名导入\n---\n");
+        var report = new SkillInventory(1, List.of(new SkillInventory.Skill("SKILL.md", "", "fm-prompt-first", "同名导入", Map.of(), null)),
                 List.of(new SkillInventory.FileEntry("SKILL.md", 1, "x", "doc", null)), List.of(), List.of(), null, null, List.of(), null);
         var pkg = new SkillPackage("22222222-2222-4222-8222-222222222222", "x", "y", null, "abc", "", root.toString(), 1, 0, report, Instant.now());
         var repo = new Memory();
@@ -63,35 +60,35 @@ class BuiltinSkillsTest {
         var catalog = new SkillCatalog(repo, new ObjectMapper(), packages.toString(), new BuiltinSkills());
 
         var all = catalog.list();
-        assertEquals(6, all.size());
-        assertTrue(all.subList(0, 5).stream().allMatch(SkillCatalog.AvailableSkill::builtin));
+        assertEquals(2, all.size());
+        assertTrue(all.subList(0, 1).stream().allMatch(SkillCatalog.AvailableSkill::builtin));
         assertTrue(all.stream().allMatch(SkillCatalog.AvailableSkill::enabled));
         assertTrue(all.stream().allMatch(s -> SkillCatalog.validId(s.id())));
-        var imported = all.get(5);
+        var imported = all.get(1);
         assertFalse(imported.builtin());
-        assertEquals("fm-music-video-2", imported.slug(), "导入的同名技能不占内置目录名");
+        assertEquals("fm-prompt-first-2", imported.slug(), "导入的同名技能不占内置目录名");
 
-        var music = all.stream().filter(s -> s.builtin() && s.slug().equals("fm-music-video")).findFirst().orElseThrow();
+        var builtin = all.stream().filter(s -> s.builtin() && s.slug().equals("fm-prompt-first")).findFirst().orElseThrow();
         Path workspace = Files.createDirectories(temp.resolve("ws"));
-        var copied = catalog.copyInto(workspace, music).orElseThrow();
+        var copied = catalog.copyInto(workspace, builtin).orElseThrow();
         Path skillMd = workspace.resolve(copied).resolve("SKILL.md");
-        assertTrue(Files.readString(skillMd).contains("音乐短片工作流"));
+        assertTrue(Files.readString(skillMd).contains("内置通用工作流"));
         assertFalse(Files.isWritable(skillMd));
         /* 直接工作模式第 2 轮重复沿用同一内置技能：目标文件已只读时幂等成功，不抛 AccessDeniedException */
-        var copiedAgain = catalog.copyInto(workspace, music).orElseThrow();
+        var copiedAgain = catalog.copyInto(workspace, builtin).orElseThrow();
         assertEquals(copied, copiedAgain);
-        assertTrue(Files.readString(skillMd).contains("音乐短片工作流"));
+        assertTrue(Files.readString(skillMd).contains("内置通用工作流"));
         /* 内置技能内容更新时也能安全覆盖已有只读文件 */
         var updated = new BuiltinSkills(List.of(new BuiltinSkills.Entry(
-                "fm-music-video", "音乐短片工作流", "更新版",
+                "fm-prompt-first", "内置通用工作流", "更新版",
                 Map.of("SKILL.md", "updated-v2".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
-        assertEquals(1, updated.copyTo("fm-music-video", workspace.resolve(copied)));
+        assertEquals(1, updated.copyTo("fm-prompt-first", workspace.resolve(copied)));
         assertEquals("updated-v2", Files.readString(skillMd));
         assertFalse(Files.isWritable(skillMd));
 
-        catalog.setEnabled(music.id(), false);
-        assertFalse(catalog.find(music.id()).orElseThrow().enabled());
-        assertEquals(5, catalog.enabled().size());
+        catalog.setEnabled(builtin.id(), false);
+        assertFalse(catalog.find(builtin.id()).orElseThrow().enabled());
+        assertEquals(1, catalog.enabled().size());
     }
 
     static final class Memory implements SkillPackageRepository {
