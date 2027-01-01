@@ -84,7 +84,7 @@ public class CreationReferenceService {
 
     static String searchQuery(Path root,String intent) {
         String current=intent==null?"":intent;
-        for (String marker : List.of("\n\n## 可用技能", "\n\n## 技能接入", "\n\n本轮仅修改工作稿",
+        for (String marker : List.of("\n\n## 默认工作流", "\n\n## 可用技能", "\n\n## 技能接入", "\n\n本轮仅修改工作稿",
                 "\n你当前直接在项目根目录工作", "\n本轮在独立工作稿副本中执行")) {
             int cut = current.indexOf(marker);
             if (cut >= 0) current = current.substring(0, cut);

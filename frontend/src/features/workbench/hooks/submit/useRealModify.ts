@@ -13,7 +13,6 @@ import type { FilmProjectState } from '@/api/workflowContext'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
 import { submitFilmCorrection } from '@/features/workbench/services/submitFilmCorrection'
-import { submitSceneModify } from '@/features/workbench/services/submitSceneModify'
 import type { TimelineBatch, TimelineSelection, ScopeInput } from '@/features/workbench/services/workbenchTargetEvaluator'
 
 /** 两条提交路径共用的这一次提交的输入。 */
@@ -163,11 +162,9 @@ export function useRealModify(args: UseRealModifyArgs) {
       if (!baseline.scene && !context.initialized && !filmProject?.ready) {
         throw new Error(baseline.failure.message || '无法读取项目当前版本')
       }
-      if (mentionedBotId || target || selection || batch || filmProject?.ready || context.initialized || !baseline.scene?.initialized) {
-        return await submitFilmCorrection(engine ? { ...args, submissionEngine: engine } : args, { prompt, mentionedBotId, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText })
-      }
-
-      return await submitSceneModify(args, { prompt, span })
+      /* 统一走工程创作与修改路径（submitFilmCorrection 在 !context.initialized 时自动初始化工作流上下文），
+         不再保留旧的 scenes JSON 旁路双分支。 */
+      return await submitFilmCorrection(engine ? { ...args, submissionEngine: engine } : args, { prompt, mentionedBotId, span, previewImage, target, selection, batch, scopeHint, context, baseline, correctionText })
     } catch (error) {
       setRealModifyError(error instanceof Error ? error.message : String(error))
       return false

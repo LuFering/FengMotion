@@ -71,4 +71,41 @@ class WorkflowAuxiliaryRetrievalTest {
   assertTrue(Files.isRegularFile(root.resolve(".fengmotion/tools/library.mjs")));
   verifyNoInteractions(index);
  }
+ @Test void defaultWorkflowAndDirectWorkspaceBoilerplateAreStrippedFromQueryAndUserWords()throws Exception{
+  Files.writeString(root.resolve("prompt.original.md"),"深海光缆短片");
+  var defaultSkill=new SkillCatalog.AvailableSkill("fm-prompt-first","fm-prompt-first","fm-prompt-first","1","内置通用工作流","Prompt-first 导演闭环","fm-prompt-first/SKILL.md","main",true,1,true);
+  var defaultPlan=new SkillBrief.Plan(SkillBrief.Mode.DEFAULT,defaultSkill,List.of(defaultSkill));
+  String decorated="光缆颜色再冷一点"
+          +SkillBrief.instructionBlock(defaultPlan)
+          +"\n\n## 技能接入说明\n按原始 SKILL.md 推进。"
+          +"\n你当前直接在项目根目录工作，源码与笔记改动会就地持久保留。";
+  assertEquals("深海光缆短片\n光缆颜色再冷一点",CreationReferenceService.searchQuery(root,decorated));
+  assertEquals("光缆颜色再冷一点",CreateAgentRunner.userWords(decorated));
+ }
+ @Test void createAgentRunnerInstallsLibraryToolWithoutAutoSemanticRetrieval()throws Exception{
+  Files.writeString(root.resolve("prompt.original.md"),"做一个 10 秒产品开场");
+  var index=mock(SemanticIndex.class);
+  var refs=spy(new CreationReferenceService(index));
+  var launcher=mock(com.fengmotion.server.harness.client.DshLauncher.class);
+  var nativeHarnesses=mock(com.fengmotion.server.harness.client.NativeHarnesses.class);
+  var harnesses=mock(com.fengmotion.server.harness.service.HarnessService.class);
+  var props=new com.fengmotion.server.harness.config.HarnessProperties();
+  var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+  var progressStore=new com.fengmotion.server.creation.store.CreationProgressStore();
+  var runner=new CreateAgentRunner(refs,launcher,nativeHarnesses,harnesses,props,mapper,progressStore,null);
+  var capturedPrompt=new java.util.concurrent.atomic.AtomicReference<String>();
+  when(nativeHarnesses.runCreationSessionLazy(any(),any(),anyString(),any(),anyList(),any(),any(),any(),any(),any(),any(),any()))
+          .thenAnswer(inv->{
+           java.util.function.Supplier<String> full=inv.getArgument(3);
+           capturedPrompt.set(full.get());
+           return new com.fengmotion.server.harness.client.NativeHarnesses.RunResult("完成","s-1",false);
+          });
+  var sel=new com.fengmotion.server.harness.client.NativeHarnesses.Selection("codex","gpt-5","medium");
+  runner.run(root,"做一个 10 秒产品开场",ResourceContextBuilder.ResourceContext.EMPTY,null,"p1","sess-1","req-1",sel);
+  assertTrue(Files.isRegularFile(root.resolve(".fengmotion/tools/library.mjs")));
+  verify(refs).ensureTool(root);
+  verify(refs,never()).resolveCandidates(any(),any(),anyBoolean());
+  verifyNoInteractions(index);
+  assertFalse(capturedPrompt.get().contains("可选参考（按本轮需求召回"));
+ }
 }

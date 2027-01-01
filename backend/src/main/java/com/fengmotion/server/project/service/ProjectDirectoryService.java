@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v41 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v42 -->";
 
     /**
      * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
@@ -387,29 +387,26 @@ public class ProjectDirectoryService {
 
                 ## 对齐方向与提问
 
-                - 需求明确或用户说「直接做 / 你看着办」时直接制作；用户仍在征求方案或关键决定缺失且会显著改变成片方向时，先给出方案或提问卡，不要强行写代码。
-                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Three.js/PixiJS/p5/GSAP/实拍素材等）按题材与审美自由选用或混用，不限制具体框架。高频改字前景元素建议独立为 DOM/SVG 层；非 DOM 绘制层可按需用 `@fengmotion/kit` 的 `registerHitRegions` / `createHitCollector`（或 `el.__fmHitRegions`）支持点选，多镜头可按需用 `defineFilmManifest` / `useFilmManifest`（或 `film.shots.json`）。
-                - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
+                - 需求明确或用户说「直接做 / 你看着办」时直接制作；关键方向缺失或用户仍在征求方案时先给方案或提问卡，不要强行写代码。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Three.js/PixiJS/p5/GSAP/实拍素材等）自由选用或混用，不限制具体框架。高频改字前景元素建议独立为 DOM/SVG 层；非 DOM 绘制层可按需用 `registerHitRegions`（或 `el.__fmHitRegions`）支持点选，多镜头可按需用 `defineFilmManifest`（或 `film.shots.json`）。
+                - 需要用户多选/填写时，优先使用 `AskUserQuestion`，或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
 
                 %s
-                - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
-
                 ## 技能与原生页面优先原则
 
-                - 指令里有可用技能时，完整读取 `.fengmotion/skills/<目录>/SKILL.md` 及同目录 `references/`、`scripts/`、`templates/`，**按技能原文自身的步骤顺序与用户自然对话推进**（只在确实缺少必要信息或需要用户选方向时提问，不要为走流程而停下等确认）。
-                - **原生 HTML / Canvas / WebGL / GSAP 技能**：保留原生页面、镜头与自带脚本（如 `render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`），不要强制改写为 Remotion。最终接入平台预览与出片时使用：
+                - 指令里有可用技能时，完整读取 `.fengmotion/skills/<目录>/SKILL.md` 及同目录参考/脚本，**按技能原文自身的步骤顺序与用户自然对话推进**。
+                - **原生 HTML / Canvas / WebGL / GSAP 技能**：保留原生页面与自带脚本（如 `render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`），不要强制改写为 Remotion。接入平台预览时使用：
 
                 ```bash
                 %s
                 ```
 
-                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装；有可独立控制的叠层/分段时默认导出 `window.fengmotionTimeline`（结构 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`），没有可独立分段时可省略；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
+                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装；有可独立分段时导出 `window.fengmotionTimeline`（iframe 仅开 `allow-scripts`），母带音频在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
 
                 %s
                 ## 工程结构与组件（Remotion 路径）
 
-                - 依赖（`remotion` / `react` / `@fengmotion/kit` / `three` / `simplex-noise` / `roughjs` / `gsap`）由共享运行时提供，**不要**执行 `npm install` 或在项目里建 `node_modules`。需要光影泛光、湿街倒影、景深粒子或手绘笔触时，可直接用 `<canvas>`（Canvas 2D / `three` WebGL 着色器，初始化 `WebGLRenderer` 时开启 `preserveDrawingBuffer: true`）、`roughjs`、`simplex-noise` 与 SVG 组合绘制，不必局限于纯 SVG。
-                - **组件与视觉工具按需选用**：`@fengmotion/kit` 提供数据/排版/转场组件（`CountUp`、`BarChart`、`LineChart`、`TextReveal`、`StaggerIn`、`FeatureCard`、`LogoReveal`、`SceneSequence`、`SafeArea`、`CenterGrid`）、2D 光学后处理（`<FilmPostCanvas>`）、80s 赛璐璐动画引擎（`cel80`，工艺详见 kit 目录 `CEL80.md`）与真 3D 电影原语（`createCinema3DEngine`、`createCinema3DPost`，工艺详见 kit 目录 `CINEMA3D.md`），源码只读参考：`%s`；需要风格配方或镜头技法时可通过 `library.mjs` 按需检索 `lemo:*` 等能力库。
+                - 依赖（`remotion` / `react` / `@fengmotion/kit` / `three` / `simplex-noise` / `roughjs` / `gsap`）由共享运行时提供，**不要**执行 `npm install` 或在项目里建 `node_modules`。WebGL 使用 `three` 时开启 `preserveDrawingBuffer: true`；`@fengmotion/kit` 源码只读参考：`%s`（按需查阅）。
                 - 新建 Remotion 项目尚无 `src/` 时先跑起步命令：
 
                 ```bash
@@ -420,35 +417,26 @@ public class ProjectDirectoryService {
 
                 ## 时间线轨道与改稿
 
-                - 工作台会自动把顶层 `<Sequence name="...">` 映射为时间线轨道；原生网页可按需导出 `window.fengmotionTimeline`。按自然镜头与内容结构组织即可，不必把零碎元素强拆成大量轨道。
-                - 局部改稿只改目标范围，保留其他镜头、音频、字幕、样式与时间轴不变。
+                - 工作台会自动把顶层 `<Sequence name="...">` 映射为时间线轨道；原生网页可按需导出 `window.fengmotionTimeline`。按自然镜头组织即可，不必把零碎元素强拆成大量轨道；局部改稿只改目标范围，保留其余镜头、音轨与时间轴不变。
 
                 ## 截帧自检
-
-                - 交付前截关键帧核对画面、报错与文字裁切：
 
                 ```bash
                 %s
                 ```
 
-                - 工作稿（如按需创建的 `film-plan.md`、`decisions.md`、`qa/passes/NN/notes.md`）与本轮实际挂载的技能指引都是**按需采用的方法，不是必过门槛**，不必为简单需求强写整套 brief；**用户明确要求优先于流程建议**。
+                - 工作稿（如按需创建的 `film-plan.md`、`decisions.md`、`qa/passes/NN/notes.md`）都是**按需采用的方法，不是必过门槛**；**用户明确要求优先于流程建议**。
 
-                ## 能力检索与三个资源库
+                ## 按需检索与资源库
 
-                - 当前项目 ID 是 `%s`；环境变量 `FENGMOTION_API_URL` 指向当前本机后端（**不要自己猜端口，也不要写死 8080**）。
-                - 可选参考工具：`.fengmotion/tools/library.mjs`（或 `curl -sG "$FENGMOTION_API_URL/retrieval/search" --data-urlencode "q=镜头感" --data-urlencode "limit=8"`，中文查询必须用 `--data-urlencode`）。
-                - 三个资源库接口：
-                  - `curl -s "$FENGMOTION_API_URL/assets?limit=20"`（素材库）
-                  - `curl -s "$FENGMOTION_API_URL/reference-videos?limit=20"`（参考片库）
-                  - `curl -s "$FENGMOTION_API_URL/fx-techniques?limit=100"`（特效库）
-                - 音频节拍与 `public/captions/*.json`（`startMs`/`endMs` 为毫秒）以系统测量结果为准，不要编造。
+                - 项目 ID：`%s`；后端地址在环境变量 `FENGMOTION_API_URL`（**不要自己猜端口**）。按需用 `.fengmotion/tools/library.mjs` 或 `curl -sG "$FENGMOTION_API_URL/retrieval/search" --data-urlencode "q=关键词" --data-urlencode "limit=8"` 检索，或只读查询 `$FENGMOTION_API_URL/assets`（素材）、`$FENGMOTION_API_URL/reference-videos`（参考片）、`$FENGMOTION_API_URL/fx-techniques`（特效）；音频节拍与 `public/captions/*.json` 以实测结果为准。
 
                 ## 出片与回复
 
-                - 可选：截帧命令换用同目录的 `review.mjs --from 1 --to 3` 试看片段与音量，或 `review.mjs --text "标题"` 看排版；其他用法见 `--help`。
-                - 完成源码、`film.config.json` 与 `--stills` 截帧自检（默认轻量 JPEG，多帧可先看 `contact-sheet.jpg`；原尺寸无损加 `--format png --full-res`）后结束本轮即可，平台会自动执行完整 MP4 渲染与版本登记；无需运行不带 `--stills` 的 `render-project.mjs` 或调渲染接口。
+                - 也可按需用同目录 `review.mjs --from 1 --to 3` 试看片段与音量（用法见 `--help`）。
+                - 完成源码、`film.config.json` 与 `--stills` 截帧自检后结束本轮即可，平台会自动执行完整 MP4 渲染与版本登记；无需运行不带 `--stills` 的 `render-project.mjs` 或调渲染接口。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
-                """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                """.formatted(QUESTION_FORM_EXAMPLE, nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 kitSourceDir(runtime), starterCommand(runtime), stillsCommand(runtime),
                 projectId);
     }

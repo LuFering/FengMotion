@@ -1,5 +1,15 @@
 # 项目进度
 
+## 2027-01-01 · 收口 4 处 Harness 与前端提交链路残留隐患（纯减法改造）
+
+- **源码已改**：
+  - **补齐脱壳标记**：`CreationReferenceService.searchQuery` 与 `CreateAgentRunner.userWords` 补充截断 `## 默认工作流`、`## 技能接入` 与直写工作区提示，避免系统包装混入查询词。
+  - **移除首轮自动外围语义检索塞词与分流**：`CreateAgentRunner` 统一调用 `references.ensureTool(projectRoot)` 准备按需检索工具 `.fengmotion/tools/library.mjs`，不再自动调用 `resolveCandidates` 往首轮指令塞入候选卡片（保留 `CreationReferenceService.resolveCandidates` 供按需调用与单测）。
+  - **精简 `AGENTS.md` 至 `v42`**：`ProjectDirectoryService.remotionGuide` 移除 `sketches` 命令块、15 个硬编码 `@fengmotion/kit` 组件/工艺名枚举与 `lemo:*` 点名，压缩检索与三库接口说明（保留环境变量地址与 `--data-urlencode` 安全示例）。
+  - **环境提示词去工程造词 + 统一前端提交链路**：`ProjectEnvironmentService.buildPromptBrief` 替换为平实表述（`项目关联参考资料`、`参考文件`、`可用图片/品牌素材`、`界面实拍截图与结构`）；`useRealModify.ts` 删除旧的 `submitSceneModify` 双分支并移除无引用的 `submitSceneModify.ts`，统一走 `submitFilmCorrection`（未初始化时自动调用 `workflowContext.init`）。
+- **已通过**　后端 8 个定向测试类 **79/79 通过**（0 失败 / 0 跳过）；前端 `npx tsc -b`、`npm run lint`（1,128 文件 0 警告 0 错误）、`npm run build`、5 套定向单测 **66/66 通过**（0 失败 / 0 跳过）。
+- **未执行**　未重启或替换本地 `8090` 服务及桌面端安装；未执行真实端到端出片与浏览器截图验收。
+
 ## 2027-01-01 · 移除 4 套垂类内置技能包，仅保留「内置通用工作流（workflow v0.1.2）」
 
 - **源码已改**：

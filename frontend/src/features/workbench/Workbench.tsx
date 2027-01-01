@@ -374,7 +374,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   const [taskReturnTab, setTaskReturnTab] = useState<SideTab>('chat')
   /* 对话输入聚焦触发：问题/场景带入对话时加一，右栏切到对话后聚焦输入框。 */
   const [focusChatKey, setFocusChatKey] = useState(0)
-  /* 底栏只剩「执行过程」，页签值不再被读取；setter 仍按原签名传给提交链（useRealModify / submitSceneModify / useSubmitQueue 及其测试依赖它）。 */
+  /* 底栏只剩「执行过程」，页签值不再被读取；setter 仍按原签名传给提交链（useRealModify / useSubmitQueue 及其测试依赖它）。 */
   const [, setBottomTab] = useState<'activity'|'changes'|'versions'>('activity')
   const [trayOpen, setTrayOpen] = useState(false)
   /* 工作台所有轻量反馈统一走全站 toast 总线（纯响应居中上，带操作居右下，遵循 AGENTS.md §7） */

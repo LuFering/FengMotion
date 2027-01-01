@@ -267,11 +267,9 @@ public class CreateAgentRunner {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable", "无法读取当前工程，创作尚未开始");
         }
 
-        // 懒加载首轮/回退完整指令：命中原生持久会话续接（DSH / Codex / Claude resume）时跳过昂贵的外部向量检索，
-        // 仅在首轮或旧会话失效降级新会话时才调用 references.resolveCandidates 并组装首轮指令。
+        // 首轮与降级新会话均只准备按需检索工具 .fengmotion/tools/library.mjs，不再自动跑外围语义检索往 prompt 塞入候选卡片。
         // 仅在启用技能且项目根真正存在 skill-guide.md 时才拼 SKILL_GUIDE_STEP；用户选「不用技能」时忽略旧残留，避免引入矛盾约束。
         boolean hasSkillGuide = !Boolean.TRUE.equals(skillsOffTurn.get()) && Files.isRegularFile(projectRoot.resolve("skill-guide.md"));
-        boolean externalSkillFlow = isExternalSkillFlow(intent);
         boolean narrationInGuide = com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot);
         final String[] cachedFull = new String[1];
         java.util.function.Supplier<String> fullInstructionSupplier = () -> {
@@ -283,15 +281,8 @@ public class CreateAgentRunner {
                     String envBlock = envBrief.isBlank() ? "" : "\n\n" + envBrief.strip();
                     cachedFull[0] = (intent == null || intent.isBlank() ? "请回答用户的问题。" : intent) + resourceBlock + envBlock;
                 } else {
-                    // 命中显式外部技能工作流（如 music-mv）时跳过外围语义检索，避免把无关 Remotion/软件宣传片风格塞进提示词串味。
-                    String candidates;
-                    if (externalSkillFlow) {
-                        references.ensureTool(projectRoot);
-                        candidates = "";
-                    } else {
-                        candidates = references.resolveCandidates(projectRoot, intent, Boolean.TRUE.equals(skillsOffTurn.get()));
-                    }
-                    String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
+                    references.ensureTool(projectRoot);
+                    String built = buildInstruction(intent, resources, "", hasSkillGuide, narrationInGuide, shotTimeline);
                     if (!envBrief.isBlank()) {
                         built = built + "\n\n" + envBrief.strip();
                     }
@@ -375,8 +366,8 @@ public class CreateAgentRunner {
     static String userWords(String instruction) {
         if (instruction == null) return "";
         int cut = instruction.length();
-        for (String marker : List.of("\n\n## 可用技能", "\n本轮在独立工作稿副本中执行",
-                "\n\n本轮仅修改工作稿")) {
+        for (String marker : List.of("\n\n## 默认工作流", "\n\n## 可用技能", "\n\n## 技能接入",
+                "\n你当前直接在项目根目录工作", "\n本轮在独立工作稿副本中执行", "\n\n本轮仅修改工作稿")) {
             int at = instruction.indexOf(marker);
             if (at >= 0 && at < cut) cut = at;
         }

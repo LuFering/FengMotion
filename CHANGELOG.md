@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 收口 4 处 Harness 与前端提交链路残留：补齐默认工作流与直写工作区脱壳标记；取消首轮自动外围语义检索塞词与分流（统一按需使用 `library.mjs`）；精简项目 `AGENTS.md` 至 `v42`（移除硬编码 `@fengmotion/kit` 组件名枚举与冗余样张命令）；环境提示词改为平实表述，工作台修改提交移除旧 `submitSceneModify` 双分支并统一走工程创作路径。
 - 移除 4 套内置垂类技能包（`fm-promo-video`、`fm-music-video`、`fm-talking-video`、`fm-cinema-3d`），`builtin-skills/` 仅保留「内置通用工作流」（`workflow v0.1.2` / `fm-prompt-first`）。
 - 封装 `fm-prompt-first` 为「内置通用工作流（`workflow v0.1.2`）」并打通全链路：上下文底座目录升级至 `frontend/workflow-v0.1.2`（保留旧目录名运行时回退），打包脚本与桌面壳同步升级；前端 `SkillPicker` 在未选技能且未停用默认工作流时明确显示「默认：内置通用工作流」；`SKILL.md` 补入两条正面创作启发（复杂场景分层美术 + 高清逐镜看图）；`SourceDraftService` 隔离通用项目与外部技能目录话术。
 - `workflow-v0.1.1` 按统一 `SKILL.md` 体系收口为默认内置「通用导演工作流」（`fm-prompt-first`）：未选用外部或垂类技能时默认启用（可在工作流页查看或停用），项目初始化不再预铺空的 `lookdev-brief.md` / `film-plan.md` / `quality-bar.md`；旧 Structured 7 阶段 JSON 门禁与校验脚本归档至 `docs/archive/workflow-v0.1.1-structured/`。修复 `application.yml` 默认工作流路径，升级 `AGENTS.md` 至 `v41`（默认技能路径仅在挂载时动态注入，避免显式关闭技能时误搜仓库）；前端对话标注支持「默认工作流」。

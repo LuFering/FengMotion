@@ -110,7 +110,7 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("AskUserQuestion"));
         assertTrue(guide.contains("<question-form"));
         assertTrue(guide.contains("不暴露内部脚本/校验/文件路径"));
-        assertTrue(guide.length() < 6000, "v22 瘦身后 AGENTS.md 应保持高信噪比精简篇幅，实际=" + guide.length());
+        assertTrue(guide.length() < 4000, "v42 瘦身后 AGENTS.md 应保持高信噪比精简篇幅，实际=" + guide.length());
     }
 
     @Test
@@ -131,25 +131,24 @@ class AgentGuideRuntimeTest {
     }
 
     @Test
-    @DisplayName("v22：保留动效组件包、截帧自检与资源用途边界")
+    @DisplayName("v42：保留 @fengmotion/kit 源码目录引用、截帧自检与资源用途边界，不硬编码组件名清单")
     void v12IntroducesKitLayoutHardBudgetAndRequirements() throws Exception {
+        configureRuntime();
         String guide = guide("p-v12");
         assertTrue(guide.startsWith(ProjectDirectoryService.GENERATED_MARKER));
         assertTrue(guide.contains("`@fengmotion/kit`"), "写明固定导入名");
-        for (String component : new String[] {"CountUp", "BarChart", "LineChart", "TextReveal", "StaggerIn", "FeatureCard", "LogoReveal", "SceneSequence", "SafeArea"}) {
-            assertTrue(guide.contains("`" + component), "应列出 " + component);
-        }
-        assertTrue(guide.contains("`@fengmotion/kit`"));
+        assertTrue(guide.contains("/opt/fm app/remotion/kit/v2"), "给出只读源码目录供按需查阅");
+        assertFalse(guide.contains("CountUp"), "不应在通用指引里硬编码组件名清单");
         assertTrue(guide.contains("`resources-in-use.md`"));
         assertFalse(guide.contains("%%"), "不应残留未格式化的 %%");
     }
 
     @Test
-    @DisplayName("v39：精简通用底座，移除冗余微管理、死引用与硬编码 profile 名")
+    @DisplayName("v42：精简通用底座，移除冗余微管理、硬编码组件枚举与死引用")
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v41 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v42 -->", ProjectDirectoryService.GENERATED_MARKER);
         assertTrue(guide.contains("review.mjs --from"));
         assertTrue(guide.contains("不限制具体框架"));
         assertTrue(guide.contains("registerHitRegions"));
@@ -163,14 +162,13 @@ class AgentGuideRuntimeTest {
         assertFalse(guide.contains("真实多轨与改稿"), "不应残留已删章节死引用");
         assertFalse(guide.contains("wallstreet-seek"), "不应硬编码具体项目 profile 名");
         assertTrue(guide.contains("不必把零碎元素强拆成大量轨道"));
-        assertTrue(guide.contains("lemo:*"));
-        assertTrue(guide.contains("FilmPostCanvas"));
-        assertTrue(guide.contains("CEL80.md"));
-        assertTrue(guide.contains("createCinema3DEngine"));
-        assertTrue(guide.contains("createCinema3DPost"));
-        assertTrue(guide.contains("CINEMA3D.md"));
+        assertFalse(guide.contains("lemo:*"), "不应在通用指引点名特定风格库前缀");
+        assertFalse(guide.contains("FilmPostCanvas"), "不应硬编码 kit 组件枚举");
+        assertFalse(guide.contains("CEL80.md"), "不应硬编码特定画风文档");
+        assertFalse(guide.contains("createCinema3DEngine"), "不应硬编码 3D 原语枚举");
+        assertFalse(guide.contains("CINEMA3D.md"), "不应硬编码特定 3D 文档");
         assertTrue(guide.contains("无需运行不带 `--stills` 的 `render-project.mjs`"));
-        assertFalse(guide.contains("worlds/"), "3D 片场方法论应归属 fm-cinema-3d 技能与 CINEMA3D.md，不应塞在通用 AGENTS.md");
+        assertFalse(guide.contains("worlds/"), "3D 片场方法论不应塞在通用 AGENTS.md");
         assertTrue(guide.contains("按技能原文自身的步骤顺序与用户自然对话推进"));
         assertTrue(guide.contains("video_rhythm.py"));
         assertTrue(guide.contains("window.fengmotionTimeline"));

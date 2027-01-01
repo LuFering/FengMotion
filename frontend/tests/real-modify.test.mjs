@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { fakeStudio, installBrowserGlobals, spy, startViteForModules, stateSpy } from './support/fake-studio.mjs'
 
 /*
- * 工作台「真实修改」的提交路径（useRealModify → submitFilmCorrection / submitSceneModify）。
+ * 工作台「真实修改」的提交路径（useRealModify → submitFilmCorrection）。
  *
  * 这几条路径在拆分时调整过控制流：两条路径各自成文件，主函数 `return await` 调用。
  * 这里守的是拆分前后必须一致的行为：
@@ -200,17 +200,22 @@ test('工程修改：创作进行期间一直保持忙碌，结束后才复位',
   assertReleased(args)
 })
 
-test('场景修改：任务启动期间一直保持忙碌，结束后才复位', async () => {
-  useSceneProject()
+test('统一工程修改：工作流未初始化时在初始化与提交期间保持忙碌，结束后才复位', async () => {
   const args = sceneArgs()
   const seen = []
-  args.tasks.startModify = spy(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    seen.push({ op: args.sourceOperation.current, busy: args.setRealModifyBusy.value })
-    return { taskId: 't1' }
+  studio = fakeStudio({
+    'workflowContext.state': async () => ({ initialized: false }),
+    'workflowContext.init': async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      seen.push({ op: args.sourceOperation.current, busy: args.setRealModifyBusy.value })
+      return { initialized: true }
+    },
+    'workflowContext.recordCorrection': async () => ({}),
   })
+  api.installStudioHttpApi(studio.client)
   assert.equal(await useRealModify(args).submitRealModify('第二场换成夜景'), true)
   assert.deepEqual(seen, [{ op: true, busy: true }])
+  assert.equal(args.tasks.startModify.calls.length, 0)
   assertReleased(args)
 })
 
@@ -299,64 +304,25 @@ test('断线后重连：核对原任务是否中断，不把结果未知当作�
   assert.notEqual(next.requestId, 'unknown')
 })
 
-/* ── 普通场景路径（submitSceneModify） ──────────────────────── */
+/* ── 统一工程创作与修改路径（不再分流到旧 submitSceneModify） ──────────────────────── */
 
 const sceneArgs = (over = {}) => makeArgs({ filmProject: null, ...over })
 
-function useSceneProject() {
-  studio = fakeStudio({ 'workflowContext.state': async () => ({ initialized: false }) })
+function useUninitializedWorkflow() {
+  studio = fakeStudio({
+    'workflowContext.state': async () => ({ initialized: false }),
+    'workflowContext.init': async () => ({ initialized: true }),
+    'workflowContext.recordCorrection': async () => ({}),
+  })
   api.installStudioHttpApi(studio.client)
 }
 
-test('场景修改成功：消息落库后启动修改任务，记录只含真实提交的字段', async () => {
-  useSceneProject()
+test('工作流未初始化且无 Remotion 工程时仍统一走 submitFilmCorrection，不调旧 tasks.startModify', async () => {
+  useUninitializedWorkflow()
   const args = sceneArgs()
   assert.equal(await useRealModify(args).submitRealModify('第二场换成夜景'), true)
-  const [pid, request] = args.tasks.startModify.calls[0]
-  assert.equal(pid, 'p1')
-  assert.deepEqual(request, { kind: 'modify', prompt: '第二场换成夜景', scope: 'project', sceneIds: [], baseVersion: 3 })
-  assert.equal(args.chat.appendMessage.calls.at(-1)[0].taskId, 't1')
-  assert.equal(args.setBottomTab.value, 'activity')
-  assert.equal(args.review.record.calls.length, 0, 'R6-G1：不再写本机看片意见记录')
-  assert.equal(creationPosts().length, 0, '这条路径不走创作接口')
-  assertReleased(args)
-})
-
-test('场景修改：任务启动冲突时提示刷新后重试', async () => {
-  useSceneProject()
-  const args = sceneArgs()
-  args.tasks.startModify = spy(async () => ({ failure: { reason: 'conflict', message: '409' } }))
-  assert.equal(await useRealModify(args).submitRealModify('第二场换成夜景'), false)
-  assert.match(args.setRealModifyError.value, /场景已被其他操作更新，请刷新后再试/)
-  assertReleased(args)
-})
-
-test('场景修改：抛出的异常仍由主流程接住，错误如实显示且忙碌态复位', async () => {
-  useSceneProject()
-  const args = sceneArgs()
-  args.tasks.startModify = spy(async () => { throw new Error('后端崩溃') })
-  assert.equal(await useRealModify(args).submitRealModify('第二场换成夜景'), false)
-  assert.equal(args.setRealModifyError.value, '后端崩溃')
-  assertReleased(args)
-})
-
-test('场景修改：有保留要求时拒绝提交，不写消息', async () => {
-  useSceneProject()
-  const args = sceneArgs()
-  args.review.keepNotes = '片头不动'
-  assert.equal(await useRealModify(args).submitRealModify('第二场换成夜景'), false)
-  assert.match(args.setRealModifyError.value, /保留要求暂不参与真实修改/)
-  assert.equal(args.threads.sendMessage.calls.length, 0)
-  assertReleased(args)
-})
-
-test('场景修改：按时间段修改不支持，未提交请求', async () => {
-  useSceneProject()
-  const lead = { id: 'v3', origin: 'scene', revision: 3, file: '/r/v3.mp4' }
-  const args = sceneArgs({ viewedPreview: lead, projectVersionLead: lead })
-  assert.equal(await useRealModify(args).submitRealModify('这段换色', { start: 1, end: 2 }), false)
-  assert.match(args.setRealModifyError.value, /暂不支持按时间段修改/)
-  assert.equal(args.tasks.startModify.calls.length, 0)
+  assert.equal(args.tasks.startModify.calls.length, 0, '不应再进入旧的 scenes JSON 修改旁路')
+  assert.equal(creationPosts().length, 1, '应统一走工程创作修改接口')
   assertReleased(args)
 })
 

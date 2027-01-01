@@ -124,7 +124,7 @@ class ProjectEnvironmentServiceTest {
         assertFalse(brief.contains("帧驱动 Remotion 界面 Demo"));
         assertFalse(brief.contains("独立组件分层"));
         assertTrue(brief.contains("staticFile('env-assets/" + created.id() + "/sample-logo.png')"));
-        assertFalse(brief.contains("活体实拍截图与 DOM 几何"));
+        assertFalse(brief.contains("界面实拍截图与结构"));
         assertFalse(manifest.contains("帧驱动 Remotion 界面 Demo"));
         assertFalse(manifest.contains("**活体实拍图与 DOM 几何**"));
 
@@ -145,7 +145,7 @@ class ProjectEnvironmentServiceTest {
         );
         Files.writeString(indexFile, updatedIndex);
         String briefWithLive = ProjectEnvironmentService.buildPromptBrief(f.projectRoot());
-        assertTrue(briefWithLive.contains("活体实拍截图与 DOM 几何"));
+        assertTrue(briefWithLive.contains("界面实拍截图与结构"));
         assertFalse(briefWithLive.contains("像素级布局与视觉对齐锚点"));
         assertTrue(briefWithLive.contains("env-assets/" + created.id() + "/live-captures/cap-1.png"));
 
