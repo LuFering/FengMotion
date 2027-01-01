@@ -26,8 +26,8 @@ export interface AvailableSkill {
 export interface UsedSkill {
   id: string
   name: string
-  /** forced 用户指定 / kept 项目沿用 / auto Agent 自己选的 */
-  mode: 'forced' | 'kept' | 'auto'
+  /** forced 用户指定 / kept 项目沿用 / default 内置默认工作流 / auto Agent 自己选的 */
+  mode: 'forced' | 'kept' | 'default' | 'auto'
 }
 
 export const listSkills = () => studioHttpApi().http.get<AvailableSkill[]>('/skills')

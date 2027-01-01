@@ -20,20 +20,6 @@ import com.fengmotion.server.retrieval.SemanticIndex;
 class CreationReferenceServiceTest {
     @TempDir Path root;
 
-    @Test void excludesEveryChunkOfRejectedStylesFromPromptAndLog() throws Exception {
-        var index = mock(SemanticIndex.class);
-        var hits = List.of(new SemanticIndex.Hit("technique", "cel", 1, "旧画风", 0.99),
-                new SemanticIndex.Hit("technique", "cel", 2, "旧画风", 0.92),
-                new SemanticIndex.Hit("capability", "film", 1, "光影", 0.8));
-        when(index.search("爱情 MV", CreationReferenceService.DEFAULT_KINDS, 9))
-                .thenReturn(new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,
-                        "爱情 MV", CreationReferenceService.DEFAULT_KINDS, hits));
-        String prompt = new CreationReferenceService(index).resolveCandidates(root, "爱情 MV\n本轮排除风格：[technique:cel]");
-        assertFalse(prompt.contains("旧画风"));
-        assertTrue(prompt.contains("光影") && prompt.contains("未指定画风"));
-        assertFalse(Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG)).contains("旧画风"));
-    }
-
     @Test
     void queriesWithIntentAndLogsSuccessfulCandidates() throws Exception {
         var index = mock(SemanticIndex.class);
@@ -65,8 +51,8 @@ class CreationReferenceServiceTest {
         String first = service.resolveCandidates(root, null);
         String second = service.resolveCandidates(root, "   ");
 
-        assertTrue(first.contains("确实没有相近条目"));
-        assertEquals(first, second);
+        assertEquals("", first);
+        assertEquals("", second);
         String log = Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG));
         assertEquals(2, log.split("## ", -1).length - 1);
         assertTrue(log.contains("SUCCESS_NO_MATCH"));
@@ -90,10 +76,9 @@ class CreationReferenceServiceTest {
         String degraded = service.resolveCandidates(root, "task");
         String failed = service.resolveCandidates(root, "failure");
 
-        assertTrue(notReady.contains("索引尚未建立"));
-        assertFalse(notReady.contains("确实没有相近条目"));
-        assertTrue(degraded.contains("字面匹配不懂同义词"));
-        assertTrue(failed.contains("向量服务调用失败"));
+        assertEquals("", notReady);
+        assertEquals("", degraded);
+        assertEquals("", failed);
         assertTrue(Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG))
                 .contains("SERVICE_FAILED"));
     }
@@ -108,8 +93,7 @@ class CreationReferenceServiceTest {
 
         String candidates = new CreationReferenceService(index).resolveCandidates(root, "camera");
 
-        assertTrue(candidates.contains("字面匹配条目"));
-        assertTrue(candidates.contains("本轮语义检索不可用"));
+        assertTrue(candidates.contains("字面匹配"));
         assertTrue(candidates.contains("motion"));
         assertTrue(Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG))
                 .contains("DEGRADED_LITERAL_WITH_HITS"));

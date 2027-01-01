@@ -57,8 +57,8 @@ class AgentGuideTest {
         /* 项目级 Remotion 工程的渲染后来开放了（后端按 film.config.json 渲染 agent 写的源码），
            所以指引不再说「还在做」，而是告诉 agent 写完源码由后端渲染。
            这里守的是「别让 agent 以为要自己调渲染接口」。 */
-        assertTrue(guide.contains("由后端渲染你的工程"),
-                "要写明工程由后端渲染，agent 不必自己调接口");
+        assertTrue(guide.contains("平台会自动执行完整 MP4 渲染与版本登记"),
+                "要写明工程由平台自动渲染，agent 不必自己调接口");
         assertFalse(guide.contains("尚未对你的调用开放"),
                 "能力已开放，不能再写未开放");
     }
@@ -98,20 +98,17 @@ class AgentGuideTest {
     }
 
     @Test
-    @DisplayName("指引给出 workflow-v0.1.1 工具的真实绝对路径，而不是找不到的相对路径")
-    void guideGivesAbsoluteToolchainPath() throws Exception {
-        /* 原先只写「工具在 workflow-v0.1.1/ 下」，而 agent 的工作目录是项目目录，
-           相对路径它根本找不到 —— 那些校验工具从未被调用过。 */
-        org.springframework.test.util.ReflectionTestUtils.setField(
-                service, "workflowDir", "/opt/fm/resources/workflow-v0.1.1");
-
+    @DisplayName("通用指引不硬写未挂载默认技能路径或已归档的 validate-shot-plan.mjs，避免关闭技能时误搜仓库")
+    void guideDoesNotLeakUnmountedWorkflowPath() throws Exception {
         Path dir = tempDir.resolve("p-tools");
         service.create(dir);
         String guide = Files.readString(dir.resolve("AGENTS.md"));
 
-        assertTrue(guide.contains("/opt/fm/resources/workflow-v0.1.1"),
-                "要给出绝对路径，agent 才执行得到");
-        assertTrue(guide.contains("validate-shot-plan.mjs"), "要点出主要校验工具");
+        assertFalse(guide.contains("fm-prompt-first"), "默认技能路径只应由 SkillBrief 在实际挂载时动态注入");
+        assertFalse(guide.contains("validate-shot-plan.mjs"), "不应再引用已归档的死校验脚本");
+        assertTrue(guide.contains("qa/passes/NN/notes.md"), "要提示按需审片笔记落点");
+        assertTrue(guide.contains("不是必过门槛"), "要明确按需而非硬门禁");
+        assertTrue(guide.contains("用户明确要求优先于流程建议"), "用户要求优先");
     }
 
     @Test
@@ -244,15 +241,14 @@ class AgentGuideTest {
     }
 
     @Test
-    @DisplayName("新建指引包含真实多轨与目标改稿保留范围规则")
+    @DisplayName("新建指引简洁说明时间线轨道与局部改稿边界")
     void newGuideCarriesRealMultiTrackAndScopedEditRules() throws Exception {
         Path dir = tempDir.resolve("p-tracks");
         service.create(dir);
         String guide = Files.readString(dir.resolve("AGENTS.md"));
-        assertTrue(guide.contains("## 真实多轨与改稿"));
-        assertTrue(guide.contains("新制作默认把可独立控制的叠层"));
-        assertTrue(guide.contains("不要求也不生成空轨、空 Sequence 或假轨"));
-        assertTrue(guide.contains("旧工程默认不改轨道结构"));
-        assertTrue(guide.contains("目标改稿只改指定时间段/区域/JSX 片段"));
+        assertTrue(guide.contains("## 时间线轨道与改稿"));
+        assertTrue(guide.contains("<Sequence name=\"...\">"));
+        assertTrue(guide.contains("不必把零碎元素强拆成大量轨道"));
+        assertTrue(guide.contains("局部改稿只改目标范围"));
     }
 }

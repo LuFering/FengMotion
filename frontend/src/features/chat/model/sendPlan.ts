@@ -39,13 +39,12 @@ export type ComposeMode = 'modify' | 'ask'
 export type SendPlan =
   | { kind: 'ask' }
   | { kind: 'modify'; scope: 'project' | 'target'; target: TargetSnapshot | null }
-  | { kind: 'blocked'; reason: 'missing_target' | 'missing_project' | 'missing_session' | 'unsaved_session' }
+  | { kind: 'blocked'; reason: 'missing_project' | 'missing_session' | 'unsaved_session' }
 
 export interface SendPlanInput {
   targetSnapshot: TargetSnapshot | null
   /** 草稿级意图：没有目标快照时唯一来源 */
   draftIntent?: 'modify' | 'query'
-  continuationScopeMode?: 'target_required' | 'whole_confirmed' | null
   /** 会话是否已归属项目。凡是真正发请求的地方都必须传真实值。缺省视为有。 */
   hasProject?: boolean
   /** 项目已选中，但还没有创建/选择对话时为 false；不同于保存失败的本地会话。 */
@@ -81,7 +80,6 @@ export function resolveSendPlanFromDraft(draft: SessionDraft, hasProject = true,
   return resolveSendPlan({
     targetSnapshot: draft.targetSnapshot,
     draftIntent: draft.intentAction,
-    continuationScopeMode: draft.continuationScopeMode,
     hasProject,
     isServerSession,
   })
@@ -113,9 +111,6 @@ export function describeSendPlan(plan: SendPlan): SendPlanCopy {
     case 'ask':
       return { label: '只提问', detail: '只回答问题，不会修改工程', tone: 'ask' }
     case 'blocked':
-      if (plan.reason === 'missing_target') {
-        return { label: '请先确认目标', detail: '继续调整需要先选定修改目标', tone: 'blocked' }
-      }
       if (plan.reason === 'unsaved_session') {
         return { label: '请先保存会话', detail: '这条会话还没保存到项目，无法发起工程修改', tone: 'blocked' }
       }

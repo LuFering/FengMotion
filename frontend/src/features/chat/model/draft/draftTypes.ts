@@ -92,8 +92,6 @@ export interface SessionDraft {
    * 所以意图单独记一份，作为 targetSnapshot 缺省时的来源。</p>
    */
   intentAction?: 'modify' | 'query'
-  /** 基于上一轮继续调整时的范围确认模式：需重新选择目标或已明确确认整片 */
-  continuationScopeMode?: 'target_required' | 'whole_confirmed' | null
   pendingSubmission?: {
     requestId?: string | null
     promptKey?: string

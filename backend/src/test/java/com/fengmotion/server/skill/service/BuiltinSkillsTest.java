@@ -27,11 +27,11 @@ class BuiltinSkillsTest {
     @TempDir Path temp;
 
     @Test
-    @DisplayName("classpath 里的三套内置技能都能读出：中文名、描述、SKILL.md 与许可原文")
+    @DisplayName("classpath 里的内置技能都能读出：中文名、描述、SKILL.md 与许可原文")
     void scansClasspath() {
         var builtins = new BuiltinSkills();
         var dirs = builtins.entries().stream().map(BuiltinSkills.Entry::dir).toList();
-        assertEquals(List.of("fm-cinema-3d", "fm-music-video", "fm-promo-video", "fm-talking-video"), dirs);
+        assertEquals(List.of("fm-cinema-3d", "fm-music-video", "fm-promo-video", "fm-prompt-first", "fm-talking-video"), dirs);
         for (var entry : builtins.entries()) {
             assertTrue(entry.name().endsWith("工作流"), entry.name());
             assertTrue(entry.description().startsWith("FengMotion 内置"), entry.description());
@@ -41,6 +41,9 @@ class BuiltinSkillsTest {
             assertTrue(skill.contains("能用什么、不能用什么"), "写明环境边界");
             assertTrue(skill.contains("自检"), "带出片前自检");
         }
+        var promptFirst = builtins.find(BuiltinSkills.DEFAULT_WORKFLOW_DIR).orElseThrow();
+        assertTrue(promptFirst.files().containsKey("templates/visual-encoding.ts"), "保留可复用 visual-encoding.ts");
+        assertTrue(promptFirst.files().containsKey("LICENSE-fengmotion-prompt-first.txt"), "保留第一方许可");
         String talking = new String(builtins.find("fm-talking-video").orElseThrow().files().get("SKILL.md"),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(talking.contains("毫秒"));
@@ -60,11 +63,11 @@ class BuiltinSkillsTest {
         var catalog = new SkillCatalog(repo, new ObjectMapper(), packages.toString(), new BuiltinSkills());
 
         var all = catalog.list();
-        assertEquals(5, all.size());
-        assertTrue(all.subList(0, 4).stream().allMatch(SkillCatalog.AvailableSkill::builtin));
+        assertEquals(6, all.size());
+        assertTrue(all.subList(0, 5).stream().allMatch(SkillCatalog.AvailableSkill::builtin));
         assertTrue(all.stream().allMatch(SkillCatalog.AvailableSkill::enabled));
         assertTrue(all.stream().allMatch(s -> SkillCatalog.validId(s.id())));
-        var imported = all.get(4);
+        var imported = all.get(5);
         assertFalse(imported.builtin());
         assertEquals("fm-music-video-2", imported.slug(), "导入的同名技能不占内置目录名");
 
@@ -88,7 +91,7 @@ class BuiltinSkillsTest {
 
         catalog.setEnabled(music.id(), false);
         assertFalse(catalog.find(music.id()).orElseThrow().enabled());
-        assertEquals(4, catalog.enabled().size());
+        assertEquals(5, catalog.enabled().size());
     }
 
     static final class Memory implements SkillPackageRepository {

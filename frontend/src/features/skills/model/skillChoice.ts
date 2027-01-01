@@ -138,12 +138,18 @@ export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], 
         : kept?.skillId && kept.skillId !== 'none' ? `${kept.name || '已停用技能'}`
           : kept?.skillId === 'none' ? '沿用：不用技能' : null
   const keptTitle = kept?.readError || kept?.unavailableReason || (kept?.boundWorkflowId ? '本项目已绑定工作流' : undefined)
+  const defaultWorkflow = skills.find((s) => s.builtin && s.slug === 'fm-prompt-first') ?? null
   /* 内置制作技能在前、导入的技能在后，各成一组；旧后端没有 builtin 字段时都算导入，不分组（与原样一致）。 */
   const builtin = skills.filter((s) => s.builtin)
   const imported = skills.filter((s) => !s.builtin)
   const grouped = builtin.length > 0
   const options = [
-    ...(keptLabel ? [{ value: 'inherit', label: keptLabel, title: keptTitle ?? '继续按本项目上次用的技能做' }] : []),
+    ...(keptLabel ? [{ value: 'inherit', label: keptLabel, title: keptTitle ?? '继续按本项目上次用的技能做' }]
+      : defaultWorkflow ? [{
+        value: 'inherit',
+        label: `默认：${defaultWorkflow.name}`,
+        title: '未选用其他技能时默认采用内置通用工作流（workflow v0.1.2）；选择其他技能或「不用技能」将立即覆盖',
+      }] : []),
     ...(unavailableChoice ? [{ value: choice, label: '所选技能不可用', disabled: true, title: '该技能已停用或已移除；本轮仍会提交原选择，后端会按不可用状态拒绝。请改选技能或重新导入。' }] : []),
     ...(uncertainChoice ? [{ value: choice, label: '无法确认所选技能', disabled: true, title: '技能清单读取失败；本轮仍提交原选择，后端会校验其是否可用。' }] : []),
     { value: 'auto', label: '自动', title: AUTO_HINT },
@@ -154,7 +160,7 @@ export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], 
     })),
     { value: 'none', label: '不用技能', title: '这一轮不使用制作技能' },
   ]
-  const fallback = keptLabel ? 'inherit' : 'none'
+  const fallback = keptLabel || defaultWorkflow ? 'inherit' : 'none'
   return { value: choice === 'inherit' ? fallback : choice, options }
 }
 

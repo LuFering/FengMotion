@@ -62,7 +62,7 @@ command = [java, '-jar', str(pathlib.Path(options.jar).resolve()),
            '--fengmotion.remotion.node-modules=' + str(repo / 'frontend/node_modules'),
            '--fengmotion.remotion.browser=' + chrome,
            '--fengmotion.harness.enabled=' + str(options.real_agent).lower(),
-           '--fengmotion.workflow.dir=' + str(repo / 'frontend/workflow-v0.1.1'),
+           '--fengmotion.workflow.dir=' + str(repo / 'frontend/workflow-v0.1.2'),
            '--fengmotion.workflow.agent-timeout-seconds=120']
 dsh = shutil.which('dsh', path=environment['PATH'])
 if dsh:

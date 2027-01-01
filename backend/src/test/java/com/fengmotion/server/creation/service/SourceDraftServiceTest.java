@@ -231,29 +231,24 @@ class SourceDraftServiceTest {
     @Test void genericDraftNoteForbidsFilmButKeepsStillSelfCheck() {
         String note = ProjectCreationService.DRAFT_WORKFLOW_NOTE;
         assertTrue(note.startsWith("\n\n本轮仅修改工作稿"), "userWords / 续轮范围截断依赖这个前缀");
-        assertTrue(note.contains("不要出片、不要登记版本"));
-        assertTrue(note.contains("截关键帧自检不算出片"));
-        assertFalse(note.contains("不要执行渲染"), "一律禁渲染会让模型连截帧看画面都不做");
+        assertTrue(note.contains("不渲染整片 MP4"));
+        assertTrue(note.contains("不登记版本"));
+        assertFalse(note.contains("截关键帧自检不算出片"));
     }
 
-    @Test void draftTurnAndResumeCarryMultiTrackAndScopedEditRules() throws Exception {
+    @Test void draftTurnAndResumeDoNotRepeatMultiTrackConstraints() throws Exception {
         var seen = new java.util.concurrent.atomic.AtomicReference<String>();
         when(agent.run(any(), any(), any(), any(), eq("project"), any(), any(), any())).thenAnswer(call -> {
             seen.set(call.getArgument(1));
             return outcome();
         });
         run();
-        assertTrue(seen.get().contains("## 真实多轨与改稿范围"));
-        assertTrue(seen.get().contains("<Sequence name=\"…\" from={…} durationInFrames={…}>"));
-        assertTrue(seen.get().contains("不要求也不生成空轨、空 Sequence 或假轨"));
-        assertTrue(seen.get().contains("旧工程默认不重构轨道；只有用户主动要求多轨化时才拆分或补声明"));
-        assertTrue(seen.get().contains("目标改稿只改指定时间段/区域/JSX 片段"));
-        assertTrue(seen.get().contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
+        assertFalse(seen.get().contains("## 真实多轨与改稿范围"), "首轮不再重复注入强制多轨规则");
 
         var draftReq = new CreateRequest("开始制作", null, null, 1L, null, "req-resume-tracks", "sess-tracks", "msg-tracks",
                 null, null, null, null, null, "draft", null, null);
         String resumed = SourceDraftService.buildResumeTurnPrompt(draftReq, "开始制作" + ProjectCreationService.DRAFT_WORKFLOW_NOTE, false);
-        assertFalse(resumed.contains("## 真实多轨与改稿范围"), "续轮不再重复灌输首轮与 AGENTS.md 已声明的多轨规则");
+        assertFalse(resumed.contains("## 真实多轨与改稿范围"), "续轮不再重复灌输多轨规则");
     }
 
     @Test void externalSkillDraftAdaptsBlanketNoRenderBanAndAddsNativeAdapterBridge() throws Exception {
@@ -323,13 +318,5 @@ class SourceDraftServiceTest {
         });
         assertDoesNotThrow(this::run, "自然对话不应因绑定核对失败整轮 409");
         assertTrue(seen.get().contains("原始技能文件已变化"), "核对结果应作为一行提示交给模型");
-    }
-
-    @org.junit.jupiter.api.Test
-    void firstTurnPaceExcludesEditsAndWorkflowSteps() {
-        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("sketch", true, false).contains("方向样帧"));
-        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, false));
-        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("sketch", false, false));
-        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, true));
     }
 }

@@ -126,7 +126,7 @@ final class BotCaptionReflow {
                 .put("summary", "已按语义调整 " + count + " 条字幕，正文和时间码保持不变。");
     }
 
-    void reviewBounds(Path workspace, ObjectNode result, RequirementChecks.Meta meta, ProjectFilmRenderService films) {
+    void reviewBounds(Path workspace, ObjectNode result, FilmMeta meta, ProjectFilmRenderService films) {
         var cues = json.createArrayNode();
         try {
             int size = 0;

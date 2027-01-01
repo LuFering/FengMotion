@@ -265,6 +265,48 @@ class SkillBriefTest {
         assertTrue(SketchCollector.read(project, "req-mv-2", "old").isEmpty());
     }
 
+    @Test
+    @DisplayName("默认内置工作流：未选技能时自动启用 fm-prompt-first，不写 skill-choice.json，可被显式选择或停用覆盖")
+    void defaultBuiltinWorkflowBehavior() throws Exception {
+        var builtinCatalog = new SkillCatalog(repository, new ObjectMapper(), packages.toString(),
+                new com.fengmotion.server.skill.service.BuiltinSkills());
+        Path defaultProject = Files.createDirectories(temp.resolve("default-project"));
+        Path defaultWorkspace = Files.createDirectories(temp.resolve("default-workspace"));
+
+        var plan = SkillBrief.install(SkillBrief.plan(null, defaultProject, builtinCatalog), defaultWorkspace, builtinCatalog);
+        assertEquals(SkillBrief.Mode.DEFAULT, plan.mode());
+        assertNotNull(plan.chosen());
+        assertEquals(com.fengmotion.server.skill.service.BuiltinSkills.DEFAULT_WORKFLOW_DIR, plan.chosen().slug());
+        assertTrue(plan.chosen().builtin());
+        assertTrue(SkillBrief.instructionBlock(plan).contains("内置通用工作流"));
+        assertTrue(SkillBrief.instructionBlock(plan).contains("workflow v0.1.2"));
+        assertTrue(SkillBrief.instructionBlock(plan).contains("用户明确要求优先于流程建议"));
+        assertTrue(Files.isRegularFile(defaultWorkspace.resolve(".fengmotion/skills/fm-prompt-first/SKILL.md")));
+
+        var used = SkillBrief.settle(plan, null, defaultWorkspace, defaultProject).orElseThrow();
+        assertEquals("default", used.mode());
+        assertTrue(used.builtin());
+        assertFalse(Files.exists(defaultProject.resolve(SkillBrief.CHOICE)), "默认工作流不应写入 skill-choice.json");
+        assertTrue(SkillBrief.kept(defaultProject, builtinCatalog).isEmpty(), "kept() 不应把默认工作流误报为手动锁定");
+
+        /* 显式指定其他技能覆盖默认 */
+        String promoId = builtinCatalog.list().stream().filter(s -> !s.builtin()).findFirst().orElseThrow().id();
+        var forced = SkillBrief.plan(promoId, defaultProject, builtinCatalog);
+        assertEquals(SkillBrief.Mode.FORCED, forced.mode());
+        assertEquals(promoId, forced.chosen().id());
+
+        /* 显式选 none 覆盖默认 */
+        var nonePlan = SkillBrief.plan("none", defaultProject, builtinCatalog);
+        assertEquals(SkillBrief.Mode.NONE, nonePlan.mode());
+        SkillBrief.settle(nonePlan, "none", defaultWorkspace, defaultProject);
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(null, defaultProject, builtinCatalog).mode());
+
+        /* 清除 none 并停用默认技能后，回退为 NONE */
+        SkillBrief.clearChoice(defaultProject);
+        builtinCatalog.setEnabled(plan.chosen().id(), false);
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(null, defaultProject, builtinCatalog).mode());
+    }
+
     /** 内存版登记表：列表接口与 SQLite 实现一致，不带报告。 */
     static final class MemoryRepository implements SkillPackageRepository {
         final List<SkillPackage> packages = new ArrayList<>();

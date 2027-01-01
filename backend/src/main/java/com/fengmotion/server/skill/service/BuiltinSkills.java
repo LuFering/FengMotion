@@ -18,10 +18,10 @@ import org.springframework.stereotype.Component;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 随应用分发的内置工作流技能（产品宣传 / 音乐短片 / 口播，见 docs/decisions/2026-11-27-内置三类片工作流.md）。
+ * 随应用分发的内置工作流技能（通用导演默认工作流 / 产品宣传 / 音乐短片 / 口播 / 3D 电影叙事）。
  *
  * <p>原文在 jar 的 {@code builtin-skills/<目录>/} 下（源码 {@code src/main/builtin-skills/}，不做 Maven 过滤），
- * 每个含 {@code SKILL.md} 的一级目录是一个技能。启动时整份读进内存（三个技能合计几十 KB），
+ * 每个含 {@code SKILL.md} 的一级目录是一个技能。启动时整份读进内存（各内置技能合计几十 KB），
  * 之后列清单、复制进工作副本都不再碰 classpath —— 打包态与开发态行为一致。</p>
  *
  * <p>内置技能与用户导入的技能走同一套清单 / 启用开关 / 只读副本机制，只是来源不同：
@@ -34,6 +34,8 @@ public class BuiltinSkills {
 
     /** 内置技能的伪包 id（uuid 形状；第 13 位 4、第 17 位 8，与随机 uuid v4 同构但取值固定）。 */
     public static final String PACKAGE_ID = "00000000-0000-4000-8000-00000000b17e";
+    /** 未选用外部或垂类技能时默认启用的内置 Prompt-first 导演工作流目录名。 */
+    public static final String DEFAULT_WORKFLOW_DIR = "fm-prompt-first";
     /** 清单里的来源。 */
     public static final String SOURCE = "fengmotion/builtin";
     static final String ROOT = "builtin-skills/";

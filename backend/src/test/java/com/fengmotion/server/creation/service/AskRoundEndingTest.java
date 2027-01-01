@@ -12,7 +12,7 @@ class AskRoundEndingTest {
         var list = java.util.stream.IntStream.range(0, sketches)
                 .mapToObj(i -> new SketchCollector.Sketch("s" + i, "方向" + i, "")).toList();
         return new CreateAgentRunner.AgentOutcome("回复", 1L, hasEntry, hasEntry, changed, "a", "b",
-                null, 0, list, null, null);
+                0, list, null, null);
     }
 
     @Test @DisplayName("没改工程：照旧按只提问收尾")

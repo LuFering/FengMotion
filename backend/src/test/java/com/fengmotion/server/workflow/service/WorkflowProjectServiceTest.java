@@ -67,7 +67,12 @@ class WorkflowProjectServiceTest {
 
         assertTrue(state.initialized(), "应当已有 prompt.original.md");
         assertTrue(state.files().contains("prompt.original.md"));
-        assertTrue(state.files().contains("lookdev-brief.md"), "模板骨架也应建出");
+        assertTrue(state.files().contains("corrections.md"));
+        assertTrue(state.files().contains("decisions.md"));
+        assertTrue(state.files().contains("project.json"));
+        assertFalse(state.files().contains("lookdev-brief.md"), "初始化不再预铺空 lookdev-brief.md");
+        assertFalse(state.files().contains("film-plan.md"), "初始化不再预铺空 film-plan.md");
+        assertFalse(state.files().contains("quality-bar.md"), "初始化不再预铺空 quality-bar.md");
         Path root = Path.of(state.directory());
         assertEquals(prompt, Files.readString(root.resolve("prompt.original.md")).trim(),
                 "原文必须逐字落盘");
@@ -230,10 +235,10 @@ class WorkflowProjectServiceTest {
     @DisplayName("工具目录可被解析到，否则整套流程无从运行")
     void workflowRootIsResolvable() {
         var runner = new WorkflowToolRunner();
-        // 开发态布局：backend/ 与 frontend/workflow-v0.1.1 同级
+        // 开发态布局：backend/ 与 frontend/workflow-v0.1.2 同级
         Path root = runner.resolveWorkflowRoot();
-        assertTrue(root != null, "测试环境下应能定位 workflow-v0.1.1；找不到说明路径推断错了");
-        assertEquals("workflow-v0.1.1", root.getFileName().toString());
+        assertTrue(root != null, "测试环境下应能定位 workflow-v0.1.2；找不到说明路径推断错了");
+        assertEquals("workflow-v0.1.2", root.getFileName().toString());
         assertTrue(Files.isRegularFile(root.resolve("prompt-first/tools/init-project.mjs")));
     }
 

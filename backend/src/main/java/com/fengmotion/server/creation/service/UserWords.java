@@ -49,10 +49,6 @@ public final class UserWords {
     private static final String TAIL = "若无法定位目标、缺少实际画面或不能满足保留条件，请说明并询问，不要悄悄扩大修改范围。";
     private static final Pattern TARGET_LINE = Pattern.compile("^修改目标：(.+)。 *$");
     private static final Pattern SCENE = Pattern.compile("^scene:([0-9]+)$");
-    /** 用户要求片长不变的说法。 */
-    private static final Pattern KEEP_DURATION = Pattern.compile(
-            "(?:片长|时长|长度|总长)[^。！？!?]{0,8}?(?:别动|不要动|不动|别改|不要改|不改|不变)"
-            + "|(?:还是|保持)原来(?:那么|一样)?长|别(?:改|动)(?:片长|时长)");
 
     /** 本机回环地址前缀（端口每次启动都不同，写进工程状态就成了死链）。 */
     private static final Pattern LOOPBACK = Pattern.compile("https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):[0-9]{2,5}(?=/)");
@@ -143,22 +139,14 @@ public final class UserWords {
     public static String forAgent(String intent) {
         if (intent == null) return null;
         Parts parts = split(intent);
-        boolean keep = keepsDuration(parts.said());
-        if (parts.notes().isEmpty() && !keep) {
+        if (parts.notes().isEmpty()) {
             return (intent.contains(LOCATIONS) || intent.contains(TAIL)) && !parts.said().isBlank()
                     ? parts.said() : intent;
         }
         StringBuilder out = new StringBuilder(parts.said().isBlank() ? "按已有要求修改" : parts.said());
         out.append("\n\n## 本轮说明（系统按用户在界面上的选择写的，不是用户原话）\n");
         for (String note : parts.notes()) out.append("- ").append(note).append('\n');
-        if (keep) out.append("- 用户要求片长不变：不得修改 durationInFrames，各段加起来的总长度保持原样；出片前后端会核对。\n");
-        if (!parts.notes().isEmpty()) out.append("- 无法定位目标或做不到保留要求时，先说明并询问，不要悄悄扩大修改范围。\n");
         return out.toString();
-    }
-
-    /** 用户原话里说了片长 / 时长不要动。 */
-    public static boolean keepsDuration(String said) {
-        return said != null && KEEP_DURATION.matcher(said).find();
     }
 
     /** 目标 JSON 写成白话：时间写成「第 20.07 秒这一帧」，不给 Agent 看裸 id。 */

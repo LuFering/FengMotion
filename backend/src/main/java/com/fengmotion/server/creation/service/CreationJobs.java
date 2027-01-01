@@ -115,7 +115,7 @@ public class CreationJobs implements ProjectCreationActivity {
         static RequestedSelection from(JsonNode request) {
             String id = request.path("harness").asText("").strip();
             if (id.isEmpty()) return null;
-            boolean plan = "ask".equals(request.path("outputMode").asText()) || CreateRequest.requestsPlan(request.path("intent").textValue());
+            boolean plan = "ask".equals(request.path("outputMode").asText()) || "plan".equals(request.path("permissionMode").asText());
             return new RequestedSelection(HarnessEngine.find(id).map(h -> h.id).orElse(id),
                     request.path("model").asText(null), request.path("reasoningEffort").asText(null), request.path("executionMode").asText(null),
                     plan ? "plan" : request.path("permissionMode").textValue());
@@ -135,9 +135,7 @@ public class CreationJobs implements ProjectCreationActivity {
      *                由服务器按本次作业结果与进度报告登记这一步；请求本身仍是普通只改稿草稿作业。
      */
     public synchronized Job submit(String projectId,CreateRequest incoming, boolean stepRun) {
-        var normalized = incoming == null ? null : incoming.withDefaultPermission(defaultPermission);
-        final var request = !stepRun && normalized != null && shouldInheritPlan(projectId, normalized)
-                ? normalized.inheritPlanOnly() : normalized;
+        final var request = incoming == null ? null : incoming.withDefaultPermission(defaultPermission);
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
         if (request.skillStepRun() != stepRun) throw bad("步骤请求必须从技能步骤入口提交");
@@ -320,8 +318,6 @@ public class CreationJobs implements ProjectCreationActivity {
         // 原样回显修改范围（契约 §12.2），前端据此核对实际执行的范围。优先用受理时保存的 JSON，与重启恢复分支一致。
         if(storedScope!=null&&storedScope.isObject()) result.set("scope",storedScope.deepCopy());
         else if(request.scope()!=null) result.set("scope",json.valueToTree(request.scope()));
-        // 需求核对（契约 frontend-cross-module.md §15）：只在这一轮做过核对时出现；自检次数读不到（-1）时不输出。
-        if(out.checks()!=null) result.set("checks",json.valueToTree(out.checks()));
         if(out.stillsUsed()>=0) result.put("stillsUsed",out.stillsUsed());
         /* 方向样张（契约 skills.md §5）：只在这一轮真的做了样张时带上；图片由前端按
            GET /projects/{pid}/creation-jobs/{requestId}/sketches/{id} 读取（不回传路径，避免把文件位置交给客户端）。 */
@@ -339,24 +335,6 @@ public class CreationJobs implements ProjectCreationActivity {
         if(store!=null){String narration=store.takeFinished(id);if(narration!=null&&!narration.isBlank())value.put("narration",narration);}
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
         log.info("创作任务 project={} request={} state={}", before.projectId(), id, state);
-    }
-    /** 上一轮因只读规划停在 awaiting_info 时，本轮表单回答自动继承只读 plan，不提前切入写工程。 */
-    private boolean shouldInheritPlan(String projectId, CreateRequest request) {
-        if (request.askOnly() || request.sessionId() == null || request.sessionId().isBlank()) return false;
-        String intent = request.intent();
-        if (intent == null || !intent.strip().toLowerCase(java.util.Locale.ROOT).startsWith("[form answers")) return false;
-        return documents.list("creation-request", projectId, 10).stream()
-                .filter(doc -> !Objects.equals(doc.id(), request.requestId()))
-                .filter(doc -> Objects.equals(doc.data().path("request").path("sessionId").asText(null), request.sessionId()))
-                .max(java.util.Comparator.comparing(doc -> doc.data().path("createdAt").asText(doc.updatedAt())))
-                .map(doc -> {
-                    if (!"awaiting_info".equals(doc.data().path("state").asText(null))) return false;
-                    var prev = doc.data().path("request");
-                    return "ask".equals(prev.path("outputMode").asText(null))
-                            || "plan".equals(prev.path("permissionMode").asText(null))
-                            || CreateRequest.requestsPlan(prev.path("intent").asText(null));
-                })
-                .orElse(false);
     }
 
     /** 主动取消时标记 errorCode=cancelled，并在项目已有源码/素材文件时标记 draftKept=true 供前端提供「继续这一轮」。 */
@@ -518,8 +496,6 @@ public class CreationJobs implements ProjectCreationActivity {
         get(projectId, id);
         if (text == null || text.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "插话内容不能为空");
         if (text.length() > 4000) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "插话内容过长");
-        // 不把规划请求插入已经拿到写权限的进程。调用方收到 false 后按新回合排队。
-        if (CreateRequest.requestsPlan(text)) return false;
         if (!active.containsKey(id) || !workers.containsKey(id) || cancellations.contains(id)) return false;
         try {
             return com.fengmotion.server.harness.client.ActiveSteering.steer(id, text);

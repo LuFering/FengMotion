@@ -1,6 +1,7 @@
 package com.fengmotion.server.project.service;
 
 import com.fengmotion.server.common.LocalPrivacy;
+import com.fengmotion.server.common.ManagedPaths;
 import com.fengmotion.server.project.store.LocalStateStore;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
@@ -707,12 +708,19 @@ public class ProjectEnvironmentService {
     }
 
     public byte[] captureImage(String project, String id, String capture) {
-        var env = authorized(project, id);
-        if (!EnvironmentFacts.validCapture(capture) || env.liveCaptures().stream().noneMatch(c -> c.id().equals(capture)))
-            throw EnvironmentSource.denied();
+        validateEnvId(id);
         Path root = projectRoot(project);
-        Path image = safePublicAssetDir(root, id).resolve("live-captures/" + capture + ".png");
-        EnvironmentSource.noLinks(root, image);
+        var env = findRecordOrThrow(readIndex(root), id);
+        if (!EnvironmentFacts.validCapture(capture) || env.liveCaptures() == null
+                || env.liveCaptures().stream().noneMatch(c -> c.id().equals(capture))) {
+            throw EnvironmentSource.denied();
+        }
+        Path image;
+        try {
+            image = ManagedPaths.child(root, safePublicAssetDir(root, id).resolve("live-captures/" + capture + ".png"));
+        } catch (IOException | IllegalArgumentException invalid) {
+            throw EnvironmentSource.denied();
+        }
         try {
             if (Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS) && Files.size(image) <= 20_000_000) return Files.readAllBytes(image);
         } catch (IOException ignored) { }
@@ -767,15 +775,9 @@ public class ProjectEnvironmentService {
                         .toList();
                 sb.append(String.join("；", capList)).append("\n");
             }
-            if (r.designTokens() != null && !r.designTokens().isEmpty()) {
-                sb.append("- 关键设计 Token（前 ").append(Math.min(10, r.designTokens().size())).append(" 项）：")
-                        .append(String.join("；", r.designTokens().subList(0, Math.min(10, r.designTokens().size()))))
-                        .append("\n");
-            }
             if (r.warnings() != null && !r.warnings().isEmpty()) {
                 sb.append("- 环境提示：").append(String.join("；", r.warnings())).append("\n");
             }
-            sb.append("- 可选实拍工具：如需抓拍或录制本机回环页面，可按需使用 `env-live-capture.mjs`（支持 `--scale 2` 与 `--record-video <out.mp4> --out-events <events.json>`）。\n");
             sb.append("\n");
         }
         return LocalPrivacy.clean(sb.toString().stripTrailing()) + "\n";

@@ -107,8 +107,8 @@ class ProjectPresetApiTest {
         JsonNode result = apply(id, logo.id(), 200);
         assertEquals("written", result.path("guide").asText());
         assertEquals(1, result.path("componentsCopied").asInt());
-        assertEquals("replaced", action(result, "lookdev-brief"), "init 写入的工作流模板可以替换");
-        assertEquals("replaced", action(result, "film-plan"));
+        assertEquals("written", action(result, "lookdev-brief"), "init 不再预铺空模板，预设首次写入应为 written");
+        assertEquals("written", action(result, "film-plan"));
 
         Path root = root(id);
         String guide = Files.readString(root.resolve("skill-guide.md"));

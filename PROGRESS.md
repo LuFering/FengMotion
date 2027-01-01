@@ -1,5 +1,77 @@
 # 项目进度
 
+## 2027-01-01 · 封装 `fm-prompt-first` 为「内置通用工作流（workflow v0.1.2）」并打通全链路
+
+- **源码已改**：
+  - **正式封装 `workflow v0.1.2`**：`backend/src/main/builtin-skills/fm-prompt-first/SKILL.md` 更名为「内置通用工作流」（`workflow v0.1.2 · Prompt-first 导演闭环`），吸收 15s 同题对照实测结论补入两条正面创作启发（复杂场景可离线生成分层底图再由 Remotion 实时合成、截帧看图保持足够分辨率）；`frontend/workflow-v0.1.1` 重命名为 `frontend/workflow-v0.1.2`（`docs/archive/workflow-v0.1.1-structured/` 保留历史原名）。
+  - **前后端与桌面打包全链路联通**：`SkillBrief` 默认提示同步为 `workflow v0.1.2`；`WorkflowToolRunner`、`application.yml`、`desktop/electron/backend.ts`、`desktop/electron-builder.config.mjs`、`desktop/scripts/prepare-backend-resources.mjs`、`desktop/AGENTS.md` 与 `demoRun.ts` 全部升级为 `workflow-v0.1.2`（运行时兼容回退旧 `workflow-v0.1.1`）；前端 `skillChoice.ts` 在清单含 `fm-prompt-first` 且无沿用记录时显示 `默认：内置通用工作流`（不再误显示为「不用技能」），请求仍不带 `skill` 字段以对齐后端 `Mode.DEFAULT`。
+  - **清理遗留边角与旧测试断言**：`SourceDraftService` 在 `direct` 模式下仅对外部技能/步骤工作流输出 `mv/`、`character-sheet.png` 等目录说明；同步更新 `CreateInstructionSkillGuideTest`、`ProjectDraftCreationTest`、`ProjectDraftScopeTest`、`ProjectPresetApiTest`、`WorkflowAuxiliaryRetrievalTest` 5 个遗留旧断言（均对应先前已删除的旧行为）。
+- **已通过**　`node --check`（`init-project.mjs`、`prepare-backend-resources.mjs`）；后端全量 Maven **1,506/1,506**（0 失败 / 0 错误 / 4 跳过）、后端 Node 桥接测试 **124 项**（119 通过 / 0 失败 / 5 跳过）、`mvn -o -B -DskipTests package` 成功且 `fengmotion-server-0.2.3.jar`（42,170,419 bytes）含全部 5 套内置技能；前端 `npx tsc -b`、`npm run lint`（1,129 文件 0 警告 0 错误）、`npm run build`、7 套定向单测 **68/68 通过**；桌面壳 `npm run build:shell` 通过。
+- **未执行**　未更新运行中的 `8090` 服务或本机桌面安装；未执行真实桌面 UI / 浏览器 E2E 验收与前端全量单测。
+
+## 2027-01-01 · 修复 `AGENTS.md` v41 路径泄露与严格控制变量 3 组同题实测
+
+- **源码已改**：
+  - `ProjectDirectoryService.java` 升级 `AGENTS.md` 至 **`v41`**：移除静态指引中无条件写死的 `.fengmotion/skills/fm-prompt-first/SKILL.md`，改为仅由 `SkillBrief.instructionBlock()` 在实际挂载时动态注入，彻底避免 `skill="none"` 时模型跨目录搜仓库读到未挂载技能。
+  - 更新 `AgentGuideTest`（断言通用指引不含 `fm-prompt-first`）与 `AgentGuideRuntimeTest`（期望 `v41`）。
+- **已通过**　4 个后端测试类 **48/48 通过**，JAR 已重建；隔离 `18095`（`codex-fm` / `.codex-fm`）使用**逐字完全相同的 15s 开放创意输入**完成 3 组真实出片（`18095` 已关闭释放，`8090` 未触碰）：
+  - **`t1-ctrl-none`（严格干净裸跑对照，`skill="none"`）**：`AGENTS.md` / rollout 中 `fm-prompt-first` 命中 **0 次**（绝对纯净）；总耗时 `160.7s`（Agent `111.1s` + 渲染 `49.6s`）、8 tools、1 轮自检、2 `image_url`、136,912 tokens、4 个 `src/` 文件、25.1 MB。4 镜结构较平（`8.7s`/`11.4s` 重复地球），结尾手机顶部被裁切出画框。
+  - **`t2-default-run1`（`fm-prompt-first` 样本 1）**：命中 `mode=default` 并读取 `SKILL.md` + `visual-encoding.ts`；总耗时 **`150.4s`**（Agent `101.7s` + 渲染 `48.7s`）、6 tools、1 轮自检、2 `image_url`、**118,092 tokens**、4 个 `src/` 文件、15.8 MB、0 份多余文档。比对照组更快更省，多出光纤微距特写、`22:17→06:17` 时差呼应且构图完整无裁切。
+  - **`t3-default-run2`（`fm-prompt-first` 样本 2）**：命中 `mode=default` 并读取 `SKILL.md` + `visual-encoding.ts`；总耗时 `769.5s`（Agent `683.3s` + 渲染 `86.2s`）、33 tools、**5 轮自检**、26 `image_url`、1,169,828 tokens、8 个 `src/` 文件、55.5 MB、0 份多余文档。先搭海底段再补两端手机、光纤微距、写实地球与衔接修正，画面达到明显电影级质感（木桌金属手机 + 丁达尔海水鲸鱼 + 紫青交织光纤 + 云层地球 + 昼夜首尾呼应）。
+- **结论边界**　同题下默认工作流两组（`t2`/`t3`）镜头结构与成片完成度均优于干净对照组 `t1`，且零多余文档；但单次运行模型投入轮次仍存在随机方差（`t2` 1 轮 vs `t3` 5 轮）。未更新本机桌面安装或运行中的 8090 服务。
+
+## 2027-01-01 · `fm-prompt-first` 隐形约束审计、二次精简与 `codex-fm` 真实对照实测
+
+- **源码已改**：
+  - **精简 `SkillBrief.instructionBlock()`**：`Mode.DEFAULT` 不再套用给外部导入技能准备的三列表格与目录/原生页面套话，改为 2 行轻量提示（仅提示默认参考 `.fengmotion/skills/fm-prompt-first/SKILL.md` 且非硬门禁、简单短片无需补写规划文档）。
+  - **精简 `backend/src/main/builtin-skills/fm-prompt-first/SKILL.md`**：移除与 `AGENTS.md` 重复的禁令表、移除 `≤ 15 秒` / `≥ 20 秒` 切分阈值与 `2–4 个视觉假设` 数量配额、移除强迫返工措辞，压至约 50 行纯创作方法。
+- **已通过**　`BuiltinSkillsTest`、`SkillBriefTest`、`SourceDraftServiceTest` **33/33 通过**；`mvn -o -B -DskipTests package` 已重打 `fengmotion-server-0.2.3.jar`；使用正确的 `codex-fm` / `.codex-fm` 在隔离 `18095` 完成全部 3 组真实端到端出片（`18095` 已关闭释放，`8090` 未触碰）：
+  - `exp1-r3-default`（10s 明确开场片，`mode=default`）：总耗时 `110.6s`（Agent `71.6s` + 渲染 `39.0s`）、4 tools、80,800 tokens（较 R3 基线 88,225 tokens **-8.4%**）、prompt 906 字（+47 字）、零多余规划文档，已出片 `1920×1080` / 30fps / 10s。
+  - `exp2a-cable-none`（15s 开放短片，`skill="none"`）：总耗时 `689.7s`（Agent `588.9s` + 渲染 `100.8s`）、35 tools、34 `image_url` 输出、5 轮 `qa/passes`、1,269,505 tokens，已出片 `1920×1080` / 30fps / 15s（46.5 MB）。**实测发现缺陷**：因 `AGENTS.md` v40 无条件引用 `.fengmotion/skills/fm-prompt-first/SKILL.md`，即使显式 `skill="none"` 仍触发 Agent 跨目录 `find` 搜索并读到了仓库里的 `SKILL.md`（污染了对照组）。
+  - `exp2b-cable-default`（15s 开放短片，`mode=default`）：总耗时 `341.0s`（Agent `288.6s` + 渲染 `52.4s`，**-50.6%**）、16 tools、8 `image_url` 输出、3 轮 `qa/passes`、391,057 tokens（**-69.2%**），已出片 `1920×1080` / 30fps / 15s（28.9 MB）。抽帧对照显示：叙事清晰完整，但视觉细节密度（剪影鲸鱼、无手部、无光纤截面特写、天际线锯齿）低于投入 3 倍 tokens 与 5 轮精修的 `exp2a`。
+- **待修 / 未执行**　待修复 `AGENTS.md` 在 `skill="none"` 场景下无条件引用未挂载的 `fm-prompt-first/SKILL.md` 路径问题，并在彻底干净的对照组上重测；未更新本机桌面安装或运行中的 8090 服务。
+
+## 2027-01-01 · workflow-v0.1.1 按形式 B 收口为默认内置技能 `fm-prompt-first`
+
+- **源码已改**：
+  - **新增默认内置工作流**：创建 `backend/src/main/builtin-skills/fm-prompt-first/`（`SKILL.md`、`templates/visual-encoding.ts`、`LICENSE-fengmotion-prompt-first.txt`），精炼提纯 Prompt-first 导演闭环（视觉命题、先编码再渲染、按需工作稿、截帧自检与 Finishing Pass），随 JAR 分发并在工作流页可见、可开关。
+  - **默认启用但可无感覆盖**：`BuiltinSkills` 新增 `DEFAULT_WORKFLOW_DIR = "fm-prompt-first"`；`SkillBrief.Mode` 新增 `DEFAULT`，无沿用记录且未选外部/垂类技能时自动挂载 `fm-prompt-first`，`settle()` 返回 `mode="default"` 且不写 `.fengmotion/skill-choice.json`（停用或显式选 `none`/其他技能时立即让位）。
+  - **归档 Structured 7 阶段与精简底座**：将未接入运行时的 `animation/`、`capabilities/`、`director/`、`execution/`、`gates/`、`intent/`、`reference/`、`prompt-first/{examples,prompts}/`、设计文档与死校验脚本 `git mv` 归档至 `docs/archive/workflow-v0.1.1-structured/`；`frontend/workflow-v0.1.1/` 仅保留上下文底座 `init-project.mjs`（不再初始化空 `lookdev-brief.md` / `film-plan.md` / `quality-bar.md`）与兼容旧项目模板比对所需的 `templates/`。
+  - **修复路径、指引与打包校验**：修正 `application.yml` 中 `fengmotion.workflow.dir` 默认值为 `frontend/workflow-v0.1.1`；升级 `AGENTS.md` 至 `v40` 并移除 `validate-shot-plan.mjs` 死引用；`prepare-backend-resources.mjs` 内置技能校验更新为 5 套（含 `fm-prompt-first`）；前端补齐 `skill.mode = 'default'` 类型与「默认工作流」标签。
+  - **决策与契约同步**：新增 [docs/decisions/2027-01-01-workflow收口为默认内置技能.md](docs/decisions/2027-01-01-workflow收口为默认内置技能.md) 并更新 `docs/decisions/README.md`、`frontend/docs/contracts/skills.md`。
+- **已通过**　`node --check`（`init-project.mjs`、`prepare-backend-resources.mjs`）；后端 10 个定向测试类 **125/125 通过**（修正 `AgentGuideRuntimeTest` 中 `v39`→`v40` 断言后重跑 16/16 通过）；`mvn -o -B -DskipTests package` 成功且 `fengmotion-server-0.2.3.jar`（42,171,656 bytes）含全部 7 项内置技能校验文件；前端 `npx tsc -b`、`npm run lint`（1,129 文件 0 警告 0 错误）、3 套定向单测 **22/22 通过**。
+- **未执行**　未更新本机桌面安装或运行中的 8090 服务；未执行带真实在线模型的 `fm-prompt-first` A/B 出片对照实测、前端/后端全量测试。
+
+## 2027-01-01 · 第三轮收口清理（实测底片复盘：清检索说教、v39 指引、放宽选区与截帧硬拦截）
+
+- **源码已改**：
+  - **清空无命中检索说教**：`CreationReferenceService` 在 `SERVICE_FAILED` / `INDEX_NOT_READY` / `SUCCESS_NO_MATCH` / `DEGRADED_LITERAL_NO_MATCH` 时直接返回空串（`retrieval-log.md` 照常记录），有命中时精简为 1 行参考说明。
+  - **升级 `AGENTS.md` 至 `v39` 并消除重复/串台提示**：`ProjectDirectoryService` 删除已删章节死引用（`真实层约束见「真实多轨与改稿」`）与硬编码项目 profile 名（`music-mv|wallstreet-seek|guizang`），精简出片说明；`SourceDraftService` 在通用项目中不再混入 `mv/`、`character-sheet.png` 等外部技能目录话术，删除 `p5.brush` / `平涂加噪点` 特定案例词及重复的整片渲染禁令；`CreateAgentRunner.buildInstruction()` 消除与 `AGENTS.md` 重复的禁渲染条款。
+  - **放宽截帧目录与精确选区硬拦截**：`backend/remotion/render-project.mjs` 保留 `checkInside` 路径防穿越与禁整片 MP4 边界，移除 `args.project === process.cwd()` 强锁，支持 `--frame` 单帧自检并按 `projectDir` 解析相对 `out-dir`；`SourceTargetService` 取消字符级前缀/后缀越界硬拒（`source_target_out_of_scope`），改为对全部修改/新增 JSX/TSX 做路径与语法校验后原子写回，允许同文件补充 `import` 或辅助代码。
+- **已通过**　`node --check backend/remotion/render-project.mjs`；后端 483 个主源文件 + 253 个测试源文件编译通过，10 个目标测试类合计 **106/106 通过**（首轮 103 通过、修正 `AgentGuideTest` 与 `SourceTargetServiceTest` 2 处测试断言/基线复位后重跑 3 类 40/40 通过，含 `CreationJobsTest` 9/9）。
+- **未执行**　未重打包含第三轮改动的后端 JAR 或更新本机桌面安装。
+
+## 2027-01-01 · 第二轮深度清理（删除残留硬编码正则、关键词路由、截帧次数锁与前端续改锁）
+
+- **源码已改**：
+  - **删除正则需求核对引擎与主链路隐式检查**：提取轻量 `FilmMeta`（替换 `RequirementChecks.Meta`），彻底删除 `RequirementChecks.java`（757 行）、`RequirementChecksTest.java`；`SourceDraftService` 与 `ProjectCreationService` 解耦全部隐式需求核对、`RenderCheck` 阻断、`FrameAudit` 黑屏/空镜启发检查与字幕截帧唠叨，移除 `CreateAgentRunner.AgentOutcome` / `CreateOutcome` / `CreationJobs` 的 `checks` 字段；`FrameAudit.java` 删除 `WANTS_BLACK` / `BLACK_REQUEST` / `BLACK_OBJECTION` 等中文正则，仅保留显式 `@bot` 任务所需的帧测量工具。
+  - **删除关键词推荐与人工截帧次数锁**：彻底删除 `SkillRecommender.java`、`RecommenderN9Test.java`、`StillsBudget.java`、`StillsBudgetController.java`、`StillsBudgetTest.java`、`backend/remotion/stills-budget.mjs`、`backend/src/test/stills-budget.test.mjs`；`render-project.mjs` 保留 `resolveProjectRoot` 与 `checkInside` 路径安全边界，移除 `consumeStillsBudget` 次数拦截；`SkillBrief` 移除推荐字段与推荐提示块。
+  - **清理残留正则分流与保姆样板句**：`ProjectCreationService` 删除 `ACKNOWLEDGEMENT` 中文正则（`isRealCorrection` 仅过滤空与 `[form answers`），精简 `DRAFT_WORKFLOW_NOTE`；`CreationReferenceService` 删除 `NARRATIVE_OR_MV_QUERY` / `PROMO_OR_DATA_QUERY` / `EXCLUDED_STYLE` 过滤；`UserWords` 删除 `KEEP_DURATION` 正则与片长威胁句（保留 `withoutLoopback` 与 UI 拼装 JSON 剥离）；`DirectionContext` 删除 `answered()` 并精简 `uploadNote()`；`SourceTargetService` 删除单/多目标残留的多轨样板句；`SourceDraftService` 精简 `ASK_INSTRUCTION`。
+  - **移除前端续改锁死门槛与排除风格协议**：全量删除 `continuationScopeMode`、`adjustPendingConfirm`、`missing_target` 拦截态与 `TargetSummaryPill` 的 `confirmRemoveGlobal` 二次确认；`StyleReferences` 改为纯参考展示，不再向输入框注入 `本轮排除风格：[key]` 伪协议文本。
+- **已通过**　后端 253 个测试源文件编译通过，20 个目标测试类全数通过（首轮 18 类中 114 项通过、修正 2 处旧断言后重跑 `SourceDraftServiceTest` 16/16 与 `SourceTargetServiceTest` 16/16 通过，合计 146 通过 / 0 失败 / 0 跳过）；前端 `npx tsc -b`、`npm run lint`（1,142 文件 0 警告 0 错误）、7 套定向单测（129 通过 / 0 失败 / 0 跳过）。
+- **未执行**　未重打后端 JAR 或更新本机桌面安装，未执行真实在线模型端到端创作实测、后端/前端全量测试。
+
+## 2027-01-01 · 第一轮 Harness 治理（去硬编码意图路由、去冗余约束与修复实拍图/日志）
+
+- **源码已改**：
+  - **清除硬编码意图路由与隐式模式切换**：`CreateRequest` 移除 `PLAN_FIRST` 正则、`requestsPlan()` 与 `inheritPlanOnly()`，`askOnly()` 仅认显式 `outputMode="ask"` 或 `permissionMode="plan"`；`CreationJobs` 移除 `shouldInheritPlan()` 与插话正则拦截，不再暗中将 `[form answers ...]` 切回只读 `plan`；`ProjectCreationService` 移除 `creationPace` / `firstTurnNote()` 隐式节奏分流及重复多轨保留套话；`SourceDraftService` 停用运行时 `SkillBrief.recommend` 关键词强推技能并删除 `MULTITRACK_DRAFT_RULES`；`CreateAgentRunner` 删除 `MULTITRACK_RULES` 与硬编码首轮两题提醒，松绑普通 `buildInstruction()` 允许模型自然响应方案讨论。
+  - **清除工作台默认子 Bot 注入**：`frontend/src/features/workbench/services/submitFilmCorrection.ts` 移除 `draftOnly` 默认附带的 `botDispatch: true`（显式 `@成员` 仍直走 `/projects/{id}/bot-tasks`）。
+  - **精简 `AGENTS.md`（v38）与环境摘要**：`ProjectDirectoryService` 升级为 `v38`，删除“超过 60 秒问两题 / 2–3 分钟接幕 / 强迫 Lookdev / 0.2s–0.4s 动作条 / 零碎多轨拆层”微管理指令，保留工具入口、组件库与平台边界；`ProjectEnvironmentService.buildPromptBrief()` 去掉预灌的设计 Token 列表与 `env-live-capture.mjs` 提示行。
+  - **修复实拍图 403 与日志盲盒**：`ProjectEnvironmentService.captureImage()` 改按项目索引记录校验并使用 `ManagedPaths.child()`（兼容祖先符号链接、保留内部软链拦截）；`RequestTraceFilter` 补记 4xx/5xx 请求的 `path`。
+  - **同步精简指导书**：`docs/产品体验与创作质量指导书.md` 瘦身为 90 行精简铁律并更新根 `AGENTS.md` 引用。
+- **已通过**　后端隔离定向 Maven 103 项（103 通过 / 0 失败 / 0 跳过）；前端 `npx tsc -b`、`npm run lint`（1,142 文件 0 警告 0 错误）、定向单测 `tests/real-modify.test.mjs` + `tests/system-persistence.test.mjs`（31 通过 / 0 失败）。
+- **未执行**　未重打后端 JAR 或更新本机桌面安装，未执行真实在线模型端到端创作实测与前端全量单测。
+
 ## 2026-12-31 · 五组修复与特性分支集成合入 `main`
 
 - **已合入**　按序 `--no-ff` 合入全部 5 组分支（覆盖 7 条远端/本地分支），并保持 `main` 上 `0.2.3` 版本号、`UpdateDialog`/桌面更新器、README 徽章与《产品体验与创作质量指导书》不变：

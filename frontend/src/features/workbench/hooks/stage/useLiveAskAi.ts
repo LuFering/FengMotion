@@ -19,7 +19,7 @@ export function useLiveAskAi({ draft, updateDraft, submit, onSent }: {
   const submitRef = useRef(submit)
   useEffect(() => { submitRef.current = submit })
 
-  const ready = (d: SessionDraft) => d.intentAction === 'modify' && !d.targetSnapshot && d.continuationScopeMode !== 'target_required'
+  const ready = (d: SessionDraft) => d.intentAction === 'modify' && !d.targetSnapshot
 
   useEffect(() => {
     const p = pending.current
@@ -38,8 +38,6 @@ export function useLiveAskAi({ draft, updateDraft, submit, onSent }: {
     updateDraft({
       intentAction: 'modify',
       targetSnapshot: null,
-      /* 源码位置已经写在要求里，范围按整个工程，由 AI 只改那一处 */
-      ...(draft.continuationScopeMode === 'target_required' ? { continuationScopeMode: 'whole_confirmed' as const } : {}),
     })
   })
 }

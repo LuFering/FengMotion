@@ -210,7 +210,6 @@ test('useWorkbenchSubmit: skipTargetValidation 跳过草稿残留的多元素/�
     projectId: 'p-skip',
     boundSessionId: 's-skip',
     currentSession: { id: 's-skip', origin: 'server' },
-    adjustPendingConfirm: true,
     aiModifyTargetCapability: { allowed: true },
     spanModifyCapability: { allowed: true },
     sessionDraft: {

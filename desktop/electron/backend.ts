@@ -255,22 +255,22 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   /* 浏览器缓存不用指定：Remotion 自己放在 ~/.cache 并跨次复用
      （安装态实测首次 140 秒含下载、第二次 33 秒）。 */
 
-  /* workflow-v0.1.1 创作工具：打包态在 resources/workflow-v0.1.1，开发态在仓库里。
-     不传的话后端只能按 user.dir 猜，安装后必然猜不到，
-     「建立创作上下文」会直接报 workflow_unavailable ——
-     与上面 Remotion 是同一类坑，一并显式传。 */
+  /* workflow-v0.1.2 创作底座工具：打包态在 resources/workflow-v0.1.2（兼容回退旧的 workflow-v0.1.1），
+     开发态在仓库里。不传的话后端只能按 user.dir 猜，安装后必然猜不到，
+     「建立创作上下文」会直接报 workflow_unavailable。 */
   const workflowArgs: string[] = []
-  const workflowDir = path.join(options.resourcesRoot, 'workflow-v0.1.1')
-  if (existsSync(path.join(workflowDir, 'prompt-first', 'tools', 'init-project.mjs'))) {
-    workflowArgs.push(`--fengmotion.workflow.dir=${workflowDir}`)
+  const workflowCandidates = [
+    path.join(options.resourcesRoot, 'workflow-v0.1.2'),
+    path.join(options.resourcesRoot, 'workflow-v0.1.1'),
+    path.resolve(__dirname, '..', '..', '..', 'frontend', 'workflow-v0.1.2'),
+    path.resolve(__dirname, '..', '..', '..', 'frontend', 'workflow-v0.1.1'),
+  ]
+  const foundWorkflow = workflowCandidates.find(candidate =>
+    existsSync(path.join(candidate, 'prompt-first', 'tools', 'init-project.mjs')))
+  if (foundWorkflow) {
+    workflowArgs.push(`--fengmotion.workflow.dir=${foundWorkflow}`)
   } else {
-    // 开发态：后端仓库的兄弟目录
-    const devWorkflow = path.resolve(__dirname, '..', '..', '..', 'frontend', 'workflow-v0.1.1')
-    if (existsSync(path.join(devWorkflow, 'prompt-first', 'tools', 'init-project.mjs'))) {
-      workflowArgs.push(`--fengmotion.workflow.dir=${devWorkflow}`)
-    } else {
-      console.warn(`[backend] 未找到 workflow-v0.1.1：${workflowDir}（创作上下文将不可用）`)
-    }
+    console.warn(`[backend] 未找到 workflow-v0.1.2：${workflowCandidates[0]}（创作上下文将不可用）`)
   }
 
   /* 引擎 CLI（dsh / codex / claude / opencode）与 Node 依赖的发现。

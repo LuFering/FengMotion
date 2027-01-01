@@ -37,18 +37,19 @@ class WorkflowAuxiliaryRetrievalTest {
   assertTrue(block.contains("不用技能"));assertFalse(block.contains("本轮选定技能"));
   assertTrue(Files.readString(root.resolve(CreationReferenceService.RETRIEVAL_LOG)).contains("范围：capability、technique"));
  }
- @Test void skillsOffNarrativeQueryFiltersShotcraftPromoCardsWhileKeepingCinemaCapabilities()throws Exception{
+ @Test void skillsOffNarrativeQueryDoesNotRegexFilterCardsAndExcludesSkillKind()throws Exception{
   String query="用这首歌做一段有电影感、完全不像 PPT 和简笔画的雨夜叙事 MV";
   var index=mock(SemanticIndex.class);
-  when(index.search(query,CreationReferenceService.NO_SKILL_KINDS,CreationReferenceService.DEFAULT_LIMIT)).thenReturn(
+  when(index.search(anyString(),eq(CreationReferenceService.NO_SKILL_KINDS),eq(CreationReferenceService.DEFAULT_LIMIT))).thenReturn(
           new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,query,CreationReferenceService.NO_SKILL_KINDS,List.of(
                   new SemanticIndex.Hit("capability","shotcraft:brand-ink-open",0,"品牌开场卡片",.65),
                   new SemanticIndex.Hit("capability","shotcraft:collab-cursor-moves",0,"协作光标演示",.62),
                   new SemanticIndex.Hit("capability","lemo:guide-director",0,"导演视觉指南",.58))));
   String block=new CreationReferenceService(index).resolveCandidates(root,query+"\n\n必须满足的具体项（从用户原话逐字提取）：\n- 画幅 16:9",true);
-  assertFalse(block.contains("shotcraft:brand-ink-open"),"叙事 MV（即使说了「不像 PPT」）也不应被 SaaS 宣传片卡片污染");
-  assertFalse(block.contains("shotcraft:collab-cursor-moves"));
+  assertTrue(block.contains("shotcraft:brand-ink-open"),"已移除硬编码题材正则过滤，交由检索与模型判断");
+  assertTrue(block.contains("shotcraft:collab-cursor-moves"));
   assertTrue(block.contains("lemo:guide-director"));
+  assertFalse(CreationReferenceService.NO_SKILL_KINDS.contains("skill"));
  }
  @Test void skillsOffPromoQueryRetainsShotcraftCards()throws Exception{
   String query="做一段 SaaS 产品宣传片数据可视化看板开场";

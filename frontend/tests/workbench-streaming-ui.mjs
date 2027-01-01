@@ -239,7 +239,7 @@ function Fixture() {
   }), [messages, draftText])
 
   const sessionDraft = useMemo(() => ({
-    draft: { text: draftText, permissionMode: 'full_access', attachments: [], targetSnapshot: null, continuationScopeMode: null },
+    draft: { text: draftText, permissionMode: 'full_access', attachments: [], targetSnapshot: null },
     updateDraft: (u: any) => {
       const patch = typeof u === 'function' ? u({ text: draftText }) : u
       if (typeof patch?.text === 'string') setDraftText(patch.text)

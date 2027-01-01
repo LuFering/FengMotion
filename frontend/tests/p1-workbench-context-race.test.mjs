@@ -305,7 +305,6 @@ test('#07 草稿含局部目标快照但匹配引用缺失时阻断提交，绝�
   const submitRealModify = spy(async () => true)
   const setRealModifyError = stateSpy('')
   const baseSubmitArgs = {
-    adjustPendingConfirm: false,
     aiModifyTargetCapability: { allowed: true },
     boundSessionId: 'sA',
     capturedPreview: { current: null },
@@ -414,7 +413,6 @@ test('#08 轨道片段身份跨持久化重载保留 clip: 引用并核验轨道
       intentAction: 'modify',
     },
     intentAction: 'modify',
-    continuationScopeMode: null,
     pendingSubmission: null,
     updatedAt: Date.now(),
   }

@@ -379,4 +379,42 @@ class ProjectEnvironmentServiceTest {
         assertEquals(List.of("logo.png"), service.refresh("p1", env.id()).refreshDiff().modifiedFiles().samples());
         assertEquals("fresh", service.list("p1").items().getFirst().syncStatus());
     }
+
+    @Test
+    void captureImageReadsPersistedFileWithoutGrantAndRejectsInternalSymlinks() throws Exception {
+        Fixture f = createFixture();
+        var service = f.service();
+        var created = service.inject("p1", new ProjectEnvironmentService.InjectRequest(
+                f.uiSource().toString(), "UI", "product-ui", null, null, null, null));
+        Path capDir = f.projectRoot().resolve("public/env-assets").resolve(created.id()).resolve("live-captures");
+        Files.createDirectories(capDir);
+        byte[] png = new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10};
+        String capId = "cap-a1b2c3d4";
+        Files.write(capDir.resolve(capId + ".png"), png);
+        Path indexFile = f.projectRoot().resolve(ProjectEnvironmentService.META_INDEX_REL);
+        String raw = Files.readString(indexFile).replace(
+                "\"liveCaptures\" : [ ]",
+                "\"liveCaptures\":[{\"id\":\"" + capId + "\",\"label\":\"首页\",\"theme\":\"dark\","
+                        + "\"imageStaticPath\":\"env-assets/" + created.id() + "/live-captures/" + capId + ".png\","
+                        + "\"domPath\":\"environment/" + created.id() + "/files/live-captures/" + capId + "-dom.json\","
+                        + "\"width\":1440,\"height\":900,\"nodeCount\":1,\"capturedAt\":\"2026-12-31T00:00:00Z\"}]"
+        ).replace(
+                "\"liveCaptures\":[]",
+                "\"liveCaptures\":[{\"id\":\"" + capId + "\",\"label\":\"首页\",\"theme\":\"dark\","
+                        + "\"imageStaticPath\":\"env-assets/" + created.id() + "/live-captures/" + capId + ".png\","
+                        + "\"domPath\":\"environment/" + created.id() + "/files/live-captures/" + capId + "-dom.json\","
+                        + "\"width\":1440,\"height\":900,\"nodeCount\":1,\"capturedAt\":\"2026-12-31T00:00:00Z\"}]"
+        );
+        Files.writeString(indexFile, raw);
+        // 撤销来源绑定后（模拟历史项目无 grants 记录），已落盘的实拍截图仍可查看。
+        if (created.sourceId() != null) service.revokeSource(created.sourceId());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(png, service.captureImage("p1", created.id(), capId));
+        assertThrows(ApiException.class, () -> service.captureImage("p1", created.id(), "cap-deadbeef"));
+        assertThrows(ApiException.class, () -> service.captureImage("p1", created.id(), "../escape"));
+        // 内部符号链接仍必须拒绝。
+        Path outside = Files.write(tempDir.resolve("secret.png"), png);
+        Files.delete(capDir.resolve(capId + ".png"));
+        Files.createSymbolicLink(capDir.resolve(capId + ".png"), outside);
+        assertThrows(ApiException.class, () -> service.captureImage("p1", created.id(), capId));
+    }
 }

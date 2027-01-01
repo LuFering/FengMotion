@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v37 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v41 -->";
 
     /**
      * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
@@ -197,19 +197,6 @@ public class ProjectDirectoryService {
 
     private void writeAgentGuide(Path projectDir) {
         writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), runtime(), false));
-    }
-
-    /**
-     * 指引里展示的 workflow-v0.1.1 路径。
-     *
-     * <p>没配置时给一句人话，别写一个空路径让 agent 去猜。</p>
-     *
-     * @return 绝对路径或提示语
-     */
-    private static String effectiveWorkflowDir(String workflowDir) {
-        return (workflowDir == null || workflowDir.isBlank())
-                ? "（未配置 workflow-v0.1.1 目录，校验工具本轮不可用）"
-                : workflowDir;
     }
 
     /**
@@ -269,7 +256,7 @@ public class ProjectDirectoryService {
         String modules = blank(runtime.nodeModules()) ? ""
                 : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
         return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
-                + " --project . --source <原生页面目录> --name <主题> --html index.html --profile <music-mv|wallstreet-seek|guizang> --audio uploads/master.wav";
+                + " --project . --source <原生页面目录> --name <主题> --html index.html --driver-file <驱动文件> --audio uploads/<音频>";
     }
 
     /** 原生技能项目用的接入命令：优先用技能接入说明给出的驱动文件，而不是按仓库名选 profile。 */
@@ -349,13 +336,9 @@ public class ProjectDirectoryService {
 
                 ## 技能优先
 
-                - 完整读取 `.fengmotion/skills/<目录>/SKILL.md`，再按它的指引读同目录的范例、参考与脚本；按技能原文的步骤顺序与用户自然对话推进；只在确实缺少必要信息或需要用户选方向时提问，不要为走流程而停下等确认。
+                - 完整读取 `.fengmotion/skills/<目录>/SKILL.md`，再按它的指引读同目录的范例、参考与脚本；按技能原文的步骤顺序与用户自然对话推进；只在确实缺少必要信息或需要用户选方向时提问。
                 - 技能写的「工具目录」是它自己的目录，「输出目录 / 工作区」是本项目根目录；笔记与产物直接落在项目根目录，下一轮还能读到。
-
-                - 超过 60 秒的 MV 或长片，首轮合并确认两个问题：是否需要同步歌词或字幕上屏，先做 30 秒样片还是直接做全片。只问用户尚未说明的部分，尊重已给答案和明确授权。
-                - 语义检索命中仅供参考。未指定画风时，不要把高分风格视为用户指定，尊重用户排除的候选和自定视觉方向。
-                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Pixi/p5 等）自由选用。高频改字元素建议独立 DOM/SVG；非 DOM 主体可按需写 `el.__fmHitRegions` 或 `registerHitRegions` 供点击选中，多镜长片可配 `defineFilmManifest` / `film.shots.json` 加速多轨与增量预览。
-                - 多幕长片开工 2–3 分钟内将第一幕最小可运行版本接入技能正式入口，每幕完成后立即更新。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Pixi/p5 等）自由选用。高频改字元素建议独立 DOM/SVG；非 DOM 主体可按需写 `el.__fmHitRegions` 或 `registerHitRegions` 供点击选中，多镜长片可按需配 `defineFilmManifest` / `film.shots.json`。
 
                 ## 提问方式
 
@@ -378,12 +361,10 @@ public class ProjectDirectoryService {
 
                   它生成 `src/native/<主题>/NativeScene.tsx`（`<NativeFilm src="native/<主题>/index.html" ... />` 包装，HTML 内音频静音、母带用 `<Audio src={staticFile('uploads/<音频>')} />` 挂在根 Composition）；再写 `src/index.tsx` 注册渲染它的 Composition，并让 `film.config.json` 的 `entry` / `compositionId` 与之一致。页面有可独立控制的叠层/分段时默认导出 `window.fengmotionTimeline` 供工作台展示真实分段轨道（没有可独立分段时可省略，用默认整片轨），标准结构为 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`；iframe 只开 `allow-scripts`。
 
-                ## 真实多轨与改稿
+                ## 时间线轨道
 
-                - 新制作默认把页面里可独立控制的叠层/分段（场景画面、主体/角色、前景、字幕文字、图形卡片、音视频素材）真实声明进 `window.fengmotionTimeline`：`schemaVersion: 1`、`timeUnit: 'seconds'`、`durationSeconds` 与 Composition 总时长一致；每条 track 用唯一稳定 `id` 与可辨 `name`，clips 用唯一稳定 `id`、可辨 `name`、`kind: 'shape'|'text'|'audio'|'image'|'video'` 与真实 `start`/`duration`，同轨按时间不重叠且不越界，最多 60 轨/400 片段。
-                - 只声明真实存在的层，不要求也不写空轨、空 clips 或假轨；单层或无需分段时可省略元数据由默认整片轨呈现；母带混音不拆假音轨。遵循现有 schema，不改渲染脚本。
-                - 旧工程默认保持现状，只有用户主动要求多轨化时才补声明；只重构分组与命名，保持原画面内容、总时长与帧时序不变。
-                - 目标改稿只改指定时间段/区域/片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动。
+                - 工作台支持通过 `window.fengmotionTimeline` 展示分段轨道（`schemaVersion: 1`, `timeUnit: 'seconds'`, `durationSeconds`, `tracks: [{ id, name, clips: [{ id, name, kind, start, duration }] }]`）。按自然镜头与内容结构组织即可，不必把零碎元素强拆成大量轨道；单层画面可省略元数据。
+                - 局部改稿只改目标范围，保留其他部分与时间轴不变。
 
                 ## 出片与回复
 
@@ -406,18 +387,12 @@ public class ProjectDirectoryService {
 
                 ## 对齐方向与提问
 
-                - 超过 60 秒的 MV 或长片，首轮合并确认两个问题：是否需要同步歌词或字幕上屏，先做 30 秒样片还是直接做全片。只问用户尚未说明的部分，尊重已给答案和明确授权。
-                - 语义检索命中仅供参考。未指定画风时，不要把高分风格视为用户指定，尊重用户排除的候选和自定视觉方向。
-                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Three.js/PixiJS/p5/GSAP/实拍素材等）按题材与审美自由选用或混用，不限制具体框架。
-                - 标题、歌词、字幕、UI 卡片等高频直接改字/字号/配色的前景元素，建议独立为 DOM/SVG 层以获得所见即所得的点改体验；非 DOM 绘制层（Canvas2D/WebGL/Pixi/p5 等）若有明确局部交互修改价值的主体，可按需通过 `@fengmotion/kit` 的 `registerHitRegions` / `createHitCollector`（或 `el.__fmHitRegions`）上报当前帧 2D 包围盒与源码位置，工作台即可直接穿透画布点选物体（未上报时仍可用框选区域改稿）。
-                - 多镜头或长片可按需用 `@fengmotion/kit` 的 `defineFilmManifest` / `useFilmManifest`（或在项目根提供 `film.shots.json`）声明镜头起止帧、轨道归属与 `contentKey`/`files`，便于多轨秒出与按镜头增量代理缓存。
-
-                - 需求明确或用户说「直接做 / 你看着办」时直接制作；当画幅、时长、画风等关键决定缺失且会显著改变成片方向时，先简短沟通再动手。
+                - 需求明确或用户说「直接做 / 你看着办」时直接制作；用户仍在征求方案或关键决定缺失且会显著改变成片方向时，先给出方案或提问卡，不要强行写代码。
+                - 渲染框架（DOM/SVG/Canvas2D/WebGL/Three.js/PixiJS/p5/GSAP/实拍素材等）按题材与审美自由选用或混用，不限制具体框架。高频改字前景元素建议独立为 DOM/SVG 层；非 DOM 绘制层可按需用 `@fengmotion/kit` 的 `registerHitRegions` / `createHitCollector`（或 `el.__fmHitRegions`）支持点选，多镜头可按需用 `defineFilmManifest` / `useFilmManifest`（或 `film.shots.json`）。
                 - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
 
                 %s
                 - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
-                - 长片或高视觉要求的叙事片，方向确认后可先精做 1–2 张代表整片水准的英雄帧（Lookdev，写进 `sketches/01/` 并用 `view_image` 反复打磨光影、质感与画风），等用户看图满意后再沿同一视觉底座铺开全片，避免单轮一口气盲铺整片。
 
                 ## 技能与原生页面优先原则
 
@@ -428,7 +403,7 @@ public class ProjectDirectoryService {
                 %s
                 ```
 
-                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装；有可独立控制的叠层/分段时默认导出 `window.fengmotionTimeline`（结构 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`；真实层约束见「真实多轨与改稿」），没有可独立分段时可省略；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
+                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装；有可独立控制的叠层/分段时默认导出 `window.fengmotionTimeline`（结构 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`），没有可独立分段时可省略；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
 
                 %s
                 ## 工程结构与组件（Remotion 路径）
@@ -443,24 +418,20 @@ public class ProjectDirectoryService {
 
                   写完真实画面后删掉 `src/Scene.tsx` 首行的 `fengmotion:starter-placeholder`，确保 `film.config.json` 与 `src/index.tsx` 注册的 `compositionId` 和尺寸/帧率一致。
 
-                - 多镜头或长片开工 2–3 分钟内，先将第一幕最小可编译版本接入 `src/Scene.tsx` 并确保正式入口引用它。每完成一幕立即增量接入，用正式入口截帧自检，避免长期只在 qa/ 或独立测试入口制作。
+                ## 时间线轨道与改稿
 
-                ## 真实多轨与改稿
+                - 工作台会自动把顶层 `<Sequence name="...">` 映射为时间线轨道；原生网页可按需导出 `window.fengmotionTimeline`。按自然镜头与内容结构组织即可，不必把零碎元素强拆成大量轨道。
+                - 局部改稿只改目标范围，保留其他镜头、音频、字幕、样式与时间轴不变。
 
-                - 新制作默认把可独立控制的叠层（背景、主体/角色、前景、图形/卡片、字幕/文字、图片/视频/音频素材）拆成真实、命名且稳定的轨道：用同级真实的 `<Sequence name="背景" from={…} durationInFrames={…}>` 等包住各自组件，`name` 写稳定可辨的语义名，`from`/`durationInFrames` 对齐真实帧段；不要把无关层全塞进一个大 Sequence。
-                - 只保留真实存在的层：不要求也不生成空轨、空 Sequence 或假轨；单层或整片简单画面保留一条真实轨道即可；母带混音不拆假音轨；遵循现有采集上限（最多 60 轨/400 片段），不要手写伪造轨道清单代替真实 Sequence。
-                - 旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分重构，且只调整 Sequence 分组与命名，保持原画面内容、总时长、帧时序、叠放顺序与动画不变，不重新卡点。
-                - 目标改稿只改指定时间段/区域/JSX 片段，其他轨道、叠层、音频、字幕、样式与时间轴保持不动。
+                ## 截帧自检
 
-                ## 截帧自检与质量底线
-
-                - 交付前至少截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切；叙事与角色镜头还应抽查核心动作段的短间隔连续帧（如 0.2s–0.4s 动作条），确认角色动作、视差位移与镜头衔接真实在演而非静态幻灯片：
+                - 交付前截关键帧核对画面、报错与文字裁切：
 
                 ```bash
                 %s
                 ```
 
-                - 以上流程和校验工具（位于 `%s`，含 `validate-shot-plan.mjs`）是**按需采用的方法，不是必过门槛**，不必为简单需求强写整套 brief；**用户明确要求优先于流程建议**。
+                - 工作稿（如按需创建的 `film-plan.md`、`decisions.md`、`qa/passes/NN/notes.md`）与本轮实际挂载的技能指引都是**按需采用的方法，不是必过门槛**，不必为简单需求强写整套 brief；**用户明确要求优先于流程建议**。
 
                 ## 能力检索与三个资源库
 
@@ -475,11 +446,11 @@ public class ProjectDirectoryService {
                 ## 出片与回复
 
                 - 可选：截帧命令换用同目录的 `review.mjs --from 1 --to 3` 试看片段与音量，或 `review.mjs --text "标题"` 看排版；其他用法见 `--help`。
-                - 真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检（默认轻量 JPEG，长边 960px。多帧可先看同目录 `contact-sheet.jpg`，再按需查看单帧。原尺寸无损图加 `--format png --full-res`）后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
+                - 完成源码、`film.config.json` 与 `--stills` 截帧自检（默认轻量 JPEG，多帧可先看 `contact-sheet.jpg`；原尺寸无损加 `--format png --full-res`）后结束本轮即可，平台会自动执行完整 MP4 渲染与版本登记；无需运行不带 `--stills` 的 `render-project.mjs` 或调渲染接口。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
                 """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 kitSourceDir(runtime), starterCommand(runtime), stillsCommand(runtime),
-                effectiveWorkflowDir(runtime.workflowDir()), projectId);
+                projectId);
     }
 
     /**

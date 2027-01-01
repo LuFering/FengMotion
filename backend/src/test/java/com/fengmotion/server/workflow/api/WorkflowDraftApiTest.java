@@ -77,18 +77,20 @@ class WorkflowDraftApiTest {
     }
 
     @Test
-    @DisplayName("列表按固定顺序给出工作稿，刚初始化时都是模板原样")
-    void listsBothDraftsAsTemplates() throws Exception {
+    @DisplayName("列表按固定顺序给出工作稿：按需稿初始不存在，decisions 初始化即为模板原样")
+    void listsDraftsLazilyAfterInit() throws Exception {
         String id = newProject(true);
         mvc.perform(get("/api/projects/{id}/workflow/drafts", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].name").value("lookdev-brief"))
-                .andExpect(jsonPath("$[0].exists").value(true))
-                .andExpect(jsonPath("$[0].template").value(true))
+                .andExpect(jsonPath("$[0].exists").value(false))
                 .andExpect(jsonPath("$[0].content").doesNotExist())
                 .andExpect(jsonPath("$[1].name").value("film-plan"))
-                .andExpect(jsonPath("$[2].name").value("decisions"));
+                .andExpect(jsonPath("$[1].exists").value(false))
+                .andExpect(jsonPath("$[2].name").value("decisions"))
+                .andExpect(jsonPath("$[2].exists").value(true))
+                .andExpect(jsonPath("$[2].template").value(true));
     }
 
     @Test
@@ -126,8 +128,9 @@ class WorkflowDraftApiTest {
     @DisplayName("文件在编辑期间被改过（如 agent 写入）：409，不覆盖")
     void rejectsStaleSha() throws Exception {
         String id = newProject(true);
-        String base = sha(id, "film-plan");
         Path file = root(id).resolve("film-plan.md");
+        Files.writeString(file, "初始导演处理");
+        String base = sha(id, "film-plan");
         Files.writeString(file, "agent 刚写的导演处理");
 
         mvc.perform(put("/api/projects/{id}/workflow/drafts/film-plan", id)
@@ -141,6 +144,7 @@ class WorkflowDraftApiTest {
     @DisplayName("文件已存在却不带 sha256：409，必须先读再写")
     void rejectsMissingShaForExistingFile() throws Exception {
         String id = newProject(true);
+        Files.writeString(root(id).resolve("film-plan.md"), "已有导演处理");
         mvc.perform(put("/api/projects/{id}/workflow/drafts/film-plan", id)
                         .contentType(MediaType.APPLICATION_JSON).content(body("盲写", null)))
                 .andExpect(status().isConflict())
@@ -151,7 +155,6 @@ class WorkflowDraftApiTest {
     @DisplayName("文件不存在时不带 sha256 可以新建")
     void createsMissingFileWithoutSha() throws Exception {
         String id = newProject(true);
-        Files.delete(root(id).resolve("film-plan.md"));
         mvc.perform(get("/api/projects/{id}/workflow/drafts/film-plan", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exists").value(false))
@@ -166,6 +169,7 @@ class WorkflowDraftApiTest {
     @DisplayName("项目正在制作：409 project_busy，文件不动")
     void rejectsWhileProjectBusy() throws Exception {
         String id = newProject(true);
+        Files.writeString(root(id).resolve("lookdev-brief.md"), "初始视觉构想");
         String base = sha(id, "lookdev-brief");
         String before = Files.readString(root(id).resolve("lookdev-brief.md"));
         operations.acquire(id);
@@ -217,7 +221,7 @@ class WorkflowDraftApiTest {
         String id = newProject(true);
         Path outside = Files.writeString(tempDir.resolve("outside.md"), "目录外的文件");
         Path link = root(id).resolve("film-plan.md");
-        Files.delete(link);
+        Files.deleteIfExists(link);
         Files.createSymbolicLink(link, outside);
         mvc.perform(get("/api/projects/{id}/workflow/drafts/film-plan", id))
                 .andExpect(status().isConflict())

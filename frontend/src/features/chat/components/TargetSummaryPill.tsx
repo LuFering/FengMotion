@@ -54,8 +54,6 @@ export interface TargetSummaryPillProps {
   onIntentChange?: (intent: 'modify' | 'query') => void
   /** 草稿级的意图：没有 targetSnapshot 时也能记住「这句是提问还是修改」 */
   draftIntent?: 'modify' | 'query'
-  /** 续改保护模式：target_required（缺目标须拦截）/ whole_confirmed（已确认整片） */
-  continuationScopeMode?: 'target_required' | 'whole_confirmed' | null
   /** 当前会话是否已归属项目：没有项目时改不了工程，要如实拦下 */
   hasProject?: boolean
   /** 会话是否已保存到服务端：本地草稿即使有项目也发不出修改 */
@@ -88,26 +86,23 @@ export function TargetSummaryPill({
   onClearRange,
   onResetScope,
   draftIntent,
-  continuationScopeMode,
   hasProject = true,
   isServerSession = true,
   layoutMode = 'compact',
   showReferenceCount = true,
 }: TargetSummaryPillProps) {
   const [expanded, setExpanded] = useState(false)
-  const [confirmRemoveGlobal, setConfirmRemoveGlobal] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   /* 详情是浮层：点到外面或按 Esc 就收起，不会一直挡在输入框上 */
   useEffect(() => {
-    if (!expanded && !confirmRemoveGlobal) return
+    if (!expanded) return
     const onDown = (e: PointerEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) { setExpanded(false); setConfirmRemoveGlobal(false) }
+      if (!wrapRef.current?.contains(e.target as Node)) setExpanded(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
       e.preventDefault()
-      if (confirmRemoveGlobal) setConfirmRemoveGlobal(false)
-      else setExpanded(false)
+      setExpanded(false)
       wrapRef.current?.querySelector<HTMLButtonElement>('.tp-target-main')?.focus()
     }
     document.addEventListener('pointerdown', onDown)
@@ -116,7 +111,7 @@ export function TargetSummaryPill({
       document.removeEventListener('pointerdown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [expanded, confirmRemoveGlobal])
+  }, [expanded])
 
   /* 意图与去向一律来自共享判定（{@link resolveSendPlan}），本组件不再自己算。
      历史 bug：组件与发送各写一套判定，显示与实际发送分叉。
@@ -124,7 +119,6 @@ export function TargetSummaryPill({
   const plan = resolveSendPlan({
     targetSnapshot: targetSnapshot ?? null,
     draftIntent,
-    continuationScopeMode,
     hasProject,
     isServerSession,
   })
@@ -264,7 +258,6 @@ export function TargetSummaryPill({
   const afterRemove = resolveSendPlan({
     targetSnapshot: null,
     draftIntent,
-    continuationScopeMode,
     hasProject,
     isServerSession,
   })
@@ -285,14 +278,6 @@ export function TargetSummaryPill({
 
   const handleRemoveClick = (e: React.MouseEvent) => {
     e.stopPropagation()
-    // 带有明确选区或为过期历史目标时，点击移除触发明确提示：将转为全片/全局修改
-    if (isCustomized) {
-      if (!confirmRemoveGlobal) {
-        setConfirmRemoveGlobal(true)
-        return
-      }
-    }
-    setConfirmRemoveGlobal(false)
     if (onRemoveTarget) {
       onRemoveTarget()
     } else {
@@ -335,17 +320,9 @@ export function TargetSummaryPill({
           </button>
 
           {isCustomized && (
-            confirmRemoveGlobal ? (
-              <span className="tp-confirm" role="group" aria-label="确认移除目标">
-                <span>转为整片？</span>
-                <button type="button" className="tp-confirm-yes" onClick={handleRemoveClick}>确认</button>
-                <button type="button" className="tp-confirm-no" onClick={(e) => { e.stopPropagation(); setConfirmRemoveGlobal(false) }}>取消</button>
-              </span>
-            ) : (
-              <button type="button" className="tp-remove" title={removeHint} aria-label={removeHint} onClick={handleRemoveClick}>
-                <UiIcon icon={SemIcons.close} size="xs" />
-              </button>
-            )
+            <button type="button" className="tp-remove" title={removeHint} aria-label={removeHint} onClick={handleRemoveClick}>
+              <UiIcon icon={SemIcons.close} size="xs" />
+            </button>
           )}
         </div>
       </div>

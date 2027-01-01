@@ -76,7 +76,6 @@ export function getSessionDraft(projectId?: string | null, sessionId?: string | 
     text: '',
     attachments: [],
     targetSnapshot: null,
-    continuationScopeMode: null,
     pendingSubmission: null,
     updatedAt: Date.now(),
   }
@@ -98,7 +97,6 @@ export function setSessionDraft(
   // 严格脏检查：若文本、附件、快照与待发状态均无变化，绝不写存储、绝不发广播
   const textUnchanged = patch.text === undefined || patch.text === current.text
   const snapshotUnchanged = patch.targetSnapshot === undefined || isEquivalentSnapshot(patch.targetSnapshot, current.targetSnapshot)
-  const continuationUnchanged = patch.continuationScopeMode === undefined || patch.continuationScopeMode === current.continuationScopeMode
   const attachmentsUnchanged = patch.attachments === undefined || isEquivalentAttachments(patch.attachments, current.attachments)
   const pendingUnchanged = patch.pendingSubmission === undefined || patch.pendingSubmission === current.pendingSubmission
   /* 意图也要参与脏检查：它是独立字段，不参与比较的话
@@ -107,7 +105,7 @@ export function setSessionDraft(
   const intentUnchanged = (patch.intentAction === undefined || patch.intentAction === current.intentAction)
     && (patch.permissionMode === undefined || patch.permissionMode === current.permissionMode)
 
-  if (textUnchanged && snapshotUnchanged && continuationUnchanged && attachmentsUnchanged && pendingUnchanged && intentUnchanged) {
+  if (textUnchanged && snapshotUnchanged && attachmentsUnchanged && pendingUnchanged && intentUnchanged) {
     return current
   }
 
@@ -124,7 +122,6 @@ export function setSessionDraft(
   if (!attachmentsUnchanged) changed.push('attachments')
   if (!snapshotUnchanged) changed.push('targetSnapshot')
   if (!intentUnchanged) changed.push('intentAction')
-  if (!continuationUnchanged) changed.push('continuationScopeMode')
   bumpFields(key, changed)
 
   memoryDrafts.set(key, next)
@@ -188,7 +185,6 @@ export function clearSentPartsOnly(
     text: string
     attachments: DraftAttachment[]
     targetSnapshot: TargetSnapshot | null
-    continuationScopeMode: unknown
     intentAction: unknown
     /** 提交那一刻的**逐字段**版本 */
     versions: FieldVersions
@@ -208,7 +204,6 @@ export function clearSentPartsOnly(
   const textClearable = untouched('text') && cur.text === sent.text
   const attachClearable = untouched('attachments') && isEquivalentAttachments(cur.attachments, sent.attachments)
   const targetClearable = untouched('targetSnapshot') && isEquivalentSnapshot(cur.targetSnapshot, sent.targetSnapshot)
-  const scopeClearable = untouched('continuationScopeMode') && cur.continuationScopeMode === sent.continuationScopeMode
   const intentClearable = untouched('intentAction') && cur.intentAction === sent.intentAction
 
   /* pending 只在「仍属于本次提交」时清：
@@ -220,7 +215,6 @@ export function clearSentPartsOnly(
     ...(textClearable ? { text: '' } : {}),
     ...(attachClearable ? { attachments: [] } : {}),
     ...(targetClearable ? { targetSnapshot: null } : {}),
-    ...(scopeClearable ? { continuationScopeMode: null } : {}),
     ...(intentClearable ? { intentAction: undefined } : {}),
     ...(pendingBelongsToThis ? { pendingSubmission: null } : {}),
   }
@@ -274,7 +268,7 @@ export function clearDraftForAutoSendIfUnedited(
   const keptTarget = options.keepTargetSnapshot ? current.targetSnapshot : null
   if (keptTarget) {
     setSessionDraft(projectId, sessionId, {
-      text: '', attachments: [], continuationScopeMode: null, pendingSubmission: null,
+      text: '', attachments: [], pendingSubmission: null,
     })
   } else clearSessionDraft(projectId, sessionId)
   markDraftSent(projectId, sessionId, baseline.text)
@@ -342,7 +336,6 @@ function clearDraftKey(key: string, batch = false, keepPermission = false) {
     text: '',
     attachments: [],
     targetSnapshot: null,
-    continuationScopeMode: null,
     pendingSubmission: null,
     updatedAt: Date.now(),
   }
@@ -382,7 +375,7 @@ export async function clearCachedDrafts(projectId?: string): Promise<number> {
   // 先作废在途读取并排入清理事务，后续监听器创建的新草稿不受影响。
   const cleanup = forgetCachedDraftImages(projectId === undefined ? undefined : matches)
   for (const key of keys) {
-    if (memoryDrafts.has(key)) bumpFields(key, ['text', 'attachments', 'targetSnapshot', 'intentAction', 'continuationScopeMode'])
+    if (memoryDrafts.has(key)) bumpFields(key, ['text', 'attachments', 'targetSnapshot', 'intentAction'])
     if (!clearDraftKey(key, true)) failed = true
   }
   await cleanup

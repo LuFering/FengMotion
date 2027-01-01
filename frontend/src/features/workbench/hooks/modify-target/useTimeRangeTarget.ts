@@ -355,7 +355,7 @@ export function useTimeRangeTarget({ liveTimeline, setNotice, previewMediaRef, p
 
     // 固化目标快照：基准版本锁定为当前选定时的版本，不随后续预览切换自动偷换
     sessionDraft.updateDraft({
-      ...(note ? { intentAction: 'modify', continuationScopeMode: null } : {}),
+      ...(note ? { intentAction: 'modify' } : {}),
       targetSnapshot: {
         ...(notes ? { timelineNotes: notes.snapshot } : {}),
         ...(note?.append ? { noteImages: sessionDraft.draft.targetSnapshot?.noteImages } : {}),

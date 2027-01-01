@@ -45,14 +45,6 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                 skill, skillStep, sourceTargets, botDispatch, executionMode, fallback);
     }
 
-    /** 上一轮只读规划仍在等待用户回答提问卡时，本轮表单回复继承 plan 权限，避免提前转入写工程抢跑。 */
-    public CreateRequest inheritPlanOnly() {
-        if (askOnly()) return this;
-        return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
-                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope,
-                skill, skillStep, sourceTargets, botDispatch, executionMode, "plan");
-    }
-
     public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,
                          String correction, String requestId, String sessionId, String userMessageId,
                          String harness, String model, String reasoningEffort, JsonNode workflow, String filmFormat,
@@ -146,20 +138,10 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     public boolean draftOnly() { return "draft".equals(outputMode) && !askOnly(); }
 
     /** 只提问 / Plan 模式（只读，不修改工程、不渲染、不写 corrections.md）。 */
-    public boolean askOnly() { return "ask".equals(outputMode) || "plan".equals(permissionMode) || requestsPlan(intent); }
+    public boolean askOnly() { return "ask".equals(outputMode) || "plan".equals(permissionMode); }
 
     /** 是否是一次来源技能步骤作业（只改稿、不渲染、不推进下一步）。 */
     public boolean skillStepRun() { return skillStep != null && !skillStep.isNull(); }
-
-    // 只检查本轮输入。历史问答、工程指引和续接提示均在后续阶段拼接。
-    private static final java.util.regex.Pattern PLAN_FIRST = java.util.regex.Pattern.compile(
-            "先(?:给我看|给我|出|制[订定]|拟[定订]|整理|提供|写|做|拿出)[^，。！？；\\n]{0,16}方案");
-    public static boolean requestsPlan(String words) {
-        if (words == null) return false;
-        String latest = words.split("用户指定的目标与上下文", 2)[0].strip();
-        return !latest.matches("(?s)^(?:好的?[，, ]*)?(?:按方案做|开始制作|确认执行)(?:[。！!，, ].*)?$")
-                && PLAN_FIRST.matcher(latest).find();
-    }
 
     public PermissionMode permission() {
         return askOnly() ? PermissionMode.PLAN : permissionMode == null ? PermissionMode.FULL_ACCESS : PermissionMode.parse(permissionMode);

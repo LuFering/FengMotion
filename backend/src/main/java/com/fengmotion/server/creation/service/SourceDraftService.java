@@ -86,38 +86,29 @@ public class SourceDraftService {
     }
 
     /**
-     * @param metaReader 读合成实际规格（时长、尺寸）的回调；为 null 时不做需求核对（只改工作稿或旧调用方）
+     * @param metaReader 历史兼容参数，当前不再做隐式需求核对
      */
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
-            Function<Path, RequirementChecks.Meta> metaReader) {
+            Function<Path, FilmMeta> metaReader) {
         return run(root, request, instruction, resources, agent, projectId, shotTimeline, metaReader, null);
     }
 
     static final String ASK_INSTRUCTION = "\n\n## 交互模式：只提问 / Plan（只读）\n"
-            + "本轮仅输出并整理方案或回答，结束后等待用户确认。禁止在同一回合修改 src/ 或 film.config.json。只读调查并回答问题或给出方案，不要修改、创建或删除任何工程文件，也不要渲染或出片。"
-            + "需要时可以读取工程文件来回答；本轮若意外修改源码会被基线快照自动还原。这些安排属于内部流程，不要在给用户的回复里提。";
-
-    /** 制作/改稿轮的跨轮多轨约束；首轮大指令与精简续轮都会带上，避免旧 AGENTS.md 缺失新规则。 */
-    static final String MULTITRACK_DRAFT_RULES = "\n\n## 真实多轨与改稿范围\n"
-            + "- 工程为 Remotion 或原生网页时，新制作默认把可独立控制的叠层（背景、主体/角色、前景、图形/卡片、字幕/文字、音视频素材）拆成真实、命名且稳定可辨的轨道："
-            + "Remotion 用各自同级 `<Sequence name=\"…\" from={…} durationInFrames={…}>`，原生网页用 `window.fengmotionTimeline`（schemaVersion 1、timeUnit seconds、唯一稳定 id 与可辨名称、kind、真实 start/duration、同轨不重叠、最多 60 轨/400 片段）。"
-            + "只保留真实存在的层，不要求也不生成空轨、空 Sequence 或假轨；单层画面保留真实整片轨即可，母带混音不拆假音轨。\n"
-            + "- 旧工程默认不重构轨道；只有用户主动要求多轨化时才拆分或补声明，且只重构分组与命名，保持原画面内容、总时长、帧时序、叠放顺序与动画不变，不重新卡点。\n"
-            + "- 目标改稿只改指定时间段/区域/JSX 片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动。";
+            + "本轮只读工程文件并给出回答或方案，不修改源码、不渲染、不出片。";
 
     /**
-     * @param renderProbe 出片前的可渲染性检查（见 {@link RenderCheck}）；为 null 时不检查（只改工作稿或旧调用方）
+     * @param renderProbe 历史兼容参数，当前不再做隐式出片前试渲染检查
      */
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
-            Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe) {
+            Function<Path, FilmMeta> metaReader, RenderCheck.Prober renderProbe) {
         return run(root, request, instruction, resources, agent, projectId, shotTimeline, metaReader, renderProbe, false);
     }
 
     CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
-            Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe, boolean directionOnly) {
+            Function<Path, FilmMeta> metaReader, RenderCheck.Prober renderProbe, boolean directionOnly) {
         if (request != null && request.askOnly()) {
             return runAskOnly(root, request, instruction, resources, agent, projectId);
         }
@@ -154,11 +145,8 @@ public class SourceDraftService {
             boolean externalSkill = plannedSkill.chosen() != null && !plannedSkill.chosen().builtin();
             boolean useSkillWorkspace = step.isPresent() || externalSkill || SkillWorkspaceFiles.hasManagedFiles(root);
             var skillFiles = (!direct && useSkillWorkspace) ? SkillWorkspaceFiles.copyIn(root, workspace.path()) : null;
-            /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；先解出接入说明，
-               以便判断是否为 native-page 工作流（决定上传素材描述是否注入 Remotion 强指令）。 */
-            var skillPlan = SkillBrief.recommend(
-                    SkillBrief.install(plannedSkill, workspace.path(), skills, direct),
-                    instruction, resources);
+            /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；不再用关键词表强推技能，交给用户与模型按实际需要选用。 */
+            var skillPlan = SkillBrief.install(plannedSkill, workspace.path(), skills, direct);
             var integration=installIntegration(skillPlan,workspace.path(),step.isPresent(),environmentNotes);
             boolean nativePage = integration != null && "native-page".equals(integration.spec().path("execution").asText(""));
             /* 原生网页技能不需要 Remotion 起步、组件库、截帧自检这些通用指引：本轮起把项目 AGENTS.md 切成精简版，
@@ -194,27 +182,15 @@ public class SourceDraftService {
             }
             if (step.isPresent()) writeStepContext(workspace.path(), step.get(), stepInputs, nativePage);
             SkillStepProgress.prepare(root,workspace.path(),integration);
-            if (skillPlan.recommendation() != null) {
-                log.info("本轮推荐技能：project={} skill={} 原因={}", projectId, skillPlan.recommendation().skill().name(),
-                        skillPlan.recommendation().reason());
-            }
             if (skillPlan.mode() != SkillBrief.Mode.NONE) {
                 log.info("本轮技能：project={} mode={} 列出 {} 个", projectId, skillPlan.mode(), skillPlan.listed().size());
             }
 
-            /* 需求核对只在会出片的轮次做：从用户原话提取可核对项，列进指令并写进 qa/requirements.json。 */
-            boolean checking = metaReader != null && !request.draftOnly();
-            var requirements = checking
-                    ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()),
-                            resources.resolved().stream().anyMatch(r -> "upload".equals(r.kind()) && "audio".equals(r.usage())))
-                    : new RequirementChecks.Requirements(java.util.List.of());
-            /* RC5：用户说片长别动，动手前先记下现在的长度，出片前按它核对。 */
-            if (requirements.keepsDuration()) requirements = requirements.withBaseline(baseline(workspace.path(), metaReader));
-            if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
-
+            boolean externalSkillWorkspace = step.isPresent() || externalSkill;
             String workspaceNote = direct
-                    ? "\n你当前直接在项目根目录工作，所有源码、笔记、音频、歌词及技能工作目录（如 mv/、styles/、sketches/、character-sheet.png 等）的改动都会就地持久保留。"
-                    + (useSkillWorkspace ? "制作过程中产出的角色设定图、风格样图或场景自检图（写入 sketches/、character-sheet.png、mv/ 等位置）会实时呈现在工作台。" : "")
+                    ? (externalSkillWorkspace
+                        ? "\n你当前直接在项目根目录工作，源码、笔记与技能工作目录（如 mv/、styles/、sketches/、character-sheet.png 等）的改动都会就地持久保留；过程中产出的样图与自检图会呈现在工作台。"
+                        : "\n你当前直接在项目根目录工作，源码与笔记改动会就地持久保留。")
                     : (useSkillWorkspace
                     ? "\n本轮在独立工作稿副本中执行。除平台源码目录（src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/JSON）与根目录 .md 笔记外，"
                     + "本技能在项目根下新建的工作子目录与中间产物（如 mv/、sketches/、character-sheet.png、evidence/、fixtures/、lib/、kit/、fonts/、voice/、out/、renders/、covers/、reference-uploads/、lyrics.srt 等）也会跨轮完整保留。"
@@ -222,16 +198,12 @@ public class SourceDraftService {
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。");
-            if (!directionOnly && !request.draftOnly() && !request.askOnly() && !nativePage && step.isEmpty()) {
-                workspaceNote += "\n本轮为平台出片模式：完成源码与 `--stills` 截帧自检后直接回复交稿即可，平台会在你结束后自动执行完整 MP4 渲染与版本登记；不要自己运行不带 `--stills` 的 `render-project.mjs` 渲染整片 MP4。";
-            }
             String effectiveInstruction = adaptExternalSkillDraftInstruction(instruction, externalSkill, step.isPresent(), request.draftOnly(), nativePage, integration);
             String history = usePersistentSession ? switchContext(root, request, workspace.path()) : "";
             String scopedInstruction = history + effectiveInstruction + SkillBrief.instructionBlock(skillPlan)
                     + integrationInstruction(integration, step.isPresent())
                     + stepInstruction(step.orElse(null), stepInputs, nativePage)
-                    + RequirementChecks.instructionBlock(requirements)
-                    + (shotTimeline ? "" : MULTITRACK_DRAFT_RULES) + workspaceNote
+                    + workspaceNote
                     + (environmentNotes.isEmpty() ? "" : "\n\n" + String.join("\n", environmentNotes));
             String resumeTurnPrompt = usePersistentSession ? buildResumeTurnPrompt(request, instruction, externalSkill) : null;
             if (resumeTurnPrompt != null) resumeTurnPrompt = history + resumeTurnPrompt;
@@ -264,19 +236,14 @@ public class SourceDraftService {
             java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> ask(agent, shotTimeline,
                     workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
             CreateAgentRunner.AgentOutcome outcome;
-            int stillsUsed;
-            boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
-            try (var budget = StillsBudget.open(workspace.path(), direct ? 24 : StillsBudget.limit(edit))) {
-                if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
-                    try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
-                        outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
-                    }
-                } else if (usePersistentSession) {
-                    outcome = withEnvironment(agent, root, projectId, request.sessionId(), resumeTurnPrompt, run);
-                } else {
-                    outcome = run.get();
+            if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
+                try (var bots = new BotTurn(root, projectId, request, botTasks, effectiveResources)) {
+                    outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
                 }
-                stillsUsed = budget.used();
+            } else if (usePersistentSession) {
+                outcome = withEnvironment(agent, root, projectId, request.sessionId(), resumeTurnPrompt, run);
+            } else {
+                outcome = run.get();
             }
             requireRunning();
             if(stepBaseline!=null)StepWriteGuard.verify(workspace.path(),stepBaseline,allowedWrites);
@@ -285,50 +252,9 @@ public class SourceDraftService {
             // 工作副本随本方法结束就会被删：产物必须在关闭前，按本次 requestId 暂存到项目受控目录。
             step.ifPresent(context -> stageStepProgress(workspace.path(), root, context, integration));
             boolean awaitingSkillDecision=skillProgress!=null && !"ready".equals(skillProgress.path("state").asText());
-            if(awaitingSkillDecision) {metaReader=null;renderProbe=null;requirements=new RequirementChecks.Requirements(java.util.List.of());}
-            /* 原生网页技能有自己的出图 / 试片 / 自检脚本：平台不再对它跑 Remotion 试渲染与需求核对（那套是给 Remotion 工程的），
-               更不会因为 Remotion 检查不过就把技能的一轮判失败。 */
-            if(nativePage) {metaReader=null;renderProbe=null;requirements=new RequirementChecks.Requirements(java.util.List.of());}
 
             String reply = outcome.reply();
             long elapsed = outcome.elapsedMs();
-            RequirementChecks.Result checks = null;
-            if (!requirements.isEmpty() && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
-                // 只记录客观核对结果，不再背着用户偷偷发起多轮隐藏回灌重跑
-                checks = verify(workspace.path(), requirements, metaReader);
-                log.info("需求核对：project={} 通过 {}/{} 缺={} 无法核对={}", projectId, checks.passed(), checks.total(),
-                        checks.missing(), checks.unverifiable());
-            }
-            /* 出片前的可渲染性检查：仅做客观检查并记录结果，不再背着用户静默触发隐藏二次/三次重跑。 */
-            RenderCheck.Result renderCheck = null;
-            var audited = new java.util.concurrent.atomic.AtomicReference<java.util.List<FrameAudit.Frame>>(java.util.List.of());
-            java.util.function.Consumer<Path> measure = dir -> audited.set(FrameAudit.measureAll(dir));
-            if (renderProbe != null && !request.draftOnly()
-                    && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
-                renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure);
-                requireRunning();
-                log.info("出片前检查：project={} 通过={} 跳过={} 帧={} 耗时={}ms", projectId, renderCheck.passed(),
-                        renderCheck.skipped(), renderCheck.frames(), renderCheck.elapsedMs());
-            }
-            if (renderCheck != null && renderCheck.passed()
-                    && !FrameAudit.allowsBlack(RequirementChecks.sources(workspace.path(), request.intent()))) {
-                double fps = fpsOf(workspace.path(), metaReader);
-                boolean complete = FrameAudit.complete(audited.get(), renderCheck.frames());
-                var black = complete ? FrameAudit.longestBlack(audited.get(), fps) : null;
-                checks = RequirementChecks.append(checks, complete ? FrameAudit.check(black, false) : FrameAudit.unavailable());
-                log.info("出片前画面检查：project={} 抽帧={} 完整={} 疑点={}", projectId, audited.get().size(), complete,
-                        black == null ? "无" : black.label());
-            }
-            /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
-            if (checks != null && requirements.items().stream()
-                    .anyMatch(i -> RequirementChecks.CAPTIONS.equals(i.kind()) && "on".equals(i.value()))
-                    && stillsUsed == 0) {
-                checks = RequirementChecks.append(checks, new RequirementChecks.Check(RequirementChecks.FRAMES, "字幕截帧确认",
-                        RequirementChecks.MISSING, "这一轮没有截过一帧成片看字幕，字幕是否看得见、是否对得上没有确认"));
-            }
-            /* 核对结果在出片前检查之后才写进 qa/：打包缓存键含工作副本全部内容（qa/ 也在内），
-               先写会让检查用不上刚才读合成规格时的打包，实测多花约 40 秒重新打包。 */
-            if (checks != null) RequirementChecks.writeResult(workspace.path(), checks);
             /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
                所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
             var sketches = step.isPresent() ? java.util.List.<SketchCollector.Sketch>of()
@@ -367,7 +293,7 @@ public class SourceDraftService {
             }
             // 来源技能步骤作业：把工作副本路径一并交回（副本 close 后才删），供步骤收尾时归档源快照不收的产物。
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
-                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck,awaitingSkillDecision);
+                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, -1, sketches, used, null, awaitingSkillDecision);
             } catch (com.fengmotion.server.common.ApiException failure) {
                 if (direct) {
                     // 直接工作模式下，任何失败（超时、停止、上游中断、引擎报错）都保留现场并记录 Turn Checkpoint：
@@ -557,7 +483,7 @@ public class SourceDraftService {
                 + progressGuidance
                 +"辅助技能可继续通过library.mjs按需搜索。"
                 +"网页制作如有driver，使用 `.fengmotion/integrations/"+description.skillId()+".driver.json` 作为native-adapter --driver-file，不再按仓库名字选择接法。"
-                +"若已配置共享工具，Python与原生页面构建依赖（含 puppeteer-core 等）已预装并由 `FENGMOTION_SKILL_PYTHON`、`FENGMOTION_SKILL_NODE_MODULES`（已加入 `NODE_PATH`）传入，无需反复排查依赖路径或自行安装；若画风示范依赖 `p5.brush` 等页面模板库，请先按原模板实跑验证，切勿未经测试就退化为平涂加噪点替代。Remotion自检仍用项目指引中平台的 `FENGMOTION_NODE_MODULES`，二者用途不同。"
+                +"若已配置共享工具，Python与原生页面构建依赖（含 puppeteer-core 等）已预装并由 `FENGMOTION_SKILL_PYTHON`、`FENGMOTION_SKILL_NODE_MODULES`（已加入 `NODE_PATH`）传入，无需反复排查依赖路径或自行安装。Remotion自检仍用项目指引中平台的 `FENGMOTION_NODE_MODULES`，二者用途不同。"
                 +"已找到的配套字体等resource-file/resource-dir只读放入.fengmotion/skill-resources；目录资源须连同CSS引用文件完整复制到本片public需要的位置，不能修改原始包。"
                 +"requirements.when表示选用该条件分支时必须满足；基础检查通过不等于这些分支已验证。若本轮需要该分支，先核对依赖、模型/服务和用户输入，再执行。"
                 +"reviewChecks是待执行的检查清单，文件存在和技术能运行均不代表视觉、内容、听感已经验收。\n";
@@ -628,7 +554,7 @@ public class SourceDraftService {
                 requireRunning();
                 return new CreateAgentRunner.AgentOutcome(
                         outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(), outcome.hasConfig(),
-                        false, workspace.beforeHash(), workspace.beforeHash(), null, 0,
+                        false, workspace.beforeHash(), workspace.beforeHash(), 0,
                         java.util.List.of(), null, null, false);
             } finally {
                 try {
@@ -675,37 +601,6 @@ public class SourceDraftService {
         } finally {
             agent.markSkillsOff(false);
         }
-    }
-
-    /** 近黑检查换算秒数用的帧率；读不到按 30。 */
-    private static double fpsOf(Path workspace, Function<Path, RequirementChecks.Meta> metaReader) {
-        if (metaReader == null) return 30;
-        var meta = baseline(workspace, metaReader);
-        return meta == null || meta.fps() <= 0 ? 30 : meta.fps();
-    }
-
-    /** Agent 动手前的合成规格（「片长不变」的基准）；读不到返回 null，核对时记为无法核对。 */
-    private static RequirementChecks.Meta baseline(Path workspace, Function<Path, RequirementChecks.Meta> metaReader) {
-        try {
-            return metaReader.apply(workspace);
-        } catch (RuntimeException failure) {
-            requireRunning();
-            log.warn("读取改动前的合成规格失败（片长不变记为无法核对）：{}", failure.getMessage());
-            return null;
-        }
-    }
-
-    /** 对照工作副本核对；读不到规格时时长/画幅记为「无法自动核对」，不阻断出片。 */
-    private static RequirementChecks.Result verify(Path workspace, RequirementChecks.Requirements requirements,
-            Function<Path, RequirementChecks.Meta> metaReader) {
-        RequirementChecks.Meta meta = null;
-        try {
-            meta = metaReader.apply(workspace);
-        } catch (RuntimeException failure) {
-            requireRunning();
-            log.warn("需求核对读取合成规格失败（时长/画幅记为无法核对）：{}", failure.getMessage());
-        }
-        return RequirementChecks.verify(requirements, RequirementChecks.sourceText(workspace), meta);
     }
 
     private static void requireRunning() {

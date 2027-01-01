@@ -65,3 +65,11 @@ test('首页与工作台两处输入框一致：首页选已有项目也读取�
   assert.match(picker, /skillPickerModel\(choice, skills, kept\)/)
   assert.match(src('api/skills.ts'), /\/projects\/\$\{encodeURIComponent\(projectId\)\}\/skill-choice/)
 })
+
+test('清单含内置通用工作流 fm-prompt-first 且无沿用记录时：默认显示「默认：内置通用工作流」且不带 skill 字段', () => {
+  const defaultSkill = { ...skill('00000000-0000-4000-8000-00000000b17e.e9b48ade2b7e', '内置通用工作流'), slug: 'fm-prompt-first', builtin: true, source: 'fengmotion/builtin' }
+  const model = choice.skillPickerModel('inherit', [defaultSkill, ...skills], null)
+  assert.equal(model.value, 'inherit')
+  assert.equal(model.options[0].label, '默认：内置通用工作流')
+  assert.deepEqual(choice.skillRequestField(model.value), {})
+})

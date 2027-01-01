@@ -32,7 +32,7 @@ import { chosenSketchId } from '@/features/chat/model/sketchChoice'
 import '@/features/chat/styles/components/sketch-cards.css'
 
 /** 「本轮按『xxx』技能制作」里的来由说明。 */
-const SKILL_MODE_LABEL: Record<string, string> = { forced: '你指定', kept: '沿用本项目', auto: '自动匹配' }
+const SKILL_MODE_LABEL: Record<string, string> = { forced: '你指定', kept: '沿用本项目', default: '默认工作流', auto: '自动匹配' }
 import { Button } from '@/shared/ui/button'
 import { creationRunLabel, creationTimerStart, narrationWithoutReply, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import { CreationRunPanel } from '@/features/chat/components/CreationRunPanel'

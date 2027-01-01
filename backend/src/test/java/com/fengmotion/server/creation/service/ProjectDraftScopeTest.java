@@ -104,11 +104,9 @@ class ProjectDraftScopeTest {
         assertTrue(text.contains("- 时间段：1.000 秒 – 2.000 秒（1000–2000 毫秒；约第 30–59 帧，30 fps）"), text);
         assertTrue(text.indexOf("## 本轮修改范围") > text.indexOf("轻轻晃一下"), "段落跟在用户原话之后");
         assertTrue(text.contains("仅修改工作稿"), text);
-        assertTrue(text.contains("多轨保留"), text);
-        assertTrue(text.contains("只改上述指定范围内的片段/画面"), text);
-        assertTrue(text.contains("其余时间段、轨道、叠层、音频、字幕、样式与共享结构保持不动"), text);
-        assertTrue(text.contains("保持原画面内容与帧时序不变"), text);
-        assertTrue(text.contains("## 真实多轨与改稿范围"), "目标改稿同时携带通用多轨改稿规则");
+        assertTrue(text.contains("只改范围内看得到的内容；范围外的画面尽量保持不变"), text);
+        assertTrue(text.contains("不要改会影响范围外画面的共享常量"), text);
+        assertFalse(text.contains("## 真实多轨与改稿范围"), "不再重复注入已移除的多轨规则");
     }
 
     @Test void scopeBeyondTheVersionIsRejectedBeforeTheAgentRuns() throws Exception {
@@ -261,8 +259,9 @@ class ProjectDraftScopeTest {
         assertTrue(text.contains("- 用户原话：批注1") && text.contains("- 用户原话：批注2"), text);
         assertTrue(text.contains("「文字」轨的「主标题」片段") && text.contains("2.000 秒 – 3.000 秒（2000–3000 毫秒"), text);
         assertTrue(text.indexOf("## 本轮修改范围") > text.indexOf("两处分别调整"), "段落跟在用户原话之后");
-        assertTrue(text.contains("只改上述指定范围内的片段/画面"), text);
-        assertTrue(text.contains("## 真实多轨与改稿范围"), text);
+        assertTrue(text.contains("每条批注只改它下方对应范围内的内容"), text);
+        assertTrue(text.contains("没有被任何批注指到的时间段、轨道、叠层、音频、字幕、样式和共享结构保持原样"), text);
+        assertFalse(text.contains("## 真实多轨与改稿范围"), text);
         assertEquals(request.scope(), json.readValue(json.writeValueAsString(request.scope()), CreationScope.class));
     }
 
@@ -308,7 +307,8 @@ class ProjectDraftScopeTest {
         assertFalse(text.contains("- 参考拼图编号：2\n"), "时间段批注不占格");
         assertTrue(text.contains("截帧时间：1.500 秒（约第 45 帧）；参考拼图里标注同样编号的那一格就是这一处的画面"), text);
         assertTrue(text.contains("画面区域：x 640、y 300、宽 420、高 260（视频像素，画面 1920×1080，左上角为原点）"), text);
-        assertTrue(text.contains("只改上述指定范围内的片段/画面"), text);
+        assertTrue(text.contains("每条批注只改它下方对应范围内的内容"), text);
+        assertTrue(text.contains("没有被任何批注指到的时间段、轨道、叠层、音频、字幕、样式和共享结构保持原样"), text);
         assertEquals(request.scope(), json.readValue(json.writeValueAsString(request.scope()), CreationScope.class));
     }
 

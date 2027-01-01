@@ -5,7 +5,7 @@
 ## 1. 桌面端核心边界
 
 - **三态严格区分**：「仓库源码已改」「本机已安装桌面已更新」「GitHub Release 已发布」是三个独立状态，文档和汇报中严禁混淆。
-- **运行时资源对齐**：桌面应用运行时同时依赖前端 `dist`、后端 JAR、JRE、Remotion 脚本（含 `timeline.mjs`、`shot-assembly.mjs`、`inspect-source-target.mjs`、`source-write-guard.mjs`）、`live-preview/` 与 `workflow-v0.1.1/`。改动任一运行时文件时，须核对 `scripts/` 与 `electron-builder.config.mjs` 是否完整打包。
+- **运行时资源对齐**：桌面应用运行时同时依赖前端 `dist`、后端 JAR、JRE、Remotion 脚本（含 `timeline.mjs`、`shot-assembly.mjs`、`inspect-source-target.mjs`、`source-write-guard.mjs`）、`live-preview/` 与 `workflow-v0.1.2/`。改动任一运行时文件时，须核对 `scripts/` 与 `electron-builder.config.mjs` 是否完整打包。
 - **跨平台诚实**：Linux 本机实测通过不代表 Windows / macOS 安装包已验证；未在目标平台实测时须明确标明「未执行」。
 - **禁止提交生成产物**：`build/`、`release/` 与打包缓存不纳入版本控制。
 

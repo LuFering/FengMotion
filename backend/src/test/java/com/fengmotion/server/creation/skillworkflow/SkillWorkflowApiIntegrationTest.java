@@ -39,7 +39,7 @@ import com.fengmotion.server.skill.service.SkillInventoryScanner;
 import com.fengmotion.server.skill.store.SkillPackageRepository;
 
 /** Real HTTP -> job -> candidate -> archive -> confirmation; only the model call is replaced. */
-@SpringBootTest(properties = "fengmotion.workflow.dir=../frontend/workflow-v0.1.1")
+@SpringBootTest(properties = "fengmotion.workflow.dir=../frontend/workflow-v0.1.2")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class SkillWorkflowApiIntegrationTest {

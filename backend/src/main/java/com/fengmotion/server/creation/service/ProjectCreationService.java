@@ -37,16 +37,6 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class ProjectCreationService {
 
-    @org.springframework.beans.factory.annotation.Value("${fengmotion.creation.pace:}")
-    private String creationPace;
-
-    static String firstTurnNote(String pace, boolean first, boolean scoped) {
-        if (!first || scoped) return "";
-        if ("sketch".equals(pace)) return "\n\n本轮先提供方向样帧：按项目约定将候选图和清单写入 sketches/NN/，请用户选择方向后再制作首版。不要生成整片或调用渲染接口。";
-        // 不再在 direct 模式下额外塞入“默认直接做首版/不确认方向”的抢跑指令，让模型自然按用户本轮意图沟通或动手。
-        return "";
-    }
-
     private final ProjectRepository projects;
     private final ProjectSceneRepository scenes;
     private final CreateAgentRunner agent;
@@ -144,13 +134,7 @@ public class ProjectCreationService {
         var node = conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode object ? object
                 : com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("state", "asked");
         var out = node.putObject("skill").put("id", skill.id()).put("name", skill.name()).put("mode", skill.mode());
-        /* 第九轮 N-SK-FLOW：内置标记与自动匹配的推荐（前端可显示「自动匹配：xxx（原因）」），旧字段不变。 */
         if (skill.builtin()) out.put("builtin", true);
-        if (skill.recommended() != null) {
-            out.put("recommended", skill.recommended());
-            if (skill.reason() != null) out.put("reason", skill.reason());
-            out.put("matchedRecommendation", skill.recommended().equals(skill.name()));
-        }
         return node;
     }
 
@@ -428,8 +412,8 @@ public class ProjectCreationService {
     private CreateOutcome createThenRender(String projectId, String intent, JsonNode references, String previewImage, Long expectedVersion,
             String correction, String requestId, String sessionId, String userMessageId,
             com.fengmotion.server.harness.client.NativeHarnesses.Selection selection, boolean shotTimeline) {
-        // 旧的内部调用可能绕过 CreateRequest 路由，也必须在写纠正记录和进入渲染前分流。
-        if (CreateRequest.requestsPlan(intent) || selection != null
+        // 显式选择只读 Plan 权限时，必须在写纠正记录和进入渲染前分流。
+        if (selection != null
                 && selection.permissionMode() == com.fengmotion.server.harness.domain.PermissionMode.PLAN) {
             return createDraft(projectId, new CreateRequest(intent, references, previewImage, expectedVersion,
                     correction, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
@@ -628,31 +612,20 @@ public class ProjectCreationService {
     }
 
     static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
-    /* 只禁出片与登记版本；截几张关键帧亲眼看画面是自检，不算出片（实测一律禁渲染时模型全程盲画，断颈、穿模都没发现）。 */
-    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿。不要出片、不要登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。"
-            + "截关键帧自检不算出片：照常用 AGENTS.md 给的截帧命令截几张关键帧，亲眼看过画面、修掉穿帮再交付。";
+    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿，不渲染整片 MP4、不登记版本；保存源码后说明改动，用户将在实时预览审阅并按需出片。";
 
     private record SavedReply(boolean saved, String messageId) { }
 
     /** 本线程当前这一轮 Agent 的用时（毫秒），供写回复结论时带上；每轮开始前清空。 */
     private static final ThreadLocal<Long> TURN_ELAPSED = new ThreadLocal<>();
 
-    /** 「继续」「可以」「按推荐做」这类推进话术：不是纠正，记进去会被模型按「较新纠正优先」误读。 */
-    private static final java.util.regex.Pattern ACKNOWLEDGEMENT = java.util.regex.Pattern.compile(
-            "^(?:好的?|好呀|行|可以|没问题|ok|okay|继续|接着做|继续做|下一步|开始|开始吧|执行|就这样|确认|同意|都行|"
-            + "按推荐(?:的|方案)?(?:做|来)?|就按推荐|你看着办|你定|你来定|直接做)[。！!.~～\\s]*$",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-
     /**
-     * 只把真正的纠正记进 corrections.md：结构化表单答案（如方向卡片）是对提问的回答，已在对话与 decisions 里；
-     * 单纯的推进话术也不是纠正。其余（「背景太暗」「女主换短发」）照常追加。
+     * 只把非空且非结构化表单答案的用户文本记进 corrections.md。
      */
     static boolean isRealCorrection(String said) {
         if (said == null) return false;
         String text = said.strip();
-        if (text.isEmpty()) return false;
-        if (text.startsWith("[form answers")) return false;
-        return !ACKNOWLEDGEMENT.matcher(text).matches();
+        return !text.isEmpty() && !text.startsWith("[form answers");
     }
 
     private boolean recordAssistantReplyToSession(String sessionId, String userMessageId, String requestId, String reply,
@@ -817,9 +790,7 @@ public class ProjectCreationService {
         if (draftOnly && draftRequest.scope() != null) {
             // 范围以结构化段落进提示（契约 §12.2）：不依赖前端在用户原话后拼的那句时间说明。
             instruction = (instruction == null ? "按已有要求修改工程" : instruction) + "\n\n"
-                    + draftRequest.scope().promptBlock(versionSpec(projectId, currentVersion(projectId)), previewImage != null)
-                    + "\n多轨保留：本次是目标改稿，只改上述指定范围内的片段/画面；其余时间段、轨道、叠层、音频、字幕、样式与共享结构保持不动。"
-                    + "若旧工程被用户明确要求多轨化，只重构分组与命名，保持原画面内容与帧时序不变。\n";
+                    + draftRequest.scope().promptBlock(versionSpec(projectId, currentVersion(projectId)), previewImage != null) + "\n";
         }
         String specNote = projectSpecNote(project);
         if (!specNote.isEmpty()) {
@@ -831,12 +802,6 @@ public class ProjectCreationService {
                 ? "\n\n本轮只交付这一步的成果：可以用技能原工具生成样帧、短试片、音频/混音、自检截图，并把它们作为本步成果登记；"
                     + "但不要通过平台接口提交 FengMotion 正式成片版本或替用户出片，也不要推进后续步骤。"
                 : DRAFT_WORKFLOW_NOTE);
-        String paceNote = firstTurnNote(creationPace, previous == null && creationPace != null
-                        && !creationPace.isBlank() && currentVersion(projectId) == 0,
-                askOnly || (draftOnly && (draftRequest.skillStepRun() || draftRequest.target() != null
-                        || draftRequest.scope() != null || draftRequest.sourceTargets() != null)));
-        boolean waitForDirection = !paceNote.isEmpty() && "sketch".equals(creationPace);
-        if (!paceNote.isEmpty()) instruction = (instruction == null ? "" : instruction) + paceNote;
         creationStates.write(root, creationStates.state("running", intent, null, effectiveRefs, null, null, null, requestId, "analyzing"));
         if (requestId != null && !requestId.isBlank()) {
             creationTasks.updatePhase(requestId, "analyzing");
@@ -851,12 +816,9 @@ public class ProjectCreationService {
                     .withSkill(nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
                     /* 步骤元数据全程保留在请求上（草稿作业按它校验「只做这一步」）。 */
                     .withSkillStep(draftOnly ? draftRequest.skillStep() : null);
-            var agentResult = waitForDirection
-                    ? sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline, null, null, true)
-                    : draftOnly && (draftRequest.target() != null || draftRequest.sourceTargets() != null)
+            var agentResult = draftOnly && (draftRequest.target() != null || draftRequest.sourceTargets() != null)
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
-                    : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
-                            nonRenderMode ? null : filmRenders::readMeta, nonRenderMode ? null : filmRenders::probeRenderable);
+                    : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline, null, null);
             reply = agentResult.reply();
             TURN_ELAPSED.set(agentResult.elapsedMs());
             if (askOnly) {
@@ -868,14 +830,14 @@ public class ProjectCreationService {
                     creationTasks.updateCompleted(requestId, CreateOutcome.AWAITING_INFO, "awaiting_info", reply, null, null, savedReply.saved());
                 }
                 return new CreateOutcome(CreateOutcome.AWAITING_INFO, reply, agentResult.elapsedMs(), null, null, null,
-                        resources.resolved(), null, 0, List.of(), agentResult.skill(), savedReply.messageId());
+                        resources.resolved(), 0, List.of(), agentResult.skill(), savedReply.messageId());
             }
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
             // 若技能停点（awaiting_user）且本轮已真实改动了可预览工作稿（changed && hasEntry），
             // 则不进自动渲染，但按 EDITED 结案，避免前端误报「本轮没有改动工程」。
             boolean editedAwaitingDecision = agentResult.awaitingSkillDecision()
                     && agentResult.changed() && agentResult.hasEntry();
-            if (waitForDirection || (endsAsAskRound(agentResult, draftOnly) && !editedAwaitingDecision)) {
+            if (endsAsAskRound(agentResult, draftOnly) && !editedAwaitingDecision) {
                 /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
                 JsonNode asked = withSkill(sketchConclusion(agentResult.sketches(), requestId), agentResult.skill());
                 var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply, asked);
@@ -885,7 +847,7 @@ public class ProjectCreationService {
                     creationTasks.updateCompleted(requestId, CreateOutcome.AWAITING_INFO, "awaiting_info", reply, null, null, savedReply.saved());
                 }
                 return new CreateOutcome(CreateOutcome.AWAITING_INFO, reply, agentResult.elapsedMs(), null, null, null,
-                        resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
+                        resources.resolved(), agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
             }
 
             if (agentResult.changed()) scenes.recordDraft(projectId);
@@ -906,13 +868,7 @@ public class ProjectCreationService {
                     creationTasks.updateCompleted(requestId, CreateOutcome.EDITED, "edited", reply, null, null, savedReply.saved());
                 }
                 return new CreateOutcome(CreateOutcome.EDITED, reply, agentResult.elapsedMs(),
-                        null, null, null, resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
-            }
-
-            /* 出片前检查回灌一次后仍渲染不出来：不再跑注定失败的整片渲染，直接以白话原因结束。
-               改动已随工作副本写回项目，用户可以接着改。 */
-            if (agentResult.renderCheck() != null && agentResult.renderCheck().failed()) {
-                throw RenderCheck.failure(agentResult.renderCheck());
+                        null, null, null, resources.resolved(), agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
             }
 
             creationStates.write(root, creationStates.state("running", intent, reply, effectiveRefs, null, null, null, requestId, "rendering"));
@@ -937,7 +893,7 @@ public class ProjectCreationService {
 
             return new CreateOutcome(CreateOutcome.RENDERED, reply, agentResult.elapsedMs(),
                     rendered.artifactPath(), rendered.version(), rendered.result(), resources.resolved(),
-                    agentResult.checks(), agentResult.stillsUsed(), null, agentResult.skill(), savedReply.messageId());
+                    agentResult.stillsUsed(), null, agentResult.skill(), savedReply.messageId());
         } catch (RuntimeException failure) {
             if(!nonRenderMode) {
                 try {
@@ -1023,7 +979,7 @@ public class ProjectCreationService {
     public record CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                                 Long version, ProjectFilmRenderer.Result render,
                                 java.util.List<ResourceContextBuilder.ResolvedResource> resources,
-                                RequirementChecks.Result checks, int stillsUsed,
+                                int stillsUsed,
                                 java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill,
                                 String assistantMessageId) {
 
@@ -1035,33 +991,33 @@ public class ProjectCreationService {
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources,
-                             RequirementChecks.Result checks, int stillsUsed,
+                             int stillsUsed,
                              java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, sketches, skill, null);
+            this(state, reply, agentMs, artifactPath, version, render, resources, stillsUsed, sketches, skill, null);
         }
 
         /** 不带技能记录的写法：本轮没有用技能。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources,
-                             RequirementChecks.Result checks, int stillsUsed,
+                             int stillsUsed,
                              java.util.List<SketchCollector.Sketch> sketches) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, sketches, null, null);
+            this(state, reply, agentMs, artifactPath, version, render, resources, stillsUsed, sketches, null, null);
         }
 
         /** 不带方向样张的写法。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources,
-                             RequirementChecks.Result checks, int stillsUsed) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, null, null, null);
+                             int stillsUsed) {
+            this(state, reply, agentMs, artifactPath, version, render, resources, stillsUsed, null, null, null);
         }
 
-        /** 不带需求核对的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
+        /** 不带自检计数的写法（旧调用方）：自检次数未知记 -1。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, null, -1, null, null, null);
+            this(state, reply, agentMs, artifactPath, version, render, resources, -1, null, null, null);
         }
 
         /** 已出新片。 */

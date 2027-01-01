@@ -100,23 +100,12 @@ public final class DirectionContext {
      */
     static String uploadNote(int uploads, int carried) {
         if (uploads <= 0) {
-            return "附件：本轮**没有**任何上传附件（此前几轮也没有带上）。如果用户的需求或回答里提到了他上传的歌 / 图 / 视频，"
-                    + "而 resources-in-use.md 里没有，就在回复里如实说「没收到文件，请重新上传」，不要假装用上了，也不要出一部缺素材的片子。";
+            return "附件：本轮没有上传附件。";
         }
         if (carried > 0) {
-            return "附件：此前提问轮里用户上传的 " + carried + " 个文件已随本轮带上（本轮共 " + uploads
-                    + " 个），已放进工程，见 resources-in-use.md，照常使用；用作画面 / 音频的必须真的用进成片。";
+            return "附件：已带上此前上传的 " + carried + " 个文件（本轮共 " + uploads + " 个），见 resources-in-use.md。";
         }
-        return "附件：本轮带了 " + uploads + " 个上传文件，见 resources-in-use.md；用作画面 / 音频的必须真的用进成片。";
-    }
-
-    /** 用户本轮是不是已经给了方向：表单答案、样张选择或「直接做」。 */
-    static boolean answered(String text) {
-        if (text == null) return false;
-        String t = text.strip();
-        String lower = t.toLowerCase(java.util.Locale.ROOT);
-        return lower.startsWith("[form answers") || lower.startsWith("[sketch")
-                || t.startsWith("直接做") || t.contains("按推荐") || t.contains("直接开始");
+        return "附件：本轮带了 " + uploads + " 个上传文件，见 resources-in-use.md。";
     }
 
     private static String clip(String text, int max, String empty) {

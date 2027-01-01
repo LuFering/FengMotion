@@ -17,13 +17,15 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
-import { resolveProjectRoot } from './stills-budget.mjs'
-import { existsSync, lstatSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { shotAssembly, shotTracks } from './shot-assembly.mjs'
 import { KIT_IMPORT, kitProvenance, projectKitVersion } from './kit/resolve.mjs'
-import { BUDGET_EXHAUSTED, BUDGET_EXIT_CODE, consumeStillsBudget } from './stills-budget.mjs'
+
+function resolveProjectRoot(dir) {
+  try { return realpathSync(dir) } catch { return path.resolve(dir) }
+}
 
 import {
   cleanup,
@@ -68,14 +70,15 @@ async function main() {
   }
   const managed = Boolean(process.env.FENGMOTION_API_URL)
   if (managed) {
-    const allowed = ['project', 'entry', 'composition', 'stills', 'out-dir', 'stills-format', 'format', 'full-res', 'quality', 'props']
-    if (!args.stills || !args.project || resolveProjectRoot(args.project) !== resolveProjectRoot(process.cwd())
+    const allowed = ['project', 'entry', 'composition', 'stills', 'frame', 'out-dir', 'stills-format', 'format', 'full-res', 'quality', 'props']
+    if ((!args.stills && args.frame === undefined) || !args.project
         || Object.keys(args).some(key => !allowed.includes(key))) {
-      throw new Error('创作自检只允许在当前工作区使用 --stills')
+      throw new Error('创作自检请使用 --stills 或 --frame（禁止自行渲染完整 MP4）')
     }
-    args.project = process.cwd()
-    checkInside(process.cwd(), path.resolve('film.config.json'))
-    if (args.props) checkInside(process.cwd(), path.resolve(args.props))
+    const resolvedProject = resolveProjectRoot(args.project)
+    args.project = resolvedProject
+    checkInside(resolvedProject, path.resolve(resolvedProject, 'film.config.json'))
+    if (args.props) checkInside(resolvedProject, path.resolve(resolvedProject, args.props))
   }
 
   const timelineOnly = args['timeline-only'] === 'true'
@@ -85,7 +88,8 @@ async function main() {
      只出 PNG、不出视频、不登记版本，给创作 Agent 在交付前看几帧用。
      不传 --entry / --composition 时从项目的 film.config.json 读。 */
   const stillFrames = args.stills === undefined ? undefined : parseStills(args.stills)
-  if ((stillFrames || metaOnly) && args.project && (!args.entry || !args.composition)) {
+  const singleFrame = args.frame === undefined ? undefined : Number(args.frame)
+  if ((stillFrames || singleFrame !== undefined || metaOnly) && args.project && (!args.entry || !args.composition)) {
     const config = await readFilmConfig(path.resolve(args.project))
     args.entry ??= config.entry
     args.composition ??= config.compositionId
@@ -94,7 +98,7 @@ async function main() {
     emitResult({ ok: false, error: '缺少 --out-dir（静图输出目录）' })
     process.exit(2)
   }
-  if (!args.project || !args.entry || !args.composition || (!timelineOnly && !metaOnly && !stillFrames && !args.out)) {
+  if (!args.project || !args.entry || !args.composition || (!timelineOnly && !metaOnly && !stillFrames && singleFrame === undefined && !args.out)) {
     emitResult({ ok: false, error: (timelineOnly || metaOnly)
       ? '缺少 --project / --entry / --composition'
       : '缺少 --project / --entry / --composition / --out' })
@@ -126,7 +130,7 @@ async function main() {
 
   /* 输出目录必须在 chdir 到临时副本之前解析成绝对路径；
      也不能落进源码目录（src/、public/ 等）——那会改变源码指纹，被当成「改了工程」。 */
-  const stillsOutDir = stillFrames ? path.resolve(args['out-dir']) : undefined
+  const stillsOutDir = stillFrames ? path.resolve(projectDir, args['out-dir']) : undefined
   if (stillsOutDir) {
     const relative = path.relative(projectDir, stillsOutDir)
     if (managed) {
@@ -143,18 +147,6 @@ async function main() {
         && ['', 'src', 'public', 'components', 'scenes', 'styles', 'assets', 'renders'].includes(first)) {
       emitResult({ ok: false, error: `--out-dir 不能放在源码或产物目录里（收到 ${args['out-dir']}），请用 qa/passes/NN 之类的目录` })
       process.exit(2)
-    }
-  }
-
-  /* 自检硬上限：参数都合法后才计数（写错参数不扣次数），用完就不再出帧。
-     提示同时写进 stdout 结果与 stderr，退出码 3 区别于参数错误（2）与渲染失败（1）。 */
-  let stillsBudget
-  if (stillFrames) {
-    stillsBudget = await consumeStillsBudget(projectDir)
-    if (!stillsBudget.ok) {
-      process.stderr.write(stillsBudget.message + '\n')
-      emitResult({ ok: false, code: BUDGET_EXHAUSTED, error: stillsBudget.message, used: stillsBudget.used, limit: stillsBudget.limit })
-      process.exit(BUDGET_EXIT_CODE)
     }
   }
 
@@ -200,10 +192,7 @@ async function main() {
       process.stderr.write(String(error?.stack ?? error) + '\n')
       throw new Error(describeRenderError(error, workDir))
     })
-    const budget = stillsBudget?.enforced
-      ? { stillsBudget: { used: stillsBudget.used, limit: stillsBudget.limit, remaining: stillsBudget.remaining } }
-      : {}
-    emitResult({ ok: true, output: args.out ?? null, ...result, dependencies, ...budget })
+    emitResult({ ok: true, output: args.out ?? null, ...result, dependencies })
   } finally {
     await cleanup(workDir)
   }

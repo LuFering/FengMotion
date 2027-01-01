@@ -4,6 +4,13 @@
 
 ## 未发布
 
+- 封装 `fm-prompt-first` 为「内置通用工作流（`workflow v0.1.2`）」并打通全链路：上下文底座目录升级至 `frontend/workflow-v0.1.2`（保留旧目录名运行时回退），打包脚本与桌面壳同步升级；前端 `SkillPicker` 在未选技能且未停用默认工作流时明确显示「默认：内置通用工作流」；`SKILL.md` 补入两条正面创作启发（复杂场景分层美术 + 高清逐镜看图）；`SourceDraftService` 隔离通用项目与外部技能目录话术。
+- `workflow-v0.1.1` 按统一 `SKILL.md` 体系收口为默认内置「通用导演工作流」（`fm-prompt-first`）：未选用外部或垂类技能时默认启用（可在工作流页查看或停用），项目初始化不再预铺空的 `lookdev-brief.md` / `film-plan.md` / `quality-bar.md`；旧 Structured 7 阶段 JSON 门禁与校验脚本归档至 `docs/archive/workflow-v0.1.1-structured/`。修复 `application.yml` 默认工作流路径，升级 `AGENTS.md` 至 `v41`（默认技能路径仅在挂载时动态注入，避免显式关闭技能时误搜仓库）；前端对话标注支持「默认工作流」。
+- 第三轮收口清理（基于实测底片复盘）：无命中/降级检索不再向模型注入负向说教；项目指引升级至 `v39` 并移除死引用、硬编码 profile 名及通用项目中的外部技能目录串台/重复禁渲染提示；放宽 `render-project.mjs` 对执行目录 `cwd` 的硬锁并支持 `--frame`；放宽 `SourceTargetService` 字符级越界硬拒，保留语法与并发锁校验，允许同文件补充 `import` 与辅助代码。
+- 第二轮深度清理创作链路残留硬编码规则与人工约束：删除 `RequirementChecks` 正则核对引擎、`SkillRecommender` 关键词推荐、`StillsBudget` 截帧次数锁与许可接口、`CreationReferenceService` 叙事/宣传过滤与 `EXCLUDED_STYLE` 伪协议、`ProjectCreationService.ACKNOWLEDGEMENT` 正则、`UserWords.KEEP_DURATION` 威胁句及主链路隐式黑屏/试渲染阻断；前端移除 `continuationScopeMode` / `adjustPendingConfirm` 续改锁死与 `confirmRemoveGlobal` 二次确认，`StyleReferences` 取消注入排除风格文本协议。
+- 清理 Harness 硬编码意图路由与冗余约束：移除自然语言正则强切只读、表单回答暗中继承只读、关键词自动推荐技能与重复 3 遍的多轨/微管理提示词；取消工作台普通改稿默认开启 `botDispatch`（显式 `@成员` 不受影响）。
+- 项目指引升级至 v38 并精简环境上下文摘要；修复已落盘环境实拍图在无新版绑定或祖先软链工作区下误报 403 裂图的问题；后端 4xx/5xx 请求日志补充请求路径以便排查。
+
 - 修复同一对话在只读规划（Plan）与正式制作之间切换，或切换工作目录/模型/推理强度时，热进程池未关闭同会话旧进程导致 Codex 自锁并报错「会话正被其他客户端占用」的问题；`compactSession` 路径同步清理同会话残留热进程。
 - 修复工作区上层目录为符号链接（如软链至数据盘）时，`ManagedPaths` 误拦导致保存工程快照、实时预览与出片报「快照目录不能是符号链接」的问题；锚点目录自身及项目内部子路径仍严格禁止符号链接与越界。
 - 可按时间段试看片段、对照前后画面和音量变化，单独试排中文标题。预览缺少导出时可查看实际可用的名称。

@@ -145,29 +145,32 @@ class AgentGuideRuntimeTest {
     }
 
     @Test
-    @DisplayName("v32：通用薄底座中立列出工具入口与 cel80/CINEMA3D，并禁止出片模式下重复自渲整片")
+    @DisplayName("v39：精简通用底座，移除冗余微管理、死引用与硬编码 profile 名")
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v37 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v41 -->", ProjectDirectoryService.GENERATED_MARKER);
         assertTrue(guide.contains("review.mjs --from"));
         assertTrue(guide.contains("不限制具体框架"));
         assertTrue(guide.contains("registerHitRegions"));
         assertTrue(guide.contains("defineFilmManifest"));
         assertTrue(guide.contains("`three` / `simplex-noise` / `roughjs`"));
         assertTrue(guide.contains("preserveDrawingBuffer: true"));
-        assertTrue(guide.contains("30 秒样片") && guide.contains("同步歌词"));
-        assertTrue(guide.contains("每完成一幕") && guide.contains("DOM/SVG"));
-        assertTrue(guide.contains("英雄帧（Lookdev"));
+        assertFalse(guide.contains("30 秒样片"), "应移除硬编码首轮微管理提问");
+        assertFalse(guide.contains("每完成一幕"), "应移除 2-3 分钟强制接幕微管理");
+        assertFalse(guide.contains("英雄帧（Lookdev"), "应移除强迫性 Lookdev 流程要求");
+        assertFalse(guide.contains("0.2s–0.4s 动作条"), "应移除强迫性动作条抽帧要求");
+        assertFalse(guide.contains("真实多轨与改稿"), "不应残留已删章节死引用");
+        assertFalse(guide.contains("wallstreet-seek"), "不应硬编码具体项目 profile 名");
+        assertTrue(guide.contains("不必把零碎元素强拆成大量轨道"));
         assertTrue(guide.contains("lemo:*"));
         assertTrue(guide.contains("FilmPostCanvas"));
         assertTrue(guide.contains("CEL80.md"));
         assertTrue(guide.contains("createCinema3DEngine"));
         assertTrue(guide.contains("createCinema3DPost"));
         assertTrue(guide.contains("CINEMA3D.md"));
-        assertTrue(guide.contains("不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4"));
+        assertTrue(guide.contains("无需运行不带 `--stills` 的 `render-project.mjs`"));
         assertFalse(guide.contains("worlds/"), "3D 片场方法论应归属 fm-cinema-3d 技能与 CINEMA3D.md，不应塞在通用 AGENTS.md");
-        assertTrue(guide.contains("0.2s–0.4s 动作条"));
         assertTrue(guide.contains("按技能原文自身的步骤顺序与用户自然对话推进"));
         assertTrue(guide.contains("video_rhythm.py"));
         assertTrue(guide.contains("window.fengmotionTimeline"));
@@ -179,20 +182,14 @@ class AgentGuideRuntimeTest {
     }
 
     @Test
-    @DisplayName("v34：新制作默认真实命名多轨，不要求空轨/假轨；旧工程多轨化保持时序，目标改稿只改指定片段")
+    @DisplayName("v39：简洁说明时间线轨道映射机制，不再强迫零碎多轨")
     void guideExplainsRealMultiTrackAndScopedEdits() throws Exception {
         String guide = guide("p-multitrack");
-        assertTrue(guide.contains("## 真实多轨与改稿"));
-        assertTrue(guide.contains("<Sequence name=\"背景\" from={…} durationInFrames={…}>"));
-        assertTrue(guide.contains("稳定可辨的语义名"));
-        assertTrue(guide.contains("不要求也不生成空轨、空 Sequence 或假轨"));
-        assertTrue(guide.contains("单层或整片简单画面保留一条真实轨道即可"));
-        assertTrue(guide.contains("最多 60 轨/400 片段"));
-        assertTrue(guide.contains("旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分重构"));
-        assertTrue(guide.contains("保持原画面内容、总时长、帧时序、叠放顺序与动画不变"));
-        assertTrue(guide.contains("目标改稿只改指定时间段/区域/JSX 片段"));
-        assertTrue(guide.contains("其他轨道、叠层、音频、字幕、样式与时间轴保持不动"));
-        assertTrue(guide.contains("window.fengmotionTimeline"), "Remotion 指引也交代原生页面分支用真实 timeline 声明");
+        assertTrue(guide.contains("## 时间线轨道与改稿"));
+        assertTrue(guide.contains("<Sequence name=\"...\">"));
+        assertTrue(guide.contains("不必把零碎元素强拆成大量轨道"));
+        assertTrue(guide.contains("局部改稿只改目标范围"));
+        assertTrue(guide.contains("window.fengmotionTimeline"), "Remotion 指引也交代原生页面分支可按需导出 timeline");
     }
 
     @Test
@@ -224,7 +221,7 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("照常按 `SKILL.md` 执行"));
         assertTrue(guide.contains(com.fengmotion.server.harness.client.DshNarration.GUIDE_HEADING));
         for (String noise : new String[]{"project-starter.mjs", "@fengmotion/kit`（", "render-project.mjs", "sketches/01",
-                "$FENGMOTION_API_URL/assets", "/renders\"", "validate-shot-plan.mjs", "霓虹"}) {
+                "$FENGMOTION_API_URL/assets", "/renders\"", "fm-prompt-first", "霓虹"}) {
             assertFalse(guide.contains(noise), "原生技能指引不应包含：" + noise);
         }
         assertTrue(guide.length() < 3500, "原生技能指引应保持精简，实际=" + guide.length());
@@ -232,7 +229,7 @@ class AgentGuideRuntimeTest {
     }
 
     @Test
-    @DisplayName("原生精简指引：默认声明真实命名轨道、不造空轨/假轨，旧工程多轨化与目标改稿保留其余层")
+    @DisplayName("原生精简指引：简洁说明 timeline 导出与局部改稿边界")
     void nativeGuideExplainsRealTracksWithoutEmptyOrFakeOnes() throws Exception {
         configureRuntime();
         Path dir = tempDir.resolve("p-native-tracks");
@@ -241,18 +238,11 @@ class AgentGuideRuntimeTest {
         assertEquals(ProjectDirectoryService.GuideUpgrade.WRITTEN, service.upgradeAgentGuide(dir, "p-native-tracks"));
         String guide = Files.readString(dir.resolve("AGENTS.md"));
         assertTrue(guide.startsWith(ProjectDirectoryService.GENERATED_MARKER + ProjectDirectoryService.NATIVE_PROFILE_MARKER));
-        assertTrue(guide.contains("## 真实多轨与改稿"));
-        assertTrue(guide.contains("新制作默认把页面里可独立控制的叠层/分段"));
+        assertTrue(guide.contains("## 时间线轨道"));
         assertTrue(guide.contains("window.fengmotionTimeline"));
-        assertTrue(guide.contains("唯一稳定 `id` 与可辨 `name`"));
-        assertTrue(guide.contains("同轨按时间不重叠且不越界"));
-        assertTrue(guide.contains("不要求也不写空轨、空 clips 或假轨"));
-        assertTrue(guide.contains("单层或无需分段时可省略元数据由默认整片轨呈现"));
-        assertTrue(guide.contains("母带混音不拆假音轨"));
-        assertTrue(guide.contains("旧工程默认保持现状，只有用户主动要求多轨化时才补声明"));
-        assertTrue(guide.contains("保持原画面内容、总时长与帧时序不变"));
-        assertTrue(guide.contains("目标改稿只改指定时间段/区域/片段"));
-        assertTrue(guide.contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
+        assertTrue(guide.contains("不必把零碎元素强拆成大量轨道"));
+        assertTrue(guide.contains("单层画面可省略元数据"));
+        assertTrue(guide.contains("局部改稿只改目标范围"));
         assertTrue(guide.length() < 3500, "原生精简指引仍应保持精简，实际=" + guide.length());
     }
 

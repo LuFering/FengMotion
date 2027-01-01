@@ -159,7 +159,7 @@ export function startDemoRun(
       if (status === 'failed') {
         // Validate before initializing or changing the project.
       } else if (callbacks.projectId && (callbacks.prompt ?? '').trim()) {
-        emit('progress', 'running', '正在建立 workflow-v0.1.1 创作上下文（写入 prompt.original.md）…')
+        emit('progress', 'running', '正在建立 workflow-v0.1.2 创作上下文（写入 prompt.original.md）…')
         try {
           const outcome = await studioHttpApi().workflowContext.init(callbacks.projectId, callbacks.prompt)
           const state = outcome.state
@@ -176,7 +176,7 @@ export function startDemoRun(
             emit('build', 'building', `需求与已有原文一致，上下文无变化：${state.files.length} 个文件，原文 ${state.promptLength} 字。`)
           } else {
             emit('build', 'building', `创作上下文已就绪：${state.files.length} 个文件，原文 ${state.promptLength} 字。`
-              + `workflow-v0.1.1 工具${state.toolAvailable ? '可用' : '未找到（请检查配置）'}。`)
+              + `workflow-v0.1.2 工具${state.toolAvailable ? '可用' : '未找到（请检查配置）'}。`)
           }
         } catch (error) {
           /* 上下文没建起来就不该继续假装在创作 —— 直接失败，并说明原因。 */
@@ -190,7 +190,7 @@ export function startDemoRun(
            以前这里会用模板占位建出一个「已就绪」，用户以为存好了原文。 */
         status = 'failed'
         emit('error', 'failed', '缺少创作需求：请先在「制作要求」里写下这次想做什么，'
-          + 'workflow-v0.1.1 需要 prompt.original.md 保存你的原文，而不是模板占位。')
+          + 'workflow-v0.1.2 需要 prompt.original.md 保存你的原文，而不是模板占位。')
       }
 
       const runnable = status === 'failed' ? [] : (order ?? [])
@@ -303,7 +303,7 @@ export function startDemoRun(
       if (status === 'completed') emit('complete', 'completed', createdArtifact
         ? `运行结束：已产出真实视频（版本 v${createdArtifact.version}，${createdArtifact.width}×${createdArtifact.height}）。其余节点的产物为界面快照，不代表已有对应文件。`
         : contextInfo
-          ? `运行结束：已建立 workflow-v0.1.1 创作上下文（${contextInfo.files.length} 个文件），但**没有真实渲染**——「制作与渲染」节点未连到项目或未执行。`
+          ? `运行结束：已建立 workflow-v0.1.2 创作上下文（${contextInfo.files.length} 个文件），但**没有真实渲染**——「制作与渲染」节点未连到项目或未执行。`
           : '运行结束：产物均为工作稿/引用/请求记录快照；未接入真实渲染，没有视频生成。')
       if (status === 'cancelled') emit('cancelled', 'cancelled', '演示运行已取消；已生成的产物保留在本次运行记录中。')
     }

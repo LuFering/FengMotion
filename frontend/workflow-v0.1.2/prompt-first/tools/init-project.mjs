@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prompt-first 项目初始化/检查（v0.1.1，无依赖）
+ * Prompt-first 项目初始化/检查（workflow v0.1.2，无依赖）
  *
  * 用法：
  *   node tools/init-project.mjs <project-dir> --film-id <id> [--prompt-file <path>] [--force]
@@ -89,9 +89,6 @@ if (promptFile) {
 }
 writeIfMissing('corrections.md', readTemplate('corrections.md'));
 writeIfMissing('decisions.md', readTemplate('decisions.md'));
-writeIfMissing('lookdev-brief.md', readTemplate('lookdev-brief.md'));
-writeIfMissing('quality-bar.md', readTemplate('quality-bar.md'));
-writeIfMissing('film-plan.md', readTemplate('film-plan.md'));
 
 const projectJson = path.join(projectDir, 'project.json');
 if (!fs.existsSync(projectJson) || force) {
@@ -106,4 +103,4 @@ if (!fs.existsSync(projectJson) || force) {
 }
 
 console.log(`✓ Prompt-first 项目就绪：${projectDir}`);
-console.log('  下一步：把用户原始提示词逐字放入 prompt.original.md；先写 lookdev-brief.md 并做 1–3 张测试帧，再按 prompts/creator.md 开始。');
+console.log('  说明：lookdev-brief.md / film-plan.md / quality-bar.md 与 qa/passes/NN/notes.md 按需创建；创作方法见内置通用工作流（workflow v0.1.2）。');

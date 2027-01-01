@@ -7,7 +7,7 @@ import {
 } from '@/features/chat/model/draft/draftStore'
 
 function emptyDraft(): SessionDraft {
-  return { text: '', attachments: [], targetSnapshot: null, continuationScopeMode: null, pendingSubmission: null, updatedAt: Date.now() }
+  return { text: '', attachments: [], targetSnapshot: null, pendingSubmission: null, updatedAt: Date.now() }
 }
 
 /* 草稿存储的实现按职责拆在 model/draft/ 下（类型、等价判断、本机持久化、逐字段版本、存储本体），

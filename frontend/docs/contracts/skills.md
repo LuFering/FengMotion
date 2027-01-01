@@ -44,11 +44,11 @@
 
 ## 4. 本轮实际用了哪个技能
 
-任务结果（及会话消息里保存的出片结论）新增 `skill?: {id, name, mode, builtin?, recommended?, reason?, matchedRecommendation?}`，`mode` ∈ `forced` / `kept` / `auto`；本轮没用技能时不出现。`auto` 模式下只有 Agent 真的选用了清单里的某个技能才会出现。
+任务结果（及会话消息里保存的出片结论）新增 `skill?: {id, name, mode, builtin?, recommended?, reason?, matchedRecommendation?}`，`mode` ∈ `forced` / `kept` / `default` / `auto`；本轮没用技能时不出现。`default` 表示未选用外部或垂类技能时默认启用「内置通用工作流」（`workflow v0.1.2` / `fm-prompt-first`），不写入 `.fengmotion/skill-choice.json`。前端 `SkillPicker` 在无沿用记录且启用了 `fm-prompt-first` 时默认显示「默认：内置通用工作流」。`auto` 模式下只有 Agent 真的选用了清单里的某个技能才会出现。
 
-第九轮 N-SK-FLOW 新增的可选字段（旧字段不变）：`builtin: true` 表示用的是内置技能；`recommended` / `reason` 是本轮自动推荐的技能名与原因（§9.2，只在有推荐时出现）；`matchedRecommendation` 表示 Agent 实际用的就是推荐的那个。
+第九轮 N-SK-FLOW 新增的可选字段（旧字段不变）：`builtin: true` 表示用的是内置技能；`recommended` / `reason` 是历史自动推荐字段（当前已移除关键词自动推荐）。
 
-回复上方显示一行「本轮按『name』技能制作 · 你指定 / 沿用本项目 / 自动匹配」。
+回复上方显示一行「本轮按『name』技能制作 · 你指定 / 沿用本项目 / 默认工作流 / 自动匹配」。
 
 ## 5. 方向样帧
 
@@ -87,7 +87,7 @@
 
 ### 9.1 内置技能
 
-- 三套：`fm-promo-video`（产品宣传片）、`fm-music-video`（音乐卡点短片）、`fm-talking-video`（口播加字幕）。随应用分发（jar 内 `builtin-skills/`），启动时读进内存。
+- 五套内置技能：`fm-prompt-first`（通用导演默认工作流，Prompt-first 导演闭环）、`fm-promo-video`（产品宣传片）、`fm-music-video`（音乐卡点短片）、`fm-talking-video`（口播加字幕）、`fm-cinema-3d`（3D 电影叙事）。随应用分发（jar 内 `builtin-skills/`），启动时读进内存。
 - `GET /api/skills` 里排在最前，`builtin: true`，`source: "fengmotion/builtin"`，`packageId` 固定为 `00000000-0000-4000-8000-00000000b17e`。默认启用，停用与导入技能走同一个 `PUT /api/skills/{id}/enabled`。
 - 导入技能与内置目录同名时，导入方的 slug 自动加后缀（如 `fm-music-video-2`），互不覆盖。
 - 用到时与导入技能一样，只读复制进工作副本 `.fengmotion/skills/<目录>/`（§2）。

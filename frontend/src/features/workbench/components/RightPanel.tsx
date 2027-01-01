@@ -115,7 +115,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
   onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onOpenResourcePicker,
   onOpenReview, keepNotes, onResumeRequest,
   realModifyBusy, renderStartedAt = null, realModifyError: _realModifyError, onClearRealModifyError,
-  adjustPendingConfirm, canConfirmWholeProject: _canConfirmWholeProject, onConfirmWholeProject,
+  canConfirmWholeProject: _canConfirmWholeProject, onConfirmWholeProject: _onConfirmWholeProject,
   executionPhase = '', unsavedReplies = [], onRetrySaveReply, onRetrySaveAllReplies,
   getRoundOutcome, onClearRoundOutcome,
   homeTransfer = null, onHomeTransferConsumed,
@@ -159,7 +159,6 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     sourceMode: boolean
     realModifyError: string
     onClearRealModifyError: () => void
-    adjustPendingConfirm?: boolean
     canConfirmWholeProject?: boolean
     onConfirmWholeProject?: () => void
     /** 按用户消息 id 取该轮结论；取不到返回 null（不猜） */
@@ -331,7 +330,7 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
     chat.setDraft('')
     // 发送失败仍要复用截图。清空正文时不经过一次空目标，避免先删图再重写。
     if (sessionDraft.draft.targetSnapshot || sessionDraft.draft.intentAction === 'query') {
-      sessionDraft.updateDraft({ text: '', attachments: [], continuationScopeMode: null, pendingSubmission: null })
+      sessionDraft.updateDraft({ text: '', attachments: [], pendingSubmission: null })
     } else sessionDraft.clearDraft()
   }, [chat, sessionDraft])
 
@@ -957,20 +956,6 @@ export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, ste
               <HistoryVersionNotice onRestoreVersion={onRestoreVersion} onViewLead={onViewLead} preview={preview} projectVersionAuthoritative={projectVersionAuthoritative} projectVersionNumber={projectVersionNumber} />
             )}
             {keepNotes && <Button type="button" variant="ghost" size="xs" className="wb-keep-summary" onClick={() => onOpenReview('brief')}>始终保留：{keepNotes}</Button>}
-            {adjustPendingConfirm && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 my-1.5 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] border border-[color-mix(in_srgb,var(--warn)_25%,transparent)] text-xs text-[var(--warn)]">
-                <span>上一轮目标已清除，请选定新目标；或</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  className="px-2 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] font-medium text-[11px] text-[var(--warn)]"
-                  onClick={onConfirmWholeProject}
-                >
-                  确认整片修改
-                </Button>
-              </div>
-            )}
             {uploadsAvailable && (
               <input ref={uploadInputRef} type="file" multiple hidden
                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/flac,audio/ogg,audio/aac,.flac,.ogg,.aac,.srt,.lrc,.md,.txt"

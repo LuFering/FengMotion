@@ -34,11 +34,11 @@ const backendOut = path.join(outRoot, 'backend')
 const remotionSrc = path.resolve(repoRoot, '..', 'backend', 'remotion')
 const remotionOut = path.join(outRoot, 'remotion')
 const remotionModulesOut = path.join(remotionOut, 'node_modules')
-/* workflow-v0.1.1 创作工具：agent 的创作依据与校验工具都在这里。
+/* workflow-v0.1.2 创作底座工具：agent 的创作上下文初始化工具在这里。
    不随包带上的话，打包应用里后端找不到 workflow 目录，
    「建立创作上下文」直接失败 —— 开发态能跑不代表安装态能跑。 */
-const workflowSrc = path.resolve(repoRoot, '..', 'frontend', 'workflow-v0.1.1')
-const workflowOut = path.join(outRoot, 'workflow-v0.1.1')
+const workflowSrc = path.resolve(repoRoot, '..', 'frontend', 'workflow-v0.1.2')
+const workflowOut = path.join(outRoot, 'workflow-v0.1.2')
 /* ffmpeg / ffprobe：缩略图抽帧与音视频元数据探测。
    不随包带上的话，打包应用里素材页全是占位图标、时长显示「未知」——
    导入不会失败（后端有降级），但体验会明显退化，所以要一起带。
@@ -299,12 +299,12 @@ function buildRemotion() {
   cpSync(livePreviewSrc, livePreviewOut, { recursive: true })
 }
 
-/* ── 4. workflow-v0.1.1 创作工具 ──────────────────────────────── */
+/* ── 4. workflow-v0.1.2 创作底座工具 ──────────────────────────────── */
 function buildWorkflowTools() {
-  console.log('\n[4/8] 打包 workflow-v0.1.1 创作工具')
+  console.log('\n[4/8] 打包 workflow-v0.1.2 创作底座工具')
 
   if (!existsSync(workflowSrc)) {
-    throw new Error(`找不到 workflow-v0.1.1 目录：${workflowSrc}`)
+    throw new Error(`找不到 workflow-v0.1.2 目录：${workflowSrc}`)
   }
   rmSync(workflowOut, { recursive: true, force: true })
   /* 只拷工具、模板与说明，不拷 examples（那是校验用的夹具，
@@ -316,7 +316,7 @@ function buildWorkflowTools() {
   })
   const initTool = path.join(workflowOut, 'prompt-first', 'tools', 'init-project.mjs')
   if (!existsSync(initTool)) {
-    throw new Error(`workflow-v0.1.1 缺少 init-project 工具：${initTool}`)
+    throw new Error(`workflow-v0.1.2 缺少 init-project 工具：${initTool}`)
   }
   console.log('  工具与模板已复制（不含 examples 夹具）')
 }
@@ -504,8 +504,8 @@ function verify() {
   }
 
   const initTool = path.join(workflowOut, 'prompt-first', 'tools', 'init-project.mjs')
-  if (!existsSync(initTool)) throw new Error(`缺少 workflow-v0.1.1 init-project：${initTool}`)
-  console.log('  workflow-v0.1.1 工具: 就绪')
+  if (!existsSync(initTool)) throw new Error(`缺少 workflow-v0.1.2 init-project：${initTool}`)
+  console.log('  workflow-v0.1.2 工具: 就绪')
 
   for (const rel of ['video-shotcraft/scene-map.json', 'remotion-scenes/src/scenes', 'remotion-scenes/src/common',
     'shims/three-mock.ts', 'shims/motion-blur-mock.ts', 'public/textures/live']) {
@@ -519,15 +519,16 @@ function verify() {
   }
   console.log('  转写工具: 就绪（模型首次使用时下载）')
 
-  /* 内置三类片工作流（N-SK-FLOW）随 jar 分发：zip 中央目录里文件名不压缩，直接在字节里找即可，
+  /* 内置工作流随 jar 分发：zip 中央目录里文件名不压缩，直接在字节里找即可，
      不依赖 jar / unzip 命令（Windows 打包机上通常没有）。缺了不会报错，只是技能清单里少了内置技能。 */
   const jarBytes = readFileSync(jar)
-  for (const dir of ['fm-promo-video', 'fm-music-video', 'fm-talking-video']) {
+  const builtinDirs = ['fm-prompt-first', 'fm-promo-video', 'fm-music-video', 'fm-talking-video', 'fm-cinema-3d']
+  for (const dir of builtinDirs) {
     if (!jarBytes.includes(Buffer.from(`builtin-skills/${dir}/SKILL.md`))) {
       throw new Error(`后端 jar 缺少内置技能：builtin-skills/${dir}/SKILL.md（检查 backend/pom.xml 的 resources 配置）`)
     }
   }
-  console.log('  内置技能: 3 套已打进 jar')
+  console.log(`  内置技能: ${builtinDirs.length} 套已打进 jar`)
 
   const ffmpegBin = path.join(ffmpegOut, `ffmpeg${exe}`)
   if (existsSync(ffmpegBin)) {

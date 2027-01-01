@@ -52,7 +52,7 @@ class BotCrewTest {
         ReflectionTestUtils.invokeMethod(documents, "init");
         var ops = new ProjectOperationLock();
         var films = mock(ProjectFilmRenderService.class);
-        when(films.readMeta(any())).thenReturn(new RequirementChecks.Meta(30, 64, 64, 30));
+        when(films.readMeta(any())).thenReturn(new FilmMeta(30, 64, 64, 30));
         when(films.probeRenderable(any(), any(), anyLong(), anyLong())).thenAnswer(call -> {
             probes.countDown();
             assertTrue(probes.await(8, TimeUnit.SECONDS), "三名成员未同时进入试渲");
@@ -277,7 +277,7 @@ class BotCrewTest {
         var row = json.createObjectNode().put("trackId", "sub").put("botId", "subtitle")
                 .put("track", "captions/a.json").put("outputTrack", "captions/reflow-1.json");
         row.putObject("selection").put("atSeconds", 0.5);
-        var meta = new RequirementChecks.Meta(30, 64, 64, 30);
+        var meta = new FilmMeta(30, 64, 64, 30);
         var result = json.createObjectNode();
         BotProjectTasks.selectSample(row, result, meta);
         assertEquals(500, result.path("sampleMs").asLong());

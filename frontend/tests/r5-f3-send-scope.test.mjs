@@ -29,14 +29,14 @@ test('只提问：草稿级或快照级选择都得到 ask，请求体带 mode:"
   assert.equal(b.kind, 'ask', '快照里的意图优先')
 })
 
-test('只提问永远赢：确认整片、缺项目、本地草稿都不拦提问', () => {
-  for (const extra of [{ continuationScopeMode: 'whole_confirmed' }, { continuationScopeMode: 'target_required' }, { hasProject: false }, { isServerSession: false }]) {
+test('只提问永远赢：缺项目、本地草稿都不拦提问', () => {
+  for (const extra of [{ hasProject: false }, { isServerSession: false }]) {
     assert.equal(plan.resolveSendPlan({ targetSnapshot: null, draftIntent: 'query', ...extra }).kind, 'ask', JSON.stringify(extra))
   }
 })
 
-test('未选局部目标不再硬锁输入框，仅保留缺项目 / 会话未保存拦截态', () => {
-  assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, continuationScopeMode: 'target_required' }), { kind: 'modify', scope: 'project', target: null })
+test('未选局部目标默认畅通发送，仅保留缺项目 / 会话未保存拦截态', () => {
+  assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null }), { kind: 'modify', scope: 'project', target: null })
   assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, hasProject: false }), { kind: 'blocked', reason: 'missing_project' })
   assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, isServerSession: false }), { kind: 'blocked', reason: 'unsaved_session' })
 })
@@ -49,7 +49,7 @@ test('局部目标按快照真实 scope：selection → target，project 快照 
 test('占位词随模式；文案里不再出现「普通对话」', () => {
   assert.equal(plan.composerPlaceholderFor('modify'), '描述要怎么改…')
   assert.equal(plan.composerPlaceholderFor('ask'), '问点什么…')
-  for (const p of [{ kind: 'ask' }, { kind: 'modify', scope: 'project', target: null }, { kind: 'blocked', reason: 'missing_target' }]) {
+  for (const p of [{ kind: 'ask' }, { kind: 'modify', scope: 'project', target: null }, { kind: 'blocked', reason: 'missing_project' }]) {
     assert.doesNotMatch(JSON.stringify(plan.describeSendPlan(p)), /普通对话|这次不改工程/)
   }
 })

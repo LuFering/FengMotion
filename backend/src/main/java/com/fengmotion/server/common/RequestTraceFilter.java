@@ -26,7 +26,7 @@ public class RequestTraceFilter extends OncePerRequestFilter {
         long started=System.nanoTime();
         try { chain.doFilter(request,response); }
         finally {
-            if(response.getStatus()>=400) log.info("请求结束 requestId={} method={} status={} elapsedMs={}",id,request.getMethod(),response.getStatus(),(System.nanoTime()-started)/1_000_000);
+            if(response.getStatus()>=400) log.info("请求结束 requestId={} method={} path={} status={} elapsedMs={}",id,request.getMethod(),request.getRequestURI(),response.getStatus(),(System.nanoTime()-started)/1_000_000);
             if(previous==null) MDC.remove("requestId"); else MDC.put("requestId",previous);
         }
     }

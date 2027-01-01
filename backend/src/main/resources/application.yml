@@ -120,8 +120,8 @@ fengmotion:
       timeout-seconds: 30
 
   workflow:
-    # workflow-v0.1.1 目录
-    dir: ${FENGMOTION_WORKFLOW_DIR:FengMotion-desktop/frontend/workflow-v0.1.1}
+    # workflow-v0.1.2 目录（Prompt-first 项目上下文底座）
+    dir: ${FENGMOTION_WORKFLOW_DIR:frontend/workflow-v0.1.2}
     # agent 改工程单轮总时长上限（秒）：0 表示不设硬性总时长上限（由用户手动停止或引擎正常结束）；
     # 需要时仍可通过 FENGMOTION_AGENT_TIMEOUT 显式指定正整数秒数。
     agent-timeout-seconds: ${FENGMOTION_AGENT_TIMEOUT:0}

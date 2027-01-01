@@ -55,7 +55,6 @@ export function ComposeContextBar({ onLocateReference, onClearRange, onResetScop
         targetSnapshot={sessionDraft.draft.targetSnapshot}
         renderNoteDetails={close => <AnnotationDetails key={sessionDraft.draft.text} draft={sessionDraft.draft} close={close} />}
         draftIntent={sessionDraft.draft.intentAction}
-        continuationScopeMode={sessionDraft.draft.continuationScopeMode}
         hasProject={Boolean(projectId)}
         rangeSpan={sessionDraft.draft.targetSnapshot?.rangeSpan ?? null}
         references={references}

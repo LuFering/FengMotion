@@ -25,17 +25,10 @@ public class CreationReferenceService {
     /** 用户本轮选了「不用技能」：外围检索不召回技能，免得模型又按检索到的技能流程去做。 */
     static final List<String> NO_SKILL_KINDS = List.of("capability", "technique");
     static final int DEFAULT_LIMIT = 9;
-    /** 叙事/电影/MV 意图特征：通用流未要求数据/卡片/宣传片时，过滤 SaaS 宣传片卡片（shotcraft:*）噪声。 */
-    private static final java.util.regex.Pattern NARRATIVE_OR_MV_QUERY = java.util.regex.Pattern.compile(
-            "(?i)(?:\\bmv\\b|电影感|叙事|故事|音乐视频|副歌|歌词|歌曲|短片|动画|光影|氛围|雨夜|人物|情感|镜头语言)");
-    private static final java.util.regex.Pattern PROMO_OR_DATA_QUERY = java.util.regex.Pattern.compile(
-            "(?i)(?<!不像\\s?)(?<!不要\\s?)(?<!别做成\\s?)(?<!不是\\s?)(?<!非\\s?)(?:宣传片|产品介绍|saas|数据可视化|图表|看板|仪表板|柱状图|折线图|logo|品牌开场|卡片|ui\\s*演示|ppt)");
     private static final String STEP_RUN_PREFIX = "## 来源技能步骤运行";
     private static final String DIRECTION_CONTEXT_PREFIX = "## " + DirectionContext.HEADING;
 
     private final SemanticIndex semanticIndex;
-    private static final java.util.regex.Pattern EXCLUDED_STYLE = java.util.regex.Pattern.compile(
-            "(?m)^本轮排除风格[：:] *\\[((?:technique|capability):[\\w.:/-]{1,160})\\] *$");
 
     String resolveCandidates(Path projectRoot, String intent) {
         return resolveCandidates(projectRoot, intent, false);
@@ -58,47 +51,14 @@ public class CreationReferenceService {
         if (isNativePageProject(projectRoot) && !result.hits().isEmpty()) {
             result = filterHits(result, hit -> !("technique".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("kit-v2-")));
         }
-        if (skillsOff && isNarrativeWithoutPromo(query) && !result.hits().isEmpty()) {
-            result = filterHits(result, hit -> !("capability".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("shotcraft:")));
-        }
-
-        var excluded = EXCLUDED_STYLE.matcher(intent == null ? "" : intent).results()
-                .map(match -> match.group(1)).collect(java.util.stream.Collectors.toSet());
-        if (!excluded.isEmpty()) {
-            result = filterHits(result, hit -> !excluded.contains(hit.kind() + ":" + hit.id()));
-        }
         writeRetrievalLog(projectRoot, result);
         log.info("创作检索：status={} query={} 命中 {} 条 {}", result.status(),
                 abbreviate(query, 60), result.hits().size(),
                 result.hits().stream().map(hit -> hit.kind() + ":" + hit.id()).toList());
 
         switch (result.status()) {
-            case SERVICE_FAILED -> {
-                return toolInstructions.get()+"""
-                        （本轮语义检索不可用：向量服务调用失败。**这不等于「库里没有相关内容」**。
-                        你可以自行设计画面，但不要声称查过库、也不要编造库里没有的技法名；
-                        如需确认某条技法是否存在，直接去技法库目录查。）
-                        """;
-            }
-            case INDEX_NOT_READY -> {
-                return toolInstructions.get()+"""
-                        （本轮语义检索不可用：索引尚未建立。**这不等于「库里没有相关内容」**。
-                        可以自行设计画面，但不要声称查过库、也不要编造库里没有的技法名。）
-                        """;
-            }
-            case SUCCESS_NO_MATCH -> {
-                return toolInstructions.get()+"""
-                        （本轮已检索技法库与能力库，确实没有相近条目。可以自行设计，
-                        但不要凭空引用库里不存在的技法名。）
-                        """;
-            }
-            case DEGRADED_LITERAL_NO_MATCH -> {
-                return toolInstructions.get()+"""
-                        （本轮语义检索不可用，改用索引原文做字面匹配，也没有结果。
-                        **这不等于「库里没有相关内容」** —— 字面匹配不懂同义词，
-                        「眩晕感」搜不到「多莉变焦」属于正常。可以自行设计画面，
-                        但不要声称查过库、也不要编造库里没有的技法名。）
-                        """;
+            case SERVICE_FAILED, INDEX_NOT_READY, SUCCESS_NO_MATCH, DEGRADED_LITERAL_NO_MATCH -> {
+                return "";
             }
             case DEGRADED_LITERAL_WITH_HITS -> {
             }
@@ -109,21 +69,10 @@ public class CreationReferenceService {
         boolean degraded = result.status() == RetrievalResult.Status.DEGRADED_LITERAL_WITH_HITS;
         StringBuilder candidates = new StringBuilder();
         if (degraded) {
-            candidates.append("""
-                    下面是从技法库与能力库召回的字面匹配条目（**本轮语义检索不可用，
-                    这些只是原文里出现了相近的词，不代表语义相关**）：
-                    请自行判断是否真的贴合本轮需求，宁可不采用也不要硬套；
-                    不要编造库里没有的技法。
-                    完整检索记录见项目目录的 %s。
-                    """.formatted(RETRIEVAL_LOG));
+            candidates.append("可选参考（字面匹配，仅供参考，完整记录见 %s）：\n".formatted(RETRIEVAL_LOG));
         } else {
-            candidates.append("""
-                    下面是从技法库与能力库按这一轮需求召回的相关条目（不是用户指定，是可选参考）：
-                    用得上就照着做或借鉴，用不上就别硬套；不要编造库里没有的技法。
-                    完整检索记录见项目目录的 %s。
-                    """.formatted(RETRIEVAL_LOG));
+            candidates.append("可选参考（按本轮需求召回，完整记录见 %s）：\n".formatted(RETRIEVAL_LOG));
         }
-        candidates.append("相似度仅反映检索相关性。未指定画风时不能将最高分风格当作用户要求，用户指定的方向与排除项优先。\n");
         for (var hit : result.hits()) {
             candidates.append("- [").append(hit.kind()).append("] ").append(hit.id())
                     .append(degraded ? "（字面匹配 " : "（相似度 ")
@@ -135,7 +84,7 @@ public class CreationReferenceService {
 
     static String searchQuery(Path root,String intent) {
         String current=intent==null?"":intent;
-        for (String marker : List.of("\n\n## 可用技能", "\n\n## 技能接入", "\n\n必须满足的具体项", "\n\n本轮仅修改工作稿",
+        for (String marker : List.of("\n\n## 可用技能", "\n\n## 技能接入", "\n\n本轮仅修改工作稿",
                 "\n你当前直接在项目根目录工作", "\n本轮在独立工作稿副本中执行")) {
             int cut = current.indexOf(marker);
             if (cut >= 0) current = current.substring(0, cut);
@@ -159,8 +108,6 @@ public class CreationReferenceService {
                 current = stepUser;
             }
         }
-        if (EXCLUDED_STYLE.matcher(current).find()) current = EXCLUDED_STYLE.matcher(current).replaceAll("").strip();
-        if (EXCLUDED_STYLE.matcher(prompt).find()) prompt = EXCLUDED_STYLE.matcher(prompt).replaceAll("").strip();
         String query=current.isBlank()?prompt:current;
         // Short follow-up corrections still need the subject and visual context of the original brief.
         if(!current.isBlank()&&current.length()<80&&!prompt.isBlank()&&!current.equals(prompt))query=prompt+"\n"+current;
@@ -195,10 +142,6 @@ public class CreationReferenceService {
 
     static boolean isNativePageProject(Path root) {
         return com.fengmotion.server.project.service.ProjectDirectoryService.isNativeSkillProject(root);
-    }
-
-    static boolean isNarrativeWithoutPromo(String query) {
-        return query != null && NARRATIVE_OR_MV_QUERY.matcher(query).find() && !PROMO_OR_DATA_QUERY.matcher(query).find();
     }
 
     private static RetrievalResult filterHits(RetrievalResult result, java.util.function.Predicate<SemanticIndex.Hit> keep) {

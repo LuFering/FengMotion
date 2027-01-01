@@ -104,7 +104,6 @@ function submitArgs(over = {}) {
   const submitRealModify = spy(async () => true)
   const submitTimeSpan = spy(async () => true)
   const args = {
-    adjustPendingConfirm: false,
     aiModifyTargetCapability: { allowed: true },
     boundSessionId: 'sOwn',
     capturedPreview: { current: null },

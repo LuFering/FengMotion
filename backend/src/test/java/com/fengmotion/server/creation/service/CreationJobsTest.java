@@ -115,7 +115,7 @@ class CreationJobsTest {
   } finally { jobs.close(); }
  }
 
- @Test void formAnswersInheritPlanOnlyWhenPreviousTurnAskedInPlanMode() throws Exception {
+ @Test void formAnswersFollowExplicitRequestModeWithoutImplicitPlanOverride() throws Exception {
   var jdbc=new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+dir.resolve("plan-inherit.db")));
   var json=new ObjectMapper();var store=new LocalStateStore(jdbc,json);
   var init=LocalStateStore.class.getDeclaredMethod("init");init.setAccessible(true);init.invoke(store);
@@ -123,15 +123,10 @@ class CreationJobsTest {
   var projects=mock(ProjectRepository.class);
   when(projects.findById("p")).thenReturn(Optional.of(new Project("p","Intro",null,null,dir.toString(),Instant.now())));
 
-  var prevPlanReq=new CreateRequest("先制订一个准确方案",null,null,null,null,"prev-plan","sess-plan","m1",null,null,null,null,null,"draft");
+  var prevPlanReq=new CreateRequest("先制订一个准确方案",null,null,null,null,"prev-plan","sess-plan","m1",null,null,null,null,null,"ask");
   var prevPlanDoc=json.createObjectNode().put("state","awaiting_info").put("createdAt","2026-12-31T01:00:00Z");
   prevPlanDoc.set("request",json.valueToTree(prevPlanReq));
   store.put("creation-request","prev-plan","p",0,prevPlanDoc,false);
-
-  var prevDraftReq=new CreateRequest("直接做一条宣传片",null,null,null,null,"prev-draft","sess-draft","m1",null,null,null,null,null,"draft");
-  var prevDraftDoc=json.createObjectNode().put("state","awaiting_info").put("createdAt","2026-12-31T01:00:00Z");
-  prevDraftDoc.set("request",json.valueToTree(prevDraftReq));
-  store.put("creation-request","prev-draft","p",0,prevDraftDoc,false);
 
   var captured=new ArrayList<CreateRequest>();
   when(creation.createDraft(eq("p"),any())).thenAnswer(inv->{
@@ -141,18 +136,18 @@ class CreationJobsTest {
   });
   var jobs=new CreationJobs(store,tasks,creation,projects,mock(CreationSessionAccess.class),json);
   try {
-   var planAnswer=new CreateRequest("[form answers — q1]\n- 主题: A",null,null,null,null,"ans-plan","sess-plan","m2",null,null,null,null,null,"draft");
-   jobs.submit("p",planAnswer);
+   var answerDefault=new CreateRequest("[form answers — q1]\n- 主题: A",null,null,null,null,"ans-default","sess-plan","m2",null,null,null,null,null,"draft");
+   jobs.submit("p",answerDefault);
+   for(int i=0;i<100&&!Set.of("awaiting_info","edited").contains(jobs.get("p","ans-default").state());i++)Thread.sleep(10);
+   assertFalse(store.find("creation-request","ans-default").orElseThrow().data().path("request").hasNonNull("permissionMode"));
+
+   var answerExplicitPlan=new CreateRequest("[form answers — q2]\n- 风格: B",null,null,null,null,"ans-plan","sess-plan","m3",null,null,null,null,null,"draft",null,null,null,null,null,null,null,null,"plan");
+   jobs.submit("p",answerExplicitPlan);
    for(int i=0;i<100&&!Set.of("awaiting_info","edited").contains(jobs.get("p","ans-plan").state());i++)Thread.sleep(10);
    assertEquals("plan",store.find("creation-request","ans-plan").orElseThrow().data().path("request").path("permissionMode").asText());
-
-   var draftAnswer=new CreateRequest("[form answers — q2]\n- 风格: B",null,null,null,null,"ans-draft","sess-draft","m2",null,null,null,null,null,"draft");
-   jobs.submit("p",draftAnswer);
-   for(int i=0;i<100&&!Set.of("awaiting_info","edited").contains(jobs.get("p","ans-draft").state());i++)Thread.sleep(10);
-   assertFalse(store.find("creation-request","ans-draft").orElseThrow().data().path("request").hasNonNull("permissionMode"));
    assertEquals(2,captured.size());
+   assertTrue(captured.stream().anyMatch(r->r.requestId().equals("ans-default")&&!r.askOnly()));
    assertTrue(captured.stream().anyMatch(r->r.requestId().equals("ans-plan")&&r.askOnly()));
-   assertTrue(captured.stream().anyMatch(r->r.requestId().equals("ans-draft")&&!r.askOnly()));
   } finally { jobs.close(); }
  }
 

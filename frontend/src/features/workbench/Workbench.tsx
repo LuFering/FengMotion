@@ -688,7 +688,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
   useEffect(() => {
     if (!sessionDraft.draft.text.trim()) adoptedRefs.current.delete(sessionDraft.key)
   }, [sessionDraft.key, sessionDraft.draft.text])
-  const { liveTimeline, setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability } = useTimelineManifest({ activeLive: liveFrameReady ? live : null, backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady: previewReady || liveFrameReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding })
+  const { liveTimeline, setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability } = useTimelineManifest({ activeLive: liveFrameReady ? live : null, backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady: previewReady || liveFrameReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding })
   /* 新版本可能在播放器已经 ready 后才进入视图；不依赖 onReady 事件的触发顺序。 */
   const { toggleProblem } = useProblemTracking({ capturedPreview, pendingPlayback, previewMediaRef, previewReady, projectId, range, rangeVisual, references, sessionDraft, setExpandedProblemId, setLoopSpan, setNotice, setPendingPlayback, setPreviewDuration, setPreviewLocation, setPreviewReady, setPreviewTime, setReferences, setSequenceMovePending, viewedPreview })
   /* 问题定位：设为修改范围 + 在左栏内容页高亮那一行。监看与时间线不动 —— 它们放的是渲染切片，拿它对应真实内容会串。 */
@@ -806,7 +806,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
    * <p>此前所有提交都进演示路径，界面看起来「能用」，实际什么都没改。
    * 现在默认打真实接口；演示入口保留为独立按钮，标注清楚。</p>
    */
-  const { cancelTaskAndHold, handleConfirmWholeProject, startQueued, submit } = useWorkbenchSubmit({ ensureBoundSession, adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, engineBlockReason: resolvedEngine.blockReason, holdQueue: background || holdQueue, isLiveTask, onTargetEpochBump: bumpTargetEpoch, pendingSubmits, projectId, range, readOnlyPlan: resolvedEngine.readOnlyPlan, readOnlyPlanReason: resolvedEngine.readOnlyPlanReason, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, submissionEngine, submitRealModify, submitTimeSpan, targetEpochRef, targetEvaluation, tasks, threads })
+  const { cancelTaskAndHold, handleConfirmWholeProject, startQueued, submit } = useWorkbenchSubmit({ ensureBoundSession, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, engineBlockReason: resolvedEngine.blockReason, holdQueue: background || holdQueue, isLiveTask, onTargetEpochBump: bumpTargetEpoch, pendingSubmits, projectId, range, readOnlyPlan: resolvedEngine.readOnlyPlan, readOnlyPlanReason: resolvedEngine.readOnlyPlanReason, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, submissionEngine, submitRealModify, submitTimeSpan, targetEpochRef, targetEvaluation, tasks, threads })
   useEffect(() => { queuedSubmitRef.current = submit }, [submit])
   const { previewActions, runQuickAction, exportDeliverable, exportTarget } = useWorkbenchExport({ projectName: project.name, constraints, deliverableLead, exporting, focusFeedback, openReview, setConstraints, setExporting, setNotice, setWorkbenchDraftText, stageDeliverable, viewedPreview })
 
@@ -867,7 +867,7 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
         setScope('selection')
         setConstraints(old => ({ ...old, limitToSelection: true }))
         sessionDraft.updateDraft({
-          intentAction: 'modify', continuationScopeMode: null,
+          intentAction: 'modify',
           targetSnapshot: {
             scope: 'selection', version: source.baseVersion, versionSeries: 'scene', versionConfirmed: true,
             pinned: true, intentAction: 'modify', label, annotation: { label, source },
@@ -1221,7 +1221,6 @@ export function Workbench({ background = false, settingsOpen = false, chat, task
               sceneVersions.clearFailure()
               setStepBackPending({ target: ver, current: currentSceneState?.version ?? projectVersionNumber ?? 0 })
             }}
-            adjustPendingConfirm={adjustPendingConfirm}
             boundSessionId={boundSessionId}
             cancelQueued={cancelQueued}
             cancelTaskAndHold={cancelTaskAndHold}

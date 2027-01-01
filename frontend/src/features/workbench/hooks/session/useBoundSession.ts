@@ -64,7 +64,7 @@ export async function moveSessionDraft(projectId: string, fromSessionId: string 
   await whenDraftImagesRestored(draftKey(projectId, fromSessionId))
   const draft = getSessionDraft(projectId, fromSessionId)
   const text = ensureText ?? draft.text
-  if (text || draft.attachments.length || draft.targetSnapshot || draft.pendingSubmission || draft.permissionMode || draft.intentAction || draft.continuationScopeMode) {
+  if (text || draft.attachments.length || draft.targetSnapshot || draft.pendingSubmission || draft.permissionMode || draft.intentAction) {
     setSessionDraft(projectId, toSessionId, { ...draft, text })
   }
   clearSessionDraft(projectId, fromSessionId, false)

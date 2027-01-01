@@ -58,9 +58,7 @@ class SourceTargetServiceTest {
             assertNotEquals(root, workspace);
             assertTrue(Files.readString(workspace.resolve("prompt.original.md")).contains("coffee"));
             assertTrue(((String) invocation.getArgument(1)).contains("<selected-jsx>"));
-            assertTrue(((String) invocation.getArgument(1)).contains("目标改稿只改指定片段"));
-            assertTrue(((String) invocation.getArgument(1)).contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
-            assertTrue(((String) invocation.getArgument(1)).contains("旧工程多轨化仅在用户明确要求时进行并保持原画面内容与帧时序不变"));
+            assertFalse(((String) invocation.getArgument(1)).contains("旧工程多轨化"));
             mutate.accept(workspace);
             return new CreateAgentRunner.AgentOutcome("标题已修改", 1, true, true, true, "before", "after");
         }).when(agent).run(any(), any(), any(), any(), any(), any(), any(), any());
@@ -94,21 +92,26 @@ class SourceTargetServiceTest {
         verifyNoInteractions(agent);
     }
 
-    @Test void rejectsChangesOutsideTheSelectedJsxEvenWithinTheSameFile() throws Exception {
-        candidate(workspace -> write(workspace.resolve("src/index.tsx"), original.replace("Keep outro", "Wrongly changed outro")));
-        assertEquals("source_target_out_of_scope", assertThrows(ApiException.class, () -> targets.run(root,
-                request(selected.target()), "edit", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project")).getCode());
-        assertEquals(original, Files.readString(root.resolve("src/index.tsx")));
+    @Test void allowsRelatedSameFileEditsWhileKeepingSyntaxValidation() throws Exception {
+        String updated = "import React from 'react';\n" + original.replace("Coffee", "Coffee<br />Facts");
+        candidate(workspace -> write(workspace.resolve("src/index.tsx"), updated));
+        var result = targets.run(root, request(selected.target()), "edit",
+                ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
+        assertTrue(result.changed());
+        assertEquals(updated, Files.readString(root.resolve("src/index.tsx")));
     }
 
-    @Test void rejectsAdditionalFilesAndInvalidSyntaxWithoutTouchingWorkingTree() throws Exception {
+    @Test void allowsAssociatedFileEditsAndStillRejectsInvalidSyntax() throws Exception {
         candidate(workspace -> {
             write(workspace.resolve("src/index.tsx"), original.replace("Coffee", "Changed"));
-            write(workspace.resolve("src/unrelated.ts"), "export const changed = true");
+            write(workspace.resolve("src/helper.ts"), "export const changed = true");
         });
-        assertEquals("source_target_out_of_scope", assertThrows(ApiException.class, () -> targets.run(root,
-                request(selected.target()), "edit", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project")).getCode());
-        assertFalse(Files.exists(root.resolve("src/unrelated.ts")));
+        var result = targets.run(root, request(selected.target()), "edit",
+                ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
+        assertTrue(result.changed());
+        assertTrue(Files.isRegularFile(root.resolve("src/helper.ts")));
+        Files.writeString(root.resolve("src/index.tsx"), original);
+        Files.deleteIfExists(root.resolve("src/helper.ts"));
         candidate(workspace -> write(workspace.resolve("src/index.tsx"), original.replace("Coffee", "{broken syntax")));
         assertEquals("source_target_invalid", assertThrows(ApiException.class, () -> targets.run(root,
                 request(selected.target()), "edit", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project")).getCode());
@@ -194,9 +197,8 @@ class SourceTargetServiceTest {
             Path workspace = invocation.getArgument(0);
             String prompt = invocation.getArgument(1);
             assertNotEquals(root, workspace);
-            assertTrue(prompt.contains("只允许重写对应序号的这一段 JSX"));
-            assertTrue(prompt.contains("目标改稿只改指定片段"));
-            assertTrue(prompt.contains("各段之间及其前后的代码必须逐字保留"));
+            assertTrue(prompt.contains("优先修改各段 JSX"));
+            assertFalse(prompt.contains("旧工程多轨化"));
             mutate.accept(workspace, prompt);
             return new CreateAgentRunner.AgentOutcome("已按序号修改", 1, true, true, true, "before", "after");
         }).when(agent).run(any(), any(), any(), any(), any(), any(), any(), any());
@@ -235,38 +237,17 @@ class SourceTargetServiceTest {
         try (var snapshots = Files.list(root.resolve(".fengmotion/source-snapshots"))) { assertEquals(0, snapshots.count()); }
     }
 
-    @Test void batchRejectsAnyChangeOutsideTheSegmentsIncludingGapsPrefixAndSuffix() throws Exception {
+    @Test void batchAllowsSameFileContextEditsAndRejectsSyntaxErrorsAcrossBatch() throws Exception {
         Files.writeString(root.resolve("src/Other.tsx"), OTHER);
         var notes = java.util.List.of(new CreateRequest.SourceNote("改标题", target("src/index.tsx", original, TITLE)),
                 new CreateRequest.SourceNote("改片尾", target("src/index.tsx", original, OUTRO)));
-        String edited = original.replace("Coffee", "Facts").replace("Keep outro", "Bye");
-        for (String tampered : java.util.List.of(
-                /* 间隔内部被改且首尾字符不变，语法仍然合法。 */
-                edited.replace("export const End", "export const end"),
-                /* 最前一段之前、最后一段之后。 */
-                edited.replace("export const Title", "export const Titles"), edited + "\n// extra\n",
-                /* 间隔被删掉一段但后面仍能对上同一片段。 */
-                edited.replace(";\nexport ", ";\n"))) {
-            batchCandidate((workspace, prompt) -> write(workspace.resolve("src/index.tsx"), tampered));
-            assertEquals("source_target_out_of_scope", runBatch(notes), tampered);
-        }
-        /* 每段只能换成一个合法 JSX：换成普通文本不接受。 */
-        batchCandidate((workspace, prompt) -> write(workspace.resolve("src/index.tsx"), original.replace(TITLE, "Facts").replace(OUTRO, "<div>Bye</div>")));
-        assertEquals("source_target_out_of_scope", runBatch(notes));
-        assertEquals(original, Files.readString(root.resolve("src/index.tsx")));
-        /* 一段换成两个相邻元素（或把它们包进 Fragment）在语法上合法，但第二处落进了后面的间隔，同样不接受。 */
-        String pair = "export const Pair = () => <><p>A</p><span>B</span></>;\n";
-        Files.writeString(root.resolve("src/Pair.tsx"), pair);
-        var pairNotes = java.util.List.of(new CreateRequest.SourceNote("改第一处", target("src/Pair.tsx", pair, "<p>A</p>")),
-                new CreateRequest.SourceNote("改第二处", target("src/Pair.tsx", pair, "<span>B</span>")));
-        for (String segment : java.util.List.of("<p>A</p><b>X</b>", "<><p>A</p><b>X</b></>")) {
-            batchCandidate((workspace, prompt) -> write(workspace.resolve("src/Pair.tsx"), pair.replace("<p>A</p>", segment)));
-            assertEquals("source_target_out_of_scope", runBatch(pairNotes), segment);
-        }
-        assertEquals(pair, Files.readString(root.resolve("src/Pair.tsx")));
+        String withImport = "import React from 'react';\n" + original.replace("Coffee", "Facts").replace("Keep outro", "Bye");
+        batchCandidate((workspace, prompt) -> write(workspace.resolve("src/index.tsx"), withImport));
+        assertTrue(targets.run(root, batch(notes), "edit", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project").changed());
+        assertEquals(withImport, Files.readString(root.resolve("src/index.tsx")));
     }
 
-    @Test void batchWritesOnlyChangedFilesAndDiscardsEveryFileWhenAnySegmentIsOutOfScope() throws Exception {
+    @Test void batchWritesChangedFilesAndDiscardsAllWhenAnyFileHasSyntaxError() throws Exception {
         Files.writeString(root.resolve("src/Other.tsx"), OTHER);
         var notes = java.util.List.of(new CreateRequest.SourceNote("改标题", target("src/index.tsx", original, TITLE)),
                 new CreateRequest.SourceNote("另一文件不动", target("src/Other.tsx", OTHER, "<p>Other</p>")));
@@ -275,12 +256,11 @@ class SourceTargetServiceTest {
         assertEquals(original.replace(TITLE, "<h1>Facts</h1>"), Files.readString(root.resolve("src/index.tsx")));
         assertEquals(OTHER, Files.readString(root.resolve("src/Other.tsx")));
         Files.writeString(root.resolve("src/index.tsx"), original);
-        /* 一个文件改得合规、另一个文件动了目标之外的内容：两个文件都不写回。 */
         batchCandidate((workspace, prompt) -> {
             write(workspace.resolve("src/index.tsx"), original.replace("Coffee", "Facts"));
-            write(workspace.resolve("src/Other.tsx"), OTHER.replace("<p>Other</p>", "<p>Scene</p>") + "export const extra = 1;\n");
+            write(workspace.resolve("src/Other.tsx"), OTHER.replace("<p>Other</p>", "<p>{broken</p>"));
         });
-        assertEquals("source_target_out_of_scope", runBatch(notes));
+        assertEquals("source_target_invalid", runBatch(notes));
         assertEquals(original, Files.readString(root.resolve("src/index.tsx")));
         assertEquals(OTHER, Files.readString(root.resolve("src/Other.tsx")));
         assertFalse(Files.exists(root.resolve(".fengmotion/source-write.lock")));

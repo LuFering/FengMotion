@@ -331,7 +331,6 @@ function wholeProjectArgs(over = {}) {
   return {
     submitRealModify,
     args: {
-      adjustPendingConfirm: false,
       aiModifyTargetCapability: { allowed: true },
       boundSessionId: null,
       capturedPreview: { current: null },

@@ -767,7 +767,7 @@ public class BotProjectTasks {
     }
 
     // 成片抽样之外加验选区起始帧。字幕断行自带更精确的必验时间，优先保留。
-    static void selectSample(JsonNode row, ObjectNode result, RequirementChecks.Meta meta) {
+    static void selectSample(JsonNode row, ObjectNode result, FilmMeta meta) {
         if (result.has("sampleMs")) return;
         var selection = row.path("selection");
         var scope = row.path("scope");
@@ -781,7 +781,7 @@ public class BotProjectTasks {
                 .put("sampleEndMs", (long) Math.ceil((frame + 1) * 1000.0 / meta.fps()));
     }
 
-    private void probe(Path workspace, ObjectNode result, RequirementChecks.Meta meta) throws IOException {
+    private void probe(Path workspace, ObjectNode result, FilmMeta meta) throws IOException {
         var measured = new java.util.ArrayList<FrameAudit.Frame>();
         var check = RenderCheck.run(dir -> films.probeRenderable(dir, meta, result.path("sampleMs").asLong(-1),
                         result.path("sampleEndMs").asLong(-1)),

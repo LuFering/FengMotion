@@ -8,13 +8,13 @@
  * <p>所以四个可清理的字段各自记版本：文本、附件、目标、意图。
  * 只有「提交之后没被单独编辑过」的字段才清掉。</p>
  */
-export type EditableField = 'text' | 'attachments' | 'targetSnapshot' | 'intentAction' | 'continuationScopeMode'
+export type EditableField = 'text' | 'attachments' | 'targetSnapshot' | 'intentAction'
 export type FieldVersions = Record<EditableField, number>
 
 export const fieldVersions = new Map<string, FieldVersions>()
 
 const ZERO_VERSIONS: FieldVersions = {
-  text: 0, attachments: 0, targetSnapshot: 0, intentAction: 0, continuationScopeMode: 0,
+  text: 0, attachments: 0, targetSnapshot: 0, intentAction: 0,
 }
 
 export function versionsOf(key: string): FieldVersions {

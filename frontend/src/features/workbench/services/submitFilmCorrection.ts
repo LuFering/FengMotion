@@ -407,7 +407,6 @@ async function runFilmCorrection(
         correction:targetedCorrection ? correctionText : undefined,
         requestId:currentTaskId!, sessionId:effectiveSid, userMessageId,
         selection:submissionEngine,
-        ...(draftOnly ? { botDispatch: true } : {}),
         ...(draftOnly ? { outputMode: 'draft' as const } : {}),
         ...(draftBaseline ? { sourceHash:draftBaseline.sourceHash } : {}),
         ...(target?.sourceTargets ? { sourceTargets:target.sourceTargets } : target ? { target:target.target } : {}),

@@ -48,9 +48,9 @@ public class WorkflowToolRunner {
     private long timeoutSeconds;
 
     /**
-     * 解析 workflow-v0.1.1 根目录。
+     * 解析 workflow-v0.1.2 根目录（兼容回退旧的 workflow-v0.1.1 目录名）。
      *
-     * <p>未配置时按开发态布局推断（backend/../frontend/workflow-v0.1.1）。
+     * <p>未配置时按开发态布局推断（backend/../frontend/workflow-v0.1.2）。
      * 找不到返回 null，由调用方明确报错 —— 不做「静默跳过」，
      * 那样界面会以为已经初始化成功。</p>
      *
@@ -62,10 +62,12 @@ public class WorkflowToolRunner {
             candidates.add(Path.of(workflowDir));
         }
         Path cwd = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-        // 开发态：后端在 backend/，workflow-v0.1.1 在 frontend/workflow-v0.1.1
-        candidates.add(cwd.resolveSibling("frontend").resolve("workflow-v0.1.1"));
-        candidates.add(cwd.resolve("frontend").resolve("workflow-v0.1.1"));
-        candidates.add(cwd.resolve("workflow-v0.1.1"));
+        // 开发态：优先 workflow-v0.1.2，兼容历史 workflow-v0.1.1
+        for (String name : List.of("workflow-v0.1.2", "workflow-v0.1.1")) {
+            candidates.add(cwd.resolveSibling("frontend").resolve(name));
+            candidates.add(cwd.resolve("frontend").resolve(name));
+            candidates.add(cwd.resolve(name));
+        }
 
         for (Path candidate : candidates) {
             if (Files.isDirectory(candidate.resolve("prompt-first").resolve("tools"))) {
@@ -220,7 +222,7 @@ public class WorkflowToolRunner {
         Path root = resolveWorkflowRoot();
         if (root == null) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "workflow_unavailable",
-                    "找不到 workflow-v0.1.1 目录。请设置 fengmotion.workflow.dir 指向 frontend/workflow-v0.1.1");
+                    "找不到 workflow-v0.1.2 目录。请设置 fengmotion.workflow.dir 指向 frontend/workflow-v0.1.2");
         }
         return root;
     }

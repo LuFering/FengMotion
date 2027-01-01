@@ -214,14 +214,14 @@ public class ProjectFilmRenderService {
         return renderer.inspectCaptionBounds(workspace, configs.read(workspace), cues);
     }
 
-    RequirementChecks.Meta readMeta(Path root) {
+    FilmMeta readMeta(Path root) {
         var config = configs.read(root);
         if (config.shotTimeline() != null) {
             var timeline = config.shotTimeline();
-            return new RequirementChecks.Meta(timeline.durationInFrames(), timeline.width(), timeline.height(), timeline.fps());
+            return new FilmMeta(timeline.durationInFrames(), timeline.width(), timeline.height(), timeline.fps());
         }
         var meta = renderer.inspectMeta(root, config);
-        return new RequirementChecks.Meta(meta.durationInFrames(), meta.width(), meta.height(), meta.fps());
+        return new FilmMeta(meta.durationInFrames(), meta.width(), meta.height(), meta.fps());
     }
 
     /**
@@ -237,7 +237,7 @@ public class ProjectFilmRenderService {
         return probeRenderable(workspace, readMeta(workspace), -1, -1);
     }
 
-    List<Integer> probeRenderable(Path workspace, RequirementChecks.Meta meta, long startMs, long endMs) {
+    List<Integer> probeRenderable(Path workspace, FilmMeta meta, long startMs, long endMs) {
         var config = configs.read(workspace);
         List<Integer> frames = probeFrames(meta, startMs, endMs);
         for (var batch : FrameAudit.batches(frames)) renderer.renderStills(workspace, config, batch, workspace.resolve(RenderCheck.OUT_DIR));
@@ -245,7 +245,7 @@ public class ProjectFilmRenderService {
     }
 
     /** 额外核对首个实际变动的字幕区间。保留首、中、尾及原有采样上限。 */
-    static List<Integer> probeFrames(RequirementChecks.Meta meta, long startMs, long endMs) {
+    static List<Integer> probeFrames(FilmMeta meta, long startMs, long endMs) {
         int duration = meta.durationInFrames();
         var frames = FrameAudit.sample(duration, meta.fps());
         if (startMs < 0) return frames;

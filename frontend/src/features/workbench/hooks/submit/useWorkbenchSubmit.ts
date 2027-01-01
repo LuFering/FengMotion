@@ -30,7 +30,6 @@ import { resolveSubmitSkillChoice } from '@/features/workbench/services/submitFi
 import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
 
 export interface UseWorkbenchSubmitArgs {
-  adjustPendingConfirm: boolean
   aiModifyTargetCapability: CapabilityResult
   boundSessionId: string | null
   ensureBoundSession: (text: string) => Promise<{ sessionId: string | null; error?: string }>
@@ -100,7 +99,7 @@ export async function executeWorkbenchSubmit(
   const sourceTarget = isSourceTargetContext(sourceTargetOrOptions) ? sourceTargetOrOptions : undefined
   const options = explicitOptions ?? (!isSourceTargetContext(sourceTargetOrOptions) ? sourceTargetOrOptions : undefined)
   const skipTargetValidation = Boolean(options?.skipTargetValidation)
-  const { adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentSession, projectId, references, sessionDraft, setRealModifyError, spanModifyCapability, submissionEngine: currentEngine, submitRealModify: modify, submitTimeSpan: modifySpan, targetEpochRef, targetEvaluation, threads, activeSessionRef } = args
+  const { aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentSession, projectId, references, sessionDraft, setRealModifyError, spanModifyCapability, submissionEngine: currentEngine, submitRealModify: modify, submitTimeSpan: modifySpan, targetEpochRef, targetEvaluation, threads, activeSessionRef } = args
   /* 去向由唯一判定函数决定 —— 与对话区发送、与胶囊显示共用同一份结果。
      这里不再自己读一遍意图：两套顺序一旦分叉，界面就会说谎。 */
   const plan = resolveSendPlanFromDraft(sessionDraft.draft, Boolean(projectId))
@@ -138,11 +137,8 @@ export async function executeWorkbenchSubmit(
     return false
   }
 
-  /* 拦截态按真实原因说：缺目标（继续调整保护模式）与缺项目是两回事。 */
-  if (plan.kind === 'blocked' && !(skipTargetValidation && plan.reason === 'missing_target')) {
-    setRealModifyError(plan.reason === 'missing_target'
-      ? '继续调整已清空上一轮目标。请在播放器中框选画面或选择时间段；若确需调整整片工程，请点击【确认整片修改】后再提交。'
-      : '当前工作台没有可修改的项目，无法发起工程修改。')
+  if (plan.kind === 'blocked') {
+    setRealModifyError('当前工作台没有可修改的项目，无法发起工程修改。')
     return false
   }
 
@@ -327,12 +323,6 @@ export async function executeWorkbenchSubmit(
 
   /* 真实路径是默认。失败已由 submitRealModify 写好错误并保留输入；
      这里**不回退演示** —— 静默换成假执行会让用户以为改动生效了。 */
-  // 1. 若处于继续调整保护模式且没有有效可执行局部目标，严格拦截！
-  if (!skipTargetValidation && adjustPendingConfirm) {
-    setRealModifyError('继续调整已清空上一轮目标。请在播放器中框选画面或选择时间段；若确需调整整片工程，请点击【确认整片修改】后再提交。')
-    return false
-  }
-
   /* R5 F3-2 + #07 单一目标源：胶囊只显示目标快照，所以提交也只认快照 —— 没有快照就是整片；
      但如果草稿里明确存在局部目标快照，却找不到对应可执行引用，必须明确拦下提示重新选择，
      绝不悄悄降级为整片 submitRealModify(prompt)！ */
@@ -486,7 +476,6 @@ export function useWorkbenchSubmit(args: UseWorkbenchSubmitArgs) {
     setRealModifyError('')
     // 5. 同步更新共享草稿：确认整片模式，清空局部目标快照
     sessionDraft.updateDraft({
-      continuationScopeMode: 'whole_confirmed',
       targetSnapshot: null,
     })
     setNotice('已确认本轮修改范围为整片工程，已设置项目目标并清除局部选区约束。')

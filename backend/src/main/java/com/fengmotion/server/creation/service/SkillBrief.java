@@ -28,10 +28,11 @@ import lombok.extern.slf4j.Slf4j;
  * SKILL.md 路径），需求匹配时由它自己决定读取并照做。技能原文整目录只读复制进工作副本的
  * {@code .fengmotion/skills/<slug>/}，references/、template/、scripts/ 都在 —— 不再经过「映射」改写。</p>
  *
- * <p><strong>四种选择</strong>（{@link Mode}）：
+ * <p><strong>五种选择</strong>（{@link Mode}）：
  * <ul>
  *   <li>指定（forced）：用户在输入框选了某个技能，本轮必须按它做；</li>
  *   <li>沿用（kept）：项目此前选用过某技能，本轮用户没改选择 —— 回答提问、修改都照它的流程走；</li>
+ *   <li>默认（default）：未选用外部或垂类技能且无沿用记录时，默认采用内置通用工作流（workflow v0.1.2 / {@code fm-prompt-first}）；</li>
  *   <li>自动（auto）：列出全部启用的技能，Agent 自己判断用不用、用哪个；选中后写 {@code skill-used.txt} 回报；</li>
  *   <li>不用（none）：本轮不列技能。</li>
  * </ul>
@@ -51,7 +52,7 @@ public final class SkillBrief {
     private SkillBrief() { }
 
     /** 本轮的技能模式。 */
-    public enum Mode { FORCED, KEPT, AUTO, NONE }
+    public enum Mode { FORCED, KEPT, DEFAULT, AUTO, NONE }
 
     /**
      * 本轮的技能安排。
@@ -61,63 +62,36 @@ public final class SkillBrief {
      * @param listed   列给 Agent 的技能（自动模式为全部启用的；指定 / 沿用只有那一个；不用为空）
      */
     public record Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed,
-                       SkillRecommender.Recommendation recommendation,
                        ProjectWorkflowBindingService.Binding workflowBinding, boolean bindingDefault) {
         public Plan {
             listed = listed == null ? List.of() : List.copyOf(listed);
         }
 
         public Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed) {
-            this(mode, chosen, listed, null);
-        }
-
-        public Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed,
-                    SkillRecommender.Recommendation recommendation) {
-            this(mode, chosen, listed, recommendation, null, false);
+            this(mode, chosen, listed, null, false);
         }
 
         Plan withBinding(ProjectWorkflowBindingService.Binding binding, boolean useDefault) {
-            return new Plan(mode, chosen, listed, recommendation, binding, useDefault);
+            return new Plan(mode, chosen, listed, binding, useDefault);
         }
 
         static Plan none() {
             return new Plan(Mode.NONE, null, List.of());
-        }
-
-        /** 自动模式下带上后端推荐（推荐的技能必须在清单里）。 */
-        Plan withRecommendation(SkillRecommender.Recommendation rec) {
-            if (mode != Mode.AUTO || rec == null || !listed.contains(rec.skill())) return this;
-            return new Plan(mode, chosen, listed, rec, workflowBinding, bindingDefault);
         }
     }
 
     /**
      * 本轮实际按哪个技能做（回给前端：「本轮按『xxx』技能制作」）。
      *
-     * @param id   技能 id
-     * @param name 技能名
-     * @param mode forced / kept / auto
-     * @param builtin     是否内置技能
-     * @param recommended 自动模式下后端推荐的技能名（没有推荐为 null）；与 name 相同表示「按推荐自动匹配」
-     * @param reason      推荐原因（没有推荐为 null）
+     * @param id      技能 id
+     * @param name    技能名
+     * @param mode    forced / kept / default / auto
+     * @param builtin 是否内置技能
      */
-    public record Used(String id, String name, String mode, boolean builtin, String recommended, String reason) {
+    public record Used(String id, String name, String mode, boolean builtin) {
         public Used(String id, String name, String mode) {
-            this(id, name, mode, false, null, null);
+            this(id, name, mode, false);
         }
-    }
-
-    /**
-     * 按需求与附件给自动模式补上推荐（见 {@link SkillRecommender}）。非自动模式原样返回。
-     *
-     * @param plan      已 install 的安排
-     * @param text      本轮指令（含此前方向沟通）
-     * @param resources 本轮资源
-     */
-    public static Plan recommend(Plan plan, String text, ResourceContextBuilder.ResourceContext resources) {
-        if (plan == null || plan.mode() != Mode.AUTO) return plan;
-        return SkillRecommender.recommend(text, SkillRecommender.signals(resources), plan.listed())
-                .map(plan::withRecommendation).orElse(plan);
     }
 
     /**
@@ -157,7 +131,7 @@ public final class SkillBrief {
             log.info("指定的技能 {} 已停用或不存在，本轮按不用技能处理", requested);
             return Plan.none();
         }
-        /* 未显式选择时：已有项目选择则沿用；新项目无沿用记录时默认「不用技能」，仅在显式选「自动」时进入自动匹配。 */
+        /* 未显式选择时：已有项目选择则沿用；新项目无沿用记录（或旧技能已停用）时默认挂载内置通用工作流（workflow v0.1.2 / fm-prompt-first）。 */
         if (requested == null) {
             Choice previous = readChoice(projectRoot).orElse(null);
             if (previous != null && CreateRequest.SKILL_NONE.equals(previous.skillId())) return Plan.none();
@@ -165,6 +139,10 @@ public final class SkillBrief {
                 var kept = enabled.stream().filter(s -> s.id().equals(previous.skillId())).findFirst();
                 if (kept.isPresent()) return new Plan(Mode.KEPT, kept.get(), List.of(kept.get()));
             }
+            var defaultSkill = enabled.stream()
+                    .filter(s -> s.builtin() && com.fengmotion.server.skill.service.BuiltinSkills.DEFAULT_WORKFLOW_DIR.equals(s.slug()))
+                    .findFirst();
+            if (defaultSkill.isPresent()) return new Plan(Mode.DEFAULT, defaultSkill.get(), List.of(defaultSkill.get()));
             return Plan.none();
         }
         if (enabled.isEmpty()) return Plan.none().withBinding(binding, false);
@@ -209,7 +187,7 @@ public final class SkillBrief {
         if (ok.isEmpty()) return Plan.none().withBinding(plan.workflowBinding(), false);
         SkillCatalog.AvailableSkill chosen = plan.chosen() != null && ok.contains(plan.chosen()) ? plan.chosen() : null;
         if (plan.chosen() != null && chosen == null) return new Plan(Mode.AUTO, null, ok).withBinding(plan.workflowBinding(), false);
-        return new Plan(plan.mode(), chosen, ok, plan.recommendation(), plan.workflowBinding(), plan.bindingDefault());
+        return new Plan(plan.mode(), chosen, ok, plan.workflowBinding(), plan.bindingDefault());
     }
 
     /** 只替换临时工作副本中的旧映射指引，原项目的指引、源码、视频与历史全部保留。 */
@@ -255,6 +233,11 @@ public final class SkillBrief {
      */
     public static String instructionBlock(Plan plan) {
         if (plan == null || plan.listed().isEmpty()) return "";
+        if (plan.mode() == Mode.DEFAULT && plan.chosen() != null) {
+            return "\n\n## 默认工作流（" + cell(plan.chosen().name()) + " · workflow v0.1.2）\n"
+                    + "未选用其他技能时默认参考 `" + entry(plan.chosen())
+                    + "`（Prompt-first 导演方法，非硬门禁；**用户明确要求优先于流程建议**，简单短片无需补写规划文档）。\n";
+        }
         StringBuilder out = new StringBuilder("\n\n## 可用技能（FengMotion 内置与用户导入的成熟工作流，原文只读）\n\n");
         if (plan.workflowBinding() != null) {
             out.append(plan.bindingDefault() ? "**本轮严格沿用项目绑定的来源技能。**" : "**本轮显式技能选择只覆盖这一轮，项目默认绑定保持原样。**")
@@ -273,13 +256,6 @@ public final class SkillBrief {
                     .append("**一判断匹配就先写这个文件，再做别的**——这一轮只提问、出样帧、不改工程也要写。\n")
                     .append("- **都不匹配** → 不用技能，按 AGENTS.md 的常规方式做，不要写 `").append(USED_FILE).append("`。\n\n");
             default -> { }
-        }
-        if (plan.mode() == Mode.AUTO && plan.recommendation() != null) {
-            var rec = plan.recommendation();
-            out.append("参考建议：本次需求与「").append(cell(rec.skill().name())).append("」（").append(cell(rec.reason()))
-                    .append("，入口 `").append(entry(rec.skill())).append("`）相近；如果合适请按其 `SKILL.md` 执行并在 `")
-                    .append(USED_FILE).append("` 写 `").append(rec.skill().slug())
-                    .append("`，也可根据实际情况选用表中其他技能或不用技能。\n\n");
         }
         out.append("| 技能 | 一句话描述 | 入口 |\n|---|---|---|\n");
         for (var skill : plan.listed()) {
@@ -313,22 +289,19 @@ public final class SkillBrief {
      * @return 实际用的技能；没用时为空
      */
     public static Optional<Used> settle(Plan plan, String requested, Path workspace, Path projectRoot) {
-        var rec = plan.recommendation();
-        String recName = rec == null ? null : rec.skill().name();
-        String recReason = rec == null ? null : rec.reason();
         Used used = switch (plan.mode()) {
-            case FORCED -> new Used(plan.chosen().id(), plan.chosen().name(), "forced", plan.chosen().builtin(), null, null);
-            case KEPT -> new Used(plan.chosen().id(), plan.chosen().name(), "kept", plan.chosen().builtin(), null, null);
+            case FORCED -> new Used(plan.chosen().id(), plan.chosen().name(), "forced", plan.chosen().builtin());
+            case KEPT -> new Used(plan.chosen().id(), plan.chosen().name(), "kept", plan.chosen().builtin());
+            case DEFAULT -> new Used(plan.chosen().id(), plan.chosen().name(), "default", plan.chosen().builtin());
             case AUTO -> readUsed(workspace).flatMap(slug -> plan.listed().stream()
                     .filter(s -> s.slug().equals(slug)).findFirst())
-                    .map(s -> new Used(s.id(), s.name(), "auto", s.builtin(), recName, recReason)).orElse(null);
+                    .map(s -> new Used(s.id(), s.name(), "auto", s.builtin())).orElse(null);
             case NONE -> null;
         };
-        if (used == null && rec != null) {
-            log.info("自动模式推荐了技能「{}」但 Agent 没有选用（{}）", recName, recReason);
-        }
         // 有独立工作流绑定时，单轮 override 和 Agent 回报都不能改变项目默认或旧沿用记录。
         if (plan.workflowBinding() != null) return Optional.ofNullable(used);
+        // 默认内置工作流不写入 skill-choice.json，确保停用后即刻回退且 kept() 不误报为用户手动锁定。
+        if (plan.mode() == Mode.DEFAULT) return Optional.ofNullable(used);
         if (used != null) writeChoice(projectRoot, used.id(), used.name());
         else if (CreateRequest.SKILL_NONE.equals(requested)) writeChoice(projectRoot, CreateRequest.SKILL_NONE, null);
         /* 显式「自动」而 Agent 没选技能：清掉旧的沿用记录，下一轮不会又悄悄回到旧技能。 */

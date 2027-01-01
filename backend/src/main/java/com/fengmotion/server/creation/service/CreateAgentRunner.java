@@ -295,15 +295,6 @@ public class CreateAgentRunner {
                     if (!envBrief.isBlank()) {
                         built = built + "\n\n" + envBrief.strip();
                     }
-                    // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
-                    if (!shotTimeline && !hasSkillGuide && !externalSkillFlow && firstRound(projectRoot, intent)) {
-                        built = """
-                                这是新项目的第一轮：超过 60 秒的 MV 或长片要一次问清是否上同步歌词/字幕、先做 30 秒样片还是全片。只问未说明的部分。
-                                如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
-                                如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
-
-                                """ + built;
-                    }
                     cachedFull[0] = built;
                 }
             }
@@ -380,11 +371,11 @@ public class CreateAgentRunner {
         return intent == null || !intent.contains(DirectionContext.HEADING);
     }
 
-    /** 指令里属于用户原话的部分：切掉系统拼接的技能清单、需求清单与工作稿说明。 */
+    /** 指令里属于用户原话的部分：切掉系统拼接的技能清单与工作稿说明。 */
     static String userWords(String instruction) {
         if (instruction == null) return "";
         int cut = instruction.length();
-        for (String marker : List.of("\n\n## 可用技能", "\n\n必须满足的具体项", "\n本轮在独立工作稿副本中执行",
+        for (String marker : List.of("\n\n## 可用技能", "\n本轮在独立工作稿副本中执行",
                 "\n\n本轮仅修改工作稿")) {
             int at = instruction.indexOf(marker);
             if (at >= 0 && at < cut) cut = at;
@@ -400,20 +391,6 @@ public class CreateAgentRunner {
                其他通用映射指引中的外部渲染脚本不要执行，需要检查时用本项目检查入口。
                .fengmotion/skill-sources/ 里的历史组件源码只读；本轮绑定来源和原生页面优先，不得用旧摘要替换它们。
             """;
-
-    /**
-     * 真实多轨制作与改稿的统一约束，随首轮指令提供；AGENTS.md 也会写同一套事实。
-     *
-     * <p>只描述现有 Remotion Sequence 采集与原生 timeline 契约已支持的能力：
-     * 不要求空轨或假轨，旧工程不主动迁移，用户主动要求多轨化时只重构不改帧时序。</p>
-     */
-    static final String MULTITRACK_RULES = """
-               多轨规则（工程为 Remotion 或原生网页时；单层简单画面不为凑轨拆假层）：
-               - 新制作默认把可独立控制的叠层（背景、主体/角色、前景、图形/卡片、字幕/文字、图片/视频/音频素材）按真实存在的层拆成命名且稳定可辨的轨道：Remotion 用各自同级 `<Sequence name="…" from={…} durationInFrames={…}>`，`name` 用稳定语义名；原生网页用 `window.fengmotionTimeline`（schemaVersion 1、timeUnit seconds、durationSeconds 与 Composition 一致，track/clip 用唯一稳定 id、可辨名称、kind 与真实 start/duration，同轨不重叠，最多 60 轨/400 片段）。不要把无关层全塞进一个大 Sequence 或手写假清单。
-               - 只保留真实存在的层：不要求也不生成空轨、空 Sequence、空 clips 或假轨；母带混音不拆假音轨。
-               - 旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分或补声明，且只重构分组与命名，保持原画面内容、总时长、帧时序、叠放顺序与动画不变，不重新卡点。
-               - 目标改稿只改指定时间段/区域/JSX 片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动。
-               """;
 
     /**
      * 组装给 agent 的指令。
@@ -465,22 +442,20 @@ public class CreateAgentRunner {
                    技能自带画风范例源码（如 `examples/<风格>/scene.html`）时，动手画这种画风前完整读完对应范例，保持同等的代码工艺与画面层次。
                    技能自己的出图、试片、成片与自检脚本照常使用；技能渲染并配好音的成片就是交付物，用户可在工作台直接登记为版本。
                 """ : """
-                2. 修改 src/ 里的 Remotion 源码，让画面符合要求。可以新增或调整组件。
-                3. 确保 src/index.tsx 里 registerRoot 注册了一个 Composition，
-                   并在 film.config.json 写清 entry 与 compositionId（两个名字必须与实际一致）。
-                """) + (shotTimeline ? "" : MULTITRACK_RULES);
+                2. 若用户仍在征求方案、讨论方向或询问问题，直接给出清晰方案或提问卡即可，无需强行写代码。
+                3. 进入制作或修改时，更新 src/ 里的 Remotion 源码，并确保 src/index.tsx 注册的 Composition 与 film.config.json 里的 entry / compositionId 一致。
+                """);
         String acceptance = shotTimeline ? "合法的镜头清单、每个命名导出的 Shot 能通过装配与渲染。"
                 : externalSkillFlow ? "按所选技能完成本轮真实产出；确实缺少必要信息时清楚地提问。"
-                : "src/index.tsx 存在且能通过打包；film.config.json 的 entry 指向真实文件，compositionId 与代码里的 id 一致；"
-                        + "源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder。";
+                : "若本轮是在给方案或回答问题，回复清楚可执行即可；若本轮完成了制作或修改，src/index.tsx 存在且能通过打包，film.config.json 与代码里的 compositionId 一致，并已移除起步占位标记 fengmotion:starter-placeholder。";
 
         String stepOne = externalSkillFlow
                 ? "1. 用户原文在 prompt.original.md，之后的纠正在 corrections.md（较新的优先）。"
                 : "1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；仅当项目里已有用户确认过的规划笔记（如 decisions.md）时沿用。";
 
         String stepFour = externalSkillFlow
-                ? "4. 不要自己调用平台渲染接口或伪造假视频文件（技能自身的出图、试片与自检脚本照常可用）。"
-                : "4. 不要自己调用平台渲染接口或伪造视频文件 —— 正式出片由后端完成。";
+                ? "4. 技能自身的出图、试片与自检脚本照常使用。"
+                : "";
 
         return """
                 这一轮要做的事：%s
@@ -822,12 +797,12 @@ public class CreateAgentRunner {
      */
     public record AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                                boolean changed, String beforeHash, String afterHash,
-                               RequirementChecks.Result checks, int stillsUsed,
+                               int stillsUsed,
                                java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill,
                                RenderCheck.Result renderCheck, boolean awaitingSkillDecision) {
         public AgentOutcome(String reply,long elapsedMs,boolean hasEntry,boolean hasConfig,boolean changed,String beforeHash,String afterHash,
-                            RequirementChecks.Result checks,int stillsUsed,java.util.List<SketchCollector.Sketch> sketches,SkillBrief.Used skill,RenderCheck.Result renderCheck){
-            this(reply,elapsedMs,hasEntry,hasConfig,changed,beforeHash,afterHash,checks,stillsUsed,sketches,skill,renderCheck,false);
+                            int stillsUsed,java.util.List<SketchCollector.Sketch> sketches,SkillBrief.Used skill,RenderCheck.Result renderCheck){
+            this(reply,elapsedMs,hasEntry,hasConfig,changed,beforeHash,afterHash,stillsUsed,sketches,skill,renderCheck,false);
         }
         public AgentOutcome {
             sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
@@ -835,26 +810,26 @@ public class CreateAgentRunner {
         /** 不带出片前检查的写法：只改工作稿、精确目标或旧调用方。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                             boolean changed, String beforeHash, String afterHash,
-                            RequirementChecks.Result checks, int stillsUsed,
+                            int stillsUsed,
                             java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
-            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, checks, stillsUsed, sketches, skill, null);
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, stillsUsed, sketches, skill, null);
         }
         /** 不带技能记录的写法：本轮没有用技能。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                             boolean changed, String beforeHash, String afterHash,
-                            RequirementChecks.Result checks, int stillsUsed, java.util.List<SketchCollector.Sketch> sketches) {
-            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, checks, stillsUsed, sketches, null);
+                            int stillsUsed, java.util.List<SketchCollector.Sketch> sketches) {
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, stillsUsed, sketches, null);
         }
         /** 不带方向样张的写法：只提问又没做样张、或不经过工作副本的调用方。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                             boolean changed, String beforeHash, String afterHash,
-                            RequirementChecks.Result checks, int stillsUsed) {
-            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, checks, stillsUsed, null, null);
+                            int stillsUsed) {
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, stillsUsed, null, null);
         }
-        /** 不带需求核对与自检计数的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
+        /** 不带自检计数的写法（旧调用方）：自检次数未知记 -1。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                             boolean changed, String beforeHash, String afterHash) {
-            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, null, -1, null, null, null);
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, -1, null, null, null);
         }
     }
 

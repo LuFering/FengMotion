@@ -36,16 +36,21 @@ class ApprovalApiTest {
 
     @Test void compatibilityAndPlanFirst() throws Exception {
         assertEquals(PermissionMode.PLAN, json.readValue("{\"outputMode\":\"ask\"}", CreateRequest.class).permission());
+        assertEquals(PermissionMode.PLAN, json.readValue("{\"outputMode\":\"draft\",\"permissionMode\":\"plan\"}", CreateRequest.class).permission());
         assertEquals(PermissionMode.FULL_ACCESS, json.readValue("{}", CreateRequest.class).permission());
+        // 不再根据自然语言正则硬切只读模式：只有显式 ask / plan 才进入只读。
         for (String text : List.of("先出方案", "先制订一个准确方案", "先制定方案，不要改", "先给我看方案，不要开始制作")) {
             var req = json.treeToValue(json.createObjectNode().put("intent", text).put("outputMode", "draft")
-                    .put("permissionMode", "full_access").put("botDispatch", true), CreateRequest.class);
+                    .put("permissionMode", "full_access"), CreateRequest.class);
             req.validateOutputMode();
-            assertTrue(req.askOnly());
-            assertFalse(req.draftOnly());
+            assertFalse(req.askOnly());
+            assertTrue(req.draftOnly());
         }
-        for (String text : List.of("按方案做", "开始制作", "确认执行，按之前说的先出方案再制作"))
-            assertFalse(CreateRequest.requestsPlan(text));
+        var explicitPlan = json.treeToValue(json.createObjectNode().put("intent", "先给我看方案").put("outputMode", "draft")
+                .put("permissionMode", "plan").put("botDispatch", true), CreateRequest.class);
+        explicitPlan.validateOutputMode();
+        assertTrue(explicitPlan.askOnly());
+        assertFalse(explicitPlan.draftOnly());
         for (var mode : PermissionMode.values()) {
             var req = json.treeToValue(json.createObjectNode().put("permissionMode", mode.wire())
                     .put("requestId", "turn").put("sessionId", "session").put("harness", "codex"), CreateRequest.class);

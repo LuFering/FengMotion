@@ -67,35 +67,27 @@ public class SourceTargetService {
         try (var workspace = snapshots.createWorkspace(root, baseline, expected)) {
             copyContext(root, workspace.path());
             var notes=ProjectNotes.copyIn(root,workspace.path());
-            /* 上传附件先放进副本；越界检查改以「放好附件后」的指纹为基线，附件本身不算越界改动。 */
+            /* 上传附件先放进副本；以「放好附件后」的指纹作为变更基线，避免附件本身被误判为源码改动。 */
             resources = UploadReferences.prepare(workspace.path(), resources);
             String preparedHash = ProjectWorktreeService.fingerprint(workspace.path());
             String task = batch ? batchTask(instruction, request.sourceTargets()) : instruction + "\n\n精确修改目标：" + request.target().file() + ":" + request.target().line()
-                    + ":" + request.target().column() + "\n只允许重写下面这一段 JSX，其他源码、导入、全局样式与素材保持原样。"
-                    + "可自由调整此 JSX 的内部结构、表达式和属性；如果需要扩大范围请说明原因而不要修改其他位置。"
-                    + "目标改稿只改指定片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动；不要顺手做多轨重构，"
-                    + "旧工程多轨化仅在用户明确要求时进行并保持原画面内容与帧时序不变。\n"
+                    + ":" + request.target().column() + "\n优先修改下面这一段 JSX；如需在同文件补充 import、样式常量或辅助代码，可一并调整，其余无关内容保持原样。\n"
                     + "<selected-jsx>\n" + request.target().code() + "\n</selected-jsx>";
             var prepared = resources;
             java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> agent.run(workspace.path(),
                     task, prepared, request.previewImage(), projectId, request.sessionId(), request.requestId(), request.engineSelection());
             CreateAgentRunner.AgentOutcome outcome;
-            int stillsUsed;
-            try (var budget = StillsBudget.open(workspace.path(), true)) {
-                if (Boolean.TRUE.equals(request.botDispatch())) {
-                    // 选区副本独立续接，工程检查只出建议，不得绕过 checkedEdits 写入项目。
-                    try (var bots = new BotTurn(workspace.path(), projectId, request, botTasks, prepared)) {
-                        outcome = agent.withPersistentSession(workspace.path(), request.sessionId(), task, bots, run);
-                    }
-                } else outcome = run.get();
-                stillsUsed = budget.used();
-            }
+            if (Boolean.TRUE.equals(request.botDispatch())) {
+                // 选区副本独立续接，工程检查只出建议，不绕过副本校验与原子写回。
+                try (var bots = new BotTurn(workspace.path(), projectId, request, botTasks, prepared)) {
+                    outcome = agent.withPersistentSession(workspace.path(), request.sessionId(), task, bots, run);
+                }
+            } else outcome = run.get();
             CreationCancellation.requireRunning();
-            var editedFiles = checkedEdits(workspace.path(), targets, batch, preparedHash);
-            boolean changed = !editedFiles.isEmpty();
+            String updatedHash = ProjectWorktreeService.fingerprint(workspace.path());
+            boolean changed = !preparedHash.equals(updatedHash);
             if (changed) {
-                for (var entry : editedFiles.entrySet()) Files.writeString(entry.getKey(), entry.getValue());
-                String updatedHash = ProjectWorktreeService.fingerprint(workspace.path());
+                validateEditedSources(root, workspace.path(), targets);
                 String updated = snapshots.capture(root, workspace.path());
                 try (var guard = SourceWriteGuard.acquire(root)) {
                     CreationCancellation.requireRunning();
@@ -111,7 +103,7 @@ public class SourceTargetService {
             }
             ProjectNotes.writeBack(workspace.path(),root,notes);
             return new CreateAgentRunner.AgentOutcome(outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(),
-                    outcome.hasConfig(), changed, expected, ProjectWorktreeService.fingerprint(root), null, stillsUsed);
+                    outcome.hasConfig(), changed, expected, ProjectWorktreeService.fingerprint(root), -1);
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_write_failed", "目标修改未能保存，工作稿请重新核对");
         } finally { snapshots.discard(root, baseline); }
@@ -124,48 +116,33 @@ public class SourceTargetService {
         return Map.of(file(root, target.file()), List.of(new BatchTarget(target, verified)));
     }
 
-    /** 在副本中还原所有选中文件后比对指纹，其他文件、导入和素材都不能变化。 */
-    private Map<Path, String> checkedEdits(Path workspace, Map<Path, List<BatchTarget>> targets,
-                                           boolean batch, String preparedHash) throws IOException {
-        Map<Path, String> edits = new LinkedHashMap<>();
+    /** 对副本里所有已修改或新增的目标及关联 JSX/TSX 文件做路径与语法校验（允许同文件补充 import 与辅助代码）。 */
+    private void validateEditedSources(Path root, Path workspace, Map<Path, List<BatchTarget>> targets) throws IOException {
+        java.util.Set<Path> checked = new java.util.HashSet<>();
         for (var group : targets.values()) {
             var first = group.getFirst();
             Path candidate = file(workspace, first.target().file());
             String original = first.verified().content();
             String edited = read(candidate);
-            if (batch) {
-                inspector.validate(edited);
-                checkBoundaries(group, original, edited);
-            } else {
-                var span = first.verified().span();
-                var prefix = original.substring(0, span.start());
-                var suffix = original.substring(span.end());
-                if (edited.length() < prefix.length() + suffix.length()
-                        || !edited.startsWith(prefix) || !edited.endsWith(suffix)) throw outOfScope();
-                inspector.validate(edited);
-            }
-            if (!edited.equals(original)) {
-                edits.put(candidate, edited);
-                Files.writeString(candidate, original);
+            if (!edited.equals(original)) inspector.validate(edited);
+            checked.add(candidate.normalize());
+        }
+        try (var stream = Files.walk(workspace)) {
+            for (Path candidate : stream.toList()) {
+                if (!Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)) continue;
+                Path relative = workspace.relativize(candidate);
+                String relStr = relative.toString().replace('\\', '/');
+                if (!relStr.matches(".+\\.(tsx|jsx)")) continue;
+                if (!ProjectSourceLayout.contains(relative)) continue;
+                if (checked.contains(candidate.normalize())) continue;
+                Path originalPath = root.resolve(relative);
+                String edited = read(candidate);
+                if (!Files.isRegularFile(originalPath, LinkOption.NOFOLLOW_LINKS)
+                        || !edited.equals(read(originalPath))) {
+                    inspector.validate(edited);
+                }
             }
         }
-        if (!preparedHash.equals(ProjectWorktreeService.fingerprint(workspace))) throw outOfScope();
-        return edits;
-    }
-
-    /** 两个游标分别指向原文与候选中上一段的末尾。核对间隙后，在候选中重新定位 JSX 结束位置。 */
-    private void checkBoundaries(List<BatchTarget> group, String original, String edited) {
-        int from = 0;
-        int to = 0;
-        for (var item : group) {
-            var span = item.verified().span();
-            int gap = span.start() - from;
-            if (!edited.regionMatches(to, original, from, gap)) throw outOfScope();
-            to = segment(edited, to + gap).end();
-            from = span.end();
-        }
-        if (edited.length() - to != original.length() - from
-                || !edited.regionMatches(to, original, from, original.length() - from)) throw outOfScope();
     }
 
     /** @return 按文件分组、组内按原起点排序的已核实目标 */
@@ -187,27 +164,10 @@ public class SourceTargetService {
         return groups;
     }
 
-    /** 把候选里从 offset 开始的片段按行列重新解析，起点必须正好是 offset，否则视为越界。 */
-    private SourceTargetInspector.Span segment(String edited, int offset) {
-        int line = 1;
-        int column = 1;
-        for (int index = 0; index < offset; index++) {
-            if (edited.charAt(index) == '\n') { line++; column = 1; } else column++;
-        }
-        SourceTargetInspector.Span span;
-        try { span = inspector.inspect(edited, line, column); }
-        catch (ApiException failure) { if ("source_inspector_unavailable".equals(failure.getCode())) throw failure; throw outOfScope(); }
-        if (span.start() != offset) throw outOfScope();
-        return span;
-    }
-
     private static String batchTask(String instruction, List<CreateRequest.SourceNote> items) {
         StringBuilder task = new StringBuilder(instruction).append("\n\n精确修改目标（共 ").append(items.size())
-                .append(" 处，一次完成；序号与下面的修改要求、JSX 片段一一对应，每处只允许重写对应序号的这一段 JSX，其他源码、导入、全局样式与素材保持原样。")
-                .append("可自由调整各段 JSX 的内部结构、表达式和属性；如果需要扩大范围请说明原因而不要修改其他位置。")
-                .append("目标改稿只改指定片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动；不要顺手做多轨重构，")
-                .append("旧工程多轨化仅在用户明确要求时进行并保持原画面内容与帧时序不变。")
-                .append("各段之间及其前后的代码必须逐字保留，不要移动、合并或删除其他序号的片段。");
+                .append(" 处，序号与下面的修改要求、JSX 片段一一对应）。")
+                .append("优先修改各段 JSX；如需在同文件补充 import、样式常量或辅助代码，可一并调整，其余无关内容保持原样。");
         for (int index = 0; index < items.size(); index++) {
             var item = items.get(index);
             task.append("\n\n【目标 ").append(index + 1).append("】").append(item.target().file()).append(':')
@@ -275,7 +235,6 @@ public class SourceTargetService {
 
     private static ApiException invalid() { return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "source_target_invalid", "源码目标必须是项目内有效的 JSX，并携带文件指纹"); }
     private static ApiException changed() { return new ApiException(HttpStatus.CONFLICT, "source_changed", "选中后的源码已变化，请重新选择目标后提交"); }
-    private static ApiException outOfScope() { return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "source_target_out_of_scope", "AI 修改超出选中 JSX；候选未写回，请缩小修改或明确扩大范围"); }
     private static ApiException overlap() { return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "source_target_invalid", "多个源码目标不能重复、相交或互相嵌套，请重新选择目标"); }
     private record Verified(String content, SourceTargetInspector.Span span) { }
     private record BatchTarget(SourceTarget target, Verified verified) { }

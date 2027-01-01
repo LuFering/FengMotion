@@ -208,7 +208,7 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
     setPreviewLocation({ visualId: targetVisualId, timeSeconds: seconds, bbox })
     setTargetReference(targetRef)
     sessionDraft.updateDraft({
-      ...(note ? { intentAction: 'modify', continuationScopeMode: null } : {}),
+      ...(note ? { intentAction: 'modify' } : {}),
       targetSnapshot: {
         ...(note ? { annotation: { label: note.label } } : {}),
         ...(notes ? {

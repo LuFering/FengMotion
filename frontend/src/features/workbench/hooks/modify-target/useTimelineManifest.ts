@@ -100,8 +100,6 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
     timelineManifest,
     { projectId, snapshot: sessionDraft.draft.targetSnapshot, sourceHash: sceneFilmMeta?.sourceHash, live: liveTimeline }
   )
-  // 不再因未选局部目标硬锁输入框：局部选区仅作可选上下文附件，默认直接畅通发送
-  const adjustPendingConfirm = false
 
   /* 历史判断的基准必须是**当前工程版本**（projectVersionLead），不是 stageLead。
      stageLead 只是画面列表首项，可能是刚渲染的编辑器试片：
@@ -207,5 +205,5 @@ export function useTimelineManifest({ activeLive, backendCapability, capturedPre
     hasPreview: Boolean(viewedPreview),
     target: directEditTarget,
   })
-  return { liveTimeline, setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending }
+  return { liveTimeline, setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending }
 }

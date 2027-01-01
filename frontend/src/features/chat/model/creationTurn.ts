@@ -34,7 +34,7 @@ export interface CreationJobLike {
     checks?: unknown
     resources?: FilmCreateResult['resources']
     /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能缺省 */
-    skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
+    skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'default' | 'auto' } | null
     /** 只提问轮次的方向样帧（契约 skills.md §5） */
     sketches?: { id: string; label: string; description?: string }[] | null
   } | null
@@ -118,7 +118,7 @@ export interface CreationTurn {
   /** 这一轮的过程叙述：渲染阶段继续显示，结束后收进「制作过程」；没有为 null */
   narration: string | null
   /** 本轮实际按哪个技能做（任务结果里的 skill）；会话里的回复还没读回时，标注靠它；没用技能为 null */
-  skill: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
+  skill: { id: string; name: string; mode: 'forced' | 'kept' | 'default' | 'auto' } | null
   /** 本轮方向样帧（任务结果里的 sketches）；同上，回复读回前靠它；没有为 null */
   sketches: { id: string; label: string; description?: string }[] | null
   /** 用户主动停止了这一轮 */

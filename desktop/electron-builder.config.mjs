@@ -36,10 +36,10 @@ export default {
        所以由 prepare-backend-resources.mjs 显式拷到 electron/resources/remotion。 */
     { from: 'electron/resources/remotion', to: 'remotion' },
     { from: 'electron/resources/live-preview', to: 'live-preview' },
-    /* workflow-v0.1.1 创作工具。缺了它，后端定位不到 workflow 目录，
+    /* workflow-v0.1.2 创作底座工具。缺了它，后端定位不到 workflow 目录，
        界面的「建立创作上下文」会直接报 workflow_unavailable。
        这些工具是零依赖 .mjs，只需随包带上，不需要额外装依赖。 */
-    { from: 'electron/resources/workflow-v0.1.1', to: 'workflow-v0.1.1' },
+    { from: 'electron/resources/workflow-v0.1.2', to: 'workflow-v0.1.2' },
     /* 特效库原始源码（含垫片与贴图）。render-fx-preview.mjs 在打包态找 resources/fx-sources，
        缺了它特效卡片预览视频与导入 TSX 的静帧都出不来。 */
     { from: 'electron/resources/fx-sources', to: 'fx-sources' },

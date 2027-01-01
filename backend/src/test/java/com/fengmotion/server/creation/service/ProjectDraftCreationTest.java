@@ -37,7 +37,7 @@ class ProjectDraftCreationTest {
         when(agent.withReadOnly(eq(true), any())).thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(1)).get());
         when(agent.run(any(Path.class), any(), any(), isNull(), eq("project"), isNull(), eq("plan-request"), isNull()))
                 .thenAnswer(call -> {
-                    assertTrue(call.<String>getArgument(1).contains("结束后等待用户确认"));
+                    assertTrue(call.<String>getArgument(1).contains("只提问 / Plan（只读）"));
                     Path work = call.getArgument(0);
                     Files.createDirectories(work.resolve("src"));
                     Files.writeString(work.resolve("src/index.tsx"), "unexpected");
@@ -46,7 +46,9 @@ class ProjectDraftCreationTest {
                 });
         var service = new ProjectCreationService(projects, scenes, agent, resources, new CreationStateStore(new ObjectMapper()),
                 mock(CreationTaskStore.class), mock(CreationSessionAccess.class), new ProjectOperationLock(), renders, workflow);
-        var result = service.createThenRender("project", "先制订一个准确方案", null, null, null, "先出方案", "plan-request", null, null);
+        var planRequest = new CreateRequest("先制订一个准确方案", null, null, null, null, "plan-request",
+                null, null, null, null, null, null, null, "ask", null, null, null);
+        var result = service.createDraft("project", planRequest);
         assertEquals("awaiting_info", result.state());
         assertEquals("方案", result.reply());
         assertFalse(Files.exists(root.resolve("src/index.tsx")));
@@ -71,7 +73,7 @@ class ProjectDraftCreationTest {
         when(agent.run(any(Path.class), any(), any(), isNull(), eq("project"), isNull(), eq("draft-request"), isNull()))
                 .thenAnswer(invocation -> {
                     assertTrue(((String) invocation.getArgument(1)).contains("仅修改工作稿"));
-                    assertTrue(((String) invocation.getArgument(1)).contains("## 真实多轨与改稿范围"));
+                    assertFalse(((String) invocation.getArgument(1)).contains("## 真实多轨与改稿范围"), "不再重复注入已移除的多轨规则");
                     Path candidate = invocation.getArgument(0);
                     assertNotEquals(root, candidate);
                     assertFalse(Files.exists(root.resolve("src/index.tsx")));
